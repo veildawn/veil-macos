@@ -356,7 +356,8 @@ struct SidebarList: View {
             }
             .accessibilityIdentifier("sidebar.newThread")
             Button { window.showingHistoryImport = true } label: {
-                SessionImportIcon(size: 21).frame(width: 28, height: 26).contentShape(Rectangle())
+                ThreadHeaderIcon.importHistory
+                    .foregroundStyle(VeilTheme.secondaryText)
             }
             .buttonStyle(HoverHighlightStyle())
             .help(Text("history.import.menu"))
@@ -371,11 +372,9 @@ struct SidebarList: View {
                 } label: { EmptyView() }
                 .pickerStyle(.inline)
             } label: {
-                Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-                    .font(.system(size: 13))
-                    .frame(width: 28, height: 26)
+                ThreadHeaderIcon.filter
                     .foregroundStyle(filter == .all ? VeilTheme.secondaryText : VeilTheme.accent)
-                    .contentShape(Rectangle())
+                    .background(filter == .all ? Color.clear : VeilTheme.rowSelected, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .menuStyle(.button)
             .buttonStyle(HoverHighlightStyle())
@@ -384,9 +383,16 @@ struct SidebarList: View {
             .help(Text("sidebar.filter"))
             .accessibilityLabel(Text("sidebar.filter"))
             .accessibilityIdentifier("sidebar.filter")
-            ChromeButton("magnifyingglass", help: "sidebar.search", active: searching) {
+            Button {
                 if searching { closeSearch() } else { searching = true }
+            } label: {
+                ThreadHeaderIcon.search
+                    .foregroundStyle(searching ? VeilTheme.primaryText : VeilTheme.secondaryText)
+                    .background(searching ? VeilTheme.rowSelected : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
+            .buttonStyle(HoverHighlightStyle())
+            .help(Text("sidebar.search"))
+            .accessibilityLabel(Text("sidebar.search"))
             .accessibilityIdentifier("sidebar.search")
         }
         .padding(.horizontal, 8)
@@ -857,5 +863,48 @@ enum Finder {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         process.arguments = ["-a", "Terminal", path]
         try? process.run()
+    }
+}
+
+private enum ThreadHeaderIcon: View {
+    case importHistory, filter, search
+
+    var body: some View {
+        Path { path in
+            switch self {
+            case .importHistory:
+                path.move(to: CGPoint(x: 4, y: 4.5))
+                path.addQuadCurve(to: CGPoint(x: 6.5, y: 2), control: CGPoint(x: 4, y: 2))
+                path.addLine(to: CGPoint(x: 12.5, y: 2))
+                path.addQuadCurve(to: CGPoint(x: 15, y: 4.5), control: CGPoint(x: 15, y: 2))
+                path.addLine(to: CGPoint(x: 15, y: 9.5))
+                path.addQuadCurve(to: CGPoint(x: 12.5, y: 12), control: CGPoint(x: 15, y: 12))
+                path.addLine(to: CGPoint(x: 12.5, y: 14.5))
+                path.addLine(to: CGPoint(x: 9.5, y: 12))
+                path.addLine(to: CGPoint(x: 6.5, y: 12))
+                path.addQuadCurve(to: CGPoint(x: 4, y: 9.5), control: CGPoint(x: 4, y: 12))
+
+                path.move(to: CGPoint(x: 1, y: 7))
+                path.addLine(to: CGPoint(x: 10, y: 7))
+                path.move(to: CGPoint(x: 7.5, y: 4.5))
+                path.addLine(to: CGPoint(x: 10, y: 7))
+                path.addLine(to: CGPoint(x: 7.5, y: 9.5))
+            case .filter:
+                path.move(to: CGPoint(x: 1.5, y: 4))
+                path.addLine(to: CGPoint(x: 14.5, y: 4))
+                path.move(to: CGPoint(x: 4, y: 8))
+                path.addLine(to: CGPoint(x: 12, y: 8))
+                path.move(to: CGPoint(x: 6.5, y: 12))
+                path.addLine(to: CGPoint(x: 9.5, y: 12))
+            case .search:
+                path.addEllipse(in: CGRect(x: 1.5, y: 1.5, width: 10.5, height: 10.5))
+                path.move(to: CGPoint(x: 10.5, y: 10.5))
+                path.addLine(to: CGPoint(x: 14.5, y: 14.5))
+            }
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+        .frame(width: 16, height: 16)
+        .frame(width: 28, height: 26)
+        .contentShape(Rectangle())
     }
 }
