@@ -69,6 +69,7 @@ struct SettingsBrowserSection: View {
             retry: retry
         ) {
             if let settings {
+                BrowserComponentSettings(refresh: refreshData)
                 let enabled = settings.browserAccess != .deny
                 HStack(spacing: 12) {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)

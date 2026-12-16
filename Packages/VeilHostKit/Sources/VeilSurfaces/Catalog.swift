@@ -189,6 +189,8 @@ public enum BrowserCatalog {
         case "surface_not_allowed": "Agent browser use is not allowed here yet. Stop using the browser; a person can allow first use or change the host/project setting."
         case "page_budget_reached": "At the tab limit. Use veil_browser_navigate on a reusable page or veil_browser_pages with close or closeOthers to free tabs."
         case "engine_restarted": "The browser restarted. Take a new snapshot."
+        case "component_installing": "The user approved the browser download. Wait for installation before retrying. No page was opened."
+        case "component_missing": "The browser is not installed. Ask the user to install it in Settings → Browser or use veil_browser_open to request approval. Do not install it on their behalf."
         case "engine_unavailable": "The browser is not available on this host. Continue without it."
         case "eval_not_allowed": "Running scripts in pages is not allowed for this thread."
         case "recording_active": "A browser recording is already running on this thread. Call veil_browser_record with action=\"stop\" or \"discard\" first."

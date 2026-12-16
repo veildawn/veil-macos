@@ -15,7 +15,6 @@ fingerprint=$(
   {
     printf '%s\n' "$XCODE_VERSION_ACTUAL" "$SDK_NAME" "$MACOSX_DEPLOYMENT_TARGET" "$MARKETING_VERSION"
     find Apps/VeilHost/Sources Apps/VeilHost/Info.plist Packages/VeilHostKit/Sources \
-      Apps/VeilBrowserHost/Sources Apps/VeilBrowserHost/CMakeLists.txt Scripts/build-browser.sh \
       Packages/VeilKit/Sources/VeilProtocol Packages/VeilKit/Sources/VeilTransport \
       Package.swift Package.resolved -type f ! -name .DS_Store -print0 |
       xargs -0 /usr/bin/shasum -a 256 | LC_ALL=C sort

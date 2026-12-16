@@ -308,7 +308,7 @@ extension DecisionContext {
             wake(&thread)
             put(thread)
 
-        case let .requestAccess(threadID, kind, scope):
+        case let .requestAccess(threadID, kind, scope, installBytes):
             var thread = try thread(threadID)
             guard thread.lifecycle != .done && thread.lifecycle != .archived else {
                 throw DomainError("browser.space_ended", ["by": "host"])
@@ -317,7 +317,7 @@ extension DecisionContext {
             guard !state.requests.values.contains(where: { $0.nativeID == nativeID && $0.status == .open }) else { return }
             let request = RequestRecord(id: mint.next(), threadID: threadID, presentThreadID: presentingThread(for: threadID), turnID: thread.activeTurnID,
                                         itemID: nil, sessionID: nil, nativeID: nativeID, kind: .surfaceAccess, risk: .medium, status: .open,
-                                        command: nil, cwd: nil, reason: kind.rawValue, paths: [],
+                                        command: nil, cwd: nil, reason: installBytes.map { "browser-install:\($0)" } ?? kind.rawValue, paths: [],
                                         options: [DecisionOption(id: "allow", kind: .accept), DecisionOption(id: "deny", kind: .decline)],
                                         questions: [], createdAt: now)
             put(request)

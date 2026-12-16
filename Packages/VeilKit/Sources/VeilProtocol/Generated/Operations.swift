@@ -130,6 +130,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     case settingsGet = "settings.get"
     case settingsPut = "settings.put"
     case surfaceList = "surface.list"
+    case surfaceComponent = "surface.component"
     case surfacePrewarm = "surface.prewarm"
     case surfaceOpen = "surface.open"
     case surfaceClose = "surface.close"
@@ -197,7 +198,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     /// Calls a connection runs in arrival order: every mutating call, plus these.
     public var isOrdered: Bool {
         switch self {
-        case .traceCapture, .mobileAction, .orchestratorPut, .pipelineStart, .roleTest, .delegationApply, .hostDatabaseArchive, .projectSetupTrust, .projectRun, .projectAdd, .projectUpdate, .projectDelete, .threadSideChat, .threadResume, .threadCreate, .threadDraftPut, .threadRename, .threadSetLifecycle, .threadSetSelection, .threadDismissRestartInterruption, .threadPromote, .threadFork, .threadRollback, .threadResumeOnReset, .turnSend, .turnInterrupt, .turnCancelQueued, .requestRespond, .fileWrite, .blobPut, .gitCommit, .gitPush, .gitPRCreate, .workspaceIntegrate, .workspaceCleanup, .waitCancel, .shareAnswer, .workCreate, .workUpdate, .workSlots, .taskCreate, .taskStart, .taskUpdate, .taskDeliver, .taskReview, .taskCancel, .taskReopen, .taskUntrack, .taskArchive, .taskVerify, .taskSetIntegration, .secretPut, .secretDelete, .providerCreate, .providerUpdate, .providerDelete, .providerAPIKeyPut, .providerAPIKeyDelete, .providerCloudConfigPut, .providerCloudConfigDelete, .historyImportConfigure, .historyImportRun, .triggerFire, .triggerWebhookConfigure, .providerSetupStart, .providerSetupCancel, .providerSetupInput, .environmentPut, .skillPut, .skillDelete, .mcpPut, .mcpDelete, .mcpBuiltinPut, .mcpInboundPut, .mcpInboundRotate, .settingsPut, .surfaceOpen, .surfaceClose, .surfaceNavigate, .surfaceControl, .surfaceAdopt, .surfaceDialog, .surfaceConfigure, .surfaceFind, .surfaceProfileDelete, .surfaceDataClear, .terminalOpen, .terminalClose, .terminalResize, .scheduleCreate, .scheduleUpdate, .scheduleDelete, .scheduleRun, .teamCreatePresets, .memberPut, .memberDelete, .chatCreate, .chatUpdate, .chatReset, .chatDelete, .memoryPut, .memoryRevert, .proposalAnswer, .rulePut, .ruleDelete, .ruleRun: true
+        case .traceCapture, .mobileAction, .orchestratorPut, .pipelineStart, .roleTest, .delegationApply, .hostDatabaseArchive, .projectSetupTrust, .projectRun, .projectAdd, .projectUpdate, .projectDelete, .threadSideChat, .threadResume, .threadCreate, .threadDraftPut, .threadRename, .threadSetLifecycle, .threadSetSelection, .threadDismissRestartInterruption, .threadPromote, .threadFork, .threadRollback, .threadResumeOnReset, .turnSend, .turnInterrupt, .turnCancelQueued, .requestRespond, .fileWrite, .blobPut, .gitCommit, .gitPush, .gitPRCreate, .workspaceIntegrate, .workspaceCleanup, .waitCancel, .shareAnswer, .workCreate, .workUpdate, .workSlots, .taskCreate, .taskStart, .taskUpdate, .taskDeliver, .taskReview, .taskCancel, .taskReopen, .taskUntrack, .taskArchive, .taskVerify, .taskSetIntegration, .secretPut, .secretDelete, .providerCreate, .providerUpdate, .providerDelete, .providerAPIKeyPut, .providerAPIKeyDelete, .providerCloudConfigPut, .providerCloudConfigDelete, .historyImportConfigure, .historyImportRun, .triggerFire, .triggerWebhookConfigure, .providerSetupStart, .providerSetupCancel, .providerSetupInput, .environmentPut, .skillPut, .skillDelete, .mcpPut, .mcpDelete, .mcpBuiltinPut, .mcpInboundPut, .mcpInboundRotate, .settingsPut, .surfaceComponent, .surfaceOpen, .surfaceClose, .surfaceNavigate, .surfaceControl, .surfaceAdopt, .surfaceDialog, .surfaceConfigure, .surfaceFind, .surfaceProfileDelete, .surfaceDataClear, .terminalOpen, .terminalClose, .terminalResize, .scheduleCreate, .scheduleUpdate, .scheduleDelete, .scheduleRun, .teamCreatePresets, .memberPut, .memberDelete, .chatCreate, .chatUpdate, .chatReset, .chatDelete, .memoryPut, .memoryRevert, .proposalAnswer, .rulePut, .ruleDelete, .ruleRun: true
         default: false
         }
     }
@@ -332,6 +333,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .settingsGet: VPEmpty.self
         case .settingsPut: VPSettingsPutRequest.self
         case .surfaceList: VPSurfaceListRequest.self
+        case .surfaceComponent: VPSurfaceComponentRequest.self
         case .surfacePrewarm: VPEmpty.self
         case .surfaceOpen: VPSurfaceOpenRequest.self
         case .surfaceClose: VPSurfaceCloseRequest.self
@@ -510,6 +512,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .settingsGet: VPHostSettings.self
         case .settingsPut: VPHostSettings.self
         case .surfaceList: VPSurfaceListResponse.self
+        case .surfaceComponent: VPSurfaceComponentResponse.self
         case .surfacePrewarm: VPEmpty.self
         case .surfaceOpen: VPSurfaceOpenResponse.self
         case .surfaceClose: VPEmpty.self
@@ -1042,6 +1045,10 @@ extension VPOp where Request == VPSurfaceListRequest, Response == VPSurfaceListR
     public static var surfaceList: Self { Self(.surfaceList) }
 }
 
+extension VPOp where Request == VPSurfaceComponentRequest, Response == VPSurfaceComponentResponse {
+    public static var surfaceComponent: Self { Self(.surfaceComponent) }
+}
+
 extension VPOp where Request == VPEmpty, Response == VPEmpty {
     public static var surfacePrewarm: Self { Self(.surfacePrewarm) }
 }
@@ -1225,5 +1232,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "741acf10b2c9d4df056f6e120bf8ed278e962b0b636de9767e02a64abf9d9a83"
+    public static let schemaFingerprint = "3c8d26f45817b5f149a528b253819a3b3c38cf31914484c369495680e0ff351d"
 }

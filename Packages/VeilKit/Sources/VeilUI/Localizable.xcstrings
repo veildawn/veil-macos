@@ -5051,31 +5051,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The bundled CEF browser kernel is missing or not built."
+            "value" : "Browser unavailable. Check the component in Settings → Browser."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同梱の CEF ブラウザカーネルが見つからないか、ビルドされていません。"
+            "value" : "ブラウザを利用できません。設定のブラウザを確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장 CEF 브라우저 커널이 없거나 빌드되지 않았습니다."
+            "value" : "브라우저를 사용할 수 없습니다. 설정에서 브라우저를 확인하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内置 CEF 浏览器内核缺失或尚未构建。"
+            "value" : "浏览器不可用，请在「设置 → 浏览器」中检查组件。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "內置 CEF 瀏覽器內核缺失或尚未構建。"
+            "value" : "瀏覽器無法使用，請在「設定 → 瀏覽器」中檢查元件。"
           }
         }
       }
@@ -15653,6 +15653,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 項待確認"
+          }
+        }
+      }
+    },
+    "request.browser.download" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download the browser component from GitHub for Veil on this Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMacで使うVeilのブラウザをGitHubからダウンロードします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 사용할 Veil 브라우저를 GitHub에서 다운로드합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 GitHub 下载浏览器组件，供这台 Mac 上的 Veil 使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從 GitHub 下載瀏覽器元件，供這台 Mac 上的 Veil 使用。"
+          }
+        }
+      }
+    },
+    "request.browser.install" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install the browser?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブラウザをインストールしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저를 설치할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装浏览器？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安裝瀏覽器？"
           }
         }
       }

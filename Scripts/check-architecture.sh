@@ -176,6 +176,7 @@ NETWORK_ALLOW = {
     "Packages/VeilHostKit/Sources/VeilSurfaces/Actions+Extended.swift": "browser downloads a page action asked for",
     "Packages/VeilHostKit/Sources/VeilSystem/LoopbackHTTP.swift": "the host's loopback HTTP server",
     "Packages/VeilHostKit/Sources/VeilHostServices/Host+Manifest.swift": "fetches the signed agent manifest",
+    "Packages/VeilHostKit/Sources/VeilHostServices/BrowserComponent.swift": "downloads the pinned GitHub browser release",
     "Packages/VeilHostKit/Sources/VeilHostServices/AgentReleases.swift": "latest version numbers from each agent's official release feed (ONB-05)",
     "Packages/VeilHostKit/Sources/VeilHostServices/HostDoctor.swift": "reachability of the manifest's install domains",
     "Packages/VeilHostKit/Sources/VeilHostServices/MCPCompatFigma.swift": "the user's Figma MCP integration",

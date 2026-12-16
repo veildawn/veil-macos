@@ -7,6 +7,24 @@ import VeilSystem
 extension BrowserService {
     // MARK: Kernel
 
+    public var canReplaceKernel: Bool {
+        state.withLock { $0.pages.isEmpty && $0.creating.isEmpty && $0.launching == nil && !$0.stopping && $0.clearingSiteData == 0 }
+    }
+
+    /// Exclude launches while removing an idle, possibly prewarmed component.
+    public func withIdleKernel(_ body: @Sendable () throws -> Void) async throws {
+        let current = try state.withLock { state -> BrowserKernel? in
+            guard state.pages.isEmpty, state.creating.isEmpty, state.launching == nil,
+                  !state.stopping, state.clearingSiteData == 0 else { throw KernelError.launchFailed }
+            state.clearingSiteData += 1
+            defer { state.kernel = nil }
+            return state.kernel
+        }
+        defer { state.withLock { $0.clearingSiteData -= 1 } }
+        if let current { await current.shutdown() }
+        try body()
+    }
+
     func kernel() async throws -> BrowserKernel {
         while state.withLock({ $0.clearingSiteData > 0 && !$0.stopping }) {
             try await Task.sleep(for: .milliseconds(20))
@@ -22,15 +40,24 @@ extension BrowserService {
             if let launching = state.launching { return launching }
             let launching = Task<BrowserKernel, any Error> { [weak self] in
                 guard let self else { throw KernelError.launchFailed }
-                return try await BrowserKernel.launch(configuration, handlers: KernelHandlers(
+                let handlers = KernelHandlers(
                     event: { [weak self] event, stamp in self?.kernelEvent(event, kernelStamp: stamp) },
                     devtools: { [weak self] page, data, stamp in
                         guard let live = self?.state.withLock({ $0.byKernel[State.KernelPageKey(stamp: stamp, page: page)] }) else { return }
                         live.driver.channel.receive(data)
                     },
                     video: { [weak self] frame, stamp in self?.video(frame, kernelStamp: stamp) },
-                    exited: { [weak self] status, stamp in self?.kernelExited(status, kernelStamp: stamp) }),
-                    environment: environment(), started: processStarted)
+                    exited: { [weak self] status, stamp in self?.kernelExited(status, kernelStamp: stamp) })
+                do {
+                    let kernel = try await BrowserKernel.launch(configuration, handlers: handlers, environment: environment(), started: processStarted)
+                    if let managed = configuration.managed { _ = await managed.launchResult(managed, true) }
+                    return kernel
+                } catch {
+                    // Only the task owning the launch may switch back, before sending any page commands.
+                    guard !Task.isCancelled, let managed = configuration.managed,
+                          await managed.launchResult(managed, false) else { throw error }
+                    return try await BrowserKernel.launch(configuration, handlers: handlers, environment: environment(), started: processStarted)
+                }
             }
             state.launching = launching
             return launching

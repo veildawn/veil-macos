@@ -29,6 +29,17 @@ extension BrowserService {
         accessStore.grant(kind: .browser, scope: scope)
     }
 
+    /// A browser grant never authorizes a large binary download.
+    func approveInstall(_ thread: ThreadID, bytes: Int64) async -> Bool {
+        let scope = "install:" + thread.rawValue
+        guard let turn = await processor.read({ $0.threads[thread]?.activeTurnID }),
+              (try? await processor.submit(.browser(.requestAccess(thread: thread, kind: .browser, scope: scope, installBytes: bytes)))) != nil,
+              let request = await processor.read({ state in
+                  state.requests.values.first { $0.nativeID == "surface-access:browser:" + scope && $0.status == .open }
+              }), await waitForApproval(request), !Task.isCancelled else { return false }
+        return await processor.read { $0.threads[thread]?.activeTurnID == turn }
+    }
+
     func waitForApproval(_ request: RequestRecord) async -> Bool {
         let (busID, stream) = processor.bus.subscribe()
         defer { processor.bus.unsubscribe(busID) }

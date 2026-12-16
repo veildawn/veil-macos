@@ -125,6 +125,7 @@ struct Doctor {
         if host.browser?.isAvailable == true {
             return check("base.browser_kernel", .ok, ["status": "ready"])
         }
+        if host.browserComponent != nil { return check("base.browser_kernel", .ok, ["status": "on_demand"]) }
         return check("base.browser_kernel", .warning, [:], problem: "doctor.browser_kernel_missing", recovery: [.doctorFix("base.browser_kernel")])
     }
 

@@ -40,6 +40,26 @@ jobs:
         run: make check
       - run: make build
       - run: Scripts/test-ci.sh
+      - name: Check first-use download and removal
+        run: VEIL_TEST_BROWSER_RELEASE=1 swift test --skip-build --filter BrowserReleaseIntegrationTests
+
+  browser:
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-mac
+      - name: Verify pinned browser release
+        run: ARCH="${{ matrix.arch }}" make browser
+      - name: Exercise browser tools with the published component
+        if: matrix.arch == 'arm64'
+        run: |
+          export VEIL_BROWSER_APP="$PWD/.build/browser/veil-browser.app"
+          test -x "$VEIL_BROWSER_APP/Contents/MacOS/veil-browser"
+          swift test --filter 'BrowserEndToEndTests|BrowserToolTests'
 
   package:
     runs-on: macos-26
@@ -56,33 +76,9 @@ jobs:
         with:
           path: .build/xcode-${{ matrix.arch }}/SourcePackages
           key: packages-${{ env.XCODE_BUILD }}-${{ matrix.arch }}-${{ hashFiles('Package.resolved') }}
-      - name: Cache signed browser bundle
-        id: browser
-        uses: actions/cache/restore@v5
-        with:
-          path: .build/browser/veil-browser.app
-          key: browser-${{ env.XCODE_BUILD }}-${{ matrix.arch }}-${{ hashFiles('Scripts/build-browser.sh', 'Apps/VeilBrowserHost/**') }}
-      - name: Install build tools
-        env:
-          CACHE_HIT: ${{ steps.browser.outputs.cache-hit }}
-        run: |
-          brew install xcodegen
-          if [[ "$CACHE_HIT" != true ]]; then
-            command -v cmake || brew install cmake
-            command -v ninja || brew install ninja
-          fi
-      - name: Build browser
-        if: steps.browser.outputs.cache-hit != 'true'
-        run: ARCH="${{ matrix.arch }}" Scripts/build-browser.sh
-      - name: Save browser before compiling the app
-        if: steps.browser.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: .build/browser/veil-browser.app
-          key: ${{ steps.browser.outputs.cache-primary-key }}
+      - run: brew install xcodegen
       - name: Build and verify DMG
         env:
-          BROWSER_CACHE_HIT: 'true'
           ARCH: ${{ matrix.arch }}
         run: |
           version=$(awk -F'"' '/MARKETING_VERSION:/ {print $2}' project.yml)

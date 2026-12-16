@@ -14,6 +14,7 @@ struct DataDirectory: Sendable {
     static let browserLog = "logs/veil-browser.log"
     static let development = "run/development"
     static let inboundMCPDiscovery = "run/inbound-mcp.json"
+    static let browserComponents = "components/browser"
     static let browserProfiles = "browser-profiles"
     static let downloads = "downloads"
     static let webhookSecret = "webhook-secret"

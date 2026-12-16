@@ -18,6 +18,7 @@ test:
 	swift test $(SWIFT_FLAGS)
 
 check:
+	python3 Scripts/browser-release.py --check
 	Scripts/check-architecture.sh
 	Scripts/check-i18n.py
 	Scripts/check-proto.sh
@@ -26,12 +27,11 @@ check:
 proto:
 	Scripts/gen-proto.sh
 
-# The CEF browser kernel (veil-browser.app) into .build/browser/; fetches the pinned CEF once.
+# Optional signed browser for integration tests and local Host overrides.
 browser:
-	Scripts/build-browser.sh
+	python3 Scripts/browser-release.py --fetch
 
-# The generated project embeds the kernel bundle, so it must exist first.
-project: browser
+project:
 	Scripts/setup-sparkle.sh
 	xcodegen generate
 
@@ -41,7 +41,7 @@ app: project
 # A development host with its own data, worktrees and socket; never touches ~/.veil.
 run-host:
 	swift build $(SWIFT_FLAGS) --product veild
-	.build/debug/veild --data-dir $(DEV_DATA) --socket $(DEV_SOCKET) $(if $(wildcard .build/browser/veil-browser.app),--browser .build/browser/veil-browser.app)
+	.build/debug/veild --data-dir $(DEV_DATA) --socket $(DEV_SOCKET) $(if $(VEIL_BROWSER_APP),--browser "$(VEIL_BROWSER_APP)")
 
 # Prints the environment line that points `veil` and the app at the dev host.
 cli-dev:

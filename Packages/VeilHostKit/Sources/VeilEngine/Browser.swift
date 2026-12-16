@@ -211,7 +211,7 @@ public enum BrowserCommand: Sendable {
     /// BRW-07: the agent wants a site outside loopback and the declared ones.
     case requestSite(thread: ThreadID, site: String)
     /// SRF-08: first agent use of a browser or device in this consent scope.
-    case requestAccess(thread: ThreadID, kind: SurfaceAccessKind, scope: String)
+    case requestAccess(thread: ThreadID, kind: SurfaceAccessKind, scope: String, installBytes: Int64? = nil)
     /// A page asked for a permission the project did not declare (§4.5.9).
     case requestPermission(page: SurfaceID, prompt: Int, origin: String, permissions: [String])
 }

@@ -2,9 +2,48 @@ import Foundation
 import os
 import VeilSystem
 
+public final class ManagedBrowser: Sendable {
+    private struct Target: Sendable {
+        let path: String?
+        let version: String
+        let bytes: Int64
+        let verify: @Sendable () throws -> Void
+        var ready: Bool
+    }
+
+    private let target: OSAllocatedUnfairLock<Target>
+    var version: String { target.withLock { $0.version } }
+    var bytes: Int64 { target.withLock { $0.bytes } }
+    var path: String? { target.withLock { $0.path } }
+    var isReady: Bool { target.withLock { $0.ready } }
+    let installation: @Sendable (BrowserService, Bool) async -> String
+    let launchResult: @Sendable (ManagedBrowser, Bool) async -> Bool
+
+    public init(version: String, bytes: Int64, installation: @escaping @Sendable (BrowserService, Bool) async -> String,
+                launchResult: @escaping @Sendable (ManagedBrowser, Bool) async -> Bool = { _, _ in false },
+                verify: @escaping @Sendable () throws -> Void) {
+        self.installation = installation
+        self.launchResult = launchResult
+        target = OSAllocatedUnfairLock(initialState: Target(path: nil, version: version, bytes: bytes, verify: verify, ready: false))
+    }
+
+    public func activate(path: String, version: String, bytes: Int64, verify: @escaping @Sendable () throws -> Void) {
+        target.withLock { $0 = Target(path: path, version: version, bytes: bytes, verify: verify, ready: true) }
+    }
+
+    public func setReady(_ value: Bool) { target.withLock { $0.ready = value } }
+    public func validate() throws {
+        let verify = target.withLock { $0.verify }
+        do { try verify() }
+        catch { setReady(false); throw KernelError.notInstalled }
+    }
+}
+
 /// Where the browser kernel (`veil-browser.app`, architecture §10.4) is and how to start it.
 public struct BrowserKernelConfiguration: Sendable {
-    public var appPath: String
+    public var managed: ManagedBrowser?
+    private let initialPath: String
+    public var appPath: String { managed?.path ?? initialPath }
     /// CEF's root cache directory; profiles live below it.
     public var rootDirectory: String
     /// Default download directory. Each task space gets its own below it.
@@ -12,7 +51,7 @@ public struct BrowserKernelConfiguration: Sendable {
     public var logPath: String?
 
     public init(appPath: String, rootDirectory: String, downloadsDirectory: String, logPath: String? = nil) {
-        self.appPath = appPath
+        self.initialPath = appPath
         self.rootDirectory = rootDirectory
         self.downloadsDirectory = downloadsDirectory
         self.logPath = logPath
@@ -26,7 +65,7 @@ public struct BrowserKernelConfiguration: Sendable {
         return (try? String(contentsOfFile: path, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public var isInstalled: Bool { FileManager.default.isExecutableFile(atPath: executablePath) }
+    public var isInstalled: Bool { (managed?.isReady ?? true) && FileManager.default.isExecutableFile(atPath: executablePath) }
 }
 
 /// One encoded frame from the kernel: AVCC H.264, or the SPS/PPS that precede a keyframe.
@@ -89,6 +128,7 @@ public final class BrowserKernel: Sendable {
                               started: @escaping @Sendable (ProcessStamp) -> Void = { _ in },
                               readyTimeout: Duration = .seconds(45)) async throws -> BrowserKernel {
         guard configuration.isInstalled else { throw KernelError.notInstalled }
+        try configuration.managed?.validate()
         let rootURL = URL(fileURLWithPath: configuration.rootDirectory)
         try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let downloadsURL = URL(fileURLWithPath: configuration.downloadsDirectory)
@@ -195,6 +235,11 @@ public final class BrowserKernel: Sendable {
                     case let .success(info): continuation.resume(returning: info)
                     case let .failure(error): continuation.resume(throwing: error)
                     }
+                }
+            }
+            if let managed = configuration.managed {
+                guard info["protocolMajor"]?.int == 1, info["component"]?.string == managed.version else {
+                    throw KernelError.launchFailed
                 }
             }
             return BrowserKernel(process: process, info: info, stderrTail: stderrTail)

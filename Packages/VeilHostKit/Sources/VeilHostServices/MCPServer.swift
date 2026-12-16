@@ -86,7 +86,7 @@ final class HostMCPServer: Sendable {
                 return client.scope.project(tool)
             }
         }
-        if !client.reportOnly, client.scope.context != .answer, browser?.isAvailable == true, !client.disabledGroups.contains(.browser) {
+        if !client.reportOnly, client.scope.context != .answer, (browser?.isAvailable == true || browser?.configuration?.managed != nil), !client.disabledGroups.contains(.browser) {
             tools.append(contentsOf: BrowserCatalog.tools.map {
                 HostToolCatalog.Tool(name: $0.name, description: $0.description, schema: $0.schema, readOnly: $0.readOnly)
             })

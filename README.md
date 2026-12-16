@@ -43,21 +43,29 @@ Model options, permissions and tools vary by CLI. Switch agents within a thread 
 
 The [Mac app](./Apps/VeilMac) and [command line](./Apps/VeilCLI) connect to the same local service, [`veild`](./Apps/VeilHost), over a Unix socket. It stores conversation history and task state in SQLite. Enable **Start at Login** to keep agents running after you quit the app.
 
-Veil launches provider CLIs directly. Those tools can send prompts, code and tool output to their providers under your account settings. Each thread’s [browser](./Apps/VeilBrowserHost) has its own session, separate from your everyday browser.
+Veil launches provider CLIs directly. Those tools can send prompts, code and tool output to their providers under your account settings. Each thread’s [browser](https://github.com/veildawn/veil-browser) has its own session, separate from your everyday browser.
+
+Veil downloads its signed Chromium component from GitHub on first use. You can install it ahead of time in **Settings → Browser** or with `veil browser install`. Use `veil browser status` to check the download and `veil browser remove` to remove the component while keeping your profiles.
+
+Installed browsers check for updates daily while idle. In **Settings → Browser**, you can turn automatic updates off, check now, update, restore the previous compatible version or remove old versions. The equivalent commands are `veil browser auto-off`, `auto-on`, `check`, `update`, `rollback` and `cleanup`, each under `veil browser`. Veil uses a signed [browser release](https://github.com/veildawn/veil-browser/releases) and tries a matching patch first. If the patch fails or the bundled patch tool is unavailable, it downloads the full ZIP. Rollback keeps your profiles and pauses automatic installation of that version. Cleanup removes the rollback copy.
 
 ## Build from source
 
 Use Xcode with Swift 6 and Homebrew. From the repository root, run these commands to build the Swift targets, run tests and assemble the Mac app.
 
 ```sh
-brew install xcodegen cmake ninja protobuf
+brew install xcodegen protobuf
 make build
 make test
 make check
 make app
 ```
 
-The first `make app` downloads the pinned Chromium framework, builds the browser and generates the Xcode project. Open the debug build with `open .build/xcode/Build/Products/Debug/Veil.app`.
+`make app` generates the Xcode project and builds the app without Chromium. Open the debug build with `open .build/xcode/Build/Products/Debug/Veil.app`.
+
+Run `make browser` to fetch the pinned component for integration tests. For local browser development, set `VEIL_BROWSER_APP` to the built app path when running `make run-host`.
+
+For the main app, `Scripts/prepare-release.sh` looks for up to four earlier stable releases. It checks each available DMG against its published digest and tests the generated Sparkle patches before packaging them alongside the full update.
 
 <details>
 <summary><strong>Run an isolated development host</strong></summary>

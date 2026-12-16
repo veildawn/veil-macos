@@ -7,7 +7,7 @@ import VeilProtocol
 struct Veil: AsyncParsableCommand {
     static var configuration: CommandConfiguration {
         CommandConfiguration(commandName: "veil", abstract: L("cli.abstract"), version: appVersion,
-                             subcommands: [Status.self, Agents.self, ProjectCommand.self, ThreadCommand.self,
+                             subcommands: [Status.self, BrowserCommand.self, Agents.self, ProjectCommand.self, ThreadCommand.self,
                                            Approve.self, Deny.self, Doctor.self, GitCommand.self,
                                            WorkspaceCommand.self, WaitCommand.self, WindowCommand.self,
                                            ShareCommand.self, WorkCommand.self, TaskCommand.self, ScheduleCommand.self,
@@ -371,5 +371,53 @@ struct SetupPrompt: AsyncParsableCommand {
 
     func run() async throws {
         print(VeilSetupPrompt.markdown)
+    }
+}
+
+struct BrowserCommand: AsyncParsableCommand {
+    static var configuration: CommandConfiguration {
+        CommandConfiguration(commandName: "browser", abstract: L("cli.browser.abstract"))
+    }
+    enum Action: String, ExpressibleByArgument, CaseIterable {
+        case status, install, remove, check, update, rollback, cleanup
+        case enableUpdates = "auto-on"
+        case disableUpdates = "auto-off"
+    }
+    @Argument var action: Action = .status
+    @OptionGroup var options: GlobalOptions
+
+    func run() async throws {
+        try await VeilCLI.run {
+            let client = try await connect(options)
+            defer { client.close() }
+            var response = try await client.call(.surfaceComponent, VPSurfaceComponentRequest.with {
+                switch action {
+                case .status: $0.action = .status
+                case .install: $0.action = .install
+                case .remove: $0.action = .remove
+                case .check: $0.action = .check
+                case .update: $0.action = .update
+                case .rollback: $0.action = .rollback
+                case .cleanup: $0.action = .cleanup
+                case .enableUpdates: $0.action = .enableUpdates
+                case .disableUpdates: $0.action = .disableUpdates
+                }
+            }, as: VPSurfaceComponentResponse.self)
+            while action != .status && ["checking", "downloading", "verifying", "removing"].contains(response.state) {
+                try await Task.sleep(for: .milliseconds(500))
+                response = try await client.call(.surfaceComponent, VPSurfaceComponentRequest(), as: VPSurfaceComponentResponse.self)
+            }
+            let result = response
+            try emit(result, options) {
+                print("\(result.state) \(result.version) \(result.received)/\(result.total) \(result.transfer) \(result.failure)")
+                if !result.availableVersion.isEmpty { print("→ \(result.availableVersion) (\(result.updateBytes))") }
+                if !result.previousVersion.isEmpty { print("↩ \(result.previousVersion)") }
+                print(result.automatic ? "auto-on" : "auto-off")
+            }
+            guard action != .status else { return }
+            if result.state == "failed" || result.state == "unsupported" ||
+                (result.state == "external" && action != .install) ||
+                (action == .remove && result.state != "missing") { throw ExitCode.failure }
+        }
     }
 }

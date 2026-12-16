@@ -43,6 +43,12 @@ struct SurfaceRoutes {
 
     /// Routes for surfaceAdopt, surfaceClose, surfaceConfigure, surfaceControl, surfaceCursorAck, surfaceDevToolsWindow, surfaceDiagnostics, surfaceDialog, surfaceFind, surfaceInspectPoint, surfaceList, surfaceNavigate, surfaceOpen, surfacePrewarm, surfaceProfileDelete, surfaceSnapshot.
     static func register(_ routes: inout HostRouter.Builder) {
+        routes.on(.surfaceComponent) { host, request, _ in
+            guard let component = host.browserComponent, let browser = host.browser else {
+                return VPSurfaceComponentResponse.with { $0.state = host.browser?.isAvailable == true ? "external" : "unsupported" }
+            }
+            return try await component.handle(request, browser: browser)
+        }
         routes.on(.surfaceList) { host, request, call in try await Self(host).handleSurfaceList(request, call) }
         routes.on(.surfacePrewarm) { host, request, call in try await Self(host).handleSurfacePrewarm(request, call) }
         routes.on(.surfaceOpen) { host, request, call in try await Self(host).handleSurfaceOpen(request, call) }

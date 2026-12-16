@@ -1,0 +1,44 @@
+{
+  "product": "com.veildawn.veil.browser",
+  "version": "1.0.1",
+  "protocolMajor": 1,
+  "minimumOS": 14,
+  "issued": 1797452655,
+  "expires": 1828988655,
+  "assets": {
+    "arm64": {
+      "name": "veil-browser-1.0.1-macos-arm64.zip",
+      "bytes": 137666508,
+      "expanded": 343940511,
+      "sha256": "444eda6af9c817d8c93943a480f608a3a028184c40f735d0d9b0449814e3d556",
+      "cef": "150.25.31",
+      "cdhash": "ed2f3eaa43ddfb1fcd66b847a871004855f759cf",
+      "deltas": [
+        {
+          "source": "1.0.0",
+          "name": "veil-browser-1.0.1-from-1.0.0-macos-arm64.delta",
+          "bytes": 47398,
+          "sha256": "bc898e191257de117e24eb7b0d029e56d68163ffd7546acce239bd05bdbee3dc"
+        }
+      ]
+    },
+    "x86_64": {
+      "name": "veil-browser-1.0.1-macos-x86_64.zip",
+      "bytes": 149196734,
+      "expanded": 358680977,
+      "sha256": "7e72b90988c1497e18df440da2e0613c404f657a4f6860174a374171ae32a1cf",
+      "cef": "150.25.31",
+      "cdhash": "c33a04ef0bf8ba878d011632c806b4b132e7ab73",
+      "deltas": [
+        {
+          "source": "1.0.0",
+          "name": "veil-browser-1.0.1-from-1.0.0-macos-x86_64.delta",
+          "bytes": 50098,
+          "sha256": "f6e6c4ebcc5709c6fd33e818aef3095445e4c4f6952ba02d14324cab8acac5be"
+        }
+      ]
+    }
+  },
+  "commit": "510d2cb12a02dbe3d5bfffaa42559f02117a655b",
+  "signature": "mXelcnqz98P3iS/om9Y7o3t+Te0MCV5QHFYaLJc840P4jaleKENJaMvRF5BWmk3rcyuEnuWbclJbC6lxxqgZAw=="
+}

@@ -63,6 +63,16 @@ extension BrowserService {
         } catch {
             return await sanitizeFailure(thread, .failure("engine_unavailable"))
         }
+        if !isAvailable, let managed = configuration?.managed {
+            let state = await managed.installation(self, false)
+            if ["downloading", "verifying"].contains(state) { return .failure("component_installing") }
+            if name == "veil_browser_open", state == "missing" {
+                guard await approveInstall(thread, bytes: managed.bytes) else { return .failure("surface_not_allowed") }
+                let updated = await managed.installation(self, true)
+                if ["downloading", "verifying"].contains(updated) { return .failure("component_installing") }
+            }
+            if !isAvailable { return .failure("component_missing") }
+        }
         guard isAvailable else { return .failure("engine_unavailable") }
         do {
             return try await gate(thread).run {

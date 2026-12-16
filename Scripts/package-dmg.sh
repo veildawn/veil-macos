@@ -6,13 +6,6 @@ version="${2:?Expected a version like 0.1.0}"
 [[ "$arch" == arm64 || "$arch" == x86_64 ]] || exit 2
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 2
 
-# CI restores the signed browser bundle on an exact cache hit.
-browser=.build/browser/veil-browser.app
-if [[ "${BROWSER_CACHE_HIT:-false}" != true ]]; then
-  ARCH="$arch" Scripts/build-browser.sh
-fi
-lipo "$browser/Contents/MacOS/veil-browser" -verify_arch "$arch"
-codesign --verify --deep --strict "$browser"
 Scripts/setup-sparkle.sh
 xcodegen generate
 lock_dir=Veil.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
@@ -32,9 +25,17 @@ app="$derived/Build/Products/Release/Veil.app"
 codesign --force --sign - --options runtime --timestamp=none --entitlements Apps/VeilMac/AdHoc.entitlements "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 contents="$app/Contents"
-for binary in "$contents"/MacOS/{Veil,veild,veil-browser} \
-  "$contents"/Frameworks/*.app/Contents/MacOS/* \
-  "$contents/Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework"; do
+test -x "$contents/MacOS/BinaryDelta"
+lipo "$contents/MacOS/BinaryDelta" -verify_arch "$arch"
+cmp .build/update-tools/LICENSE "$contents/Resources/Licenses/LICENSE"
+for removed in "$contents/MacOS/veil-browser" "$contents/Frameworks/Chromium Embedded Framework.framework" \
+               "$contents"/Frameworks/veil-browser* "$contents/Resources/veil-kernel-version"; do
+  if [[ -e "$removed" ]]; then
+    echo "Unexpected embedded browser artifact: $removed" >&2
+    exit 1
+  fi
+done
+for binary in "$contents"/MacOS/{Veil,veild}; do
   lipo "$binary" -verify_arch "$arch"
 done
 [[ "$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")" == "$version" ]]

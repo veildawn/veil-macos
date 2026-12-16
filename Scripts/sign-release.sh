@@ -1,10 +1,10 @@
 #!/bin/bash
-# Sign one architecture. The optional previous DMG enables a one-step delta.
+# Each supplied earlier DMG can produce a direct delta to the new release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 arch=${1:?arm64 or x86_64}
 version=${2:?version}
-previous=${3:-}
+shift 2
 [[ $arch == arm64 || $arch == x86_64 ]] || exit 2
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 repo=${GITHUB_REPOSITORY:-veildawn/veil-macos}
@@ -25,12 +25,13 @@ mkdir "$archives"
 image="Veil-$version-$arch.dmg"
 feed="appcast-$arch.xml"
 cp "dist/$image" "$archives/"
-if [[ -n $previous ]]; then
+for previous in "$@"; do
+  [[ -n $previous ]] || continue
   [[ $previous == *-"$arch".dmg && ${previous##*/} != "$image" ]] || exit 2
   cp "$previous" "$archives/"
-fi
+done
 prefix="https://github.com/$repo/releases/download/v$version/"
-"$bin/generate_appcast" --ed-key-file "$key" --versions "$version" --maximum-deltas 1 \
+"$bin/generate_appcast" --ed-key-file "$key" --versions "$version" --maximum-deltas 4 \
   --download-url-prefix "$prefix" --link "https://github.com/$repo/releases/tag/v$version" \
   -o "$archives/$feed" "$archives"
 # Sparkle uses the same default delta filename for both CPU architectures.
@@ -53,7 +54,10 @@ for asset in items[0].iter('enclosure'):
     if not asset.get(ns+'edSignature') or url != prefix+file.name or int(asset.get('length')) != file.stat().st_size:
         sys.exit('Missing signature or invalid asset')
     if file.suffix == '.delta':
-        name = file.stem+'-'+arch+'.delta'
+        source = asset.get(ns+'deltaFrom')
+        if not source or not (path.parent / f'Veil-{source}-{arch}.dmg').is_file():
+            sys.exit('Missing delta base')
+        name = f'Veil{version}-{source}-{arch}.delta'
         file.rename(file.with_name(name))
         xml = xml.replace(url, prefix+name)
 path.write_text(xml)

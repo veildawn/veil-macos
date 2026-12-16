@@ -130,6 +130,9 @@ struct InspectorPanel: View {
             }
             _ = await (terminalBoot, browserBoot)
         }
+        .onChange(of: thread.id) { previous, _ in
+            cancelBrowserOpenings(in: previous)
+        }
         .onChange(of: browserSpace) { _, nextSpace in
             guard let nextSpace else { return }
             browser.applySpace(nextSpace, client: host.surfaceClient)
@@ -179,6 +182,7 @@ struct InspectorPanel: View {
             }
         }
         .onDisappear {
+            cancelBrowserOpenings(in: thread.id)
             browser.stopAll()
             terminal.detachAll()
         }
@@ -316,23 +320,33 @@ struct InspectorPanel: View {
             )
             .id(thread.id)
         case let .browserOpening(url, incognito):
-            BrowserPanel(
-                threadID: thread.id,
-                surfaceID: nil,
-                openingURL: url,
-                openingIncognito: incognito,
-                agentName: VeilLabels.driver(thread.driver),
-                browser: browser,
-                isActive: isActive,
-                onClose: { closeTab(tab) },
-                onOpenIncognito: { openIncognitoBrowserInInspector($0) },
-                onOpenWithProfile: { url, profile in openBrowserURLInInspector(url, profile: profile) },
-                onRefresh: {
-                    await browser.refresh(threadID: thread.id, host: host) { pages in
-                        syncBrowserPages(pages)
+            if let model = browser.installations[tab.id], model.showProgress && !model.ready {
+                BrowserInstallProgress(model: model, cancel: { closeTab(tab) }, retry: {
+                    let profile = model.profile
+                    browser.installations[tab.id] = nil
+                    window.updateInspectorDeck(for: thread.id) { $0.revertBrowserOpen(inTabID: tab.id) }
+                    openBrowser(url: url, incognito: incognito, profile: profile, replacing: tab.id)
+                })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                BrowserPanel(
+                    threadID: thread.id,
+                    surfaceID: nil,
+                    openingURL: url,
+                    openingIncognito: incognito,
+                    agentName: VeilLabels.driver(thread.driver),
+                    browser: browser,
+                    isActive: isActive,
+                    onClose: { closeTab(tab) },
+                    onOpenIncognito: { openIncognitoBrowserInInspector($0) },
+                    onOpenWithProfile: { url, profile in openBrowserURLInInspector(url, profile: profile) },
+                    onRefresh: {
+                        await browser.refresh(threadID: thread.id, host: host) { pages in
+                            syncBrowserPages(pages)
+                        }
                     }
-                }
-            )
+                )
+            }
         case let .browser(surfaceID) where window.surfaceWindows.contains(.browser(thread.id, surfaceID)):
             DetachedSurface(target: .browser(thread.id, surfaceID))
         case let .browser(surfaceID):
@@ -434,10 +448,6 @@ struct InspectorPanel: View {
     }
 
     private func openBrowserURLInInspector(_ url: String, profile: String = "") {
-        if !browser.available {
-            SafeExternalOpen.open(URL(string: url) ?? URL(fileURLWithPath: "/"))
-            return
-        }
         var targetTabID: UUID?
         window.updateInspectorDeck(for: thread.id) { deck in
             if let existingNewTab = deck.tabs.first(where: \.isNewTab) {
@@ -468,10 +478,6 @@ struct InspectorPanel: View {
     }
 
     private func openBrowser(url: String, incognito: Bool = false, profile: String = "", replacing tabID: UUID) {
-        if !browser.available {
-            window.updateInspectorDeck(for: thread.id) { $0.replaceTabWithBrowserUnavailable(tabID) }
-            return
-        }
         let resolvedProfile = incognito
             ? "default"
             : (profile.isEmpty ? (UserDefaults.standard.string(forKey: BrowserPreferences.selectedProfileKey) ?? "default") : profile)
@@ -488,7 +494,29 @@ struct InspectorPanel: View {
         let viewport = (size.width > 0 && size.height > 0)
             ? CGSize(width: size.width, height: max(240, size.height - 47))
             : .zero
+        let install = BrowserInstallation()
+        install.profile = resolvedProfile
+        browser.installations[tabID] = install
         Task {
+            guard browser.installations[tabID] === install else { browser.endOpening(); return }
+            let ready = await install.perform(.install, host: host)
+            guard browser.installations[tabID] === install else { browser.endOpening(); return }
+            guard window.inspectorDeck(for: threadID).tabs.contains(where: { $0.id == tabID && $0.isBrowserOpening }) else {
+                browser.installations[tabID] = nil
+                browser.endOpening()
+                return
+            }
+            if install.failed {
+                browser.endOpening()
+                return
+            }
+            browser.installations[tabID] = nil
+            browser.available = ready
+            guard ready else {
+                browser.endOpening()
+                window.updateInspectorDeck(for: threadID) { $0.replaceTabWithBrowserUnavailable(tabID) }
+                return
+            }
             let surfaceID = await browser.openPage(
                 threadID: threadID,
                 url: url,
@@ -526,7 +554,17 @@ struct InspectorPanel: View {
         }
     }
 
+    private func cancelBrowserOpenings(in threadID: String) {
+        for tab in window.inspectorDeck(for: threadID).tabs where tab.isBrowserOpening {
+            if let model = browser.installations.removeValue(forKey: tab.id) {
+                model.cancel()
+                window.updateInspectorDeck(for: threadID) { $0.revertBrowserOpen(inTabID: tab.id) }
+            }
+        }
+    }
+
     private func closeTab(_ tab: InspectorTab) {
+        browser.installations.removeValue(forKey: tab.id)?.cancel()
         var result = InspectorTabDeck.CloseTabResult(closedSurfaceID: nil, closedTerminalID: nil, shouldHideSidebar: false)
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
             window.updateInspectorDeck(for: thread.id) { deck in

@@ -57,6 +57,7 @@ final class HostContext: Sendable {
     func replaceManifest(_ entries: [ManifestEntry]) { manifestLock.withLock { $0 = entries } }
     /// The browser control layer and the host MCP server (§8.6, §10.4); nil when unavailable.
     let browser: BrowserService?
+    let browserComponent: BrowserComponent?
     let mcp: HostMCPServer?
     let inboundMCP: InboundMCPService?
     let mcpBridgeExecutable: String?
@@ -118,7 +119,7 @@ final class HostContext: Sendable {
 
     init(processor: CommandProcessor, store: EngineStore, drivers: DriverRegistry, environment: EnvironmentBox, hostID: String, appVersion: String,
          dataDirectory: String, observer: any ProcessObserver, library: AgentLibrary, manifest: [ManifestEntry] = ProviderManifest.builtIn,
-         loginPollInterval: Duration = .seconds(3), loginTimeout: Duration = .seconds(600), browser: BrowserService? = nil, mcp: HostMCPServer? = nil,
+         loginPollInterval: Duration = .seconds(3), loginTimeout: Duration = .seconds(600), browser: BrowserService? = nil, browserComponent: BrowserComponent? = nil, mcp: HostMCPServer? = nil,
          inboundMCP: InboundMCPService? = nil, mcpBridgeExecutable: String? = nil,
          workBoard: WorkBoard, shareInbox: ShareInbox, executionWindows: ExecutionWindowCoordinator,
          waitManager: WaitManager, secretService: OneShotSecretService, scheduledTasks: ScheduledTaskService, team: TeamService,
@@ -127,6 +128,7 @@ final class HostContext: Sendable {
         self.observer = observer
         self.processor = processor
         self.browser = browser
+        self.browserComponent = browserComponent
         self.mcp = mcp
         self.inboundMCP = inboundMCP
         self.mcpBridgeExecutable = mcpBridgeExecutable
@@ -391,7 +393,7 @@ public final class VeilHost: Sendable {
         public var loginPollInterval: Duration = .seconds(3)
         /// The agent manifest (§7.8); tests substitute their own.
         public var manifest: [ManifestEntry] = ProviderManifest.builtIn
-        /// Development override for the browser kernel (`veil-browser.app`); nil uses the copy embedded in Veil.app (§10.4).
+        /// Development override for the browser kernel (`veil-browser.app`); nil selects the pinned download.
         public var browserApp: String?
         /// Optional override for the `veild --mcp-bridge` executable path (used in tests).
         public var mcpBridgeExecutable: String? = nil
@@ -670,7 +672,11 @@ public final class VeilHost: Sendable {
         })
         let keepAwake = KeepAwakeController(backend: configuration.keepAwakeBackend ?? IOKitPowerAssertionBackend(),
                                             reason: "com.veildawn.veil.activeWork")
-        let browser = BrowserService(configuration: Self.browserConfiguration(configuration), processor: processor,
+        let component = configuration.browserApp == nil ? BrowserRelease.current.map {
+            BrowserComponent(release: $0, dataDirectory: configuration.dataDirectory)
+        } : nil
+        let kernel = Self.browserConfiguration(configuration, component: component)
+        let browser = BrowserService(configuration: kernel, processor: processor,
                                      environment: { environment.current },
                                      processStarted: { stamp in ledger.started(stamp, kind: "browser", owner: "host") },
                                      accessStore: SurfaceAccessStore(store: store))
@@ -692,7 +698,7 @@ public final class VeilHost: Sendable {
         )
         hostTools.team = team
         hostTools.answerWait = configuration.memberAnswerWait
-        let executable = EmbeddedBrowserKernel.currentExecutablePath().map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
+        let executable = HostExecutable.currentExecutablePath().map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
         let bridgePath = configuration.mcpBridgeExecutable ?? (executable?.lastPathComponent == "veild" ? executable?.path : nil)
         let inboundMCP = InboundMCPService(
             store: store,
@@ -708,7 +714,7 @@ public final class VeilHost: Sendable {
         }
         let context = HostContext(processor: processor, store: store, drivers: drivers, environment: environment, hostID: hostID,
                                   appVersion: configuration.appVersion, dataDirectory: configuration.dataDirectory, observer: ledger, library: library,
-                                  manifest: activeManifest, loginPollInterval: configuration.loginPollInterval, loginTimeout: configuration.loginTimeout, browser: browser, mcp: mcp,
+                                  manifest: activeManifest, loginPollInterval: configuration.loginPollInterval, loginTimeout: configuration.loginTimeout, browser: browser, browserComponent: kernel?.managed == nil ? nil : component, mcp: mcp,
                                   inboundMCP: inboundMCP, mcpBridgeExecutable: bridgePath,
                                   workBoard: workBoard, shareInbox: shareInbox, executionWindows: executionWindows,
                                   waitManager: waitManager, secretService: secretService, scheduledTasks: scheduledTasks, team: team,
@@ -878,6 +884,10 @@ public final class VeilHost: Sendable {
             let probeTask = Task.detached { _ = try? await context.probe(startup: true) }
             host.backgroundTasks.withLock { $0.append(probeTask) }
         }
+        if let component = context.browserComponent {
+            let updates = Task.detached { await component.monitor(browser) }
+            host.backgroundTasks.withLock { $0.append(updates) }
+        }
         return host
     }
 
@@ -939,48 +949,12 @@ public final class VeilHost: Sendable {
         await worker.stop()
         await sessions.closeAll()
         await context.terminals.shutdownAll()
+        await context.browserComponent?.stop()
         await context.browser?.shutdown()
         await context.inboundMCP?.removeDiscoveryFile()
         context.mcp?.stop()
         await pump.stop()
         lease.release()
-    }
-
-    /// The kernel component: an explicit development path, else the copy embedded in Veil.app (§10.4).
-    static func browserConfiguration(_ configuration: Configuration, hostExecutablePath: String? = EmbeddedBrowserKernel.currentExecutablePath()) -> BrowserKernelConfiguration? {
-        let data = configuration.dataDirectory as NSString
-        let app = configuration.browserApp ?? hostExecutablePath.flatMap { EmbeddedBrowserKernel.appPath(hostExecutablePath: $0) }
-        guard let app else { return nil }
-        return BrowserKernelConfiguration(appPath: URL(fileURLWithPath: app).standardizedFileURL.path, rootDirectory: data.appendingPathComponent(DataDirectory.browserProfiles),
-                                          downloadsDirectory: data.appendingPathComponent(DataDirectory.downloads),
-                                          logPath: data.appendingPathComponent(DataDirectory.browserLog))
-    }
-}
-
-enum EmbeddedBrowserKernel {
-    static let appName = "veil-browser"
-
-    static func currentExecutablePath() -> String? {
-        var length = UInt32(PATH_MAX)
-        var buffer = [CChar](repeating: 0, count: Int(length))
-        if _NSGetExecutablePath(&buffer, &length) != 0 {
-            buffer = [CChar](repeating: 0, count: Int(length))
-            guard _NSGetExecutablePath(&buffer, &length) == 0 else { return nil }
-        }
-        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-        return String(decoding: bytes, as: UTF8.self)
-    }
-
-    /// `veild` and `veil-browser` both ship in `Veil.app/Contents/MacOS`; the
-    /// browser component's CEF framework and helpers occupy the app's standard
-    /// `Contents/Frameworks` location, so the app bundle itself is the component root.
-    static func appPath(hostExecutablePath: String) -> String? {
-        let executable = URL(fileURLWithPath: hostExecutablePath).resolvingSymlinksInPath().standardizedFileURL
-        let macos = executable.deletingLastPathComponent()
-        let contents = macos.deletingLastPathComponent()
-        guard macos.lastPathComponent == "MacOS", contents.lastPathComponent == "Contents" else { return nil }
-        let kernel = macos.appendingPathComponent(appName).path
-        return FileManager.default.isExecutableFile(atPath: kernel) ? contents.deletingLastPathComponent().path : nil
     }
 }
 

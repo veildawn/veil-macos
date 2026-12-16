@@ -290,6 +290,8 @@ service Host {
   // Live surfaces: the browser (§11.3, browser design §7.2.13).
   // @op surface.list
   rpc SurfaceList(SurfaceListRequest) returns (SurfaceListResponse);
+  // @op surface.component ordered
+  rpc SurfaceComponent(SurfaceComponentRequest) returns (SurfaceComponentResponse);
   // @op surface.prewarm
   rpc SurfacePrewarm(Empty) returns (Empty);
   // @op surface.open ordered

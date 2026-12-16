@@ -12,6 +12,7 @@ import VeilUI
 final class ThreadBrowserStore {
     var space = VPBrowserSpace()
     var available = true
+    var installations: [UUID: BrowserInstallation] = [:]
     var profiles: [String] = ["default"]
     var sessions = SessionCache()
     var pendingOpenSurfaces: Set<String> = []
@@ -693,6 +694,10 @@ struct BrowserPanel: View {
                 Label("browser.unavailable.title", systemImage: "globe")
             } description: {
                 Text("browser.unavailable.message")
+            } actions: {
+                if surfaceID != nil {
+                    BrowserComponentSettings(allowRemoval: false, refresh: onRefresh).frame(maxWidth: 320)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let surfaceID, let client = host.surfaceClient {

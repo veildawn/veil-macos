@@ -5,8 +5,8 @@ import VeilEngine
 @testable import VeilSurfaces
 import VeilSystem
 
-/// Drives the browser tools against the real kernel (`make browser` builds it).
-/// Skipped when the kernel has not been built on this machine.
+/// Drives the browser tools against the real kernel (`make browser` fetches it).
+/// Skipped when the kernel is unavailable on this machine.
 enum Kernel {
     static var appPath: String? {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -429,38 +429,17 @@ final class Harness: Sendable {
         await harness.shutdown()
     }
 
-    @Test func embeddedKernelStaysBackgroundOnlyInsideForegroundBundle() async throws {
+    @Test func standaloneKernelRemainsBackgroundOnly() async throws {
         guard let app = Kernel.appPath else { return }
-        let root = NSTemporaryDirectory() + "veil-foreground-host-" + UUID().uuidString
+        let root = NSTemporaryDirectory() + "veil-background-host-" + UUID().uuidString
         defer { try? FileManager.default.removeItem(atPath: root) }
 
-        let bundle = root + "/ForegroundHost.app"
-        let contents = bundle + "/Contents"
-        let macOS = contents + "/MacOS"
-        try FileManager.default.createDirectory(atPath: macOS, withIntermediateDirectories: true)
-        let plist = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-            <key>CFBundleExecutable</key>
-            <string>ForegroundHost</string>
-            <key>CFBundleIdentifier</key>
-            <string>com.veildawn.veil.test.foreground</string>
-            <key>CFBundleInfoDictionaryVersion</key>
-            <string>6.0</string>
-            <key>CFBundlePackageType</key>
-            <string>APPL</string>
-        </dict>
-        </plist>
-        """
-        try plist.write(toFile: contents + "/Info.plist", atomically: true, encoding: .utf8)
-        try FileManager.default.copyItem(atPath: app + "/Contents/MacOS/veil-browser", toPath: macOS + "/veil-browser")
-        try FileManager.default.copyItem(atPath: app + "/Contents/Frameworks", toPath: contents + "/Frameworks")
-
+        // Preserve the signed bundle and exercise the exact release layout.
+        let plist = try #require(NSDictionary(contentsOfFile: app + "/Contents/Info.plist"))
+        #expect(plist["LSBackgroundOnly"] as? Bool == true)
         let created = OSAllocatedUnfairLock(initialState: false)
         let configuration = BrowserKernelConfiguration(
-            appPath: bundle,
+            appPath: app,
             rootDirectory: root + "/profiles",
             downloadsDirectory: root + "/downloads"
         )

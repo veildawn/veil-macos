@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 import VeilEngine
 import VeilSurfaces
 
@@ -7,6 +8,30 @@ import VeilSurfaces
 /// These tests do not need the kernel: once access is granted the missing
 /// kernel produces `engine_unavailable`, which proves the gate let the call through.
 @Suite(.serialized) struct SurfaceAccessTests {
+    @Test(arguments: [true, false])
+    func downloadNeedsItsOwnDecisionEvenWithFullAccess(approve: Bool) async throws {
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let managed = ManagedBrowser(version: "1.0.0", bytes: 1234, installation: { _, start in
+            if start { started.withLock { $0 = true } }
+            return start ? "downloading" : "missing"
+        }, verify: {})
+        let harness = try await AccessHarness(runtimeMode: .fullAccess, managed: managed)
+        defer { Task { await harness.shutdown() } }
+        let list = await harness.call("veil_browser_pages")
+        #expect(list.json["error"]?["code"]?.string == "component_missing")
+        #expect(await harness.requestCount() == 0)
+        let call = Task { await harness.call("veil_browser_open", ["url": "https://example.com"]) }
+        let request = try await harness.waitForAccessRequest()
+        #expect(request.reason == "browser-install:1234")
+        #expect(!started.withLock { $0 })
+        let decision = RequestDecision(kind: approve ? .accept : .decline, optionID: approve ? "allow" : "deny")
+        try await harness.processor.submit(.respondToRequest(requestID: request.id, decision: decision))
+        let result = await call.value
+        #expect(result.json["error"]?["code"]?.string == (approve ? "component_installing" : "surface_not_allowed"))
+        #expect(started.withLock { $0 } == approve)
+        #expect(!harness.hasGrant)
+    }
+
     @Test func hostAndProjectResolution() {
         #expect(SurfaceAccessResolution.resolve(host: .deny, project: .allow) == .deny)
         #expect(SurfaceAccessResolution.resolve(host: .allow, project: .ask) == .ask)
@@ -162,7 +187,7 @@ final class AccessHarness: Sendable {
     let thread: ThreadID
     let project: ProjectID
 
-    init(runtimeMode: RuntimeMode = .autoAcceptEdits) async throws {
+    init(runtimeMode: RuntimeMode = .autoAcceptEdits, managed: ManagedBrowser? = nil) async throws {
         directory = NSTemporaryDirectory() + "veil-access-" + UUID().uuidString
         let projectPath = directory + "/project"
         try FileManager.default.createDirectory(atPath: projectPath, withIntermediateDirectories: true)
@@ -187,8 +212,10 @@ final class AccessHarness: Sendable {
         try FileManager.default.createDirectory(atPath: executable, withIntermediateDirectories: true)
         try "#!/bin/sh\nexit 1\n".write(toFile: executable + "/veil-browser", atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable + "/veil-browser")
-        service = BrowserService(configuration: BrowserKernelConfiguration(appPath: directory + "/fake-browser.app", rootDirectory: directory + "/browser",
-                                                                           downloadsDirectory: directory + "/downloads"),
+        var config = BrowserKernelConfiguration(appPath: directory + "/fake-browser.app", rootDirectory: directory + "/browser",
+                                                                           downloadsDirectory: directory + "/downloads")
+        config.managed = managed
+        service = BrowserService(configuration: config,
                                  processor: processor, environment: { ProcessInfo.processInfo.environment }, accessStore: access)
     }
 

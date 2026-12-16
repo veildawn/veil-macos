@@ -20,7 +20,15 @@ enum ApprovalCardPresentation: Sendable {
         }
     }
 
+    static func installSize(_ request: VPRuntimeRequest) -> String? {
+        let prefix = "browser-install:"
+        guard request.kind == .surfaceAccess, request.reason.hasPrefix(prefix),
+              let bytes = Int64(request.reason.dropFirst(prefix.count)) else { return nil }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
     static func title(for request: VPRuntimeRequest) -> String {
+        if installSize(request) != nil { return VeilLabels.string("request.browser.install") }
         if request.kind == .surfaceAccess && request.reason == "device" {
             return VeilLabels.string("request.kind.surface_access.device")
         }
@@ -313,6 +321,9 @@ public struct ApprovalCardView: View {
         if !request.command.isEmpty {
             return ApprovalCardPresentation.reviewableCommand(request.command)
         }
+        if let size = ApprovalCardPresentation.installSize(request) {
+            return VeilLabels.string("request.browser.download") + " (" + size + ")"
+        }
         if request.kind == .surfaceAccess {
             return VeilLabels.string(request.reason == "device" ? "request.surface_access.explain.device" : "request.surface_access.explain.browser")
         }
@@ -449,6 +460,8 @@ public struct ApprovalCardView: View {
 
         if let scope = ApprovalCardPresentation.threadReadScope(request) {
             threadReadBlock(scope)
+        } else if let size = ApprovalCardPresentation.installSize(request) {
+            Text(verbatim: VeilLabels.string("request.browser.download") + " (" + size + ")")
         } else if request.kind == .surfaceAccess {
             Text(request.reason == "device" ? "request.surface_access.explain.device" : "request.surface_access.explain.browser", bundle: .module)
                 .font(.system(size: 13))

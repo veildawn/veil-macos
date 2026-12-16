@@ -1397,6 +1397,123 @@ public nonisolated struct VPSurfaceDevToolsWindowRequest: Sendable {
   public init() {}
 }
 
+/// Explicit component management. Status never starts an installation.
+public nonisolated struct VPSurfaceComponentRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var action: VPSurfaceComponentRequest.Action = .status
+
+  public var waiterID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case status // = 0
+    case install // = 1
+    case cancel // = 2
+    case remove // = 3
+    case check // = 4
+    case update // = 5
+    case rollback // = 6
+    case cleanup // = 7
+    case enableUpdates // = 8
+    case disableUpdates // = 9
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .status
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .status
+      case 1: self = .install
+      case 2: self = .cancel
+      case 3: self = .remove
+      case 4: self = .check
+      case 5: self = .update
+      case 6: self = .rollback
+      case 7: self = .cleanup
+      case 8: self = .enableUpdates
+      case 9: self = .disableUpdates
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .status: return 0
+      case .install: return 1
+      case .cancel: return 2
+      case .remove: return 3
+      case .check: return 4
+      case .update: return 5
+      case .rollback: return 6
+      case .cleanup: return 7
+      case .enableUpdates: return 8
+      case .disableUpdates: return 9
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [VPSurfaceComponentRequest.Action] = [
+      .status,
+      .install,
+      .cancel,
+      .remove,
+      .check,
+      .update,
+      .rollback,
+      .cleanup,
+      .enableUpdates,
+      .disableUpdates,
+    ]
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct VPSurfaceComponentResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var state: String = String()
+
+  public var version: String = String()
+
+  public var received: Int64 = 0
+
+  public var total: Int64 = 0
+
+  public var failure: String = String()
+
+  public var waiterID: String = String()
+
+  public var availableVersion: String = String()
+
+  public var previousVersion: String = String()
+
+  public var automatic: Bool = false
+
+  public var transfer: String = String()
+
+  public var updateBytes: Int64 = 0
+
+  public var installed: Bool = false
+
+  public var lastChecked: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "veil.vp.v1"
@@ -3648,6 +3765,135 @@ nonisolated extension VPSurfaceDevToolsWindowRequest: SwiftProtobuf.Message, Swi
   public static func ==(lhs: VPSurfaceDevToolsWindowRequest, rhs: VPSurfaceDevToolsWindowRequest) -> Bool {
     if lhs.surfaceID != rhs.surfaceID {return false}
     if lhs.`open` != rhs.`open` {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPSurfaceComponentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SurfaceComponentRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}waiter_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.action) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.waiterID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.action != .status {
+      try visitor.visitSingularEnumField(value: self.action, fieldNumber: 1)
+    }
+    if !self.waiterID.isEmpty {
+      try visitor.visitSingularStringField(value: self.waiterID, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPSurfaceComponentRequest, rhs: VPSurfaceComponentRequest) -> Bool {
+    if lhs.action != rhs.action {return false}
+    if lhs.waiterID != rhs.waiterID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPSurfaceComponentRequest.Action: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STATUS\0\u{1}INSTALL\0\u{1}CANCEL\0\u{1}REMOVE\0\u{1}CHECK\0\u{1}UPDATE\0\u{1}ROLLBACK\0\u{1}CLEANUP\0\u{1}ENABLE_UPDATES\0\u{1}DISABLE_UPDATES\0")
+}
+
+nonisolated extension VPSurfaceComponentResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SurfaceComponentResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}state\0\u{1}version\0\u{1}received\0\u{1}total\0\u{1}failure\0\u{3}waiter_id\0\u{3}available_version\0\u{3}previous_version\0\u{1}automatic\0\u{1}transfer\0\u{3}update_bytes\0\u{1}installed\0\u{3}last_checked\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.state) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.version) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.received) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.total) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.failure) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.waiterID) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.availableVersion) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.previousVersion) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.automatic) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.transfer) }()
+      case 11: try { try decoder.decodeSingularInt64Field(value: &self.updateBytes) }()
+      case 12: try { try decoder.decodeSingularBoolField(value: &self.installed) }()
+      case 13: try { try decoder.decodeSingularInt64Field(value: &self.lastChecked) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.state.isEmpty {
+      try visitor.visitSingularStringField(value: self.state, fieldNumber: 1)
+    }
+    if !self.version.isEmpty {
+      try visitor.visitSingularStringField(value: self.version, fieldNumber: 2)
+    }
+    if self.received != 0 {
+      try visitor.visitSingularInt64Field(value: self.received, fieldNumber: 3)
+    }
+    if self.total != 0 {
+      try visitor.visitSingularInt64Field(value: self.total, fieldNumber: 4)
+    }
+    if !self.failure.isEmpty {
+      try visitor.visitSingularStringField(value: self.failure, fieldNumber: 5)
+    }
+    if !self.waiterID.isEmpty {
+      try visitor.visitSingularStringField(value: self.waiterID, fieldNumber: 6)
+    }
+    if !self.availableVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.availableVersion, fieldNumber: 7)
+    }
+    if !self.previousVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.previousVersion, fieldNumber: 8)
+    }
+    if self.automatic != false {
+      try visitor.visitSingularBoolField(value: self.automatic, fieldNumber: 9)
+    }
+    if !self.transfer.isEmpty {
+      try visitor.visitSingularStringField(value: self.transfer, fieldNumber: 10)
+    }
+    if self.updateBytes != 0 {
+      try visitor.visitSingularInt64Field(value: self.updateBytes, fieldNumber: 11)
+    }
+    if self.installed != false {
+      try visitor.visitSingularBoolField(value: self.installed, fieldNumber: 12)
+    }
+    if self.lastChecked != 0 {
+      try visitor.visitSingularInt64Field(value: self.lastChecked, fieldNumber: 13)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPSurfaceComponentResponse, rhs: VPSurfaceComponentResponse) -> Bool {
+    if lhs.state != rhs.state {return false}
+    if lhs.version != rhs.version {return false}
+    if lhs.received != rhs.received {return false}
+    if lhs.total != rhs.total {return false}
+    if lhs.failure != rhs.failure {return false}
+    if lhs.waiterID != rhs.waiterID {return false}
+    if lhs.availableVersion != rhs.availableVersion {return false}
+    if lhs.previousVersion != rhs.previousVersion {return false}
+    if lhs.automatic != rhs.automatic {return false}
+    if lhs.transfer != rhs.transfer {return false}
+    if lhs.updateBytes != rhs.updateBytes {return false}
+    if lhs.installed != rhs.installed {return false}
+    if lhs.lastChecked != rhs.lastChecked {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

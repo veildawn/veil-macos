@@ -43,21 +43,29 @@
 
 [桌面应用](./Apps/VeilMac)和[命令行客户端](./Apps/VeilCLI)通过 Unix 套接字连接到同一个本地服务 [`veild`](./Apps/VeilHost)。对话历史和任务状态保存在本机的 SQLite 数据库里。开启「登录时启动」，退出应用后智能体仍可继续运行。
 
-Veil 直接调用服务商的 CLI。这些工具可能根据账号设置，将提示词、代码和工具输出发送给服务商。每条线程都有独立的[浏览器](./Apps/VeilBrowserHost)会话，与你日常使用的浏览器分开。
+Veil 直接调用服务商的 CLI。这些工具可能根据账号设置，将提示词、代码和工具输出发送给服务商。每条线程都有独立的[浏览器](https://github.com/veildawn/veil-browser)会话，与你日常使用的浏览器分开。
+
+首次打开浏览器时，Veil 从 GitHub 下载经过签名的 Chromium 组件。可在「设置 → 浏览器」中提前安装，或运行 `veil browser install`。用 `veil browser status` 查看状态，`veil browser remove` 移除组件并保留浏览器配置和数据。
+
+安装后，Veil 默认每天在浏览器空闲时检查更新。在「设置 → 浏览器」中可以关闭自动更新、立即检查、更新、回滚到上一个兼容版本或清理旧版本。命令行在 `veil browser` 后加 `auto-off`、`auto-on`、`check`、`update`、`rollback` 或 `cleanup`。Veil 验证[浏览器发布清单](https://github.com/veildawn/veil-browser/releases)的签名后优先下载匹配的增量补丁，补丁失败或缺少随应用分发的补丁工具时改用完整 ZIP。回滚保留用户资料，并暂停自动安装刚回退的版本。清理会删除回滚副本。
 
 ## 从源码构建
 
 准备好支持 Swift 6 的 Xcode 和 Homebrew。在仓库根目录依次运行以下命令，构建 Swift 目标、运行测试与检查，最后打包 Mac 应用。
 
 ```sh
-brew install xcodegen cmake ninja protobuf
+brew install xcodegen protobuf
 make build
 make test
 make check
 make app
 ```
 
-首次运行 `make app` 会下载指定版本的 Chromium 框架、构建浏览器并生成 Xcode 工程。运行 `open .build/xcode/Build/Products/Debug/Veil.app` 打开调试版。
+`make app` 会生成 Xcode 工程并构建应用，无需下载 Chromium。运行 `open .build/xcode/Build/Products/Debug/Veil.app` 打开调试版。
+
+运行 `make browser` 下载集成测试用的固定版本。联调本地浏览器时，在运行 `make run-host` 前设置 `VEIL_BROWSER_APP` 指向自己构建的应用。
+
+主应用的 `Scripts/prepare-release.sh` 会查找最近四个更早的正式版本，按已发布的摘要核对可用的 DMG，验证生成的 Sparkle 增量补丁后与完整更新包一起打包。
 
 <details>
 <summary><strong>启动独立的开发服务</strong></summary>

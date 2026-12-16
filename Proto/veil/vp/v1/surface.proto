@@ -450,3 +450,37 @@ message SurfaceDevToolsWindowRequest {
   string surface_id = 1;
   bool open = 2;
 }
+
+// Explicit component management. Status never starts an installation.
+message SurfaceComponentRequest {
+  enum Action {
+    STATUS = 0;
+    INSTALL = 1;
+    CANCEL = 2;
+    REMOVE = 3;
+    CHECK = 4;
+    UPDATE = 5;
+    ROLLBACK = 6;
+    CLEANUP = 7;
+    ENABLE_UPDATES = 8;
+    DISABLE_UPDATES = 9;
+  }
+  Action action = 1;
+  string waiter_id = 2;
+}
+
+message SurfaceComponentResponse {
+  string state = 1;
+  string version = 2;
+  int64 received = 3;
+  int64 total = 4;
+  string failure = 5;
+  string waiter_id = 6;
+  string available_version = 7;
+  string previous_version = 8;
+  bool automatic = 9;
+  string transfer = 10;
+  int64 update_bytes = 11;
+  bool installed = 12;
+  int64 last_checked = 13;
+}
