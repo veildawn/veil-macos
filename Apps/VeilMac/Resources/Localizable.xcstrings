@@ -24276,31 +24276,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Binary files cannot be edited in the lightweight editor. Open it with the default app instead."
+            "value" : "Veil can’t preview this file. Choose More → Reveal in Finder to locate it."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "バイナリファイルは軽量エディタでは編集できません。代わりにデフォルトのアプリで開いてください。"
+            "value" : "このファイルはプレビューできません。「その他」→「Finder で表示」でファイルを確認できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "바이너리 파일은 경량 편집기에서 편집할 수 없습니다. 대신 기본 앱으로 여세요."
+            "value" : "이 파일은 미리 볼 수 없습니다. 더 보기 → Finder에서 보기를 선택하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "二进制文件不支持在轻量编辑器中预览或修改，请改用默认应用打开。"
+            "value" : "内置查看器无法预览此文件。可在「更多」菜单中选择「在访达中显示」。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "二進制文件不支持在輕量編輯器中預覽或修改，請改用默認應用打開。"
+            "value" : "內建檢視器無法預覽此檔案。可在「更多」選單中選擇「在訪達中顯示」。"
           }
         }
       }
@@ -24311,31 +24311,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Binary file"
+            "value" : "Unsupported file format"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "バイナリファイル"
+            "value" : "プレビュー非対応の形式です"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "바이너리 파일"
+            "value" : "지원되지 않는 파일 형식"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "二进制文件"
+            "value" : "不支持此文件格式"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "二進制文件"
+            "value" : "不支援此檔案格式"
           }
         }
       }
@@ -25011,31 +25011,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This image could not be decoded by the built-in viewer. Open it with the default app instead."
+            "value" : "Veil can’t decode this image. The file may be damaged or its format may be unsupported."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内蔵ビューアでこの画像をデコードできませんでした。代わりにデフォルトのアプリで開いてください。"
+            "value" : "画像が破損しているか、形式がサポートされていないため、デコードできません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장 뷰어에서 이 이미지를 디코딩할 수 없습니다. 대신 기본 앱으로 여세요."
+            "value" : "이미지를 디코딩할 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内置查看器无法解码此图片，请改用默认应用打开。"
+            "value" : "无法解码此图片，文件可能已损坏或格式不受支持。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "內置查看器無法解碼此圖片，請改用默認應用打開。"
+            "value" : "無法解碼此圖片，檔案可能已損壞或格式不受支援。"
           }
         }
       }
@@ -25081,31 +25081,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This image (%@) exceeds the built-in preview limit. Open it with the default app instead."
+            "value" : "This image (%@) exceeds the preview size limit."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この画像（%@）は内蔵プレビューの上限サイズを超えています。代わりにデフォルトのアプリで開いてください。"
+            "value" : "この画像（%@）はプレビューのサイズ上限を超えています。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 이미지(%@)는 내장 미리 보기 크기 제한을 초과합니다. 대신 기본 앱으로 여세요."
+            "value" : "이 이미지(%@)는 미리 보기 크기 제한을 초과합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "该图片（%@）超出了内置预览的大小上限，请改用默认应用打开。"
+            "value" : "该图片（%@）超过了内置预览的大小上限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "該圖片（%@）超出了內置預覽的大小上限，請改用默認應用打開。"
+            "value" : "此圖片（%@）超過了內建預覽的大小上限。"
           }
         }
       }
@@ -25256,66 +25256,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "File actions"
+            "value" : "More"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイル操作"
+            "value" : "その他"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "파일 작업"
+            "value" : "더 보기"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件操作"
+            "value" : "更多"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件操作"
-          }
-        }
-      }
-    },
-    "inspector.files.open" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open in Default App"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デフォルトのアプリで開く"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기본 앱으로 열기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用默认应用打开"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用默認應用打開"
+            "value" : "更多"
           }
         }
       }
@@ -25781,31 +25746,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This file (%@) exceeds the lightweight editor limit. Open it with an external editor instead."
+            "value" : "This file (%@) exceeds the editor’s size limit."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このファイル（%@）は軽量エディタの上限サイズを超えています。代わりに外部エディタで開いてください。"
+            "value" : "このファイル（%@）はエディタのサイズ上限を超えています。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 파일(%@)은 경량 편집기 크기 제한을 초과합니다. 대신 외부 편집기로 여세요."
+            "value" : "이 파일(%@)은 편집기 크기 제한을 초과합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "该文件（%@）超出了轻量编辑器的大小上限，请改用外部编辑器打开。"
+            "value" : "该文件（%@）超过了内置编辑器的大小上限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "該文件（%@）超出了輕量編輯器的大小上限，請改用外部編輯器打開。"
+            "value" : "此檔案（%@）超過了內建編輯器的大小上限。"
           }
         }
       }

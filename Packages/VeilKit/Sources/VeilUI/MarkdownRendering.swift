@@ -409,8 +409,8 @@ extension View {
                 // them through the same file-link handler as `veil-file` refs;
                 // where no handler exists the click is simply inert.
                 if url.scheme?.lowercased() == "file" {
-                    if let action {
-                        action(MarkdownFileReference(path: url.path, line: nil))
+                    if let action, let ref = MarkdownFileLinks.localReference(url) {
+                        action(ref)
                     }
                     return .handled
                 }
@@ -561,6 +561,12 @@ public struct InlineText: View, Equatable {
                 }
             }
             if let link = run.link {
+                // A Markdown view with no inspector (e.g. release notes) must
+                // not hand a file URL to the system's default application.
+                if !enableFileLinks && (link.isFileURL || link.scheme == MarkdownFileLinks.scheme) {
+                    attributed[run.range].link = nil
+                    continue
+                }
                 if enableFileLinks, let ref = MarkdownFileLinks.localReference(link) {
                     attributed[run.range].link = MarkdownFileLinks.url(for: ref)
                 }
@@ -572,18 +578,78 @@ public struct InlineText: View, Equatable {
     }
 }
 
-// Grid measures ideal sizes without a width in a horizontal ScrollView.
-// Constrain the text during measurement so wrapped lines contribute to row height.
-private struct TableCellLayout: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let cell = subviews.first else { return .zero }
-        let maxWidth: CGFloat = 320
-        let width = min(proposal.width ?? maxWidth, maxWidth)
-        return cell.sizeThatFits(ProposedViewSize(width: width, height: nil))
+/// All rows share one set of tracks. Each row starts with a decoration
+/// (the header fill or a separator), so it spans even wrapped/empty cells.
+struct MarkdownTableLayout: Layout {
+    let columns: Int
+    let viewport: CGFloat
+    let fontSize: CGFloat
+
+    /// Short labels keep their natural width. Longer columns wrap before
+    /// scrolling; only scroll if wrapping any further would hurt readability.
+    static func widths(ideal: [CGFloat], viewport: CGFloat, fontSize: CGFloat) -> [CGFloat] {
+        guard !ideal.isEmpty, viewport > 0 else { return ideal }
+        let minimum = ideal.map { min($0, 12 * fontSize + 24, viewport) }
+        let floorWidth = minimum.reduce(0, +)
+        guard viewport > floorWidth else { return minimum }
+        let idealWidth = ideal.reduce(0, +)
+        let extra = max(0, viewport - idealWidth)
+        let fraction = idealWidth > floorWidth ? min(1, (viewport - floorWidth) / (idealWidth - floorWidth)) : 0
+        var edge: CGFloat = 0
+        return ideal.indices.map { index in
+            let previous = edge.rounded()
+            edge += minimum[index] + (ideal[index] - minimum[index]) * fraction + extra / CGFloat(ideal.count)
+            return (index == ideal.count - 1 ? viewport : edge.rounded()) - previous
+        }
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    struct Cache {
+        var ideal: [CGFloat]
+        var widths: [CGFloat] = []
+        var heights: [CGFloat] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        var ideal = Array(repeating: CGFloat(56), count: columns)
+        for i in subviews.indices {
+            let column = i % (columns + 1) - 1
+            guard column >= 0 else { continue }
+            // The proposal caps ideal width without clipping unbroken text.
+            let size = subviews[i].sizeThatFits(.init(width: 344, height: nil))
+            ideal[column] = max(ideal[column], min(344, ceil(size.width)))
+        }
+        return Cache(ideal: ideal)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        guard columns > 0, subviews.count.isMultiple(of: columns + 1) else { return .zero }
+        if cache.ideal.count != columns { cache = makeCache(subviews: subviews) }
+        let widths = Self.widths(ideal: cache.ideal, viewport: viewport, fontSize: fontSize)
+        cache.widths = widths
+        cache.heights = stride(from: 0, to: subviews.count, by: columns + 1).map { start in
+            widths.indices.reduce(CGFloat.zero) { height, column in
+                let size = subviews[start + column + 1].sizeThatFits(.init(width: widths[column], height: nil))
+                return max(height, ceil(size.height))
+            }
+        }
+        return CGSize(width: widths.reduce(0, +), height: cache.heights.reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        guard cache.heights.count * (columns + 1) == subviews.count else { return }
+        var y = bounds.minY
+        for (row, height) in cache.heights.enumerated() {
+            let start = row * (columns + 1)
+            var x = bounds.minX
+            subviews[start].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                  proposal: .init(width: bounds.width, height: row == 0 ? height : 1))
+            for (column, width) in cache.widths.enumerated() {
+                subviews[start + column + 1].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                                   proposal: .init(width: width, height: nil))
+                x += width
+            }
+            y += height
+        }
     }
 }
 
@@ -617,7 +683,7 @@ struct TableBlockView: View {
                         Button { proxy.scrollTo(EdgeID.end, anchor: .trailing) } label: { Image(systemName: "chevron.right.to.line") }
                             .accessibilityLabel(Text("markdown.last", bundle: .module))
                     }
-                    .controlSize(.small).padding(.horizontal, 12).padding(.top, 8).fixedSize(horizontal: false, vertical: true)
+                    .controlSize(.small).padding(.horizontal, 12).padding(.vertical, 6).fixedSize(horizontal: false, vertical: true)
                 }
                 table.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             }
@@ -627,41 +693,29 @@ struct TableBlockView: View {
     }
 
     private func tableCell(_ text: String, weight: Font.Weight) -> some View {
-        TableCellLayout {
-            MarkdownMediaContent(source: text) { segment in
-                MarkdownFileLinks.decoratedText(InlineText.attributed(segment, size: fontSize - 1, enableFileLinks: openFileLink != nil), size: fontSize)
-                    .font(.system(size: fontSize - 1, weight: weight))
-                    .lineLimit(nil)
-            }
+        MarkdownMediaContent(source: text) { segment in
+            MarkdownFileLinks.decoratedText(InlineText.attributed(segment, size: fontSize - 1, enableFileLinks: openFileLink != nil), size: fontSize)
+                .font(.system(size: fontSize - 1, weight: weight))
+                .lineLimit(nil)
         }
-    }
-
-    private var columnWidth: CGFloat {
-        guard !header.isEmpty else { return 0 }
-        return max(0, floor((viewportWidth - 2) / CGFloat(header.count)) - 24)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
     private var table: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 Color.clear.frame(width: 1, height: 1).id(EdgeID.start)
-                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                    GridRow {
-                        ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                            tableCell(cell, weight: .semibold)
-                                .frame(minWidth: columnWidth, alignment: .leading)
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                        }
+                MarkdownTableLayout(columns: header.count, viewport: max(0, viewportWidth - 2), fontSize: fontSize - 1) {
+                    Rectangle().fill(VeilTheme.surface)
+                    ForEach(header.indices, id: \.self) { column in
+                        tableCell(header[column], weight: .semibold)
                     }
-                    .background(VeilTheme.surface)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        Rectangle().fill(VeilTheme.separator).frame(height: 1).gridCellUnsizedAxes(.horizontal)
-                        GridRow {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                tableCell(cell, weight: .regular)
-                                    .monospacedDigit()
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                            }
+                        Rectangle().fill(VeilTheme.separator)
+                        ForEach(header.indices, id: \.self) { column in
+                            tableCell(row.indices.contains(column) ? row[column] : "", weight: .regular)
+                                .monospacedDigit()
                         }
                     }
                 }

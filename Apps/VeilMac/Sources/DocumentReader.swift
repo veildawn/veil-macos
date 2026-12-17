@@ -101,11 +101,9 @@ struct DocumentReader: View {
                 }
                 .environment(\.veilMarkdownMedia, workspace.isEmpty ? nil : MarkdownMediaContext(workspaceRoot: base.path))
                 .environment(\.veilOpenFileLink, MarkdownFileLinkAction(id: base) { ref in
-                    guard !workspace.isEmpty else { return }
-                    let target = URL(fileURLWithPath: ref.path, relativeTo: base).standardizedFileURL.path
-                    let prefix = URL(fileURLWithPath: workspace).standardizedFileURL.path + "/"
-                    guard target.hasPrefix(prefix) else { return }
-                    open(.init(path: String(target.dropFirst(prefix.count)), line: ref.line, endLine: ref.endLine))
+                    let isAbsolute = ref.path.hasPrefix("/") || ref.path.hasPrefix("~/")
+                    let target = isAbsolute || workspace.isEmpty ? ref.path : base.appendingPathComponent(ref.path).path
+                    open(.init(path: target, line: ref.line, endLine: ref.endLine))
                 })
             }
         }

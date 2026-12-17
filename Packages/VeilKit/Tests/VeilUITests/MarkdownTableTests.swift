@@ -11,6 +11,43 @@ import Testing
         return nil
     }
 
+    @Test func labelAndProseShareTracksBeforeScrolling() {
+        let widths = MarkdownTableLayout.widths(ideal: [114, 344, 344], viewport: 757, fontSize: 14)
+        #expect(widths[0] == 114)
+        #expect(abs(widths[1] - widths[2]) <= 1)
+        #expect(widths.reduce(0, +) == 757)
+        let narrow = MarkdownTableLayout.widths(ideal: [114, 344, 344], viewport: 320, fontSize: 14)
+        #expect(narrow.reduce(0, +) > 320)
+        #expect(narrow[1] == narrow[2])
+        #expect(MarkdownTableLayout.widths(ideal: [344], viewport: 150, fontSize: 16) == [150])
+    }
+
+    @Test(arguments: [759, 540, 320])
+    func comparisonFitsOrScrollsToLastColumn(width: Int) async throws {
+        _ = NSApplication.shared
+        let size = CGSize(width: width, height: 480)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let long = String(repeating: "自适应换行，保留完整内容。", count: 3)
+        let source = """
+        | 维度 | 方案一 | 方案二 |
+        | --- | --- | --- |
+        | 无外网的局域网 | \(long) | \(long) |
+        | 其他 | 短 | |
+        """
+        let host = NSHostingView(rootView: MarkdownView(source)
+            .frame(width: size.width).fixedSize(horizontal: false, vertical: true)
+            .frame(width: size.width, height: size.height, alignment: .topLeading))
+        window.contentView = host
+        for _ in 0..<4 { host.layoutSubtreeIfNeeded(); await Task.yield() }
+        let scroll = try #require(scrollView(in: host))
+        let document = try #require(scroll.documentView)
+        #expect((document.frame.width > scroll.contentSize.width + 1) == (width == 320))
+        #expect(document.frame.height > 3 * 32)
+        document.scroll(NSPoint(x: document.frame.width, y: 0))
+        #expect(abs(scroll.documentVisibleRect.maxX - document.frame.width) <= 1)
+    }
+
     @Test(arguments: [CGSize(width: 896, height: 583), CGSize(width: 1024, height: 664)], [false, true])
     func wrappedRowsSurviveStreamingScrollingAndReopening(size: CGSize, inChat: Bool) async throws {
         _ = NSApplication.shared
@@ -37,7 +74,9 @@ import Testing
                     MarkdownView(source)
                 }
             }
-                .frame(width: inChat ? 325 : size.width - 320)
+                // Keep this fixture narrower than the four columns' minimum
+                // readable width so every streaming phase exercises scrolling.
+                .frame(width: inChat ? 325 : size.width - 584)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
@@ -59,7 +98,6 @@ import Testing
 
         let host = NSHostingView(rootView: message(start))
         window.contentView = host
-        window.orderBack(nil)
         let initial = try await measure(host)
         host.rootView = message(streaming)
         let partial = try await measure(host)

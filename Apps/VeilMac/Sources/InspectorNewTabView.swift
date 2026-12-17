@@ -23,16 +23,20 @@ struct InspectorNewTabView: View {
     let onOpenBrowserIncognito: () -> Void
     let onOpenTerminal: () -> Void
     let onOpenFilesWithQuery: (String) -> Void
-    var onOpenFilePath: ((String) -> Void)? = nil
+    let onOpenFile: (MarkdownFileReference) -> Void
 
     @State private var query = ""
     @State private var matchedFiles: [String] = []
-    @State private var workspaceRoot = ""
     @State private var searchingFiles = false
     @FocusState private var searchFocused: Bool
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var typedFile: MarkdownFileReference? {
+        guard trimmedQuery.lowercased().hasPrefix("file:"), let url = URL(string: trimmedQuery) else { return nil }
+        return MarkdownFileLinks.localReference(url)
     }
 
     private func filteredTools(trimmed: String, detectedURL: String?) -> [InspectorTool] {
@@ -51,7 +55,7 @@ struct InspectorNewTabView: View {
 
     var body: some View {
         let trimmed = trimmedQuery
-        let detectedURL = InspectorURLParser.normalize(trimmed)
+        let detectedURL = trimmed.lowercased().hasPrefix("file:") ? nil : InspectorURLParser.normalize(trimmed)
         let tools = filteredTools(trimmed: trimmed, detectedURL: detectedURL)
 
         GeometryReader { proxy in
@@ -62,14 +66,16 @@ struct InspectorNewTabView: View {
                         detectedURL: detectedURL,
                         filteredTools: tools
                     )
-                    if let url = detectedURL {
+                    if let file = typedFile {
+                        NewTabFileRow(path: file.path) { onOpenFile(file) }
+                    } else if let url = detectedURL {
                         openURLRow(url)
                     } else if !trimmed.isEmpty && !matchedFiles.isEmpty {
                         fileMatchesSection(trimmed: trimmed)
                     }
                     if !tools.isEmpty {
                         appsSection(tools: tools)
-                    } else if !trimmed.isEmpty && detectedURL == nil && matchedFiles.isEmpty && !searchingFiles {
+                    } else if !trimmed.isEmpty && typedFile == nil && detectedURL == nil && matchedFiles.isEmpty && !searchingFiles {
                         Text("inspector.new_tab.no_matches")
                             .font(.system(size: 12.5))
                             .foregroundStyle(VeilTheme.secondaryText)
@@ -95,7 +101,7 @@ struct InspectorNewTabView: View {
             if isActive { searchFocused = true }
         }
         .task(id: searchKey) {
-            await searchFiles(trimmed: trimmed, isURL: detectedURL != nil)
+            await searchFiles(trimmed: trimmed, isURL: detectedURL != nil || typedFile != nil)
         }
     }
 
@@ -246,9 +252,7 @@ struct InspectorNewTabView: View {
 
             VStack(spacing: 0) {
                 ForEach(matchedFiles.prefix(6), id: \.self) { path in
-                    NewTabFileRow(path: path, workspace: workspaceRoot, onSelect: onOpenFilePath.map { action in
-                        { action(path) }
-                    })
+                    NewTabFileRow(path: path) { onOpenFile(.init(path: path)) }
                 }
             }
             .padding(.vertical, 4)
@@ -322,6 +326,10 @@ struct InspectorNewTabView: View {
     // MARK: Actions
 
     private func submit(trimmed: String, detectedURL: String?, filteredTools: [InspectorTool]) {
+        if let file = typedFile {
+            onOpenFile(file)
+            return
+        }
         if let url = detectedURL {
             onOpenURL(url)
             return
@@ -359,7 +367,6 @@ struct InspectorNewTabView: View {
             })
             guard !Task.isCancelled else { return }
             matchedFiles = response.paths
-            workspaceRoot = response.workspace
         } catch {
             guard !Task.isCancelled else { return }
             matchedFiles = []
@@ -433,10 +440,8 @@ private struct InspectorAppCard: View {
 
 private struct NewTabFileRow: View {
     let path: String
-    let workspace: String
-    var onSelect: (() -> Void)? = nil
+    let onSelect: () -> Void
 
-    private var absolute: String { (workspace as NSString).appendingPathComponent(path) }
     private var name: String { (path as NSString).lastPathComponent }
     private var directory: String {
         let parent = (path as NSString).deletingLastPathComponent
@@ -444,13 +449,7 @@ private struct NewTabFileRow: View {
     }
 
     var body: some View {
-        Button {
-            if let onSelect {
-                onSelect()
-            } else {
-                openExternally()
-            }
-        } label: {
+        Button(action: onSelect) {
             HStack(spacing: 9) {
                 WorkspaceFileIcon(path).frame(width: 17, height: 17)
                 Text(verbatim: name)
@@ -473,14 +472,7 @@ private struct NewTabFileRow: View {
         .buttonStyle(HoverHighlightStyle())
         .help(Text(verbatim: path))
         .contextMenu {
-            Button("inspector.files.open", action: openExternally)
-            Button("inspector.files.reveal") { Finder.reveal(absolute) }
             Button("inspector.files.copy_path") { copy(path) }
         }
-    }
-
-    private func openExternally() {
-        guard FileManager.default.fileExists(atPath: absolute) else { return }
-        SafeExternalOpen.open(absolute)
     }
 }

@@ -87,7 +87,6 @@ final class ConversationViewport {
     var thread: VPThreadSummary?
     var project: VPProject?
     var reduceMotion = false
-    var focusDiffPath: Binding<String?>?
 
     private(set) lazy var openFileLinkAction = MarkdownFileLinkAction(id: ObjectIdentifier(self)) { [weak self] ref in
         self?.openFileLink(ref)
@@ -107,8 +106,7 @@ final class ConversationViewport {
         window: WindowModel,
         thread: VPThreadSummary?,
         project: VPProject?,
-        reduceMotion: Bool,
-        focusDiffPath: Binding<String?>
+        reduceMotion: Bool
     ) {
         if self.store !== store { fileLookup?.cancel() }
         self.host = host
@@ -117,7 +115,6 @@ final class ConversationViewport {
         self.thread = thread
         self.project = project
         self.reduceMotion = reduceMotion
-        self.focusDiffPath = focusDiffPath
     }
 
     func openBrowser() {
@@ -139,38 +136,23 @@ final class ConversationViewport {
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         let isGit = thread?.isGit(project: project) == true
         let changedPaths = isGit ? store.timeline.fileItems.filter(\.isAppliedFileChange).flatMap(\.fileChanges).map(\.path) : []
-        let resolution = MarkdownFileLinks.resolve(ref, workspaceRoot: workspaceRoot, changedPaths: changedPaths)
-        if let diffPath = resolution.diffPath, isGit {
-            let relative = ActivityPathFormatter.relative(diffPath, workspaceRoot: workspaceRoot)
-            if let workspaceRoot, !relative.hasPrefix("/"),
-               FileManager.default.fileExists(atPath: (workspaceRoot as NSString).appendingPathComponent(relative)) {
-                window.openTool(.files, for: store.threadID, filePath: relative, fileLine: ref.line, fileEndLine: ref.endLine)
-                return
-            }
-            focusDiffPath?.wrappedValue = diffPath
+        let query = MarkdownFileLinks.inspectorPath(ref.path, workspaceRoot: workspaceRoot)
+        guard !query.isEmpty else { return }
+        let isExplicit = ref.path.hasPrefix("/") || ref.path.hasPrefix("~/")
+        let direct = isExplicit || query.hasPrefix("~") || query.split(separator: "/").contains {
+            $0 == ".." || $0 == "." || $0.lowercased() == ".git"
+        }
+        // Do not probe arbitrary absolute paths on the Mac. The host is the
+        // authority for missing, inaccessible and out-of-workspace files.
+        let resolution = direct ? nil : MarkdownFileLinks.resolve(ref, workspaceRoot: workspaceRoot, changedPaths: changedPaths)
+        if direct || resolution?.diffPath != nil || resolution?.filePath != nil || host == nil {
+            let path = resolution?.diffPath ?? query
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                window.openTool(.changes, for: store.threadID)
+                window.openTool(.files, for: store.threadID, filePath: path, fileLine: ref.line, fileEndLine: ref.endLine)
             }
-        } else if let filePath = resolution.filePath {
-            if let workspaceRoot, !workspaceRoot.isEmpty {
-                let normalizedRoot = workspaceRoot.hasSuffix("/") ? workspaceRoot : workspaceRoot + "/"
-                if filePath.hasPrefix(normalizedRoot) {
-                    let relative = String(filePath.dropFirst(normalizedRoot.count))
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                        window.openTool(.files, for: store.threadID, filePath: relative, fileLine: ref.line, fileEndLine: ref.endLine)
-                    }
-                    return
-                }
-            }
-            SafeExternalOpen.open(filePath)
         } else if let host {
-            // Short names often refer to a file nested several directories deep.
-            // Keep ambiguous or truncated results visible for manual selection.
-            let query = ActivityPathFormatter.relative(ref.path, workspaceRoot: workspaceRoot)
-            guard !query.hasPrefix("/"), !query.hasPrefix("~/"), !query.isEmpty else {
-                NSSound.beep()
-                return
-            }
+            // Short names can refer to a nested file. Keep ambiguous or
+            // truncated results visible for manual selection.
             let threadID = store.threadID
             fileLookup = Task { [weak self, weak window] in
                 let request = VPFileFindRequest.with {
@@ -180,7 +162,9 @@ final class ConversationViewport {
                 }
                 let response: VPFileFindResponse? = try? await host.request(.fileFind, request)
                 guard !Task.isCancelled, self?.store?.threadID == threadID, let window else { return }
-                if let paths = response?.paths, paths.count < Int(request.limit),
+                if response?.paths.isEmpty != false {
+                    window.openTool(.files, for: threadID, filePath: query, fileLine: ref.line, fileEndLine: ref.endLine)
+                } else if let paths = response?.paths, paths.count < Int(request.limit),
                    let path = MarkdownFileLinks.uniqueMatch(for: query, in: paths) {
                     window.openTool(.files, for: threadID, filePath: path, fileLine: ref.line, fileEndLine: ref.endLine)
                 } else {

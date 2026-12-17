@@ -19,7 +19,7 @@ Say a search page drops its filters when you reload. Ask **Codex** to fix the UR
 
 Track either conversation as a task on the **Board**. Its history and workspace stay with it, so you can ask for a revision right where the work happened.
 
-Open a workspace file from a conversation in **Files**. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff. GitHub commit and release download links can show a short hash or filename. Hover to see the source and click to open the original link.
+Click a workspace file in a conversation, terminal or file list to open it in **Files**. Unsupported formats stay in the panel. Choose **More → Reveal in Finder** to locate the file. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff. GitHub commit and release download links can show a short hash or filename. Hover to see the source and click to open the original link.
 
 ## Get started
 

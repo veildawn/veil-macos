@@ -136,8 +136,7 @@ struct ThreadPageContent: View, Equatable {
             window: window,
             thread: thread,
             project: project,
-            reduceMotion: reduceMotion,
-            focusDiffPath: $focusDiffPath
+            reduceMotion: reduceMotion
         )
         let isGit = thread?.isGit(project: project) == true
         let reported = isGit ? [] : ReportedFileChange.collect(store.timeline.fileItems)
