@@ -286,10 +286,10 @@ struct InspectorPanel: View {
                         }
                     }
                 },
-                onOpenFilePath: { path in
+                onOpenFile: { file in
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
                         window.updateInspectorDeck(for: thread.id) {
-                            $0.openTool(.files, replacingTabID: tab.id, filePath: path)
+                            $0.openTool(.files, replacingTabID: tab.id, filePath: file.path, fileLine: file.line, fileEndLine: file.endLine)
                         }
                     }
                 }
@@ -449,7 +449,10 @@ struct InspectorPanel: View {
             openBrowserURLInInspector(raw)
             return
         }
-        if BrowserPreferences.shouldOpenInBuiltInBrowser(url) {
+        if url.isFileURL {
+            guard let ref = MarkdownFileLinks.localReference(url) else { return }
+            window.openTool(.files, for: thread.id, filePath: ref.path, fileLine: ref.line, fileEndLine: ref.endLine)
+        } else if BrowserPreferences.shouldOpenInBuiltInBrowser(url) {
             openBrowserURLInInspector(raw)
         } else {
             SafeExternalOpen.open(url)

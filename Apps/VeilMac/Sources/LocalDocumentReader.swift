@@ -41,9 +41,7 @@ struct LocalDocumentReader: View {
             } else { ProgressView() }
         }
         .task {
-            let target = URL(fileURLWithPath: workspace).appendingPathComponent(path).resolvingSymlinksInPath()
-            guard target.path.hasPrefix(URL(fileURLWithPath: workspace).resolvingSymlinksInPath().path + "/"),
-                  (try? target.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+            guard let target = MarkdownFileLinks.localFile(path: path, workspace: workspace) else {
                 failed = true
                 return
             }

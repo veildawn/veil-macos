@@ -94,6 +94,120 @@ import VeilProtocol
         #expect(model.timeline.map(\.ordinal) == Array(1...20).map(UInt64.init))
     }
 
+    private func imported(_ kinds: [VPItemKind]) -> [VPItem] {
+        kinds.enumerated().map { index, kind in
+            .with {
+                $0.id = "import-\(index)"
+                $0.ordinal = UInt64(index + 1)
+                $0.kind = kind
+                $0.status = .completed
+                $0.text = "sample"
+                if kind == .toolCall { $0.toolCall.tool = "read" }
+            }
+        }
+    }
+
+    @Test func importedActivityCrossingPagesKeepsAnchorsAndPatchOffsets() throws {
+        var items = imported([.userMessage, .reasoning, .toolCall, .command, .toolCall, .assistantMessage])
+        var view = TimelinePresentation(Array(items.suffix(2)))
+        let answer = try #require(view.rows.last)
+        for start in [3, 2, 1, 0] {
+            let prefix = [items[start]]
+            view = try #require(view.prepending(prefix, turns: [:], activeTurnID: nil, chat: nil))
+            let fresh = TimelinePresentation(Array(items[start...]))
+            #expect(view.rows.map(\.value) == fresh.rows.map(\.value))
+            #expect(view.stackRows(expandedTurns: []).map(\.id) == fresh.rows.map(\.id))
+            #expect(view.userMessages == fresh.userMessages)
+            #expect(view.sources == fresh.sources)
+            #expect(view.settledWorkCount == fresh.settledWorkCount)
+            #expect(view.terminalAssistantItemIDs == fresh.terminalAssistantItemIDs)
+            #expect(view.rows.last === answer)
+            #expect(view.scrollRowID(for: "import-4") == items[max(start, 1)].id)
+        }
+        #expect(view.scrollRowID(for: "missing") == nil)
+        for offset in [0, 1, 2, 4, 5] {
+            items[offset].text += " edited"
+            if items[offset].kind == .toolCall { items[offset].toolCall.argumentsSummary = "new argument" }
+            let item = items[offset]
+            let delta = VPThreadDelta.with { $0.items = [item] }
+            let changed = try #require(view.patchRows(delta, items: [item.id: item]))
+            #expect(changed.count == 1)
+            let fresh = TimelinePresentation(items)
+            #expect(view.rows.map(\.value) == fresh.rows.map(\.value))
+            #expect(view.sources == fresh.sources)
+            #expect(view.userMessages == fresh.userMessages)
+        }
+    }
+
+    @Test func importedHistoryBeforeALiveTurnPreservesTheStreamingRow() throws {
+        var live = makePage(1)
+        live.turns[0].status = .running
+        live.items[9].status = .inProgress
+        let turn = live.turns[0]
+        let turns = [turn.id: turn]
+        let old = TimelinePresentation(live.items, turns: turns, activeTurnID: turn.id)
+        let row = try #require(old.rows.last)
+        let history = imported([.userMessage, .command, .assistantMessage, .toolCall])
+        let view = try #require(old.prepending(history, turns: turns, activeTurnID: turn.id, chat: nil))
+        #expect(view.rows.last === row)
+        #expect(view.workingAnchorRowID == old.workingAnchorRowID)
+        #expect(view.rows.map(\.value) == TimelinePresentation(history + live.items, turns: turns, activeTurnID: turn.id).rows.map(\.value))
+        var message = live.items[9]
+        message.text += " streamed"
+        let delta = VPThreadDelta.with { $0.appends = [.with { $0.itemID = message.id }] }
+        let changed = try #require(view.patchRows(delta, items: [message.id: message]))
+        #expect(changed.first === row)
+        #expect(row.value == .assistant(message))
+    }
+
+    @Test func ambiguousImportedEdgesFallBackToFullLayout() {
+        var suffix = imported([.reasoning, .assistantMessage])
+        suffix[0].text = " "
+        let view = TimelinePresentation(suffix)
+        var prefix = imported([.command])
+        prefix[0].id = "earlier"
+        #expect(view.prepending(prefix, turns: [:], activeTurnID: nil, chat: nil) == nil)
+        prefix[0].status = .inProgress
+        #expect(TimelinePresentation().prepending(prefix, turns: [:], activeTurnID: nil, chat: nil) == nil)
+    }
+
+    // Use only generated history. The Mac first subscribes to 40 items,
+    // backfills to 200 and loads older pages of 100 on demand.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_PERF_BASELINE"] == "1"))
+    func compareImportedPages() {
+        let activity: [VPItemKind] = [.command, .reasoning, .toolCall]
+        let pattern = [.userMessage] + Array(repeating: activity, count: 17).flatMap { $0 } + [.assistantMessage]
+        let items = imported(Array(repeating: pattern, count: 60).flatMap { $0 })
+        let expected = TimelinePresentation(items)
+        for incremental in [false, true] {
+            var view = TimelinePresentation()
+            var model = ThreadModel()
+            var end = items.count
+            var samples: [Duration] = []
+            while end > 0 {
+                let limit = samples.isEmpty ? 40 : (samples.count < 3 ? 80 : 100)
+                let start = max(0, end - limit)
+                let page = VPThreadPageResponse.with { $0.items = Array(items[start..<end]) }
+                let clock = ContinuousClock.now
+                let prefix = model.prepend(page)
+                if incremental, !samples.isEmpty {
+                    guard let prefix, let merged = view.prepending(prefix, turns: [:], activeTurnID: nil, chat: nil) else {
+                        Issue.record("Unexpected full rebuild for an imported page")
+                        return
+                    }
+                    view = merged
+                } else {
+                    view = TimelinePresentation(model.timeline, reusing: view)
+                }
+                samples.append(clock.duration(to: .now))
+                end = start
+            }
+            #expect(view.rows.map(\.value) == expected.rows.map(\.value))
+            let pages = samples.dropFirst(3).sorted()
+            print("THR-02 imported incremental=\(incremental) p50=\(pages[pages.count / 2]) p95=\(pages[(pages.count - 1) * 95 / 100])")
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_PERF_BASELINE"] == "1"))
     func compareTenThousandItems() throws {
         let pages = stride(from: 990, through: 0, by: -10).map { start in

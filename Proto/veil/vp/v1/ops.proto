@@ -619,6 +619,10 @@ message ProviderAPIKeyPutRequest {
   string api_key = 2;
   // Optional upstream model provider id (e.g. "google" on Pi); empty keeps the single-provider behavior.
   string model_provider = 3;
+  // Pi only. Absent for built-ins. A blank key on edit keeps the original
+  // key, but only when the normalized endpoint is unchanged.
+  CustomModelProvider custom = 4;
+  bool editing_custom = 5;
 }
 
 // provider.apiKey.delete (ONB-04, PRV-10): clears stored API key or runs official logout.

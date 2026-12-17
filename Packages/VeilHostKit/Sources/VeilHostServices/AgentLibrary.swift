@@ -51,6 +51,7 @@ actor AgentLibrary {
         var revisions: [String: UInt64] = [:]
         var commands: [String] = []
         var cloudConfigs: [String: CloudCredentialConfig]? = nil
+        var piProviders: [String: [PiCustomProvider]]?
     }
     static let key = "provider.library.v1"
     let environment: AgentEnvironment
@@ -101,6 +102,43 @@ actor AgentLibrary {
         (try? apiKeys.get(apiKeyEntryName(for: id, environmentVariable: environmentVariable)))?.isEmpty == false
     }
 
+    func piProviders(for id: InstanceID) -> [PiCustomProvider] {
+        state.piProviders?[id.rawValue] ?? []
+    }
+
+    /// The URL and saved key must come from the same snapshot. Never pair a
+    /// key rotated in another window with a previous endpoint.
+    func piPreview(_ record: InstanceRecord) throws -> (UInt64, [PiCustomProvider], [String: String]) {
+        guard drivers[record.driver]?.descriptor.supportsCustomModelProviders == true else { throw DomainError(VPErrorCode.providerUnsupported) }
+        return (revision(record.id), piProviders(for: record.id), try variables(record))
+    }
+
+    /// Compare revisions so a slow catalog request cannot undo a later edit
+    /// or removal. Never store keys in the host database.
+    func savePiProviders(_ providers: [PiCustomProvider], for id: InstanceID, expectedRevision: UInt64,
+                         variable: String, key: String?) throws -> UInt64 {
+        guard revision(id) == expectedRevision else { throw DomainError(VPErrorCode.setupAlreadyRunning) }
+        var next = state, lib = catalog
+        var configs = next.piProviders ?? [:]
+        configs[id.rawValue] = providers.isEmpty ? nil : providers
+        next.piProviders = configs
+        lib.revision += 1
+        next.catalog = try lib.serializedData()
+        next.revisions[id.rawValue] = lib.revision
+        let name = apiKeyEntryName(for: id, environmentVariable: variable)
+        let old = try apiKeys.get(name)
+        if let key, key != old { try apiKeys.set(name, value: key) }
+        else if key == nil, old != nil { try apiKeys.delete(name) }
+        do { try store.setSetting(Self.key, next) }
+        catch {
+            if let old { try? apiKeys.set(name, value: old) } else { try? apiKeys.delete(name) }
+            throw error
+        }
+        state = next
+        catalog = lib
+        return lib.revision
+    }
+
     func setCloudConfig(_ config: CloudCredentialConfig, secret: String?, for id: InstanceID) throws {
         var next = state
         var configs = next.cloudConfigs ?? [:]
@@ -145,6 +183,7 @@ actor AgentLibrary {
         let raw = id.rawValue
         var next = state, lib = catalog
         var changed = next.revisions.removeValue(forKey: raw) != nil
+        if next.piProviders?.removeValue(forKey: raw) != nil { changed = true }
         if next.cloudConfigs?.removeValue(forKey: raw) != nil {
             changed = true
         }
@@ -357,7 +396,12 @@ actor AgentLibrary {
                 }
             case let .modelProviders(environmentVariables, _):
                 let prefix = "\(record.id.rawValue)/"
-                let allowed = Set(environmentVariables.values)
+                var allowed = Set(environmentVariables.values)
+                if drivers[record.driver]?.descriptor.supportsCustomModelProviders == true {
+                    let providers = piProviders(for: record.id)
+                    allowed.formUnion(providers.filter(\.usesKey).map(\.variable))
+                    try PiCustomProvider.inject(providers, into: &env)
+                }
                 for name in try apiKeys.listNames() where name.hasPrefix(prefix) {
                     let varName = String(name.dropFirst(prefix.count))
                     guard allowed.contains(varName), let key = try apiKeys.get(name), !key.isEmpty else { continue }

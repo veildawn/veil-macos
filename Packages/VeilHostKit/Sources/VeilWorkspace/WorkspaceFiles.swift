@@ -222,6 +222,25 @@ extension WorkspaceService {
             )
         }
 
+        // Keep the read-only plist decoder on the authorized host-read path.
+        // Other binary formats still do not send bytes to the Mac inspector.
+        let fileExtension = (resolved.normalizedRelative as NSString).pathExtension.lowercased()
+        if ["plist", "entitlements", "stringsdict"].contains(fileExtension),
+           data.count <= Self.defaultReadMaxBytes, data.starts(with: "bplist00".utf8) {
+            return WorkspaceFileReadResult(
+                path: resolved.normalizedRelative,
+                content: "",
+                data: data,
+                mediaType: "application/x-apple-binary-plist",
+                sha256: sha,
+                sizeBytes: UInt64(data.count),
+                modifiedAt: modifiedAt,
+                isBinary: true,
+                tooLarge: false,
+                readOnly: true
+            )
+        }
+
         let prefixCount = min(data.count, 8192)
         let hasNulByte = data.prefix(prefixCount).contains(0)
         if hasNulByte {

@@ -2618,6 +2618,25 @@ public nonisolated struct VPRuntimeModeSupport: Sendable {
   public init() {}
 }
 
+/// Non-secret configuration for an isolated, user-managed model catalog.
+public nonisolated struct VPCustomModelProvider: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var baseURL: String = String()
+
+  public var api: String = String()
+
+  public var manualModelIds: [String] = []
+
+  public var manualOnly: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct VPModelProviderOption: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2631,9 +2650,20 @@ public nonisolated struct VPModelProviderOption: Sendable {
 
   public var apiKeyEnvVar: String = String()
 
+  public var custom: VPCustomModelProvider {
+    get {_custom ?? VPCustomModelProvider()}
+    set {_custom = newValue}
+  }
+  /// Returns true if `custom` has been explicitly set.
+  public var hasCustom: Bool {self._custom != nil}
+  /// Clears the value of `custom`. Subsequent reads from it will return its default value.
+  public mutating func clearCustom() {self._custom = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _custom: VPCustomModelProvider? = nil
 }
 
 /// What the agent natively supports (§7.3). Clients show only these; nothing
@@ -2805,6 +2835,11 @@ public nonisolated struct VPCapabilities: @unchecked Sendable {
   public var reportsCacheExpiry: Bool {
     get {_storage._reportsCacheExpiry}
     set {_uniqueStorage()._reportsCacheExpiry = newValue}
+  }
+
+  public var supportsCustomModelProviders: Bool {
+    get {_storage._supportsCustomModelProviders}
+    set {_uniqueStorage()._supportsCustomModelProviders = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5716,9 +5751,54 @@ nonisolated extension VPRuntimeModeSupport: SwiftProtobuf.Message, SwiftProtobuf
   }
 }
 
+nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CustomModelProvider"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.api) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.manualModelIds) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.manualOnly) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.baseURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 1)
+    }
+    if !self.api.isEmpty {
+      try visitor.visitSingularStringField(value: self.api, fieldNumber: 2)
+    }
+    if !self.manualModelIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.manualModelIds, fieldNumber: 3)
+    }
+    if self.manualOnly != false {
+      try visitor.visitSingularBoolField(value: self.manualOnly, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPCustomModelProvider, rhs: VPCustomModelProvider) -> Bool {
+    if lhs.baseURL != rhs.baseURL {return false}
+    if lhs.api != rhs.api {return false}
+    if lhs.manualModelIds != rhs.manualModelIds {return false}
+    if lhs.manualOnly != rhs.manualOnly {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ModelProviderOption"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}account_login\0\u{3}api_key_env_var\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}account_login\0\u{3}api_key_env_var\0\u{1}custom\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5730,12 +5810,17 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
       case 2: try { try decoder.decodeSingularStringField(value: &self.displayName) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.accountLogin) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.apiKeyEnvVar) }()
+      case 5: try { try decoder.decodeSingularMessageField(value: &self._custom) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.id.isEmpty {
       try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
     }
@@ -5748,6 +5833,9 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
     if !self.apiKeyEnvVar.isEmpty {
       try visitor.visitSingularStringField(value: self.apiKeyEnvVar, fieldNumber: 4)
     }
+    try { if let v = self._custom {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5756,6 +5844,7 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
     if lhs.displayName != rhs.displayName {return false}
     if lhs.accountLogin != rhs.accountLogin {return false}
     if lhs.apiKeyEnvVar != rhs.apiKeyEnvVar {return false}
+    if lhs._custom != rhs._custom {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5763,7 +5852,7 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Capabilities"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}permission_modes\0\u{1}steer\0\u{1}resume\0\u{1}rollback\0\u{1}fork\0\u{3}plan_mode\0\u{3}model_switch_in_session\0\u{3}native_history_injection\0\u{3}system_instructions\0\u{3}structured_output\0\u{3}image_input\0\u{1}mcp\0\u{3}native_subagents\0\u{3}usage_reporting\0\u{1}compaction\0\u{3}mode_support\0\u{4}\u{2}app_account_model_examples\0\u{3}account_login_targets\0\u{3}account_usage\0\u{3}is_synthetic\0\u{3}login_target_kind\0\u{3}api_key_env_var\0\u{3}decline_feedback_in_approval\0\u{3}skill_command_prefix\0\u{3}model_providers\0\u{3}supervised_read_only\0\u{3}native_compact_window\0\u{3}tool_free_generation\0\u{3}cloud_providers\0\u{3}long_running_goal\0\u{3}reports_cache_expiry\0\u{b}account_models_require_app\0\u{c}\u{11}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}permission_modes\0\u{1}steer\0\u{1}resume\0\u{1}rollback\0\u{1}fork\0\u{3}plan_mode\0\u{3}model_switch_in_session\0\u{3}native_history_injection\0\u{3}system_instructions\0\u{3}structured_output\0\u{3}image_input\0\u{1}mcp\0\u{3}native_subagents\0\u{3}usage_reporting\0\u{1}compaction\0\u{3}mode_support\0\u{4}\u{2}app_account_model_examples\0\u{3}account_login_targets\0\u{3}account_usage\0\u{3}is_synthetic\0\u{3}login_target_kind\0\u{3}api_key_env_var\0\u{3}decline_feedback_in_approval\0\u{3}skill_command_prefix\0\u{3}model_providers\0\u{3}supervised_read_only\0\u{3}native_compact_window\0\u{3}tool_free_generation\0\u{3}cloud_providers\0\u{3}long_running_goal\0\u{3}reports_cache_expiry\0\u{3}supports_custom_model_providers\0\u{b}account_models_require_app\0\u{c}\u{11}\u{1}")
 
   fileprivate class _StorageClass {
     var _permissionModes: [VPRuntimeMode] = []
@@ -5797,6 +5886,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
     var _cloudProviders: [String] = []
     var _longRunningGoal: Bool = false
     var _reportsCacheExpiry: Bool = false
+    var _supportsCustomModelProviders: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5838,6 +5928,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
       _cloudProviders = source._cloudProviders
       _longRunningGoal = source._longRunningGoal
       _reportsCacheExpiry = source._reportsCacheExpiry
+      _supportsCustomModelProviders = source._supportsCustomModelProviders
     }
   }
 
@@ -5887,6 +5978,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
         case 30: try { try decoder.decodeRepeatedStringField(value: &_storage._cloudProviders) }()
         case 31: try { try decoder.decodeSingularBoolField(value: &_storage._longRunningGoal) }()
         case 32: try { try decoder.decodeSingularBoolField(value: &_storage._reportsCacheExpiry) }()
+        case 33: try { try decoder.decodeSingularBoolField(value: &_storage._supportsCustomModelProviders) }()
         default: break
         }
       }
@@ -5988,6 +6080,9 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
       if _storage._reportsCacheExpiry != false {
         try visitor.visitSingularBoolField(value: _storage._reportsCacheExpiry, fieldNumber: 32)
       }
+      if _storage._supportsCustomModelProviders != false {
+        try visitor.visitSingularBoolField(value: _storage._supportsCustomModelProviders, fieldNumber: 33)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6028,6 +6123,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
         if _storage._cloudProviders != rhs_storage._cloudProviders {return false}
         if _storage._longRunningGoal != rhs_storage._longRunningGoal {return false}
         if _storage._reportsCacheExpiry != rhs_storage._reportsCacheExpiry {return false}
+        if _storage._supportsCustomModelProviders != rhs_storage._supportsCustomModelProviders {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -182,6 +182,39 @@ public enum MarkdownFileLinks {
         return MarkdownFileReference(path: rawPath, line: line, endLine: end)
     }
 
+    /// Convert a link to the host's workspace-relative spelling. Leave
+    /// outside paths absolute: file.read rejects them with a localized error,
+    /// rather than opening them externally or searching for a look-alike.
+    public static func inspectorPath(_ path: String, workspaceRoot: String?) -> String {
+        let expanded = path.hasPrefix("~/") ? NSHomeDirectory() + String(path.dropFirst()) : path
+        guard expanded.hasPrefix("/"), let root = ActivityPathFormatter.normalizedRoot(workspaceRoot) else {
+            return expanded
+        }
+        for candidate in ActivityPathFormatter.rootCandidates(for: root) {
+            let prefix = candidate == "/" ? "/" : candidate + "/"
+            if expanded.hasPrefix(prefix), expanded.count > prefix.count {
+                return String(expanded.dropFirst(prefix.count))
+            }
+        }
+        return expanded
+    }
+
+    /// Only for explicit local actions after a successful host read. Recheck
+    /// the real file at click time in case a symlink changed since selection.
+    public static func localFile(path: String, workspace: String) -> URL? {
+        guard workspace.hasPrefix("/"), !path.isEmpty, !path.hasPrefix("/"), !path.hasPrefix("~"),
+              !path.contains("\0"), !path.split(separator: "/").contains(where: {
+                  $0 == ".." || $0 == "." || $0.lowercased() == ".git"
+              }) else { return nil }
+        let root = URL(fileURLWithPath: workspace, isDirectory: true).resolvingSymlinksInPath()
+        let target = root.appendingPathComponent(path, isDirectory: false).resolvingSymlinksInPath()
+        let prefix = root.path == "/" ? "/" : root.path + "/"
+        guard target.path.hasPrefix(prefix),
+              !target.path.dropFirst(prefix.count).split(separator: "/").contains(where: { $0.lowercased() == ".git" }),
+              (try? target.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        return target
+    }
+
     /// Prefers an in-thread diff entry when the referenced file was modified,
     /// otherwise resolves to an existing file on disk inside the workspace.
     public static func resolve(
@@ -232,7 +265,7 @@ public enum MarkdownFileLinks {
     }
 
     /// Explicit local links may contain spaces and extensions unknown to the OS.
-    static func localReference(_ url: URL) -> MarkdownFileReference? {
+    public static func localReference(_ url: URL) -> MarkdownFileReference? {
         if let ref = parseURL(url) { return ref }
         guard url.scheme == nil || url.isFileURL, url.host == nil || url.host == "" else { return nil }
         var path = url.path(percentEncoded: false)

@@ -174,6 +174,7 @@ NETWORK_RX = re.compile(r"\b(?:URLSession|URLRequest|NWConnection)\b")
 NETWORK_ALLOW = {
     "Packages/VeilKit/Sources/VeilClientRuntime/ReleaseNotes.swift": "reads public GitHub release notes for the installed Veil tag",
     CREDENTIAL_HOME: "official account-usage endpoints, with the instance's own credentials (PRV-09)",
+    "Packages/VeilHostKit/Sources/VeilProviders/PiCustomProvider.swift": "GET /models only on explicit user save; HTTPS or loopback, no redirects, bounded response",
     "Packages/VeilHostKit/Sources/VeilProviders/OpenCodeHTTP.swift": "the loopback `opencode serve` the host started",
     "Packages/VeilHostKit/Sources/VeilProviders/Replay.swift": "the replay agent calls the host's own MCP server",
     "Packages/VeilHostKit/Sources/VeilSurfaces/Actions+Extended.swift": "browser downloads a page action asked for",

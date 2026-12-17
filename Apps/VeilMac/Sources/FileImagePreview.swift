@@ -42,6 +42,10 @@ enum WorkspaceImageKind {
 }
 
 extension VPFileReadResponse {
+    var isBinaryPropertyList: Bool {
+        isBinary && mediaType == "application/x-apple-binary-plist" && !data.isEmpty
+    }
+
     var isImageFile: Bool {
         mediaType.hasPrefix("image/")
     }
@@ -168,10 +172,7 @@ struct FileImagePreviewCanvas: View {
     let decoded: DecodedFileImage
     @Binding var zoom: FileImageZoomMode
     @Binding var viewportSize: CGSize
-    let canOpenExternally: Bool
     let onCopyImage: () -> Void
-    let onOpenExternally: () -> Void
-    let onRevealInFinder: () -> Void
     let onCopyPath: (() -> Void)?
 
     @State private var pinchBaseScale: CGFloat?
@@ -230,10 +231,6 @@ struct FileImagePreviewCanvas: View {
                 Button("inspector.files.image.fit") { zoom = .fit }
                 Button("inspector.files.image.actual_size") { zoom = .scale(1.0) }
                 Divider()
-                if canOpenExternally {
-                    Button("inspector.files.open", action: onOpenExternally)
-                    Button("inspector.files.reveal", action: onRevealInFinder)
-                }
                 if let onCopyPath { Button("inspector.files.copy_path", action: onCopyPath) }
             }
             .onAppear { viewportSize = viewport }
@@ -374,12 +371,11 @@ struct ComposerImagePreview: View {
             if let decoded {
                 FileImagePreviewCanvas(
                     decoded: decoded, zoom: $zoom, viewportSize: $viewport,
-                    canOpenExternally: false,
                     onCopyImage: {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.writeObjects([decoded.image])
                     },
-                    onOpenExternally: {}, onRevealInFinder: {}, onCopyPath: nil
+                    onCopyPath: nil
                 )
             } else {
                 ContentUnavailableView("inspector.files.image.invalid.title", systemImage: "photo.badge.exclamationmark")

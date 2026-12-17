@@ -46,17 +46,24 @@ public struct SidebarPlan: Sendable, Equatable {
             .filter { needle.isEmpty || searchMatches.contains($0.id) || title($0).localizedCaseInsensitiveContains(needle) || $0.branch.localizedCaseInsensitiveContains(needle) }
             .sorted { ($0.pinned ? 1 : 0, $0.updatedAtMs, $0.id) > ($1.pinned ? 1 : 0, $1.updatedAtMs, $1.id) }
 
-        waiting = visible.filter { $0.group == .needsYou || ($0.pinned && $0.pendingRequests > 0) }
-        let waitingIDs = Set(waiting.map(\.id))
-
-        for project in projects {
-            let threads = visible.filter { $0.projectID == project.id && !waitingIDs.contains($0.id) }
-            self.projects[project.id] = ProjectRows(count: threads.count, rows: expandedProjects.contains(project.id) ? threads : [])
+        // Group once in display order. Collapsed projects need their count,
+        // but the rows themselves stay in Recent (as do removed projects).
+        for project in projects { self.projects[project.id] = ProjectRows() }
+        for thread in visible {
+            if thread.group == .needsYou || (thread.pinned && thread.pendingRequests > 0) {
+                waiting.append(thread)
+                continue
+            }
+            let projectID = thread.projectID
+            if self.projects[projectID] != nil {
+                self.projects[projectID]?.count += 1
+                if expandedProjects.contains(projectID) {
+                    self.projects[projectID]?.rows.append(thread)
+                    continue
+                }
+            }
+            recent.append(thread)
         }
-
-        let expandedThreadIDs = Set(self.projects.values.flatMap(\.rows).map(\.id))
-        let shownElsewhere = waitingIDs.union(expandedThreadIDs)
-        recent = visible.filter { !shownElsewhere.contains($0.id) }
     }
 
     /// Recent only disappears when every matching row already has a home above it.

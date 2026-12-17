@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import VeilProtocol
 @testable import VeilUI
@@ -189,5 +190,74 @@ extension MarkdownFileLinksTests {
         let miss = MarkdownFileLinks.resolve(.init(path: "/repo/src/Test.kt"), workspaceRoot: "/repo",
                                              changedPaths: ["Test.kt"], fileExists: { _ in true })
         #expect(miss.filePath == "/repo/src/Test.kt")
+    }
+}
+
+extension MarkdownFileLinksTests {
+    @Test @MainActor func clicksUseTheFileInspectorWhileWebLinksStayOnTheWeb() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 200),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        var files: [MarkdownFileReference] = []
+        var links: [URL] = []
+        let source = "[File](file:///repo/notes.bin#L3-L5) [Website](https://example.org/a.md)"
+        let view = MarkdownView(source)
+            .environment(\.veilOpenFileLink, MarkdownFileLinkAction { files.append($0) })
+            .environment(\.veilOpenWebURL, MarkdownWebLinkAction { links.append($0); return true })
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func findText(_ view: NSView) -> MarkdownTextView? {
+            if let text = view as? MarkdownTextView { return text }
+            for child in view.subviews { if let text = findText(child) { return text } }
+            return nil
+        }
+        let text = try #require(findText(host))
+        let storage = try #require(text.textStorage)
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { link, range, _ in
+            if let link { text.clicked(onLink: link, at: range.location) }
+        }
+        #expect(files == [.init(path: "/repo/notes.bin", line: 3, endLine: 5)])
+        #expect(links.map(\.absoluteString) == ["https://example.org/a.md"])
+        let disabled = InlineText.attributed(source, size: 14, enableFileLinks: false)
+        #expect(disabled.runs.compactMap(\.link).map(\.scheme) == ["https"])
+    }
+
+    @Test func inspectorRoutingPreservesHostBoundaryAndLineRange() throws {
+        let url = try #require(URL(string: "file:///private/tmp/repo/Guide%20Notes.md#L12-L18"))
+        let ref = try #require(MarkdownFileLinks.localReference(url))
+        #expect(ref.lines == 12...18)
+        #expect(MarkdownFileLinks.inspectorPath(ref.path, workspaceRoot: "/tmp/repo/") == "Guide Notes.md")
+        #expect(MarkdownFileLinks.inspectorPath("file.command", workspaceRoot: "/repo") == "file.command")
+        #expect(MarkdownFileLinks.inspectorPath("/repo-alt/file.bin", workspaceRoot: "/repo") == "/repo-alt/file.bin")
+        #expect(MarkdownFileLinks.inspectorPath("/repo/file.bin", workspaceRoot: nil) == "/repo/file.bin")
+        #expect(MarkdownFileLinks.inspectorPath("~/docs/file.bin", workspaceRoot: NSHomeDirectory()) == "docs/file.bin")
+        #expect(MarkdownFileLinks.localReference(URL(string: "https://example.org/file.md")!) == nil)
+        #expect(MarkdownFileLinks.localReference(URL(string: "file://remote/file.md")!) == nil)
+    }
+
+    @Test func finderRequiresARealWorkspaceFileAndRechecksSymlinks() throws {
+        let manager = FileManager.default
+        let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let workspace = dir.appendingPathComponent("project", isDirectory: true)
+        let git = workspace.appendingPathComponent(".git", isDirectory: true)
+        try manager.createDirectory(at: git, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: dir) }
+        let document = workspace.appendingPathComponent("unknown.bin")
+        let secret = git.appendingPathComponent("test")
+        let outside = dir.appendingPathComponent("elsewhere")
+        for file in [document, secret, outside] { try Data([0, 1, 2]).write(to: file) }
+        let link = workspace.appendingPathComponent("link")
+        try manager.createSymbolicLink(at: link, withDestinationURL: document)
+        #expect(MarkdownFileLinks.localFile(path: "link", workspace: workspace.path) == document.resolvingSymlinksInPath())
+        for target in [outside, secret] {
+            try manager.removeItem(at: link)
+            try manager.createSymbolicLink(at: link, withDestinationURL: target)
+            #expect(MarkdownFileLinks.localFile(path: "link", workspace: workspace.path) == nil)
+        }
+        for path in ["", "missing", "../elsewhere", ".git/test", outside.path, "~/test", "bad\0text"] {
+            #expect(MarkdownFileLinks.localFile(path: path, workspace: workspace.path) == nil)
+        }
+        #expect(MarkdownFileLinks.localFile(path: "unknown.bin", workspace: "") == nil)
     }
 }

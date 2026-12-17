@@ -224,11 +224,25 @@ public enum AuthMode: String, Codable, Sendable { case vendorCLI, apiKey, cloudP
 public enum McpSupport: String, Codable, Sendable { case none, stdio, http }
 public enum LoginTargetKind: String, Codable, Sendable, Equatable { case accountPlan, region, modelProvider }
 
+public struct CustomModelProvider: Codable, Sendable, Equatable {
+    public var baseURL: String
+    public var api: String
+    public var manualModelIDs: [String]
+    public var manualOnly: Bool = false
+
+    public init(baseURL: String, api: String, manualModelIDs: [String]) {
+        self.baseURL = baseURL
+        self.api = api
+        self.manualModelIDs = manualModelIDs
+    }
+}
+
 public struct ModelProviderOption: Codable, Sendable, Equatable {
     public var id: String
     public var displayName: String
     public var accountLogin: Bool
     public var apiKeyEnvVar: String?
+    public var custom: CustomModelProvider?
 
     public init(id: String, displayName: String, accountLogin: Bool = false, apiKeyEnvVar: String? = nil) {
         self.id = id
@@ -329,6 +343,7 @@ public struct Capabilities: Codable, Sendable, Equatable {
     public var cloudProviders: [String]? = nil
     public var skillCommandPrefix: String? = nil
     public var declineFeedbackInApproval = false
+    public var supportsCustomModelProviders: Bool?
     public var modelProviders: [ModelProviderOption] = []
 
     public init(permissionModes: Set<RuntimeMode> = [.supervised]) { self.permissionModes = permissionModes }

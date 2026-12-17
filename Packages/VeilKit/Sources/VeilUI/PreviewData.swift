@@ -1,15 +1,26 @@
 import Foundation
 
 public enum FileReaderKind: Sendable {
-    case markdown, csv, tsv, json, jsonLines, html, mermaid, math
+    case markdown, csv, tsv, json, jsonComments, propertyList, jsonLines, html, mermaid, math
     case pdf, media, office, archive, database
 
     public init?(_ path: String) {
-        switch (path as NSString).pathExtension.lowercased() {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        if name == "tsconfig.json" || name == "jsconfig.json" || (name.hasPrefix("tsconfig.") && name.hasSuffix(".json")) {
+            self = .jsonComments
+            return
+        }
+        if name == "package.resolved" {
+            self = .json
+            return
+        }
+        switch (name as NSString).pathExtension {
         case "md", "markdown", "mdown", "mkd", "mdx": self = .markdown
         case "csv": self = .csv
         case "tsv": self = .tsv
-        case "json", "geojson": self = .json
+        case "json", "geojson", "xcstrings": self = .json
+        case "jsonc": self = .jsonComments
+        case "plist", "entitlements", "stringsdict": self = .propertyList
         case "jsonl", "ndjson": self = .jsonLines
         case "html", "htm": self = .html
         case "mmd", "mermaid": self = .mermaid
@@ -21,6 +32,21 @@ public enum FileReaderKind: Sendable {
         case "zip": self = .archive
         case "db", "db3", "sqlite", "sqlite3": self = .database
         default: return nil
+        }
+    }
+
+    /// Source highlighting is independent of structured preview support.
+    public static func sourceLanguage(for path: String) -> String {
+        switch FileReaderKind(path) {
+        case .json: return "json"
+        case .jsonComments: return "jsonc"
+        case .propertyList: return "xml"
+        default:
+            let name = (path as NSString).lastPathComponent.lowercased()
+            let ext = (name as NSString).pathExtension
+            if name == "makefile" || name == "dockerfile" { return name }
+            if ["xsl", "xsd", "xib", "storyboard", "xcscheme", "xcworkspacedata"].contains(ext) { return "xml" }
+            return ext == "yml" ? "yaml" : ext
         }
     }
 
@@ -93,19 +119,29 @@ public struct PreviewNode: Sendable, Identifiable {
     public let value: String
     public let children: [Self]?
 
-    public init(json: String, lines: Bool) throws {
-        func parse(_ text: String) throws -> Any {
-            try JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])
-        }
+    public init(json: String, lines: Bool = false, allowingComments: Bool = false) throws {
+        guard json.utf8.count <= ConfigPreview.byteLimit else { throw CocoaError(.fileReadTooLarge) }
         let root: Any
-        if lines { root = try json.split(whereSeparator: \.isNewline).map { try parse(String($0)) } }
-        else { root = try parse(json) }
-        var remaining = 20_000
+        if lines {
+            let records = json.split(whereSeparator: \.isNewline)
+                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            guard records.count < ConfigPreview.nodeLimit else { throw CocoaError(.fileReadTooLarge) }
+            root = try records.map { try ConfigPreview.json(String($0), allowingComments: false) }
+        } else {
+            root = try ConfigPreview.json(json, allowingComments: allowingComments)
+        }
+        var remaining = ConfigPreview.nodeLimit
+        self = try Self(root, label: "$", path: "$", depth: 0, remaining: &remaining)
+    }
+
+    public init(propertyList: Data) throws {
+        let root = try ConfigPreview.propertyList(propertyList)
+        var remaining = ConfigPreview.nodeLimit
         self = try Self(root, label: "$", path: "$", depth: 0, remaining: &remaining)
     }
 
     private init(_ item: Any, label: String, path: String, depth: Int, remaining: inout Int) throws {
-        guard depth < 64, remaining > 0, path.utf8.count <= 4096 else { throw CocoaError(.fileReadTooLarge) }
+        guard depth < ConfigPreview.depthLimit, remaining > 0, path.utf8.count <= 4096 else { throw CocoaError(.fileReadTooLarge) }
         remaining -= 1
         self.path = path
         self.label = label
@@ -120,12 +156,19 @@ public struct PreviewNode: Sendable, Identifiable {
             children = try array.enumerated().map { i, child in
                 try Self(child, label: "[\(i)]", path: path + "[\(i)]", depth: depth + 1, remaining: &remaining)
             }
-        } else if let number = item as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
-            value = number.stringValue
-            children = nil
         } else {
-            value = String(decoding: try JSONSerialization.data(withJSONObject: item, options: [.fragmentsAllowed, .withoutEscapingSlashes]), as: UTF8.self)
             children = nil
+            if let number = item as? NSNumber {
+                value = CFGetTypeID(number) == CFBooleanGetTypeID() ? (number.boolValue ? "true" : "false") : number.stringValue
+            } else if let date = item as? Date {
+                value = date.formatted(.iso8601)
+            } else if let data = item as? Data {
+                value = "<\(data.count) B>"
+            } else if item is String || item is NSNull {
+                value = String(decoding: try JSONSerialization.data(withJSONObject: item, options: [.fragmentsAllowed, .withoutEscapingSlashes]), as: UTF8.self)
+            } else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
         }
     }
 }

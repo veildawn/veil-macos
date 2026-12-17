@@ -341,11 +341,12 @@ final class HostContext: Sendable {
 
     /// A cached catalog is useful for display but never evidence for this attempt.
     static func verifyProvider(_ target: String, previous: InstanceRecord, candidate: InstanceRecord,
-                               probe: ProbeResult, harvester: CatalogHarvester) async -> InstanceRecord? {
+                               probe: ProbeResult, harvester: CatalogHarvester,
+                               previewEnvironment: [String: String]? = nil) async -> InstanceRecord? {
         guard !target.isEmpty, candidate.state.isRunnable else { return nil }
         var fresh = candidate
         fresh.models = probe.models
-        fresh = await harvester.afterSetup(fresh)
+        fresh = await harvester.afterSetup(fresh, previewEnvironment: previewEnvironment)
         guard fresh.state.isRunnable, fresh.models.contains(where: { $0.providerID == target }) else { return nil }
         let other = previous.models.filter { $0.providerID != target }
         let preserveDefault = other.contains(where: \.isDefault)

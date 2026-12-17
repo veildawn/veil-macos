@@ -19,10 +19,7 @@ public struct TimelineRowStack<Content: View>: View {
     ) {
         // Remove folded rows before virtualization. A lazy ForEach whose items
         // emit zero or several siblings can retain blank space after a fold.
-        let rows = timeline.rows.filter { row in
-            timeline.turnFoldsByAnchor[row.id] != nil || row.id == timeline.workingAnchorRowID
-                || !timeline.isRowHidden(row.id, expandedTurns: expandedTurns)
-        }
+        let rows = timeline.stackRows(expandedTurns: expandedTurns)
         // Keep at least a screen of recent messages mounted when the document
         // shrinks. Move the boundary in batches, not on every streaming insert.
         let batch = 16

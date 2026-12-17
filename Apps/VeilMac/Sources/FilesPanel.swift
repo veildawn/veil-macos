@@ -261,7 +261,6 @@ struct FilesPanel: View {
                         ForEach(searchPaths, id: \.self) { path in
                             SearchFileRow(
                                 path: path,
-                                workspace: workspace,
                                 selected: selectedPath == path,
                                 onSelect: { requestOpenFile(path, startEditing: false) },
                                 onEdit: { requestOpenFile(path, startEditing: true) },
@@ -285,7 +284,6 @@ struct FilesPanel: View {
                         TreeEntryRow(
                             entry: row.entry,
                             depth: row.depth,
-                            workspace: workspace,
                             expanded: expandedDirs.contains(row.entry.path),
                             loadingChildren: loadingDirs.contains(row.entry.path),
                             selected: selectedPath == row.entry.path,
@@ -326,7 +324,8 @@ struct FilesPanel: View {
         let name = (path as NSString).lastPathComponent
         let parent = (path as NSString).deletingLastPathComponent
         let directory = parent == "." ? "" : parent
-        let absolute = (workspace as NSString).appendingPathComponent(path)
+        // No local action until file.read has accepted this exact selection.
+        let canReveal = openedFile?.path == path && !workspace.isEmpty && fileFailure == nil
 
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -392,9 +391,10 @@ struct FilesPanel: View {
                     requestReloadFile(path)
                 }
 
-                if !workspace.isEmpty {
+                if canReveal, let file = openedFile,
+                   !file.isBinary || file.isImageFile || file.isBinaryPropertyList || FileReaderKind(path)?.hasSource == false {
                     ChromeButton("eye", help: "inspector.files.quick_look") {
-                        quickLookURL = URL(fileURLWithPath: absolute)
+                        quickLookURL = MarkdownFileLinks.localFile(path: path, workspace: workspace)
                     }
                 }
 
@@ -422,12 +422,13 @@ struct FilesPanel: View {
                         }
                         Divider()
                     }
-                    if !workspace.isEmpty {
-                        Button("inspector.files.open") {
-                            openExternally(absolute)
-                        }
+                    if canReveal {
                         Button("inspector.files.reveal") {
-                            Finder.reveal(absolute)
+                            guard let file = MarkdownFileLinks.localFile(path: path, workspace: workspace) else {
+                                requestReloadFile(path)
+                                return
+                            }
+                            Finder.reveal(file.path)
                         }
                     }
                     Button("inspector.files.copy_path") {
@@ -464,7 +465,7 @@ struct FilesPanel: View {
                 Rectangle().fill(VeilTheme.separator).frame(height: 1)
             }
 
-            editorContent(path: path, absolute: absolute)
+            editorContent(path: path)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onChange(of: svgDisplayMode) { _, mode in
                     if FileReaderKind(path) == .markdown, targetLine == nil, !isEditing {
@@ -508,7 +509,7 @@ struct FilesPanel: View {
         }
     }
 
-    @ViewBuilder private func editorContent(path: String, absolute: String) -> some View {
+    @ViewBuilder private func editorContent(path: String) -> some View {
         if let fileFailure, !conflictError {
             ContentUnavailableView {
                 Label("inspector.files.unavailable.title", systemImage: "doc.text")
@@ -522,9 +523,12 @@ struct FilesPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(18)
         } else if let openedFile {
-            if let kind = FileReaderKind(path), kind.hasSource, !openedFile.tooLarge,
+            if openedFile.isBinaryPropertyList, !openedFile.tooLarge {
+                DocumentReader(threadID: thread.id, kind: .propertyList, source: "", bytes: openedFile.data, path: path, open: { _ in })
+                    .id(revision)
+            } else if let kind = FileReaderKind(path), kind.hasSource, !openedFile.tooLarge,
                !openedFile.isBinary, svgDisplayMode == .preview {
-                DocumentReader(kind: kind, source: draftContent, path: path, workspace: workspace) { ref in
+                DocumentReader(threadID: thread.id, kind: kind, source: draftContent, path: path) { ref in
                     requestOpenFile(ref.path, line: ref.lines)
                 }
                 .id(revision)
@@ -541,11 +545,6 @@ struct FilesPanel: View {
                     } else {
                         Text("inspector.files.too_large.message \(formatted)")
                     }
-                } actions: {
-                    if !workspace.isEmpty {
-                        Button("inspector.files.open") { openExternally(absolute) }
-                        Button("inspector.files.reveal") { Finder.reveal(absolute) }
-                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(18)
@@ -555,10 +554,7 @@ struct FilesPanel: View {
                         decoded: decoded,
                         zoom: $imageZoom,
                         viewportSize: $imageViewportSize,
-                        canOpenExternally: !workspace.isEmpty,
                         onCopyImage: { copyImageToPasteboard(decoded.image) },
-                        onOpenExternally: { openExternally(absolute) },
-                        onRevealInFinder: { Finder.reveal(absolute) },
                         onCopyPath: { copyToPasteboard(path) }
                     )
                 } else {
@@ -572,10 +568,6 @@ struct FilesPanel: View {
                                 svgDisplayMode = .source
                             }
                         }
-                        if !workspace.isEmpty {
-                            Button("inspector.files.open") { openExternally(absolute) }
-                            Button("inspector.files.reveal") { Finder.reveal(absolute) }
-                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(18)
@@ -585,11 +577,6 @@ struct FilesPanel: View {
                     Label("inspector.files.binary.title", systemImage: "doc.zipper")
                 } description: {
                     Text("inspector.files.binary.message")
-                } actions: {
-                    if !workspace.isEmpty {
-                        Button("inspector.files.open") { openExternally(absolute) }
-                        Button("inspector.files.reveal") { Finder.reveal(absolute) }
-                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(18)
@@ -599,11 +586,13 @@ struct FilesPanel: View {
                     isEditable: isEffectivelyEditing && !savingFile,
                     focusToken: editorFocusToken,
                     targetLine: targetLine,
-                    language: (path as NSString).pathExtension,
+                    language: FileReaderKind.sourceLanguage(for: path),
                     comment: { number, snippet in
                         commentingLine = DiffLineTarget(path: path, side: "new", lineNumber: number, text: snippet)
                     }
                 )
+                .id(path)
+                .clipped()
                 .popover(isPresented: Binding(get: { commentingLine != nil }, set: { if !$0 { commentingLine = nil } })) {
                     if let target = commentingLine {
                         InlineCommentEditor(target: target, reviewComments: $reviewComments) { commentingLine = nil }
@@ -671,7 +660,8 @@ struct FilesPanel: View {
         Task { await loadFile(path: path, startEditing: isEditing) }
     }
 
-    private func requestOpenFile(_ path: String, startEditing: Bool = false, line: ClosedRange<Int>? = nil) {
+    private func requestOpenFile(_ reference: String, startEditing: Bool = false, line: ClosedRange<Int>? = nil) {
+        let path = MarkdownFileLinks.inspectorPath(reference, workspaceRoot: thread.workspacePath)
         if selectedPath == path, openedFile != nil {
             targetLine = line
             if line != nil { svgDisplayMode = .source }
@@ -962,11 +952,6 @@ struct FilesPanel: View {
             guard !Task.isCancelled else { return }
             savedBadge = false
         }
-    }
-
-    private func openExternally(_ absolutePath: String) {
-        guard !workspace.isEmpty, FileManager.default.fileExists(atPath: absolutePath) else { return }
-        SafeExternalOpen.open(absolutePath)
     }
 
     private func copyToPasteboard(_ text: String) {

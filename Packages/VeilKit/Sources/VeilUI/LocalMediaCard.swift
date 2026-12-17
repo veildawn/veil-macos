@@ -154,7 +154,9 @@ public struct LocalMediaCard: View {
                 Button { copyImage() } label: { Text("media.copy", bundle: .module) }
             }
             Button { save() } label: { Text("media.save", bundle: .module) }
-            Button { reveal() } label: { Text("media.reveal", bundle: .module) }
+            if context == nil {
+                Button { reveal() } label: { Text("media.reveal", bundle: .module) }
+            }
         }
         .quickLookPreview($preview)
         .onDisappear { player?.pause() }
@@ -294,6 +296,11 @@ public struct LocalMediaCard: View {
     }
 
     private func open() {
+        if let openFile, context != nil {
+            player?.pause()
+            openFile(MarkdownFileReference(path: url.path))
+            return
+        }
         guard !loading else { return }
         if content == nil || missing { retry(); return }
         guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
@@ -301,12 +308,7 @@ public struct LocalMediaCard: View {
             return
         }
         player?.pause()
-        if let openFile, let root = context?.workspaceRoot,
-           url.standardizedFileURL.path.hasPrefix(URL(fileURLWithPath: root).standardizedFileURL.path + "/") {
-            openFile(MarkdownFileReference(path: url.path))
-        } else {
-            preview = url
-        }
+        preview = url
     }
 
     private func reveal() { NSWorkspace.shared.activateFileViewerSelecting([url]) }

@@ -488,7 +488,7 @@ struct TerminalPanel: View {
     }
 
     private func handleTerminalURL(_ raw: String) {
-        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") || URL(string: raw)?.isFileURL == true {
             onOpenURL(raw)
         } else if let url = URL(string: raw) {
             SafeExternalOpen.open(url)

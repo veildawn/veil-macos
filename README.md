@@ -19,7 +19,7 @@ Say a search page drops its filters when you reload. Ask **Codex** to fix the UR
 
 Track either conversation as a task on the **Board**. Its history and workspace stay with it, so you can ask for a revision right where the work happened.
 
-Open a workspace file from a conversation in **Files**. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff. GitHub commit and release download links can show a short hash or filename. Hover to see the source and click to open the original link.
+Click a workspace file in a conversation, terminal or file list to open it in **Files**. Unsupported formats stay in the panel. Choose **More → Reveal in Finder** to locate the file. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff. Markdown previews render common README markup, including centered headings, collapsible sections, section links and workspace images. Embedded remote images are not downloaded. YAML, TOML, INI and XML open as highlighted source. JSONC and Apple property lists have a data tree; binary plists open read-only. GitHub commit and release download links can show a short hash or filename. Hover to see the source and click to open the original link.
 
 ## Get started
 
@@ -38,6 +38,8 @@ Antigravity requires local JSONL transcripts. Antigravity imports include read-o
 | --- | --- |
 | Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`), OpenCode (`opencode`) |
 | Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`) |
+
+For Pi, open **Model Providers → Add custom provider**. Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain and the configuration applies only to this Veil instance. Listing a model does not verify chat access.
 
 Model options, permissions and tools vary by CLI. Switch agents within a thread to hand off context while keeping the same worktree. For offline demos and tests, use the built-in Replay driver.
 

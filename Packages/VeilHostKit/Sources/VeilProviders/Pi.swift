@@ -25,6 +25,7 @@ public struct PiDriver: ProviderDriver {
                                                   isolation: isolation,
                                                   apiKeySupport: .modelProviders(environmentVariables: PiProviders.environmentVariables,
                                                                                  logoutArguments: PiProviders.logoutArguments),
+                                                  supportsCustomModelProviders: true,
                                                   additiveLogin: true)
     public var descriptor: DriverDescriptor { Self.descriptor }
 
@@ -47,6 +48,7 @@ public struct PiDriver: ProviderDriver {
         capabilities.usageReporting = true
         capabilities.compaction = true
         capabilities.skillCommandPrefix = "skill:"
+        capabilities.supportsCustomModelProviders = descriptor.supportsCustomModelProviders
         capabilities.modelProviders = PiProviders.options
         capabilities.accountLoginTargets = PiProviders.accountLoginTargets
         capabilities.loginTargetKind = .modelProvider
@@ -65,32 +67,43 @@ public struct PiDriver: ProviderDriver {
     }
 
     public func probe(_ context: ProbeContext) async -> ProbeResult {
-        let env = Self.offlineEnvironment(context.environment)
+        var env = Self.offlineEnvironment(context.environment)
+        var capabilities = Self.capabilities
+        let overlay: PiOverlay?
+        do {
+            let providers = try PiCustomProvider.take(from: &env)
+            capabilities.modelProviders += providers.map(\.option)
+            overlay = try PiOverlay.prepare(&env, providers: providers)
+        } catch {
+            let reason = (error as? ProviderFailure)?.error ?? DomainError(VPErrorCode.isolationFailed)
+            return ProbeResult(state: .error, capabilities: capabilities, error: reason)
+        }
+        defer { overlay?.cleanup() }
         let cli: VerifiedCLI
-        switch await probeStandardCLI(context, capabilities: Self.capabilities, environment: env) {
+        switch await probeStandardCLI(context, capabilities: capabilities, environment: env) {
         case .ready(let verified): cli = verified
         case .failed(let result): return result
         }
         let setup = DomainError.Recovery.runSetup(instance: context.instanceID, driver: kind)
         guard let list = try? await CommandRunner.run(cli.path, ["--list-models", "--no-approve", "--no-mcp"], environment: env, timeout: .seconds(20)) else {
-            return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities,
+            return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path, capabilities: capabilities,
                                error: DomainError(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "list-models"]))
         }
         if !list.succeeded {
             let combined = (list.stdout + "\n" + list.stderr).lowercased()
             if combined.contains("no api key") || combined.contains("not logged in")
                 || combined.contains("unauthenticated") || combined.contains("login") {
-                return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities,
+                return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: capabilities,
                                    error: DomainError(VPErrorCode.providerNotLoggedIn, ["driver": kind, "need": "model_provider"], recovery: [setup]))
             }
-            return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities,
+            return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path, capabilities: capabilities,
                                error: DomainError(VPErrorCode.providerProtocolError, ["driver": kind, "step": "list-models"]))
         }
         guard PiMapping.listModelsHasCatalog(list.stdout) else {
-            return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities,
+            return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: capabilities,
                                error: DomainError(VPErrorCode.providerNotLoggedIn, ["driver": kind, "need": "model_provider"], recovery: [setup]))
         }
-        return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities)
+        return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path, capabilities: capabilities)
     }
 
     public func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
@@ -109,12 +122,8 @@ public struct PiDriver: ProviderDriver {
         launchEnv["PI_SKIP_VERSION_CHECK"] = "1"
         launchEnv["PI_CODING_AGENT_SESSION_DIR"] = sessionsDir
 
-        var overlay: PiOverlay?
-        if !request.allMCPServers.isEmpty {
-            let built = try PiOverlay(environment: launchEnv, servers: request.allMCPServers)
-            overlay = built
-            launchEnv["PI_CODING_AGENT_DIR"] = built.directory.path
-        }
+        let providers = try PiCustomProvider.take(from: &launchEnv)
+        let overlay = try PiOverlay.prepare(&launchEnv, servers: request.allMCPServers, providers: providers)
 
         let nativeID = request.resumeNativeSessionID ?? UUID().uuidString
         var arguments = ["--mode", "rpc", "--session-dir", sessionsDir, "--session-id", nativeID, "--no-approve"]
@@ -172,10 +181,13 @@ extension PiDriver {
         guard let path = locateExecutable(override: context.executablePath, environment: context.environment)
         else { return HarvestResult(models: [], error: DomainError(VPErrorCode.providerNotInstalled, ["driver": kind])) }
 
-        let env = Self.offlineEnvironment(context.environment)
+        var env = Self.offlineEnvironment(context.environment)
         let workspace = Self.canonicalWorkspace(context.workspacePath)
         let arguments = ["--mode", "rpc", "--no-session", "--no-mcp", "--no-approve"]
         do {
+            let providers = try PiCustomProvider.take(from: &env)
+            let overlay = try PiOverlay.prepare(&env, providers: providers)
+            defer { overlay?.cleanup() }
             return try await withManagedProcess(
                 executable: path,
                 arguments: arguments,

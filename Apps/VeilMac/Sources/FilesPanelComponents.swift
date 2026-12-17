@@ -8,15 +8,12 @@ import VeilUI
 struct TreeEntryRow: View {
     let entry: VPFileEntry
     let depth: Int
-    let workspace: String
     let expanded: Bool
     let loadingChildren: Bool
     let selected: Bool
     let onActivate: () -> Void
     let onEdit: () -> Void
     let onCopyPath: () -> Void
-
-    private var absolute: String { (workspace as NSString).appendingPathComponent(entry.path) }
 
     var body: some View {
         Button(action: onActivate) {
@@ -59,13 +56,6 @@ struct TreeEntryRow: View {
             if !entry.isDirectory, !WorkspaceImageKind.isRasterImagePath(entry.path) {
                 Button("inspector.files.edit", action: onEdit)
             }
-            if !workspace.isEmpty {
-                Button("inspector.files.open") {
-                    guard FileManager.default.fileExists(atPath: absolute) else { return }
-                    SafeExternalOpen.open(absolute)
-                }
-                Button("inspector.files.reveal") { Finder.reveal(absolute) }
-            }
             Button("inspector.files.copy_path", action: onCopyPath)
         }
     }
@@ -73,13 +63,11 @@ struct TreeEntryRow: View {
 
 struct SearchFileRow: View {
     let path: String
-    let workspace: String
     let selected: Bool
     let onSelect: () -> Void
     let onEdit: () -> Void
     let onCopyPath: () -> Void
 
-    private var absolute: String { (workspace as NSString).appendingPathComponent(path) }
     private var name: String { (path as NSString).lastPathComponent }
     private var directory: String {
         let parent = (path as NSString).deletingLastPathComponent
@@ -116,13 +104,6 @@ struct SearchFileRow: View {
             if !WorkspaceImageKind.isRasterImagePath(path) {
                 Button("inspector.files.edit", action: onEdit)
             }
-            if !workspace.isEmpty {
-                Button("inspector.files.open") {
-                    guard FileManager.default.fileExists(atPath: absolute) else { return }
-                    SafeExternalOpen.open(absolute)
-                }
-                Button("inspector.files.reveal") { Finder.reveal(absolute) }
-            }
             Button("inspector.files.copy_path", action: onCopyPath)
         }
     }
@@ -147,15 +128,33 @@ private final class LineRuler: NSRulerView {
     override func drawHashMarksAndLabels(in rect: NSRect) {
         guard let text = clientView as? NSTextView, let layoutManager = text.layoutManager,
               let textContainer = text.textContainer else { return }
+        // AppKit may return glyphs outside the dirty rect (including whole
+        // preceding lines). Limit drawing to the clip view's vertical span,
+        // not its x coordinates: horizontal scrolling must not move the ruler.
+        guard let clip = scrollView?.contentView else { return }
+        let viewport = convert(clip.bounds, from: clip)
+        let band = NSRect(x: bounds.minX, y: viewport.minY, width: bounds.width, height: viewport.height)
+        let dirty = bounds.intersection(rect).intersection(band)
+        guard !dirty.isEmpty else { return }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: dirty).addClip()
+        // The system ruler can be translucent over horizontally scrolled text.
+        NSColor(VeilTheme.background).setFill()
+        dirty.fill()
+
         let origin = text.textContainerOrigin
-        let range = layoutManager.glyphRange(forBoundingRect: text.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+        let lines = text.convert(dirty, from: self)
+        let query = NSRect(x: 0, y: lines.minY - origin.y, width: max(1, text.bounds.width), height: lines.height)
+        let range = layoutManager.glyphRange(forBoundingRect: query, in: textContainer)
         let right = bounds.maxX - 5
-        let top = convert(origin, from: text).y
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
             .foregroundColor: NSColor.secondaryLabelColor
         ]
-        layoutManager.enumerateLineFragments(forGlyphRange: range) { [starts] rect, _, _, glyphs, _ in
+        layoutManager.enumerateLineFragments(forGlyphRange: range) { [starts] fragment, _, _, glyphs, _ in
+            let line = self.convert(fragment.offsetBy(dx: origin.x, dy: origin.y), from: text)
+            guard line.maxY > dirty.minY, line.minY < dirty.maxY else { return }
             let index = layoutManager.characterIndexForGlyph(at: glyphs.location)
             var low = 0, high = starts.count
             while low < high {
@@ -163,9 +162,24 @@ private final class LineRuler: NSRulerView {
                 if starts[mid] <= index { low = mid + 1 } else { high = mid }
             }
             let label = String(low) as NSString
-            let width = label.size(withAttributes: attributes).width
-            label.draw(at: NSPoint(x: right - width, y: top + rect.minY + 1), withAttributes: attributes)
+            let size = label.size(withAttributes: attributes)
+            label.draw(at: NSPoint(x: right - size.width, y: (line.midY - size.height / 2).rounded()), withAttributes: attributes)
         }
+    }
+}
+
+/// On macOS the ruler overlays the clip view and its left inset is set
+/// during layout. Origin zero can put the first characters behind the ruler.
+private final class FileEditorScrollView: NSScrollView {
+    private var aligned = false
+
+    override func layout() {
+        super.layout()
+        let clip = contentView
+        guard !aligned, clip.bounds.width > 0, clip.contentInsets.left > 0 else { return }
+        aligned = true
+        clip.scroll(to: NSPoint(x: -clip.contentInsets.left, y: clip.bounds.minY))
+        reflectScrolledClipView(clip)
     }
 }
 
@@ -182,7 +196,9 @@ struct LightweightCodeTextView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = FileEditorScrollView()
+        scrollView.clipsToBounds = true
+        scrollView.contentView.clipsToBounds = true
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
@@ -222,6 +238,7 @@ struct LightweightCodeTextView: NSViewRepresentable {
 
         scrollView.documentView = textView
         let ruler = LineRuler(scrollView: scrollView, orientation: .verticalRuler)
+        ruler.clipsToBounds = true
         ruler.clientView = textView
         ruler.ruleThickness = 38
         scrollView.verticalRulerView = ruler
@@ -448,7 +465,17 @@ struct FilesPanelFooter: View {
                 Text(verbatim: formattedSize)
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(VeilTheme.secondaryText)
-                if !file.isBinary {
+                if file.isBinaryPropertyList {
+                    Text("inspector.files.binary.plist")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(VeilTheme.tertiaryText)
+                    Text("inspector.files.read_only")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(VeilTheme.secondaryText.opacity(0.12), in: Capsule())
+                } else if !file.isBinary {
                     Text("inspector.files.encoding.utf8")
                         .font(.system(size: 11))
                         .foregroundStyle(VeilTheme.tertiaryText)

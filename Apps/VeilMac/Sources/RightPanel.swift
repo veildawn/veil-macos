@@ -151,6 +151,7 @@ struct ReportedFileChange {
 }
 
 struct ReportedChanges: View {
+    @Environment(WindowModel.self) private var window
     let thread: VPThreadSummary
     let files: [ReportedFileChange]
 
@@ -158,7 +159,7 @@ struct ReportedChanges: View {
         ScrollView {
             PanelCard(title: "panel.reported_changes") {
                 ForEach(files, id: \.path) { file in
-                    Button { Finder.reveal(absolute(file.path)) } label: {
+                    Button { window.openTool(.files, for: thread.id, filePath: file.path) } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(VeilTheme.tertiaryText)
                             Text(verbatim: relative(file.path)).font(.system(size: 12)).foregroundStyle(VeilTheme.primaryText)

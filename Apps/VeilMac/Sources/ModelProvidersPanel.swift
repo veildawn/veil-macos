@@ -28,6 +28,7 @@ struct ModelProvidersPanel: View {
 
     @State private var searchQuery = ""
     @State private var keySheetOption: KeySheetItem?
+    @State private var customSheet: KeySheetItem?
     @State private var disconnectTarget: VPModelProviderOption?
     @State private var disconnectingID: String?
     @State private var planningTarget: String?
@@ -47,7 +48,7 @@ struct ModelProvidersPanel: View {
     private var options: [VPModelProviderOption] { live.capabilities.modelProviders }
 
     private var connectedOptions: [VPModelProviderOption] {
-        options.filter { connectedCounts[$0.id, default: 0] > 0 }
+        options.filter { $0.hasCustom || connectedCounts[$0.id, default: 0] > 0 }
     }
 
     private var subscriptionOptions: [VPModelProviderOption] {
@@ -57,7 +58,7 @@ struct ModelProvidersPanel: View {
     private var apiKeyOptions: [VPModelProviderOption] {
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return options.filter { option in
-            guard connectedCounts[option.id, default: 0] == 0, !option.apiKeyEnvVar.isEmpty else { return false }
+            guard !option.hasCustom, connectedCounts[option.id, default: 0] == 0, !option.apiKeyEnvVar.isEmpty else { return false }
             if trimmed.isEmpty { return true }
             return option.displayName.localizedLowercase.contains(trimmed)
                 || option.id.localizedLowercase.contains(trimmed)
@@ -103,6 +104,10 @@ struct ModelProvidersPanel: View {
         }
         .sheet(item: $keySheetOption) { item in
             ModelProviderKeySheet(provider: live, option: item.option)
+                .environment(host)
+        }
+        .sheet(item: $customSheet) { item in
+            PiCustomProviderSheet(provider: live, option: item.option)
                 .environment(host)
         }
         .sheet(isPresented: $showTerminalOutput) {
@@ -152,9 +157,22 @@ struct ModelProvidersPanel: View {
 
     private var connectedSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("providers.panel.connected")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(VeilTheme.primaryText)
+            HStack {
+                Text("providers.panel.connected")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(VeilTheme.primaryText)
+                Spacer()
+                if live.capabilities.supportsCustomModelProviders {
+                    Button {
+                        actionError = nil
+                        customSheet = KeySheetItem(option: VPModelProviderOption())
+                    } label: {
+                        Label("providers.custom.add", systemImage: "plus")
+                    }
+                    .buttonStyle(SecondaryCapsuleStyle())
+                    .disabled(busy)
+                }
+            }
 
             if connectedOptions.isEmpty {
                 Text("providers.panel.empty_connected_hint")
@@ -198,7 +216,14 @@ struct ModelProvidersPanel: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
-                if !option.apiKeyEnvVar.isEmpty {
+                if option.hasCustom {
+                    Button("providers.custom.edit") {
+                        actionError = nil
+                        customSheet = KeySheetItem(option: option)
+                    }
+                    .buttonStyle(SecondaryCapsuleStyle())
+                    .disabled(busy)
+                } else if !option.apiKeyEnvVar.isEmpty {
                     Button("providers.panel.change_key") {
                         actionError = nil
                         keySheetOption = KeySheetItem(option: option)
@@ -363,7 +388,8 @@ struct ModelProvidersPanel: View {
     }
 
     private func methodTitle(for option: VPModelProviderOption) -> LocalizedStringKey {
-        switch (option.accountLogin, !option.apiKeyEnvVar.isEmpty) {
+        if option.hasCustom { return "providers.custom.kind" }
+        return switch (option.accountLogin, !option.apiKeyEnvVar.isEmpty) {
         case (true, false): "providers.panel.method.subscription"
         case (false, true): "providers.panel.method.apikey"
         default: "providers.panel.method.connected"

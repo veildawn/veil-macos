@@ -19,7 +19,7 @@
 
 任何一段对话都能转为任务，在**看板**上跟踪。原有记录和工作区会一起保留，需要返工时，在原对话里提出修改就好。
 
-点击会话里的工作区文件，在「文件」面板打开。像 `Route.swift:10` 这样的引用会定位到指定行。Markdown、CSV/TSV、JSON/JSONL、图表、公式和静态 HTML 支持切换预览与源码。面板也能查看图片、PDF、系统支持的音视频和 Office 文档、ZIP 目录及 SQLite 只读数据样本。通过「变更」查看差异。会话里的 GitHub 提交链接可显示短提交号，Release 下载链接可显示文件名。悬停查看来源，点击打开原链接。
+点击会话、终端或文件列表中的工作区文件，统一在「文件」面板打开。不支持的格式会在面板内提示。如需定位文件，选择「更多 → 在访达中显示」。像 `Route.swift:10` 这样的引用会定位到指定行。Markdown、CSV/TSV、JSON/JSONL、图表、公式和静态 HTML 支持切换预览与源码。面板也能查看图片、PDF、系统支持的音视频和 Office 文档、ZIP 目录及 SQLite 只读数据样本。通过「变更」查看差异。Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作区图片，不会自动下载远程图片。YAML、TOML、INI 和 XML 支持源码高亮；JSONC 和 Apple 属性列表支持树状预览，二进制 plist 只读。会话里的 GitHub 提交链接可显示短提交号，Release 下载链接可显示文件名。悬停查看来源，点击打开原链接。
 
 ## 开始使用
 
@@ -38,6 +38,8 @@
 | --- | --- |
 | 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`）、OpenCode（`opencode`） |
 | Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`） |
+
+使用 Pi 时，打开「模型提供商 → 添加自定义提供商」，输入提供商 ID、OpenAI 兼容接口地址和 API 密钥（本机回环地址可留空），选择 Chat Completions 或 Responses。保存时自动请求 `GET <接口地址>/models`，只填域名时默认使用 `/v1`。通过「编辑与刷新」更新列表；接口不支持模型列表时，可关闭自动获取并手填模型 ID。密钥存入钥匙串，配置仅对当前 Veil 实例生效。获取到模型不代表已验证对话权限。
 
 模型选项、权限和工具取决于各自的 CLI。在线程内切换智能体时，Veil 会交接上下文，保留原工作树。离线演示和测试可以使用内置的 Replay 驱动。
 

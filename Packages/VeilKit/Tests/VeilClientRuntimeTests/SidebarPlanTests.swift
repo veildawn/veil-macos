@@ -62,4 +62,26 @@ import VeilProtocol
         }
         #expect(plan.visible.map(\.id) == ["t"])
     }
+
+    @Test func mixedProjectRowsKeepOrderCountsAndSearchMatches() {
+        let rows = [
+            thread("old", project: "a", updatedAtMs: 1),
+            thread("wait", project: "b", group: .needsYou),
+            thread("missing", project: "removed", updatedAtMs: 4),
+            thread("collapsed", project: "b", updatedAtMs: 3),
+            thread("pin", project: "a", pinned: true),
+            thread("request", project: "a", pendingRequests: 1, pinned: true),
+            thread("new", project: "a", updatedAtMs: 5)
+        ]
+        let plan = SidebarPlan(threads: rows, projects: [project("a"), project("b"), project("c")],
+                               query: "body", filter: .all, expandedProjects: ["a", "removed"],
+                               searchMatches: Set(rows.map(\.id)))
+        #expect(plan.waiting.map(\.id) == ["request", "wait"])
+        #expect(plan.projects["a"]?.count == 3)
+        #expect(plan.projects["a"]?.rows.map(\.id) == ["pin", "new", "old"])
+        #expect(plan.projects["b"]?.count == 1)
+        #expect(plan.projects["b"]?.rows.isEmpty == true)
+        #expect(plan.projects["c"]?.count == 0)
+        #expect(plan.recent.map(\.id) == ["missing", "collapsed"])
+    }
 }

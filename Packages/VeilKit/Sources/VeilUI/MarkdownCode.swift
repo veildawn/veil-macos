@@ -153,6 +153,7 @@ public enum CodeHighlighter {
         guard code.utf8.count <= 40_000 else { return AttributedString(code) }
         var output = AttributedString()
         let lower = language?.lowercased()
+        if let colored = ConfigSyntax.highlight(code, language: lower) { return colored }
         if lower == "diff" || lower == "patch" {
             let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
             for (index, line) in lines.enumerated() {
