@@ -23576,31 +23576,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The host runs your agents in the background, even with this window closed. Start it at login, or run `veild` during development."
+            "value" : "Veil starts the host automatically. Check that Veil is installed in Applications and try again."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ホストはウィンドウを閉じた状態でもバックグラウンドでエージェントを実行します。ログイン時に起動するよう設定するか、開発中は `veild` を実行してください。"
+            "value" : "ホストは自動で起動します。Veil がアプリケーションにあることを確認し、再試行してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "호스트는 이 창이 닫혀 있어도 백그라운드에서 에이전트를 실행합니다. 로그인 시 시작하도록 설정하거나 개발 중에는 `veild`를 실행하세요."
+            "value" : "호스트는 자동으로 시작됩니다. 응용 프로그램 폴더에 Veil이 있는지 확인한 후 다시 시도하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "宿主在后台运行你的智能体，关闭窗口也不受影响。可以设为登录时启动；开发时也可以直接运行 `veild`。"
+            "value" : "Veil 会自动启动宿主。请确认 Veil 已装入「应用程序」，然后重试。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "宿主在後台運行你的智能體，關閉窗口也不受影響。可以設為登錄時啓動；開發時也可以直接運行 `veild`。"
+            "value" : "Veil 會自動啟動主機。請確認 Veil 已安裝在「應用程式」，然後重試。"
           }
         }
       }
@@ -23636,6 +23636,146 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Veil 宿主沒有運行"
+          }
+        }
+      }
+    },
+    "host.version.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The running host uses a different protocol. Finish active tasks, then restart the host that serves this app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行中のホストは異なるプロトコルを使用しています。作業を完了してからホストを再起動してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 중인 호스트가 다른 프로토콜을 사용합니다. 진행 중인 작업을 마친 후 호스트를 다시 시작하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在运行的宿主与此应用的协议不兼容。请先完成正在运行的任务，再重启宿主。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行中的主機與此應用程式的通訊協定不相容。請先完成執行中的工作，再重新啟動主機。"
+          }
+        }
+      }
+    },
+    "host.version.restart" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart Host"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを再起動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트 다시 시작"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启宿主"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新啟動主機"
+          }
+        }
+      }
+    },
+    "host.version.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host version mismatch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストのバージョンが一致しません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트 버전 불일치"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宿主版本不兼容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機版本不相容"
+          }
+        }
+      }
+    },
+    "host.version.warning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restarting the host will interrupt active tasks. Continue?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを再起動すると実行中の作業が中断されます。続けますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트를 다시 시작하면 실행 중인 작업이 중단됩니다. 계속할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启宿主会中断正在运行的任务，确定继续吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新啟動主機會中斷執行中的工作，確定繼續嗎？"
           }
         }
       }

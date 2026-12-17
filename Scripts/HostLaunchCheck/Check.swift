@@ -1,4 +1,5 @@
 import Foundation
+import os
 import VeilClientRuntime
 import VeilProtocol
 import VeilTransport
@@ -7,32 +8,126 @@ import VeilTransport
 struct HostLaunchCheck {
     @MainActor static func main() async throws {
         let home = CommandLine.arguments[1]
+        let version = CommandLine.arguments[2]
         let socket = LocalEndpoint.socketPath()
         precondition(socket.hasPrefix(home + "/") && LocalEndpoint.resolvedSocketPath == socket)
         precondition(HostLauncher.status != .enabled)
         precondition(HostLauncher.isHostAbsent(at: socket))
-        HostLauncher.prepareOnLaunch()
+        let startup = HostLauncher.startup
+        startup.prepareOnLaunch()
 
-        func handshake() async throws -> VPHostInfo {
-            let connection = try await HostLauncher.connectForSession(at: socket)
-            let client = VPClient(transport: connection)
-            defer { client.close() }
-            _ = try await client.handshake(kind: .macApp, appVersion: CommandLine.arguments[2])
-            return try await client.call(.hostInfo)
+        func handshake(_ launcher: HostLauncher.Startup) async throws -> VPHostInfo {
+            let connection = try await launcher.connect(at: socket)
+            let (client, info) = try await HostLauncher.openClient(connection, appVersion: version)
+            client.close()
+            precondition(info.appVersion == version)
+            return info
         }
 
-        let first = try await handshake()
-        precondition(first.appVersion == CommandLine.arguments[2])
-        let second = try await handshake()
+        // Custom endpoints and listeners that accept without replying must
+        // never launch a second process or change the login preference.
+        let custom = home + "/custom.sock"
+        do {
+            _ = try await startup.connect(at: custom)
+            preconditionFailure("Unexpected connection to missing custom endpoint")
+        } catch TransportError.system("connect", ENOENT) {}
+        let silent = try UnixSocketListener(path: socket)
+        let connection = try await startup.connect(at: socket)
+        do {
+            _ = try await HostLauncher.openClient(connection, appVersion: version, timeout: .milliseconds(150))
+            preconditionFailure("Unexpected reply from silent listener")
+        } catch VPClient.Failure.closed {}
+        silent.close()
+        let repairs = OSAllocatedUnfairLock(initialState: 0)
+        // Model a stale enabled job without registering anything with launchd.
+        let stale = HostLauncher.Startup(item: .init(enabled: { true }, installed: true, refresh: {
+            repairs.withLock { $0 += 1 }
+        }))
+        let legacy = try UnixSocketListener(path: socket)
+        let responder = Task {
+            var incoming = legacy.connections.makeAsyncIterator()
+            for _ in 0..<2 {
+                guard let peer = await incoming.next() else { preconditionFailure() }
+                var requests = peer.inbound.makeAsyncIterator()
+                guard let request = try await requests.next(), case .hello = request.kind else { preconditionFailure() }
+                peer.send(.with {
+                    $0.hello = .with {
+                        $0.kind = .host
+                        $0.error = VPVeilError(code: VPErrorCode.protocolUnsupportedVersion)
+                    }
+                })
+                peer.close()
+            }
+        }
+        do {
+            _ = try await handshake(stale)
+            preconditionFailure("Incompatible listener was accepted")
+        } catch VPClient.Failure.handshakeRejected(let error) {
+            precondition(error.code == VPErrorCode.protocolUnsupportedVersion)
+        }
+        precondition(repairs.withLock { $0 } == 0)
+        try await stale.restartIncompatibleLoginItem()
+        try await responder.value
+        legacy.close()
+        precondition(repairs.withLock { $0 } == 1)
+        repairs.withLock { $0 = 0 }
+
+        let first = try await handshake(startup)
+        let second = try await handshake(stale)
+        try await stale.restartIncompatibleLoginItem()
         precondition(first.startedAtMs == second.startedAtMs)
+        precondition(repairs.withLock { $0 } == 0)
         await HostLauncher.stopSessionHost(forQuit: false)
         precondition(HostLauncher.isHostAbsent(at: socket))
-        let replacement = try await handshake()
+        // A listener arriving during the grace period belongs to launchd.
+        // The app must neither refresh its job nor stop it on session cleanup.
+        let external = Process()
+        external.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/veild")
+        external.arguments = ["--session", "--no-login-shell"]
+        let lateStart = Task { @MainActor in
+            try await Task.sleep(for: .milliseconds(75))
+            try external.run()
+        }
+        _ = try await handshake(stale)
+        try await lateStart.value
+        await HostLauncher.stopSessionHost(forQuit: false)
+        precondition(external.isRunning && repairs.withLock { $0 } == 0)
+        external.terminate()
+        external.waitUntilExit()
+
+        let start = ContinuousClock.now
+        let replacement = try await handshake(stale)
+        print("Missing login agent to host.info: \(start.duration(to: .now))")
         precondition(replacement.startedAtMs != first.startedAtMs)
+        precondition(repairs.withLock { $0 } == 1)
+        // A second disconnect must not keep rewriting registration.
+        await HostLauncher.stopSessionHost(forQuit: false)
+        _ = try await handshake(stale)
+        precondition(repairs.withLock { $0 } == 1)
+        await HostLauncher.stopSessionHost(forQuit: false)
+
+        // Simulate a registration callback that only returns after the app
+        // has already established a working connection to its own host.
+        let gate = OSAllocatedUnfairLock<CheckedContinuation<Void, Never>?>(initialState: nil)
+        let delayed = HostLauncher.Startup(item: .init(enabled: { true }, installed: true, refresh: {
+            await withCheckedContinuation { continuation in gate.withLock { $0 = continuation } }
+        }))
+        let fallback = try await handshake(delayed)
+        let pending = gate.withLock { $0 }
+        precondition(pending != nil)
+        pending?.resume()
+        let reused = try await handshake(delayed)
+        precondition(reused.startedAtMs == fallback.startedAtMs)
+        await HostLauncher.stopSessionHost(forQuit: false)
+
+        let refused = HostLauncher.Startup(item: .init(enabled: { true }, installed: true, refresh: {
+            throw POSIXError(.EPERM)
+        }))
+        _ = try await handshake(refused)
         precondition(HostLauncher.beginAppTermination())
         await HostLauncher.stopSessionHost(forQuit: true)
         precondition(HostLauncher.isHostAbsent(at: socket))
         precondition(HostLauncher.status != .enabled)
-        print("Session host \(first.appVersion): connected, reused, restarted and stopped")
+        print("Session host \(first.appVersion): timeout, protocol mismatch, first launch, reuse, late agent, stale job, delayed/denied repair and quit passed")
     }
 }

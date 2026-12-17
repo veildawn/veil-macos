@@ -41,7 +41,7 @@ Model options, permissions and tools vary by CLI. Switch agents within a thread 
 
 ## What runs on your Mac
 
-The [Mac app](./Apps/VeilMac) and [command line](./Apps/VeilCLI) connect to the same local service, [`veild`](./Apps/VeilHost), over a Unix socket. It stores conversation history and task state in SQLite. Enable **Start at Login** to keep agents running after you quit the app.
+The [Mac app](./Apps/VeilMac) and [command line](./Apps/VeilCLI) connect to the same local service, [`veild`](./Apps/VeilHost), over a Unix socket. It stores conversation history and task state in SQLite. Veil starts the host automatically when you open the app. Enable **Start at Login** to keep agents running after you quit the app.
 
 Veil launches provider CLIs directly. Those tools can send prompts, code and tool output to their providers under your account settings. Each thread’s [browser](https://github.com/veildawn/veil-browser) has its own session, separate from your everyday browser.
 

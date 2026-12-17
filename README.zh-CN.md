@@ -41,7 +41,7 @@
 
 ## 哪些数据留在 Mac 上
 
-[桌面应用](./Apps/VeilMac)和[命令行客户端](./Apps/VeilCLI)通过 Unix 套接字连接到同一个本地服务 [`veild`](./Apps/VeilHost)。对话历史和任务状态保存在本机的 SQLite 数据库里。开启「登录时启动」，退出应用后智能体仍可继续运行。
+[桌面应用](./Apps/VeilMac)和[命令行客户端](./Apps/VeilCLI)通过 Unix 套接字连接到同一个本地服务 [`veild`](./Apps/VeilHost)。对话历史和任务状态保存在本机的 SQLite 数据库里。打开 Veil 时会自动启动宿主，无需开启登录项。开启「登录时启动」，退出应用后智能体仍可继续运行。
 
 Veil 直接调用服务商的 CLI。这些工具可能根据账号设置，将提示词、代码和工具输出发送给服务商。每条线程都有独立的[浏览器](https://github.com/veildawn/veil-browser)会话，与你日常使用的浏览器分开。
 

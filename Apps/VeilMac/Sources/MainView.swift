@@ -417,9 +417,14 @@ enum ErrorText {
 struct HostUnavailableView: View {
     @Environment(HostStore.self) private var host
     @State private var registrationError: String?
-    @State private var registeringLoginItem = false
+    @State private var restartingHost = false
+    @State private var confirmRestart = false
     @State private var archivingDatabase = false
     @State private var archiveError: String?
+
+    private var incompatibleHost: Bool {
+        host.connectionError?.code == VPErrorCode.protocolUnsupportedVersion
+    }
 
     private var isIncompatibleDatabase: Bool {
         host.connectionError?.code == VPErrorCode.hostDatabaseIncompatible
@@ -463,31 +468,40 @@ struct HostUnavailableView: View {
                 }
             } else {
                 ContentUnavailableView {
-                    Label("host.unreachable.title", systemImage: "bolt.horizontal.circle")
+                    if incompatibleHost {
+                        Label("host.version.title", systemImage: "arrow.triangle.2.circlepath")
+                    } else {
+                        Label("host.unreachable.title", systemImage: "bolt.horizontal.circle")
+                    }
                 } description: {
-                    if let failure = host.connectionError {
+                    if incompatibleHost {
+                        Text("host.version.detail")
+                    } else if let failure = host.connectionError, failure.code != VPErrorCode.connectionClosed {
                         Text(verbatim: ErrorText.describe(failure))
                     } else { Text("host.unreachable.message") }
                     if let registrationError { Text(verbatim: registrationError).foregroundStyle(VeilTheme.danger) }
                 } actions: {
                     Button("host.retry") { host.retryNow() }
-                    if HostLauncher.isBundled {
-                        Button("host.start_at_login") {
-                            guard !registeringLoginItem else { return }
-                            registeringLoginItem = true
-                            registrationError = nil
-                            Task { @MainActor in
-                                defer { registeringLoginItem = false }
-                                do {
-                                    try await HostLauncher.register()
-                                    if HostLauncher.status == .requiresApproval { HostLauncher.openLoginItemsSettings() }
-                                    host.retryNow()
-                                } catch {
-                                    registrationError = String(localized: "host.start_failed")
+                    if incompatibleHost && HostLauncher.startup.canRestartLoginItem {
+                        Button("host.version.restart") { confirmRestart = true }
+                            .disabled(restartingHost)
+                            .confirmationDialog("host.version.warning", isPresented: $confirmRestart, titleVisibility: .visible) {
+                                Button("host.version.restart", role: .destructive) {
+                                    guard !restartingHost else { return }
+                                    restartingHost = true
+                                    registrationError = nil
+                                    Task {
+                                        defer { restartingHost = false }
+                                        do {
+                                            try await HostLauncher.startup.restartIncompatibleLoginItem()
+                                        } catch {
+                                            registrationError = String(localized: "host.start_failed")
+                                        }
+                                        host.retryNow()
+                                    }
                                 }
+                                Button("action.cancel", role: .cancel) {}
                             }
-                        }
-                        .disabled(registeringLoginItem)
                     }
                 }
             }

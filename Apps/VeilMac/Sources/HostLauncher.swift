@@ -2,6 +2,8 @@ import Darwin
 import Foundation
 import os
 import ServiceManagement
+import VeilClientRuntime
+import VeilProtocol
 import VeilTransport
 
 /// Registers `veild` as a login item (HOST-01, §3.1). Only a user action can
@@ -47,8 +49,6 @@ enum HostLauncher {
         }
     }
 
-    @MainActor private static var preparation: Task<Void, Never>?
-
     private static let pendingUpdate = "VeilPendingHostUpdate"
 
     static func notePendingUpdate(version: String) {
@@ -56,61 +56,184 @@ enum HostLauncher {
         UserDefaults.standard.set(version, forKey: pendingUpdate)
     }
 
-    @MainActor static func prepareOnLaunch() {
-        guard isStandardEnvironment, preparation == nil else { return }
-        let socket = LocalEndpoint.socketPath()
-        let enabled = status == .enabled
-        preparation = Task.detached {
-            guard enabled else {
-                #if DEBUG
-                if !Task.isCancelled, status != .enabled { launchSessionHostIfNeeded() }
-                #endif
-                return
-            }
-            // Never race launchd for this socket with a temporary child. Its
-            // connection would mask a failed login item until the app quits.
-            guard isInstalledInApplications else { return }
-            do {
-                // Only refresh an opted-in agent after Sparkle actually replaced the app.
-                if let version = UserDefaults.standard.string(forKey: pendingUpdate),
-                   version == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
-                   status == .enabled {
-                    let agent = SMAppService.agent(plistName: plistName)
-                    try await agent.unregister()
-                    try agent.register()
-                    UserDefaults.standard.removeObject(forKey: pendingUpdate)
-                }
-                try await recoverLoginItem(
-                    enabled: { status == .enabled },
-                    absent: { isHostAbsent(at: socket) },
-                    refresh: {
-                        try await SMAppService.agent(plistName: plistName).unregister()
-                        try SMAppService.agent(plistName: plistName).register()
-                    }
-                )
-            } catch is CancellationError {
-                return
-            } catch {
-                log.error("enabled login item repair failed: \(error)")
+    struct LoginItem: Sendable {
+        let enabled: @Sendable () -> Bool
+        let installed: Bool
+        let refresh: @Sendable () async throws -> Void
+
+        static var system: Self {
+            Self(enabled: { status == .enabled }, installed: isInstalledInApplications) {
+                let agent = SMAppService.agent(plistName: plistName)
+                guard agent.status == .enabled else { return }
+                try await agent.unregister()
+                try agent.register()
             }
         }
     }
 
-    /// Replacing a signed app can leave launchd unable to spawn its agent.
-    /// Registration may succeed while the new job still fails to start.
-    /// Allow a normal startup first, then at most one delayed retry.
-    static func recoverLoginItem(
-        enabled: () -> Bool, absent: () -> Bool, refresh: () async throws -> Void,
-        wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) }
-    ) async throws {
-        for ticks in [6, 40] {
-            for _ in 0..<ticks {
-                guard absent() else { return }
-                try await wait()
+    /// HostStore owns connection retries. Login-item repair runs independently
+    /// and never holds the foreground connection open waiting for launchd.
+    @MainActor final class Startup {
+        private let item: LoginItem
+        private var repair: Task<Void, Never>?
+        private var nextRepair: ContinuousClock.Instant?
+        private var repairFailed = false
+        private var registering = false
+
+        init(item: LoginItem) { self.item = item }
+
+        private func startRepair(socket: String, afterUpdate: Bool) {
+            guard repair == nil, item.installed, item.enabled(),
+                  nextRepair.map({ $0 <= .now }) ?? true else { return }
+            nextRepair = .now + .seconds(10)
+            repairFailed = false
+            repair = Task {
+                defer { repair = nil }
+                do {
+                    try Task.checkCancellation()
+                    guard !registering, item.enabled(), afterUpdate || isHostAbsent(at: socket) else { return }
+                    try await item.refresh()
+                    if afterUpdate { UserDefaults.standard.removeObject(forKey: pendingUpdate) }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    repairFailed = true
+                    log.error("Login item repair failed: \(error)")
+                }
             }
+        }
+
+        func prepareOnLaunch() {
+            guard isStandardEnvironment else { return }
+            if let version = UserDefaults.standard.string(forKey: pendingUpdate),
+               version == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+                startRepair(socket: LocalEndpoint.socketPath(), afterUpdate: true)
+            }
+            #if DEBUG
+            // A new development build may need to retire an idle older build.
+            if !item.enabled() { launchSessionHostIfNeeded() }
+            #endif
+        }
+
+        private func listener(_ socket: String) throws -> FramedConnection? {
             try Task.checkCancellation()
-            guard enabled(), absent() else { return }
-            try await refresh()
+            do { return try UnixSocketConnector.connect(path: socket) }
+            catch TransportError.system("connect", let code) where code == ENOENT || code == ECONNREFUSED {
+                return nil
+            }
+        }
+
+        /// Probe quickly on a warm launch, then back off. Only absence is
+        /// retryable. A permission or protocol failure must not start a child.
+        private func waitForListener(_ socket: String, for budget: Duration,
+                                     duringRepair: Bool = false) async throws -> FramedConnection? {
+            let deadline = ContinuousClock.now + budget
+            var interval = Duration.milliseconds(25)
+            while true {
+                let remaining = ContinuousClock.now.duration(to: deadline)
+                guard remaining > .zero else { return nil }
+                try await Task.sleep(for: min(interval, remaining))
+                guard !registering else { throw TransportError.system("connect", EAGAIN) }
+                if let live = try listener(socket) { return live }
+                if duringRepair && repairFailed { return nil }
+                interval = min(interval * 2, .milliseconds(150))
+            }
+        }
+
+        func connect(at socket: String) async throws -> FramedConnection {
+            guard isStandardEnvironment, socket == LocalEndpoint.socketPath() else {
+                return try UnixSocketConnector.connect(path: socket)
+            }
+            guard !registering else { throw TransportError.system("connect", EAGAIN) }
+            if repair == nil, let live = try listener(socket) { return live }
+            if repair != nil || item.enabled() {
+                if repair == nil {
+                    // Give a naturally starting agent priority before changing registration.
+                    if let live = try await waitForListener(socket, for: .milliseconds(600)) { return live }
+                    startRepair(socket: socket, afterUpdate: false)
+                }
+                if repair != nil,
+                   let live = try await waitForListener(socket, for: .milliseconds(900), duringRepair: true) {
+                    return live
+                }
+                // Do not cancel a refresh between unregister and register.
+                log.warning("Login item did not provide a listener. Starting a session host.")
+            }
+            if let live = try listener(socket) { return live }
+            // HostLease protects the database and socket if launchd starts late.
+            launchSessionHostIfNeeded()
+            guard let live = try await waitForListener(socket, for: .seconds(5)) else {
+                throw TransportError.system("connect", ETIMEDOUT)
+            }
+            return live
+        }
+
+        var canRestartLoginItem: Bool {
+            isStandardEnvironment && item.installed && item.enabled() && !registering && repair == nil
+        }
+
+        /// A manual installation can leave an older agent serving the same socket.
+        /// Confirm incompatibility again after the user accepts the interruption.
+        func restartIncompatibleLoginItem() async throws {
+            guard canRestartLoginItem else { return }
+            registering = true
+            defer { registering = false }
+            guard let connection = try listener(LocalEndpoint.socketPath()) else { return }
+            do {
+                let (client, _) = try await openClient(connection, appVersion: appVersion)
+                client.close()
+            } catch VPClient.Failure.handshakeRejected(let detail)
+                where detail.code == VPErrorCode.protocolUnsupportedVersion {
+                try Task.checkCancellation()
+                try await item.refresh()
+            }
+        }
+
+        func register() async throws {
+            guard !registering else { return }
+            // Never suspend foreground reconnects behind a stalled system callback.
+            guard repair == nil else { throw POSIXError(.EBUSY) }
+            registering = true
+            defer { registering = false }
+            let agent = SMAppService.agent(plistName: plistName)
+            if agent.status == .requiresApproval { return }
+            let socket = LocalEndpoint.socketPath()
+            let onDefaultSocket = isStandardEnvironment && LocalEndpoint.resolvedSocketPath == socket
+            if onDefaultSocket { await stopSessionHost(forQuit: false) }
+            if agent.status == .enabled {
+                guard onDefaultSocket, isHostAbsent(at: socket) else { return }
+                try await agent.unregister()
+            }
+            try agent.register()
+        }
+    }
+
+    static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+
+    @MainActor static let startup = Startup(item: .system)
+
+    @MainActor static func register() async throws { try await startup.register() }
+
+    /// A listener is created before database and shell initialization. An
+    /// accepted connection alone does not prove the host can serve requests.
+    static func openClient(_ connection: FramedConnection, appVersion: String,
+                           timeout: Duration = .seconds(30)) async throws -> (VPClient, VPHostInfo) {
+        let client = VPClient(transport: connection)
+        let watchdog = Task {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            log.error("Timed out waiting for host handshake and host info")
+            client.close()
+        }
+        defer { watchdog.cancel() }
+        do {
+            _ = try await client.handshake(kind: .macApp, appVersion: appVersion)
+            let info: VPHostInfo = try await client.call(.hostInfo)
+            return (client, info)
+        } catch {
+            client.close()
+            throw error
         }
     }
 
@@ -136,9 +259,13 @@ enum HostLauncher {
     private static let sessionState = OSAllocatedUnfairLock(initialState: SessionState())
 
     private static func launchSessionHostIfNeeded() {
-        guard isStandardEnvironment,
-              Bundle.main.url(forResource: "veil-host-build", withExtension: nil) != nil,
-              let executable = Bundle.main.url(forAuxiliaryExecutable: "veild") else {
+        guard isStandardEnvironment else { return }
+        #if DEBUG
+        guard Bundle.main.url(forResource: "veil-host-build", withExtension: nil) != nil else { return }
+        #endif
+        let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/veild")
+        guard FileManager.default.isExecutableFile(atPath: executable.path) else {
+            log.error("Bundled veild executable missing or not executable")
             return
         }
         let host = Process()
@@ -152,6 +279,9 @@ enum HostLauncher {
         host.standardOutput = FileHandle.nullDevice
         host.standardError = FileHandle.nullDevice
         host.terminationHandler = { finished in
+            if finished.terminationStatus != 0 {
+                log.warning("Session host exited with status \(finished.terminationStatus, privacy: .public)")
+            }
             let continuations = sessionState.withLock { state -> [CheckedContinuation<Void, Never>] in
                 guard state.process === finished else { return [] }
                 state.process = nil
@@ -252,58 +382,6 @@ enum HostLauncher {
                 continuation.resume()
             }
         }
-    }
-
-    @MainActor private static var registering = false
-
-    /// Only recover a missing listener. A protocol, database or permission
-    /// error must never trigger a second host or override a custom endpoint.
-    @MainActor static func connectForSession(at socket: String) async throws -> FramedConnection {
-        do {
-            return try UnixSocketConnector.connect(path: socket)
-        } catch TransportError.system("connect", let code) where code == ENOENT || code == ECONNREFUSED {
-            guard isStandardEnvironment, socket == LocalEndpoint.socketPath(),
-                  !registering, status != .enabled else {
-                throw TransportError.system("connect", code)
-            }
-            #if !DEBUG
-            launchSessionHostIfNeeded()
-            #endif
-            // Stay on the connecting screen while veild creates its socket.
-            // A failed launch returns to HostStore's existing bounded backoff.
-            for _ in 0..<30 {
-                try await Task.sleep(for: .milliseconds(100))
-                do {
-                    return try UnixSocketConnector.connect(path: socket)
-                } catch TransportError.system("connect", let retry) where retry == ENOENT || retry == ECONNREFUSED {
-                    continue
-                }
-            }
-            throw TransportError.system("connect", code)
-        }
-    }
-
-    @MainActor static func register() async throws {
-        guard !registering else { return }
-        registering = true
-        defer { registering = false }
-        // A manual request supersedes a pending retry. Let any in-flight
-        // unregister/register finish before reading the service status.
-        preparation?.cancel()
-        await preparation?.value
-        let agent = SMAppService.agent(plistName: plistName)
-        if agent.status == .requiresApproval { return }
-        let socket = LocalEndpoint.socketPath()
-        let onDefaultSocket = LocalEndpoint.resolvedSocketPath == socket
-        if onDefaultSocket {
-            await stopSessionHost(forQuit: false)
-        }
-        if agent.status == .enabled {
-            // A development connection must never restart the regular service.
-            guard onDefaultSocket, isHostAbsent(at: socket) else { return }
-            try await agent.unregister()
-        }
-        try agent.register()
     }
 
     static func openLoginItemsSettings() { SMAppService.openSystemSettingsLoginItems() }

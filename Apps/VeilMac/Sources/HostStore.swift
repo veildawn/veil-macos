@@ -68,11 +68,11 @@ final class HostStore {
     @ObservationIgnored private var wakeUp: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var backoffTask: Task<Void, Never>?
     @ObservationIgnored let socketPath = LocalEndpoint.resolvedSocketPath
-    @ObservationIgnored private let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    @ObservationIgnored private let appVersion = HostLauncher.appVersion
 
     func start() {
         guard loop == nil else { return }
-        HostLauncher.prepareOnLaunch()
+        HostLauncher.startup.prepareOnLaunch()
         notifier.host = self
         notifier.refreshAuthorization()
         schedules.onRunFinished = { [weak self] task in
@@ -232,18 +232,12 @@ final class HostStore {
 
     private func connect() async throws -> (VPClient, VPHostInfo) {
         if connection != .connected { connection = .connecting }
-        let client = VPClient(transport: try await HostLauncher.connectForSession(at: socketPath))
-        do {
-            _ = try await client.handshake(kind: .macApp, appVersion: appVersion)
-            let info: VPHostInfo = try await client.call(.hostInfo)
-            hostName = info.hostName
-            hostVersion = info.appVersion
-            self.client = client
-            return (client, info)
-        } catch {
-            client.close()
-            throw error
-        }
+        let transport = try await HostLauncher.startup.connect(at: socketPath)
+        let (client, info) = try await HostLauncher.openClient(transport, appVersion: appVersion)
+        hostName = info.hostName
+        hostVersion = info.appVersion
+        self.client = client
+        return (client, info)
     }
 
     private func follow(_ client: VPClient, info: VPHostInfo) async {

@@ -10,7 +10,8 @@ trap 'rm -rf "$work"' EXIT
 app="$work/Check.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources" "$work/home"
 cp "$source/MacOS/veild" "$app/MacOS/"
-cp "$source/Resources/veil-host-build" "$app/Resources/"
+# Release startup must not depend on the development fingerprint.
+# Run once with the normal resource and once without it.
 echo '{"CFBundleIdentifier":"local.veil.launch-check","CFBundleExecutable":"Check","CFBundlePackageType":"APPL"}' |
   plutil -convert xml1 -o "$app/Info.plist" -
 swiftc -swift-version 6 -parse-as-library -I "$products" \
@@ -19,5 +20,6 @@ swiftc -swift-version 6 -parse-as-library -I "$products" \
   -o "$app/MacOS/Check"
 unset VEIL_SOCKET
 for run in 1 2; do
+  if [[ $run == 2 ]]; then cp "$source/Resources/veil-host-build" "$app/Resources/"; fi
   CFFIXED_USER_HOME="$work/home" HOME="$work/home" "$app/MacOS/Check" "$work/home" "$version"
 done
