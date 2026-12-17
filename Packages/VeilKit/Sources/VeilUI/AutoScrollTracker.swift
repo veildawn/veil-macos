@@ -4,12 +4,14 @@ import SwiftUI
 /// Quantized layout snapshot of a scroll view's content and visible viewport.
 public struct ScrollViewportMetrics: Equatable, Sendable {
     public let contentHeight: CGFloat
+    public let viewportWidth: CGFloat
     public let viewportHeight: CGFloat
     public let visibleMinY: CGFloat
     public let visibleMaxY: CGFloat
 
-    public init(contentHeight: CGFloat, viewportHeight: CGFloat, visibleMinY: CGFloat, visibleMaxY: CGFloat) {
+    public init(contentHeight: CGFloat, viewportHeight: CGFloat, visibleMinY: CGFloat, visibleMaxY: CGFloat, viewportWidth: CGFloat = 0) {
         self.contentHeight = max(0, contentHeight)
+        self.viewportWidth = max(0, viewportWidth)
         self.viewportHeight = max(0, viewportHeight)
         self.visibleMinY = visibleMinY
         self.visibleMaxY = visibleMaxY
@@ -41,7 +43,8 @@ public struct ScrollViewportMetrics: Equatable, Sendable {
             contentHeight: max(0, contentHeight.rounded()),
             viewportHeight: max(0, visibleBounds.height.rounded()),
             visibleMinY: visibleBounds.minY.rounded(),
-            visibleMaxY: visibleBounds.maxY.rounded()
+            visibleMaxY: visibleBounds.maxY.rounded(),
+            viewportWidth: visibleBounds.width.rounded()
         )
     }
 }
@@ -181,12 +184,15 @@ public struct AutoScrollTracker: Sendable {
         if let previous {
             let minYDelta = metrics.boundedMinY - previous.boundedMinY
             let distDelta = metrics.distanceFromBottom - previous.distanceFromBottom
-            contentOrRangeChanged = abs(metrics.scrollRange - previous.scrollRange) > 0.5
+            // Opening an inspector can rewrap the entire transcript and move
+            // the visible origin upward without any scroll input.
+            let reflow = previous.viewportWidth != metrics.viewportWidth && !isUserInteracting
+            contentOrRangeChanged = reflow || abs(metrics.scrollRange - previous.scrollRange) > 0.5
                 || abs(metrics.contentHeight - previous.contentHeight) > 0.5
             // A whole wheel interaction can be just one quantized point. Applying
             // the layout tolerance to it would snap back at the end of every step.
             let tolerance = isUserInteracting ? 0 : upwardScrollTolerance
-            userScrolledUp = minYDelta < -tolerance && distDelta > tolerance
+            userScrolledUp = !reflow && minYDelta < -tolerance && distDelta > tolerance
             movedDown = minYDelta > tolerance
         } else {
             contentOrRangeChanged = false

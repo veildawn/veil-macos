@@ -224,7 +224,8 @@ struct ThreadPageContent: View, Equatable {
                                 }
                                 .padding(.bottom, dockHeight)
                             } else {
-                                timeline(viewportHeight: geometry.size.height)
+                                timeline(viewportSize: geometry.size)
+                                    .animation(nil, value: geometry.size.width)
                             }
                             bottomDock(availableHeight: geometry.size.height, draft: draft, dockedPlan: dockedPlan)
                                 .disabled(store.failed != nil)
@@ -696,17 +697,28 @@ struct ThreadPageContent: View, Equatable {
             }
     }
 
-    private func timeline(viewportHeight: CGFloat) -> some View {
+    private func timeline(viewportSize: CGSize) -> some View {
         let messages = store.timeline.userMessages
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         return ScrollViewReader { proxy in
-            timelineScroll(viewportHeight: viewportHeight, proxy: proxy)
+            timelineScroll(viewportHeight: viewportSize.height, proxy: proxy)
             .overlay(alignment: .top) {
                 if chat != nil {
                     LinearGradient(colors: [VeilTheme.background, VeilTheme.background.opacity(0)],
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: 14)
                         .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: viewportSize.width.rounded()) {
+                // The proxy may still resolve the bottom against the pre-split layout.
+                guard viewport.atBottom, !viewport.scrollTracker.isUserInteracting else { return }
+                let epoch = viewport.navigationEpoch
+                let threadID = store.threadID
+                DispatchQueue.main.async {
+                    guard viewport.restoredThreadID == threadID, viewport.navigationEpoch == epoch,
+                          viewport.atBottom, !viewport.scrollTracker.isUserInteracting else { return }
+                    proxy.scrollTo("bottom", anchor: .bottom)
                 }
             }
             .veilScrollInteractionObserver { interacting in

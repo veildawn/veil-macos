@@ -40,6 +40,24 @@ import Testing
         #expect(tracker.isNearBottom)
     }
 
+    @Test func inspectorReflowPreservesFollowingUnlessUserScrolls() {
+        let wide = ScrollViewportMetrics.quantized(contentHeight: 1000, visibleBounds: CGRect(x: 0, y: 600, width: 900, height: 400))
+        let narrow = ScrollViewportMetrics.quantized(contentHeight: 1500, visibleBounds: CGRect(x: 0, y: 520, width: 500, height: 400))
+        var tracker = AutoScrollTracker()
+        _ = tracker.handleMetrics(wide, now: 1)
+        #expect(tracker.handleMetrics(narrow, now: 1.1) == .scrollToBottom(animated: false))
+        #expect(tracker.isFollowing)
+
+        _ = tracker.handleMetrics(wide, now: 2)
+        _ = tracker.handleScrollPhase(interacting: true, now: 2.1)
+        #expect(tracker.handleMetrics(narrow, now: 2.2) == .none)
+        #expect(!tracker.isFollowing)
+        _ = tracker.handleScrollPhase(interacting: false, now: 2.3)
+        let reading = ScrollViewportMetrics.quantized(contentHeight: 1000, visibleBounds: CGRect(x: 0, y: 300, width: 900, height: 400))
+        #expect(tracker.handleMetrics(reading, now: 2.4) == .none)
+        #expect(!tracker.isFollowing)
+    }
+
     @Test func staticUpwardUserScrollImmediatelyDisengages() {
         var tracker = AutoScrollTracker(following: true)
         _ = tracker.handleMetrics(metrics(content: 1200, viewport: 400, minY: 800), now: 1.0)

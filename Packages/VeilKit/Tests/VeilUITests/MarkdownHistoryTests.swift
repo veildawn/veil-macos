@@ -91,11 +91,17 @@ extension MarkdownHistoryTests {
     }
 
     @Test func checklistProgressUsesTopLevelTasksAndSkipsOrdinaryLists() throws {
-        let steps = "> [!STEPS]\n> - [x] Read\n> - ◉ Check\n> - [ ] Deploy"
+        let steps = "> [!STEPS]\n> - [x] Read\n> - ◉ Check\n> - ↷ Skip\n> - [ ] Deploy"
         let parsed = try #require(MarkdownCallout.standalone(MarkdownParser.blocks(steps)))
         let progress = try #require(parsed.progress)
         #expect(progress.done == 1)
-        #expect(progress.total == 3)
+        #expect(progress.total == 4)
+        guard case let .list(items) = parsed.blocks.first else {
+            Issue.record("Expected a checklist")
+            return
+        }
+        #expect(items.compactMap { MarkdownStep($0) } == [.done, .active, .skipped, .pending])
+        #expect(items.map { MarkdownStep($0)?.title($0.text) } == ["Read", "Check", "Skip", "Deploy"])
         for text in ["> [!STEPS]\n> - A\n> - B", "> [!PLAN]\n> - [x] Read", "> [!STEPS]\n> Pending"] {
             let card = try #require(MarkdownCallout.standalone(MarkdownParser.blocks(text)))
             #expect(card.progress == nil)

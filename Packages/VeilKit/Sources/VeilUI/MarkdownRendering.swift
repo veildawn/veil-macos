@@ -309,12 +309,14 @@ public struct MarkdownView: View, Equatable {
 }
 
 public struct MarkdownBlockView: View, Equatable {
-    public init(block: MarkdownBlock, fontSize: CGFloat, muted: Bool) {
+    public init(block: MarkdownBlock, fontSize: CGFloat, muted: Bool, isChecklist: Bool = false) {
+        self.isChecklist = isChecklist
         self.block = block
         self.fontSize = fontSize
         self.muted = muted
     }
     let block: MarkdownBlock
+    let isChecklist: Bool
     let fontSize: CGFloat
     let muted: Bool
     @Environment(\.veilDocumentOpenURL) private var documentOpenURL
@@ -345,12 +347,22 @@ public struct MarkdownBlockView: View, Equatable {
                 CodeBlockView(language: language, code: code)
             }
         case let .list(items):
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: isChecklist ? 7 : 9) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    let step = isChecklist ? MarkdownStep(item) : nil
+                    let size = step == nil ? fontSize : fontSize - 1
                     HStack(alignment: .top, spacing: 8) {
-                        marker(item).frame(height: ceil(fontSize * 1.35))
-                        MarkdownMediaContent(source: item.text) { segment in
-                            InlineText(segment, size: fontSize, muted: muted).equatable()
+                        if let step {
+                            Image(systemName: step.symbol)
+                                .font(.system(size: size))
+                                .foregroundStyle(step == .active || step == .done ? Color.teal : VeilTheme.tertiaryText)
+                                .frame(width: size + 2, height: ceil(size * 1.35))
+                        } else {
+                            marker(item).frame(height: ceil(size * 1.35))
+                        }
+                        MarkdownMediaContent(source: step?.title(item.text) ?? item.text) { segment in
+                            InlineText(segment, size: size, weight: step == .active ? .medium : .regular,
+                                       muted: muted || step == .done || step == .skipped).equatable()
                         }
                     }
                     .padding(.leading, CGFloat(item.depth) * 18)

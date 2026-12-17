@@ -209,8 +209,7 @@ struct FilesPanel: View {
     private var browserPane: some View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
+                InspectorGlyph(.search)
                     .foregroundStyle(VeilTheme.secondaryText)
                 TextField("inspector.files.search", text: $query)
                     .textFieldStyle(.plain)
@@ -219,21 +218,18 @@ struct FilesPanel: View {
                     Button {
                         query = ""
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11.5))
+                        InspectorGlyph(.close)
                             .foregroundStyle(VeilTheme.tertiaryText)
                     }
                     .buttonStyle(.plain)
                     .help(Text("inspector.files.search.clear"))
                 }
                 if loadingList { ProgressView().controlSize(.mini) }
-                ChromeButton("arrow.clockwise", help: "inspector.files.refresh") {
+                InspectorButton(icon: .refresh, help: "inspector.files.refresh") {
                     refreshes += 1
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            Rectangle().fill(VeilTheme.separator).frame(height: 1)
+            .filePaneHeader()
             browserBody
         }
         .background(VeilTheme.background)
@@ -330,7 +326,7 @@ struct FilesPanel: View {
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if !isSplitLayout {
-                    ChromeButton("chevron.left", help: "inspector.files.back") {
+                    InspectorButton(icon: .back, help: "inspector.files.back") {
                         requestBackToList()
                     }
                 }
@@ -387,13 +383,13 @@ struct FilesPanel: View {
                     saveButton
                 }
 
-                ChromeButton("arrow.clockwise", help: "inspector.files.reload") {
+                InspectorButton(icon: .refresh, help: "inspector.files.reload") {
                     requestReloadFile(path)
                 }
 
                 if canReveal, let file = openedFile,
                    !file.isBinary || file.isImageFile || file.isBinaryPropertyList || FileReaderKind(path)?.hasSource == false {
-                    ChromeButton("eye", help: "inspector.files.quick_look") {
+                    InspectorButton(icon: .preview, help: "inspector.files.quick_look") {
                         quickLookURL = MarkdownFileLinks.localFile(path: path, workspace: workspace)
                     }
                 }
@@ -435,21 +431,19 @@ struct FilesPanel: View {
                         copyToPasteboard(path)
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 13))
+                    InspectorGlyph(.more)
                         .foregroundStyle(VeilTheme.secondaryText)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(RoundToolbarButtonStyle())
+                .menuIndicator(.hidden)
                 .fixedSize()
                 .help(Text("inspector.files.more"))
                 .accessibilityLabel(Text("inspector.files.more"))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-
-            Rectangle().fill(VeilTheme.separator).frame(height: 1)
+            .filePaneHeader()
 
             if conflictError {
                 FilesPanelConflictBanner(
@@ -963,5 +957,15 @@ struct FilesPanel: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects([image])
+    }
+}
+
+private extension View {
+    func filePaneHeader() -> some View {
+        self.padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(alignment: .bottom) {
+                Rectangle().fill(VeilTheme.separator).frame(height: 1)
+            }
     }
 }

@@ -19,6 +19,36 @@ extension HistoryCardKind {
     }
 }
 
+enum MarkdownStep {
+    case pending, active, done, skipped
+
+    init?(_ item: MarkdownListItem) {
+        guard item.depth == 0 else { return nil }
+        if let checked = item.checked {
+            self = checked ? .done : .pending
+        } else if item.text.hasPrefix("◉ ") {
+            self = .active
+        } else if item.text.hasPrefix("↷ ") {
+            self = .skipped
+        } else {
+            return nil
+        }
+    }
+
+    func title(_ text: String) -> String {
+        self == .active || self == .skipped ? String(text.dropFirst(2)) : text
+    }
+
+    var symbol: String {
+        switch self {
+        case .pending: "circle"
+        case .active: "record.circle"
+        case .done: "checkmark.circle.fill"
+        case .skipped: "forward.end.circle"
+        }
+    }
+}
+
 struct MarkdownCallout {
     typealias Kind = HistoryCardKind
     let kind: Kind
@@ -37,9 +67,7 @@ struct MarkdownCallout {
             guard case let .list(items) = block else { return [] }
             return items.filter { $0.depth == 0 }
         }
-        guard !tasks.isEmpty, tasks.allSatisfy({
-            $0.checked != nil || $0.text.hasPrefix("◉ ") || $0.text.hasPrefix("↷ ")
-        }) else { return nil }
+        guard !tasks.isEmpty, tasks.allSatisfy({ MarkdownStep($0) != nil }) else { return nil }
         return (tasks.filter { $0.checked == true }.count, tasks.count)
     }
 
@@ -64,28 +92,46 @@ struct MarkdownCalloutView: View {
         let (title, symbol, tint) = callout.kind.style
         let folding = callout.kind == .steps || callout.kind == .plan
         let question = callout.kind == .question
+        let progress = callout.progress
         let header = HStack(spacing: 8) {
             Image(systemName: symbol).foregroundStyle(tint)
             Text(title, bundle: .module)
                 .foregroundStyle(VeilTheme.primaryText)
                 .layoutPriority(1)
-            if let progress = callout.progress {
-                ProgressView(value: Double(progress.done), total: Double(progress.total))
-                    .progressViewStyle(.linear).tint(tint).frame(maxWidth: 82)
+            if let progress {
+                Spacer(minLength: 0)
+                GeometryReader { proxy in
+                    Capsule().fill(VeilTheme.border)
+                        .overlay(alignment: .leading) {
+                            if progress.done > 0 {
+                                Capsule().fill(tint)
+                                    .frame(width: proxy.size.width * CGFloat(progress.done) / CGFloat(progress.total))
+                            }
+                        }
+                }
+                .frame(maxWidth: 76)
+                .frame(height: 4)
+                .accessibilityHidden(true)
                 Text(verbatim: "\(progress.done) / \(progress.total)")
-                    .monospacedDigit().foregroundStyle(VeilTheme.secondaryText)
+                    .font(.system(size: size - 2, weight: .medium).monospacedDigit())
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .fixedSize()
             } else if !expanded, callout.kind == .plan, case let .paragraph(text) = callout.blocks.first {
                 Text(InlineText.attributed(text, size: size - 1))
                     .fontWeight(.regular).foregroundStyle(VeilTheme.secondaryText).lineLimit(1)
             }
-            Spacer(minLength: 0)
+            if progress == nil { Spacer(minLength: 0) }
         }
         .font(.system(size: size - 1, weight: .semibold))
 
         VStack(alignment: .leading, spacing: 7) {
             if folding {
                 DisclosureGroup(isExpanded: $expanded) {
-                    contents.padding(.top, 6)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if progress != nil { Divider() }
+                        contents(isChecklist: progress != nil)
+                    }
+                    .padding(.top, 6)
                 } label: {
                     header.frame(minHeight: 22).padding(.trailing, actions == nil ? 0 : 28)
                 }
@@ -95,7 +141,7 @@ struct MarkdownCalloutView: View {
                     header
                     actions?.fixedSize()
                 }
-                contents
+                contents(isChecklist: false)
             }
         }
         .padding(.horizontal, question ? 0 : 13)
@@ -110,10 +156,10 @@ struct MarkdownCalloutView: View {
         }
     }
 
-    private var contents: some View {
+    private func contents(isChecklist: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(callout.blocks.enumerated()), id: \.offset) { _, block in
-                MarkdownBlockView(block: block, fontSize: size, muted: muted)
+                MarkdownBlockView(block: block, fontSize: size, muted: muted, isChecklist: isChecklist)
             }
         }
     }

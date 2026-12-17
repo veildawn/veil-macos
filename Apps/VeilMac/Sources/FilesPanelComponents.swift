@@ -19,12 +19,10 @@ struct TreeEntryRow: View {
         Button(action: onActivate) {
             HStack(spacing: 6) {
                 if entry.isDirectory {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9.5, weight: .semibold))
+                    InspectorGlyph(expanded ? .down : .forward)
                         .foregroundStyle(VeilTheme.tertiaryText)
                         .frame(width: 11)
-                    Image(systemName: expanded ? "folder.fill" : "folder")
-                        .font(.system(size: 12))
+                    InspectorGlyph(.folder)
                         .foregroundStyle(VeilTheme.accent)
                         .frame(width: 15)
                 } else {

@@ -34,12 +34,12 @@ struct InspectorTabBar: View {
             if showsWindowChromeControls {
                 HStack(spacing: 2) {
                     if window.route.isConversation {
-                        RoundToolbarButton(icon: "sidebar.left", help: "sidebar.toggle") {
+                        InspectorButton(icon: .leftPanel, help: "sidebar.toggle") {
                             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { window.sidebarVisible = true }
                         }
                     }
-                    RoundToolbarButton(icon: "chevron.left", help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
-                    RoundToolbarButton(icon: "chevron.right", help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)
+                    InspectorButton(icon: .back, help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
+                    InspectorButton(icon: .forward, help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)
                 }
                 .padding(.trailing, 4)
             }
@@ -47,8 +47,8 @@ struct InspectorTabBar: View {
             tabRow
 
             HStack(spacing: 6) {
-                RoundToolbarButton(
-                    icon: window.isInspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                InspectorButton(
+                    icon: window.isInspectorExpanded ? .restore : .expand,
                     help: window.isInspectorExpanded ? "inspector.restore" : "inspector.expand"
                 ) {
                     let shouldAnimate = !reduceMotion && deck.activeTab?.isBrowser != true
@@ -58,7 +58,7 @@ struct InspectorTabBar: View {
                 }
                 .accessibilityIdentifier("inspector.expand")
 
-                RoundToolbarButton(icon: "sidebar.right", help: "menu.toggle_panel", selected: true) {
+                InspectorButton(icon: .rightPanel, help: "menu.toggle_panel", selected: true) {
                     onToggleSidebar()
                 }
                 .accessibilityIdentifier("thread.tools")
@@ -108,7 +108,7 @@ struct InspectorTabBar: View {
     private func stepButton(forward: Bool, active: Int) -> some View {
         let index = active + (forward ? 1 : -1)
         let label: LocalizedStringKey = forward ? "inspector.tab.next" : "inspector.tab.previous"
-        return RoundToolbarButton(icon: forward ? "chevron.right" : "chevron.left", help: label, diameter: 22) {
+        return InspectorButton(icon: forward ? .forward : .back, help: label, diameter: 22) {
             if deck.tabs.indices.contains(index) { onSelectTab(deck.tabs[index]) }
         }
         .disabled(!deck.tabs.indices.contains(index))
@@ -129,8 +129,7 @@ struct InspectorTabBar: View {
                 }
             }
         } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 11, weight: .medium))
+            InspectorGlyph(.down)
                 .frame(width: 24, height: 26)
                 .contentShape(Rectangle())
         }
@@ -177,7 +176,7 @@ struct InspectorTabBar: View {
     }
 
     private var addTabButton: some View {
-        RoundToolbarButton(icon: "plus", help: "inspector.tab.new_tab", diameter: 26, action: onAddNewTab)
+        InspectorButton(icon: .plus, help: "inspector.tab.new_tab", diameter: 26, action: onAddNewTab)
         .accessibilityIdentifier("inspector.tab.add")
         .contextMenu {
             if host.isConnected {
@@ -339,8 +338,7 @@ private struct InspectorTabPill: View {
             .help(tooltip)
 
             Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .semibold))
+                InspectorGlyph(.close)
                     .frame(width: 18, height: 18)
                     .contentShape(Rectangle())
             }
@@ -384,13 +382,16 @@ private struct InspectorTabPill: View {
         let iconColor = active ? VeilTheme.link : VeilTheme.secondaryText
         switch tab.content {
         case .newTab:
-            Image(systemName: "plus")
-                .font(.system(size: 11.5))
+            InspectorGlyph(.plus)
                 .foregroundStyle(iconColor)
         case let .tool(tool):
-            Image(systemName: tool.icon)
-                .font(.system(size: 11.5))
-                .foregroundStyle(iconColor)
+            if tool == .files {
+                InspectorGlyph(.folder).foregroundStyle(iconColor)
+            } else {
+                Image(systemName: tool.icon)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(iconColor)
+            }
         case .browserOpening:
             ProgressView().controlSize(.mini)
         case .browser:
