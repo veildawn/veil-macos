@@ -25,9 +25,9 @@ struct HistoryImportSyncTests {
             try? FileManager.default.removeItem(atPath: fixture.socket)
         }
 
-        func start() async throws -> VeilHost {
+        func start(driver: String = "codex") async throws -> VeilHost {
             let script = ReplayScript(turns: [[.message(id: "m", text: "Local response")]])
-            return try await fixture.start(others: [ReplayDriver(script: script, pace: .milliseconds(20), kind: "codex")])
+            return try await fixture.start(others: [ReplayDriver(script: script, pace: .milliseconds(20), kind: driver)])
         }
 
         func write(_ lines: [String], id: String = "s", cli: Bool = true, path: URL? = nil, tail: String = "") throws {
@@ -60,6 +60,30 @@ struct HistoryImportSyncTests {
         func text(_ host: VeilHost, _ id: ThreadID) throws -> [String] {
             try host.context.store.items(in: id, before: nil, limit: 100, maxTextBytes: 100_000).items.map(\.text)
         }
+    }
+
+    @Test func antigravityAppendsRepliesToTheOriginalThread() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let id = UUID().uuidString
+        let logs = box.home.appendingPathComponent(".gemini/antigravity-cli/brain/\(id)/.system_generated/logs")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let file = logs.appendingPathComponent("transcript_full.jsonl")
+        let prompt = #"{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"<USER_REQUEST>Question</USER_REQUEST>"}"#
+        let reply = #"{"type":"PLANNER_RESPONSE","source":"MODEL","content":"Answer"}"#
+        try Data(prompt.utf8).write(to: file)
+        let host = try await box.start(driver: "antigravity")
+        let item = try await box.scan(host)
+        #expect(item.source == "antigravity_cli" && item.state == .fresh)
+        let result = try await box.run(host, item: item)
+        let thread = try #require(result.importedThreadIds.first.flatMap(ThreadID.init(validating:)))
+        try Data((prompt + "\n" + reply).utf8).write(to: file)
+        let update = try await box.scan(host)
+        #expect(update.state == .update && update.addedCount == 1)
+        #expect(try await box.run(host, item: update).updatedCount == 1)
+        #expect(try box.text(host, thread) == ["Question", "Answer"])
+        #expect(try await box.scan(host).state == .current)
+        await host.shutdown()
     }
 
     @Test func concurrentImportsAndRestartOnlyAppendNewRows() async throws {

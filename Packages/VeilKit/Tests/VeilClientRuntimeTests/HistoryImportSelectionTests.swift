@@ -22,26 +22,48 @@ struct HistoryImportSelectionTests {
         picker.load(sessions + [other])
         #expect(picker.projects.map(\.path) == ["/home/demo", "/work/demo"])
         picker.browse(.project("/home/demo"))
-        for filter in HistoryImportSelection.Filter.primary {
+        #expect(picker.providers == [.provider("codex"), .provider("claude"), .provider("antigravity"), .provider("devin")])
+        #expect(picker.filter == .provider("codex"))
+        for filter in picker.providers {
             picker.filter = filter
-            #expect(picker.visible.count == 1)
+            #expect(!picker.visible.isEmpty)
+            #expect(picker.visible.allSatisfy { HistoryImportSelection.Filter($0) == filter })
             picker.toggle(Set(picker.visible.map(\.sessionID)))
         }
-        picker.filter = .other
-        #expect(Set(picker.visible.map(\.source)) == ["claude_projects", "codex_sessions"])
+        #expect(picker.selected.count == sessions.count)
         picker.browse(.project("/work/demo"))
         #expect(picker.visible == [other])
         picker.toggle([other.sessionID])
         picker.browse(.selected)
-        #expect(picker.queued.count == 6)
+        #expect(picker.filter == .all)
+        #expect(picker.queued.count == sessions.count + 1)
         picker.query = "excerpt 2"
         #expect(picker.visible == [other])
         picker.toggle([other.sessionID])
-        #expect(picker.queued.count == 5)
+        #expect(picker.queued.count == sessions.count)
         #expect(picker.visible.isEmpty)
         picker.browse(.all)
-        #expect(picker.visible.count == 8)
+        picker.filter = .all
+        #expect(picker.visible.count == sessions.count + 1)
         #expect(!other.canImport(using: ["codex"]))
+    }
+
+    @Test func defaultsToFirstAvailableProviderAndKeepsExplicitChoicesOnRescan() {
+        let cli = item(.antigravityCLI, 1, "/project")
+        let desktop = item(.antigravityDesktop, 2, "/project")
+        let devin = item(.devinDesktop, 3, "/project")
+        var picker = HistoryImportSelection()
+        picker.load([])
+        picker.load([devin, cli, desktop])
+        #expect(picker.visible == [cli, desktop])
+        picker.filter = .provider("devin")
+        picker.load([cli, devin])
+        #expect(picker.visible == [devin])
+        picker.load([cli])
+        #expect(picker.filter == .provider("antigravity"))
+        picker.filter = .all
+        picker.load([devin, cli])
+        #expect(picker.visible == [devin, cli])
     }
 
     @Test func batchConfirmationAndRescanNeverRequeueCompletedSessions() {

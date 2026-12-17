@@ -25,7 +25,7 @@ Track either conversation as a task on the **Board**. Its history and workspace 
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
-Already working in Claude Code or Codex? On the current main branch, you can preview local conversations and select which ones to import.
+Preview local conversations from Codex, Claude Code, Devin, or Antigravity and select which ones to import. The provider dropdown opens on the first provider with local history. Antigravity requires local JSONL transcripts.
 
 <details>
 <summary><strong>Supported agents and CLI commands</strong></summary>

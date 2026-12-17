@@ -25,7 +25,7 @@
 2. **连接智能体。** Veil 会检测已安装的命令行工具，并展示安装和登录命令。使用你已有的服务商账号或 API 密钥即可。
 3. **打开项目。** 添加 Git 仓库，从首页新建线程。需要同时处理几项独立改动时，为每条线程选择单独的工作树。
 
-已经在用 Claude Code 或 Codex？当前主分支支持预览本地对话，按需选择要导入的记录。
+可预览并选择导入 Codex、Claude Code、Devin 或 Antigravity 的本地对话。供应商下拉菜单默认选中首个有记录的供应商。导入 Antigravity 会话需要本地 JSONL 日志。
 
 <details>
 <summary><strong>支持的智能体与命令</strong></summary>

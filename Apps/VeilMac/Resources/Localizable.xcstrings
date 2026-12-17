@@ -19402,31 +19402,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All"
+            "value" : "All providers"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "すべて"
+            "value" : "すべてのプロバイダー"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "전체"
+            "value" : "모든 공급자"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全部"
+            "value" : "所有供應商"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全部"
+            "value" : "全部供应商"
           }
         }
       }
@@ -19962,31 +19962,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No local Claude or Codex transcripts found."
+            "value" : "No local conversations found."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ローカルの Claude または Codex の会話履歴が見つかりません。"
+            "value" : "ローカルの会話履歴が見つかりません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "로컬 Claude 또는 Codex 대화 기록을 찾을 수 없습니다."
+            "value" : "로컬 대화 기록을 찾을 수 없습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未发现本地 Claude 或 Codex 对话记录。"
+            "value" : "未发现本地对话记录。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未發現本地 Claude 或 Codex 對話記錄。"
+            "value" : "未發現本機對話記錄。"
           }
         }
       }
@@ -21607,31 +21607,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil reads local Codex and Claude Code JSONL conversations. It imports user and assistant text and checks earlier messages before appending updates. Original files stay untouched."
+            "value" : "Veil imports user and assistant text from local Codex, Claude Code, Devin, and Antigravity conversations. It checks earlier messages before appending updates and leaves the originals untouched."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ローカルの Codex と Claude Code の JSONL から会話テキストを取り込みます。更新前に過去の内容を照合し、元ファイルは変更しません。"
+            "value" : "ローカルの Codex、Claude Code、Devin、Antigravity からユーザーとアシスタントの会話テキストを取り込みます。更新前に過去の内容を照合し、元ファイルは変更しません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "로컬 Codex와 Claude Code JSONL 파일에서 대화 텍스트를 가져옵니다. 업데이트 전에 이전 메시지를 대조하며 원본 파일은 변경하지 않습니다."
+            "value" : "로컬 Codex, Claude Code, Devin, Antigravity에서 사용자와 어시스턴트의 대화 텍스트를 가져옵니다. 업데이트 전에 이전 메시지를 대조하며 원본 파일은 변경하지 않습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从本机 Codex 和 Claude Code 的 JSONL 记录导入用户与助手的对话文本。每次更新先核对已导入的内容，原文件始终只读。"
+            "value" : "从本机 Codex、Claude Code、Devin 和 Antigravity 导入用户与助手的对话文本。每次更新先核对已导入的内容，原文件始终只读。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "從本機 Codex 和 Claude Code 的 JSONL 紀錄匯入使用者與助理的對話文字。每次更新先核對已匯入的內容，原始檔始終唯讀。"
+            "value" : "從本機 Codex、Claude Code、Devin 和 Antigravity 匯入使用者與助理的對話文字。每次更新先核對已匯入的內容，原始檔始終唯讀。"
           }
         }
       }

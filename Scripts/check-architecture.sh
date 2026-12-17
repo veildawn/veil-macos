@@ -162,6 +162,7 @@ for p in swift_files(branch_roots, exclude_files=allowed_driver_files, exclude_g
 CREDENTIAL_RX = re.compile(r'"(?:access_token|refresh_token|id_token)"|credentials\.json|auth\.json|oauth-token|zcode-store\.key|data\.sqlite3|SQLITE_OPEN_READONLY|AES\.GCM')
 CREDENTIAL_HOME = "Packages/VeilHostKit/Sources/VeilProviders/AccountUsage/"
 CREDENTIAL_ALLOW = {
+    "Packages/VeilHostKit/Sources/VeilHostServices/HistoryImport+Antigravity.swift": "opens only conversation_summaries.db read-only for titles, workspace URIs and subagent filtering",
     "Packages/VeilHostKit/Sources/VeilProviders/ProtocolTrace.swift": "redacts these keys from protocol traces",
     "Packages/VeilHostKit/Sources/VeilProviders/ZCodeStandalone.swift": "creates the isolated instance's own store key during setup (PRV-14)",
     "Packages/VeilHostKit/Sources/VeilProviders/ACP.swift": "points GROK_AUTH_PATH into the instance's isolated home",

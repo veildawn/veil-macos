@@ -25,8 +25,8 @@ public struct HistorySessionCandidate: Sendable, Equatable {
 }
 
 /// Scans and imports local conversation transcripts (ONB-18).
-/// Strictly complies with C2: only `.jsonl` transcript files and Devin's
-/// session store are read; credentials, tokens, and auth configs are never touched.
+/// Strictly complies with C2: only `.jsonl` transcript files and local
+/// session databases are read; credentials, tokens, and auth configs are never touched.
 public enum HistoryImporter {
     struct Cache {
         struct Entry {
@@ -55,31 +55,53 @@ public enum HistoryImporter {
         var next = Cache()
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
 
-        for (source, directory) in [(HistorySource.claudeProjects, ".claude/projects"), (.codexSessions, ".codex/sessions")] {
+        let roots: [(HistorySource, String)] = [
+            (.claudeProjects, ".claude/projects"), (.codexSessions, ".codex/sessions"),
+            (.antigravityDesktop, ".gemini/antigravity/brain"), (.antigravityDesktop, ".gemini/antigravity-ide/brain"),
+            (.antigravityDesktop, ".gemini/antigravity-insiders/brain"), (.antigravityCLI, ".gemini/antigravity-cli/brain")
+        ]
+        var positions: [String: Int] = [:]
+        var counts: [HistorySource: Int] = [:]
+        for (source, directory) in roots {
             let base = (canonicalHome as NSString).appendingPathComponent(directory)
             guard let canonicalBase = PathTools.canonical(base),
                   canonicalBase == base else {
                 continue
             }
-            guard let enumerator = fm.enumerator(
-                at: URL(fileURLWithPath: canonicalBase),
-                includingPropertiesForKeys: Array(keys),
-                options: [.skipsHiddenFiles, .skipsPackageDescendants]
-            ) else {
-                continue
-            }
-
+            let antigravity = source == .antigravityDesktop || source == .antigravityCLI
+            let summaries = antigravity ? antigravitySummaries(brain: base) : [:]
             var files: [(path: String, date: Date, size: Int)] = []
-            for case let url as URL in enumerator {
-                guard url.pathExtension == "jsonl", !url.pathComponents.contains("subagents"),
-                      !url.lastPathComponent.hasPrefix("agent-"),
-                      let values = try? url.resourceValues(forKeys: keys),
-                      values.isRegularFile == true, let size = values.fileSize, size > 0,
-                      PathTools.canonical(url.path) == url.path else { continue }
-                files.append((url.path, values.contentModificationDate ?? .distantPast, size))
+            if antigravity {
+                for id in (try? fm.contentsOfDirectory(atPath: base)) ?? [] {
+                    guard UUID(uuidString: id) != nil, summaries[id]?.nested != true else { continue }
+                    let logs = URL(fileURLWithPath: base).appendingPathComponent(id + "/.system_generated/logs")
+                    for name in ["transcript_full.jsonl", "transcript.jsonl"] {
+                        let url = logs.appendingPathComponent(name)
+                        guard PathTools.canonical(url.path) == url.path,
+                              let values = try? url.resourceValues(forKeys: keys),
+                              values.isRegularFile == true, let size = values.fileSize, size > 0 else { continue }
+                        files.append((url.path, values.contentModificationDate ?? .distantPast, size))
+                        break
+                    }
+                }
+            } else {
+                guard let enumerator = fm.enumerator(
+                    at: URL(fileURLWithPath: canonicalBase),
+                    includingPropertiesForKeys: Array(keys),
+                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                ) else {
+                    continue
+                }
+
+                for case let url as URL in enumerator {
+                    guard url.pathExtension == "jsonl", !url.pathComponents.contains("subagents"),
+                          !url.lastPathComponent.hasPrefix("agent-"),
+                          let values = try? url.resourceValues(forKeys: keys),
+                          values.isRegularFile == true, let size = values.fileSize, size > 0,
+                          PathTools.canonical(url.path) == url.path else { continue }
+                    files.append((url.path, values.contentModificationDate ?? .distantPast, size))
+                }
             }
-            var positions: [String: Int] = [:]
-            var counts: [HistorySource: Int] = [:]
             for file in files.sorted(by: { ($0.date, $0.path) > ($1.date, $1.path) }) {
                 if Task.isCancelled { return [] }
                 var info = stat()
@@ -100,7 +122,11 @@ public enum HistoryImporter {
                                         inode: info.st_ino, candidate: parsed)
                 }
                 next.entries[file.path] = entry
-                guard let item = entry.candidate else { continue }
+                guard var item = entry.candidate else { continue }
+                if let summary = summaries[item.sessionID] {
+                    item.projectPath = summary.project
+                    if !summary.title.isEmpty { item.title = summary.title }
+                }
                 // A client can copy or resume a transcript written by its sibling.
                 // Collapse only proven mirrors. Different histories stay independent.
                 if let index = positions[item.selectionID] {
@@ -172,7 +198,7 @@ public enum HistoryImporter {
     // known, non-conversation envelopes. Other encodings take the JSON path.
     private static let typeMarker = Data("\"type\":\"".utf8)
     private static let nonConversation = [
-        "api-request-blob", "api-request-shape", "prompt_snapshot", "token_usage_record",
+        "GENERIC", "SYSTEM_MESSAGE", "api-request-blob", "api-request-shape", "prompt_snapshot", "token_usage_record",
         "compacted", "world_state", "event_msg\",\"payload\":{\"type\":\"item_completed",
         "event_msg\",\"payload\":{\"type\":\"token_count",
         "response_item\",\"payload\":{\"type\":\"reasoning",
@@ -196,6 +222,11 @@ public enum HistoryImporter {
         var projectPath: String?
         var client = source
         var sessionID = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        let antigravity = source == .antigravityDesktop || source == .antigravityCLI
+        if antigravity {
+            sessionID = URL(fileURLWithPath: path).pathComponents.dropLast(3).last ?? sessionID
+            hasID = true
+        }
         var customTitle: String?
         var messages: [(role: String, text: String)] = []
         var previousKind: String?
@@ -213,7 +244,20 @@ public enum HistoryImporter {
             defer {
                 if let claudeID { claudeOrdinals[claudeID] = messages.count }
             }
-            if source == .codexSessions {
+            if antigravity {
+                guard let content = object["content"] as? String else { return }
+                if kind == "USER_INPUT", object["source"] as? String == "USER_EXPLICIT" {
+                    guard let start = content.range(of: "<USER_REQUEST>"),
+                          let end = content.range(of: "</USER_REQUEST>", range: start.upperBound..<content.endIndex) else {
+                        incomplete = true
+                        return
+                    }
+                    message = ("user", String(content[start.upperBound..<end.lowerBound]))
+                } else if kind == "PLANNER_RESPONSE", object["source"] as? String == "MODEL" {
+                    message = ("assistant", content.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else { return }
+                if (object["truncated_fields"] as? [String])?.contains("content") == true { incomplete = true }
+            } else if source == .codexSessions {
                 guard kind == "session_meta" || kind == "event_msg" || kind == "response_item",
                       let payload = object["payload"] as? [String: Any] else { return }
                 projectPath = projectPath ?? payload["cwd"] as? String

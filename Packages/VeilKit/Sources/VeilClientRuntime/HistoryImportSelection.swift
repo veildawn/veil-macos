@@ -8,20 +8,23 @@ public struct HistoryImportSelection: Sendable {
     }
 
     public enum Filter: Hashable, Sendable {
-        case all, source(HistorySource), other
-
-        public static let primary: [Self] = [
-            .source(.codexDesktop), .source(.codexCLI), .source(.claudeDesktop), .source(.claudeCLI),
-            .source(.devinDesktop)
-        ]
+        case all, provider(String), other
 
         public init(_ item: VPImportedSessionCandidate) {
-            if let source = HistorySource(rawValue: item.source), source.client != .other {
-                self = .source(source)
-            } else {
-                self = .other
-            }
+            self = item.historySource.map { .provider($0.driver) } ?? .other
         }
+    }
+
+    /// Use a stable order, independent of transcript dates and search results.
+    public var providers: [Filter] {
+        let available = Set(scoped.map(Filter.init))
+        var order: [Filter] = []
+        for source in [HistorySource.codexDesktop] + HistorySource.allCases {
+            let option = Filter.provider(source.driver)
+            if available.contains(option), !order.contains(option) { order.append(option) }
+        }
+        if available.contains(.other) { order.append(.other) }
+        return order
     }
 
     public enum Status: Hashable, CaseIterable, Sendable {
@@ -54,19 +57,22 @@ public struct HistoryImportSelection: Sendable {
     public init() {}
 
     public mutating func load(_ items: [VPImportedSessionCandidate]) {
+        let initial = sessions.isEmpty
         sessions = items
         selected.formIntersection(items.filter { $0.isBatchCandidate }.map(\.sessionID))
         if case let .project(path) = scope, !sessions.contains(where: { $0.projectPath == path }) {
             browse(.all)
         } else if scope == .selected && selected.isEmpty {
             browse(.all)
+        } else if initial || (filter != .all && !providers.contains(filter)) {
+            filter = providers.first ?? .all
         }
     }
 
     public mutating func browse(_ scope: Scope) {
         self.scope = scope
         query = ""
-        filter = .all
+        filter = scope == .selected ? .all : providers.first ?? .all
         status = .all
     }
 

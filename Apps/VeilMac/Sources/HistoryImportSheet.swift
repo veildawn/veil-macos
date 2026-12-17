@@ -129,7 +129,7 @@ struct HistoryImportSheet: View {
             VStack(spacing: 0) {
                 VStack(spacing: 18) {
                     header
-                    sources(compact: width < 1020)
+                    sources
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 24)
@@ -296,6 +296,16 @@ struct HistoryImportSheet: View {
                 .toggleStyle(.switch).controlSize(.small).fixedSize()
                 .help(Text("history.import.autoHint"))
             }
+        }
+    }
+
+    private var sources: some View {
+        let items = picker.matching
+        let counts = Dictionary(grouping: items, by: SourceFilter.init).mapValues(\.count)
+        return HStack(spacing: 12) {
+            ImportProviderPicker(selection: $picker.filter, options: picker.providers + [.all],
+                                 counts: counts.merging([.all: items.count]) { _, total in total })
+            Spacer(minLength: 0)
             ImportSearch(text: $picker.query, placeholder: "history.import.search")
                 .frame(width: 242)
                 .focused($searchFocused)
@@ -304,24 +314,6 @@ struct HistoryImportSheet: View {
                         .keyboardShortcut("f", modifiers: .command).hidden()
                 }
         }
-    }
-
-    private func sources(compact: Bool) -> some View {
-        let items = picker.matching
-        let counts = Dictionary(grouping: items, by: SourceFilter.init).mapValues(\.count)
-        let showOther = counts[.other] != nil || picker.filter == .other
-        let options = [SourceFilter.all] + SourceFilter.primary + (showOther ? [.other] : [])
-        return HStack(spacing: 4) {
-            ForEach(options, id: \.self) { choice in
-                let count = choice == .all ? items.count : counts[choice, default: 0]
-                ImportSourceButton(filter: choice, count: count, selected: picker.filter == choice,
-                                   compact: compact) {
-                    picker.filter = choice
-                }
-            }
-        }
-        .padding(4)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 
     // MARK: Selection and preview
@@ -681,64 +673,74 @@ private struct ImportProjectRow: View {
     }
 }
 
-private struct ImportSourceButton: View {
-    let filter: SourceFilter
-    let count: Int
-    let selected: Bool
-    let compact: Bool
-    let action: () -> Void
-    @State private var hovering = false
+private struct ImportProviderPicker: View {
+    @Binding var selection: SourceFilter
+    let options: [SourceFilter]
+    let counts: [SourceFilter: Int]
+    @State private var presented = false
+    @State private var hovered: SourceFilter?
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: compact ? 6 : 10) {
-                if case let .source(source) = filter {
-                    AgentLogo(source.driver, size: compact ? 23 : 30)
-                        .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: source.client.symbol)
-                                .symbolRenderingMode(.monochrome)
-                                .font(.system(size: compact ? 10 : 12, weight: .bold))
-                                .foregroundStyle(source.client == .cli ? VeilTheme.primaryText : VeilTheme.link)
-                                .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 3))
-                                .padding(2)
-                                .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 4))
-                                .offset(x: 3, y: 2)
-                                .accessibilityHidden(true)
-                        }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: source.name)
-                            .font(.system(size: compact ? 11.5 : 13, weight: .semibold))
-                        HStack(spacing: 4) {
-                            Text(source.client.label)
-                            Text(verbatim: "·")
-                            Text(verbatim: String(count)).monospacedDigit()
-                        }
-                        .font(.system(size: compact ? 11 : 12, weight: .medium))
-                        .foregroundStyle(selected ? VeilTheme.link : VeilTheme.secondaryText)
-                    }
-                } else {
-                    Text(filter == .all ? "history.import.all" : "history.import.other")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(verbatim: String(count))
-                        .font(.system(size: 12, weight: .medium)).monospacedDigit()
-                        .foregroundStyle(selected ? VeilTheme.link : VeilTheme.secondaryText)
-                }
+        Button { presented.toggle() } label: {
+            HStack(spacing: 10) {
+                label(selection)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(VeilTheme.secondaryText)
             }
-            .lineLimit(1).minimumScaleFactor(0.8)
-            .padding(.horizontal, compact ? 6 : 10)
-            .frame(maxWidth: SourceFilter.primary.contains(filter) ? .infinity : nil)
-            .frame(height: 54)
-            .foregroundStyle(selected ? VeilTheme.link : VeilTheme.primaryText)
-            .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(selected ? VeilTheme.surfaceRaised : hovering ? VeilTheme.rowHover : .clear)
-                    .shadow(color: .black.opacity(selected ? 0.12 : 0), radius: 2, y: 1)
-            }
+            .padding(.horizontal, 12)
+            .frame(width: 228, height: 34)
+            .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 9))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .disabled(options.count == 1)
+        .accessibilityIdentifier("history.import.provider")
+        .popover(isPresented: $presented, arrowEdge: .bottom) {
+            VStack(spacing: 2) {
+                ForEach(options, id: \.self) { option in
+                    if option == .all { Divider() }
+                    Button {
+                        selection = option
+                        presented = false
+                    } label: {
+                        HStack(spacing: 10) {
+                            label(option)
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(VeilTheme.link)
+                                .opacity(selection == option ? 1 : 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 34)
+                        .background(hovered == option ? VeilTheme.rowHover : .clear, in: RoundedRectangle(cornerRadius: 7))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hovered = $0 ? option : nil }
+                    .accessibilityAddTraits(selection == option ? .isSelected : [])
+                }
+            }
+            .padding(6)
+            .frame(width: 240)
+            .onDisappear { hovered = nil }
+        }
+    }
+
+    private func label(_ option: SourceFilter) -> some View {
+        HStack(spacing: 9) {
+            if case let .provider(driver) = option {
+                AgentLogo(driver, size: 19)
+                Text(verbatim: VeilLabels.driver(driver))
+            } else {
+                Image(systemName: option == .all ? "square.grid.2x2" : "ellipsis.circle").frame(width: 19)
+                Text(option == .all ? "history.import.all" : "history.import.other")
+            }
+            Spacer(minLength: 0)
+            Text(verbatim: String(counts[option, default: 0]))
+                .monospacedDigit().foregroundStyle(VeilTheme.secondaryText)
+        }
+        .font(.system(size: 13, weight: .medium))
+        .lineLimit(1)
     }
 }
 

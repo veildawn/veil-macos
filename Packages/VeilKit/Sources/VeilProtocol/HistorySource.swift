@@ -6,6 +6,8 @@ public enum HistorySource: String, Sendable, CaseIterable, Codable {
     case codexSessions = "codex_sessions"
     case codexDesktop = "codex_desktop"
     case codexCLI = "codex_cli"
+    case antigravityDesktop = "antigravity_desktop"
+    case antigravityCLI = "antigravity_cli"
     case devinDesktop = "devin_desktop"
 
     public static let scanLimit = 250
@@ -17,14 +19,15 @@ public enum HistorySource: String, Sendable, CaseIterable, Codable {
         switch self {
         case .claudeProjects, .claudeDesktop, .claudeCLI: "claude"
         case .codexSessions, .codexDesktop, .codexCLI: "codex"
+        case .antigravityDesktop, .antigravityCLI: "antigravity"
         case .devinDesktop: "devin"
         }
     }
 
     public var client: Client {
         switch self {
-        case .claudeDesktop, .codexDesktop, .devinDesktop: .desktop
-        case .claudeCLI, .codexCLI: .cli
+        case .claudeDesktop, .codexDesktop, .devinDesktop, .antigravityDesktop: .desktop
+        case .claudeCLI, .codexCLI, .antigravityCLI: .cli
         default: .other
         }
     }
