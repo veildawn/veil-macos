@@ -69,6 +69,8 @@ make app
 
 运行 `make browser` 下载集成测试用的固定版本。联调本地浏览器时，在运行 `make run-host` 前设置 `VEIL_BROWSER_APP` 指向自己构建的应用。
 
+浏览器测试按实际屏幕倍率验证，包括仅有 1× 屏幕时的回退行为。要严格验证 Retina，请连接 2× 屏幕，下载组件后运行 `VEIL_REQUIRE_RETINA=1 swift test --no-parallel --filter BrowserEndToEndTests`。
+
 主应用的 `Scripts/prepare-release.sh` 会查找最近四个更早的正式版本，按已发布的摘要核对可用的 DMG，验证生成的 Sparkle 增量补丁后与完整更新包一起打包。
 
 <details>

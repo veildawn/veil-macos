@@ -635,15 +635,18 @@ import VeilTransport
         session.start()
         try await waitUntil { session.personMayAct && inputSID != 0 }
 
-        var buffer: CVPixelBuffer?
-        try #require(CVPixelBufferCreate(nil, 100, 100, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
-        session.show(try #require(buffer))
-        #expect(session.displayRect == CGRect(x: 0, y: 0, width: 50, height: 50))
-
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 50, height: 50), styleMask: [.borderless], backing: .buffered, defer: false)
         let view = SurfaceInputView(session: session)
         view.frame = NSRect(x: 0, y: 0, width: 50, height: 50)
         window.contentView?.addSubview(view)
+
+        // Attaching the view reports the window's actual backing scale. Supply
+        // a 50-point frame at that scale, including on a non-Retina runner.
+        let pixels = Int(50 * window.backingScaleFactor)
+        var buffer: CVPixelBuffer?
+        try #require(CVPixelBufferCreate(nil, pixels, pixels, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
+        session.show(try #require(buffer))
+        try #require(session.displayRect == CGRect(x: 0, y: 0, width: 50, height: 50))
 
         func mouseEvent(_ type: NSEvent.EventType) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(

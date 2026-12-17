@@ -59,7 +59,8 @@ jobs:
         run: |
           export VEIL_BROWSER_APP="$PWD/.build/browser/veil-browser.app"
           test -x "$VEIL_BROWSER_APP/Contents/MacOS/veil-browser"
-          swift test --filter 'BrowserEndToEndTests|BrowserToolTests'
+          # Keep the independent kernel suites from competing for the same display and encoder.
+          swift test --no-parallel --filter 'BrowserEndToEndTests|BrowserToolTests'
 
   package:
     runs-on: macos-26

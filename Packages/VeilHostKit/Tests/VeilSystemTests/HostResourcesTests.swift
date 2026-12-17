@@ -1,6 +1,7 @@
 import Foundation
 import os
 import Testing
+import VeilTestSupport
 @testable import VeilSystem
 
 private final class FakePowerBackend: PowerAssertionBackend, @unchecked Sendable {
@@ -63,18 +64,22 @@ private final class FakePowerBackend: PowerAssertionBackend, @unchecked Sendable
         #expect(await controller.isHoldingAssertion)
         #expect(backend.state.withLock { $0.active.count } == 1)
 
-        // Deactivating starts the grace timer; reactivating within grace keeps the same assertion.
-        await controller.setActive(false)
-        try await Task.sleep(for: .milliseconds(25))
-        await controller.setActive(true)
+        // Run both transitions in one actor turn. A busy runner can resume
+        // even a short sleep after the entire grace period has elapsed.
+        func reactivateDuringGrace(_ controller: isolated KeepAwakeController) {
+            controller.setActive(false)
+            let heldDuringGrace = controller.isHoldingAssertion
+            #expect(heldDuringGrace)
+            controller.setActive(true)
+        }
+        await reactivateDuringGrace(controller)
         try await Task.sleep(for: .milliseconds(80))
         #expect(await controller.isHoldingAssertion)
         #expect(backend.state.withLock { $0.acquired.count } == 1)
 
         // Waiting past grace releases cleanly.
         await controller.setActive(false)
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(!(await controller.isHoldingAssertion))
+        try await waitUntil("release after grace") { !(await controller.isHoldingAssertion) }
         #expect(backend.state.withLock { $0.active.isEmpty && $0.released.count == 1 })
 
         // Disabling the sleep policy also bypasses grace, without permanently stopping.
