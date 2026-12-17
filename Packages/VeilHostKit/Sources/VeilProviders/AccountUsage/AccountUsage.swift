@@ -59,7 +59,7 @@ private final class RejectUsageRedirects: NSObject, URLSessionTaskDelegate, Send
 
 enum UsageHTTP {
     private static let redirectDelegate = RejectUsageRedirects()
-    private static let session: URLSession = {
+    static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.urlCache = nil

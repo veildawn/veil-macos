@@ -2360,9 +2360,24 @@ public nonisolated struct VPProviderAPIKeyPutRequest: Sendable {
   /// Optional upstream model provider id (e.g. "google" on Pi); empty keeps the single-provider behavior.
   public var modelProvider: String = String()
 
+  /// Pi only. Absent for built-ins. A blank key on edit keeps the original
+  /// key, but only when the normalized endpoint is unchanged.
+  public var custom: VPCustomModelProvider {
+    get {_custom ?? VPCustomModelProvider()}
+    set {_custom = newValue}
+  }
+  /// Returns true if `custom` has been explicitly set.
+  public var hasCustom: Bool {self._custom != nil}
+  /// Clears the value of `custom`. Subsequent reads from it will return its default value.
+  public mutating func clearCustom() {self._custom = nil}
+
+  public var editingCustom: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _custom: VPCustomModelProvider? = nil
 }
 
 /// provider.apiKey.delete (ONB-04, PRV-10): clears stored API key or runs official logout.
@@ -7880,7 +7895,7 @@ nonisolated extension VPProviderDeleteRequest: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension VPProviderAPIKeyPutRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderAPIKeyPutRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}api_key\0\u{3}model_provider\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}api_key\0\u{3}model_provider\0\u{1}custom\0\u{3}editing_custom\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7891,12 +7906,18 @@ nonisolated extension VPProviderAPIKeyPutRequest: SwiftProtobuf.Message, SwiftPr
       case 1: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.modelProvider) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._custom) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.editingCustom) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.instanceID.isEmpty {
       try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 1)
     }
@@ -7906,6 +7927,12 @@ nonisolated extension VPProviderAPIKeyPutRequest: SwiftProtobuf.Message, SwiftPr
     if !self.modelProvider.isEmpty {
       try visitor.visitSingularStringField(value: self.modelProvider, fieldNumber: 3)
     }
+    try { if let v = self._custom {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    if self.editingCustom != false {
+      try visitor.visitSingularBoolField(value: self.editingCustom, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -7913,6 +7940,8 @@ nonisolated extension VPProviderAPIKeyPutRequest: SwiftProtobuf.Message, SwiftPr
     if lhs.instanceID != rhs.instanceID {return false}
     if lhs.apiKey != rhs.apiKey {return false}
     if lhs.modelProvider != rhs.modelProvider {return false}
+    if lhs._custom != rhs._custom {return false}
+    if lhs.editingCustom != rhs.editingCustom {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -11,7 +11,15 @@ final class PiOverlay: Sendable {
     let directory: URL
     private let cleaned = OSAllocatedUnfairLock(initialState: false)
 
-    init(environment: [String: String], servers: [SessionMCPServer]) throws {
+    static func prepare(_ environment: inout [String: String], servers: [SessionMCPServer] = [],
+                        providers: [PiCustomProvider]) throws -> PiOverlay? {
+        guard !servers.isEmpty || !providers.isEmpty else { return nil }
+        let overlay = try PiOverlay(environment: environment, servers: servers, providers: providers)
+        environment["PI_CODING_AGENT_DIR"] = overlay.directory.path
+        return overlay
+    }
+
+    init(environment: [String: String], servers: [SessionMCPServer], providers: [PiCustomProvider] = []) throws {
         let fm = FileManager.default
         let isolated = environment["VEIL_AGENT_INSTANCE"] != nil
         let tempRoot: String
@@ -43,13 +51,24 @@ final class PiOverlay: Sendable {
         directory = overlay
         do {
             if fm.fileExists(atPath: realAgentDir) {
-                for entry in try fm.contentsOfDirectory(atPath: realAgentDir) where entry != "mcp.json" {
+                for entry in try fm.contentsOfDirectory(atPath: realAgentDir) {
+                    if (entry == "models.json" && !providers.isEmpty) || (entry == "mcp.json" && !servers.isEmpty) { continue }
                     let source = (realAgentDir as NSString).appendingPathComponent(entry)
                     let target = overlay.appendingPathComponent(entry).path
                     try fm.createSymbolicLink(atPath: target, withDestinationPath: source)
                 }
             }
 
+            if !providers.isEmpty {
+                guard isolated else { throw ProviderFailure(VPErrorCode.isolationFailed) }
+                let file = URL(fileURLWithPath: realAgentDir).appendingPathComponent("models.json")
+                let merged = try Self.mergedModels(file, providers)
+                guard fm.createFile(atPath: overlay.appendingPathComponent("models.json").path, contents: try merged.serialized(),
+                                    attributes: [.posixPermissions: 0o600]) else {
+                    throw ProviderFailure(VPErrorCode.isolationFailed)
+                }
+            }
+            guard !servers.isEmpty else { return }
             let mergedConfig = try Self.mergedMCPConfig(realAgentDir: realAgentDir, servers: servers)
             let mcpFile = overlay.appendingPathComponent("mcp.json")
             guard fm.createFile(atPath: mcpFile.path, contents: try mergedConfig.serialized(),
@@ -75,6 +94,28 @@ final class PiOverlay: Sendable {
         if shouldRemove {
             try? FileManager.default.removeItem(at: directory)
         }
+    }
+
+    /// Keep the user's original configuration untouched, including manual
+    /// models, headers and overrides. Refuse collisions and malformed files.
+    private static func mergedModels(_ url: URL, _ additions: [PiCustomProvider]) throws -> JSONValue {
+        var root: [String: JSONValue] = [:]
+        if let data = try IsolatedStorage.readRegularFile(url, maxBytes: 2 << 20) {
+            guard let parsed = try? JSONValue.parse(data).object,
+                  parsed["providers"] == nil || parsed["providers"]?.object != nil else {
+                throw ProviderFailure(VPErrorCode.providerModelUnavailable, ["reason": "models_config"])
+            }
+            root = parsed
+        }
+        var providers = root["providers"]?.object ?? [:]
+        for provider in additions {
+            guard providers[provider.id] == nil else {
+                throw ProviderFailure(VPErrorCode.invalidArgument, ["field": "model_provider"])
+            }
+            providers[provider.id] = provider.entry
+        }
+        root["providers"] = .object(providers)
+        return .object(root)
     }
 
     private static func mergedMCPConfig(realAgentDir: String, servers: [SessionMCPServer]) throws -> JSONValue {

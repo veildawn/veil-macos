@@ -39,6 +39,8 @@
 | 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`）、OpenCode（`opencode`） |
 | Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`） |
 
+使用 Pi 时，打开「模型提供商 → 添加自定义提供商」，输入提供商 ID、OpenAI 兼容接口地址和 API 密钥（本机回环地址可留空），选择 Chat Completions 或 Responses。保存时自动请求 `GET <接口地址>/models`，只填域名时默认使用 `/v1`。通过「编辑与刷新」更新列表；接口不支持模型列表时，可关闭自动获取并手填模型 ID。密钥存入钥匙串，配置仅对当前 Veil 实例生效。获取到模型不代表已验证对话权限。
+
 模型选项、权限和工具取决于各自的 CLI。在线程内切换智能体时，Veil 会交接上下文，保留原工作树。离线演示和测试可以使用内置的 Replay 驱动。
 
 </details>

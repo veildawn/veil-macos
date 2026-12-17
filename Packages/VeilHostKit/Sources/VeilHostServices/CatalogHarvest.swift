@@ -122,14 +122,14 @@ actor CatalogHarvester {
     /// A login can unblock queued turns immediately. Publish the new account
     /// and its actual routes together, before the engine can start those turns.
     /// Explicit changes through the native terminal also bypass the cooldown.
-    func afterSetup(_ record: InstanceRecord) async -> InstanceRecord {
+    func afterSetup(_ record: InstanceRecord, previewEnvironment: [String: String]? = nil) async -> InstanceRecord {
         guard !stopped, record.state.isRunnable, let driver = drivers[record.driver], driver.descriptor.supportsCatalogHarvest else { return record }
         attempts[record.id] = nil
         if let task = inFlight[record.id] { _ = await task.value }
         guard !stopped else { return record }
         afterSetupTasks[record.id]?.cancel()
         let task = Task<InstanceRecord, Never> {
-            let result = await collect(record, driver: driver)
+            let result = await collect(record, driver: driver, previewEnvironment: previewEnvironment)
             var updated = record
             updated.models = result.models
             updated.slashCommands = result.slashCommands
@@ -148,11 +148,14 @@ actor CatalogHarvester {
     }
 
     private func collect(_ record: InstanceRecord, driver: any ProviderDriver,
+                         previewEnvironment: [String: String]? = nil,
                          onPreliminary: (@Sendable (HarvestResult) async -> Void)? = nil) async -> HarvestResult {
         let workspace = (scratchRoot as NSString).appendingPathComponent("catalog-harvest/" + record.id.rawValue)
         do {
             try FileManager.default.createDirectory(atPath: workspace, withIntermediateDirectories: true)
-            let env = try await hooks.environment(record)
+            let env: [String: String]
+            if let previewEnvironment { env = previewEnvironment }
+            else { env = try await hooks.environment(record) }
             let context = HarvestContext(instanceID: record.id, environment: env, executablePath: record.executablePath,
                                          workspacePath: workspace, processObserver: hooks.observer,
                                          onPreliminary: onPreliminary)

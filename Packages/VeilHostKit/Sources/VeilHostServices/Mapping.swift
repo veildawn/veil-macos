@@ -754,12 +754,19 @@ enum VPMap {
                 $0.cloudProviders = capabilities.cloudProviders ?? []
                 $0.skillCommandPrefix = capabilities.skillCommandPrefix ?? ""
                 $0.declineFeedbackInApproval = capabilities.declineFeedbackInApproval
+                $0.supportsCustomModelProviders = capabilities.supportsCustomModelProviders == true
                 $0.modelProviders = capabilities.modelProviders.map { option in
                     VPModelProviderOption.with {
                         $0.id = option.id
                         $0.displayName = option.displayName
                         $0.accountLogin = option.accountLogin
                         $0.apiKeyEnvVar = option.apiKeyEnvVar ?? ""
+                        if let custom = option.custom {
+                            $0.custom.baseURL = custom.baseURL
+                            $0.custom.api = custom.api
+                            $0.custom.manualModelIds = custom.manualModelIDs
+                            $0.custom.manualOnly = custom.manualOnly
+                        }
                     }
                 }
                 $0.modeSupport = RuntimeMode.allCases.map { runtimeMode in

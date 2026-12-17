@@ -622,11 +622,20 @@ enum LoginTargetKind {
   LOGIN_TARGET_KIND_MODEL_PROVIDER = 3;
 }
 
+// Non-secret configuration for an isolated, user-managed model catalog.
+message CustomModelProvider {
+  string base_url = 1;
+  string api = 2;
+  repeated string manual_model_ids = 3;
+  bool manual_only = 4;
+}
+
 message ModelProviderOption {
   string id = 1;
   string display_name = 2;
   bool account_login = 3;
   string api_key_env_var = 4;
+  CustomModelProvider custom = 5;
 }
 
 enum SessionBinding {
@@ -681,6 +690,7 @@ message Capabilities {
   repeated string cloud_providers = 30;
   bool long_running_goal = 31;
   bool reports_cache_expiry = 32;
+  bool supports_custom_model_providers = 33;
 }
 
 enum SlashCommandKind {

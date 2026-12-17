@@ -313,6 +313,8 @@ extension HostContext {
         let updated: [InstanceRecord] = results.compactMap { id, probeResult in
             guard let current = freshMap[id] else { return nil }
             if current.state == .loggingIn || current.state == .installing { return nil }
+            // A Pi probe can predate an edit or removal of a managed provider.
+            if drivers[current.driver]?.descriptor.supportsCustomModelProviders == true, current.environmentRevision != before[id]?.environmentRevision { return nil }
             var merged = Self.applying(probeResult, to: current, entry: manifest.first { $0.driver == current.driver }, latest: releases.latest(current.driver, path: probeResult.executablePath))
             if drivers[current.driver]?.descriptor.requiresSessionForLogin == true, merged.state.isRunnable {
                 if verifyLogin || current.state == .notInstalled || (current.state == .checking && current.checkedAt == nil) {
