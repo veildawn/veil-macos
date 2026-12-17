@@ -137,6 +137,9 @@ public final class TimelinePresentation {
 
     private let chatRules: ChatTimelineRules?
 
+    // Retain the actual edge: plans are skipped, blank reasoning can be
+    // suppressed and an agent switch can render before the first prompt.
+    private let leadingItem: (id: String, joinsActivity: Bool)?
     private let layoutTurnIDs: Set<String>
     private let layoutActiveTurnID: String?
     private let containsPlan: Bool
@@ -145,21 +148,56 @@ public final class TimelinePresentation {
     /// turn can change grouping, folds and terminal replies on both sides.
     public func prepending(_ older: [VPItem], turns: [String: VPTurn], activeTurnID: String?,
                            chat: ChatTimelineRules?) -> TimelinePresentation? {
-        guard chat == chatRules, activeTurnID == layoutActiveTurnID,
-              older.allSatisfy({ !$0.turnID.isEmpty && $0.turnID != activeTurnID &&
-                  !layoutTurnIDs.contains($0.turnID) && turns[$0.turnID]?.status != .interrupted })
-        else { return nil }
+        guard chat == chatRules, activeTurnID == layoutActiveTurnID else { return nil }
+        let imported = older.first?.turnID.isEmpty == true
+        for item in older {
+            guard item.turnID.isEmpty == imported else { return nil }
+            if imported {
+                // Imported transcripts have no turn IDs. Only settled messages
+                // and activities may use this path; preserve normal fallback
+                // for chat resets, synthetic notices and hidden reasoning.
+                guard chat == nil, activeTurnID != "", item.status == .completed, !item.toolCall.hasSubagent else { return nil }
+                switch item.kind {
+                case .userMessage, .assistantMessage, .command, .toolCall: break
+                case .reasoning where item.hasActivityDetail: break
+                default: return nil
+                }
+            } else if item.turnID == activeTurnID || layoutTurnIDs.contains(item.turnID)
+                        || turns[item.turnID]?.status == .interrupted {
+                return nil
+            }
+        }
         let prefix = TimelinePresentation(older, turns: turns, chat: chat)
-        return TimelinePresentation(prefix: prefix, suffix: self)
+        var joined: ActivityGroup?
+        if let leadingItem, leadingItem.joinsActivity,
+           case let .activity(left)? = prefix.rows.last?.unobservedValue, left.turnID.isEmpty {
+            // A leading suppressed row (e.g. blank reasoning) could change
+            // grouping. Regroup from the model if the edge is ambiguous.
+            guard case let .activity(right)? = rows.first?.unobservedValue,
+                  right.id == leadingItem.id else { return nil }
+            joined = ActivityGroup(items: left.items + right.items)
+        }
+        return TimelinePresentation(prefix: prefix, suffix: self, joined: joined)
     }
 
-    private init(prefix: TimelinePresentation, suffix: TimelinePresentation) {
+    private init(prefix: TimelinePresentation, suffix: TimelinePresentation, joined: ActivityGroup?) {
+        leadingItem = prefix.leadingItem ?? suffix.leadingItem
         chatRules = suffix.chatRules
         layoutActiveTurnID = suffix.layoutActiveTurnID
         layoutTurnIDs = suffix.layoutTurnIDs.union(prefix.layoutTurnIDs)
         containsPlan = suffix.containsPlan || prefix.containsPlan
         latestPlan = suffix.containsPlan ? suffix.latestPlan : prefix.latestPlan
-        rows = prefix.rows + suffix.rows
+        // Only the boundary group changes identity. Keep every other row
+        // (and its SwiftUI state and streaming slot) intact.
+        let boundary = joined.map { Row(.activity($0)) }
+        if let boundary {
+            var combined = prefix.rows
+            combined[combined.count - 1] = boundary
+            combined.append(contentsOf: suffix.rows.dropFirst())
+            rows = combined
+        } else {
+            rows = prefix.rows + suffix.rows
+        }
         userMessages = prefix.userMessages + suffix.userMessages
         fileItems = prefix.fileItems + suffix.fileItems
         sources = prefix.sources + suffix.sources
@@ -181,6 +219,9 @@ public final class TimelinePresentation {
         runningCounts = suffix.runningCounts.merging(prefix.runningCounts, uniquingKeysWith: +)
         chatSteps = suffix.chatSteps.merging(prefix.chatSteps) { old, _ in old }
         streams = suffix.streams.merging(prefix.streams) { old, _ in old }
+        if let joined, let boundary {
+            for (offset, item) in joined.items.enumerated() { streams[item.id] = (boundary, offset) }
+        }
         // Distances from the end keep existing positions valid across prepends.
         listIndices = suffix.listIndices
         for (list, offset) in [(prefix.userMessages, suffix.userMessages.count),
@@ -212,6 +253,9 @@ public final class TimelinePresentation {
                 guard item.status == .inProgress, item.turnID == activeTurnID else { return nil }
             }
             return item
+        }
+        leadingItem = visible.first(where: { $0.kind != .plan }).map {
+            ($0.id, $0.turnID.isEmpty && TimelineLayout.activityKinds.contains($0.kind))
         }
         layoutActiveTurnID = activeTurnID
         layoutTurnIDs = Set(visible.map(\.turnID))
@@ -414,6 +458,22 @@ public final class TimelinePresentation {
         streams = positions
         for list in [userMessages, fileItems, sources] {
             for (index, item) in list.reversed().enumerated() { listIndices[item.id] = index }
+        }
+    }
+
+    /// A page may extend a group backwards. Its former first item still
+    /// exists but the scroll target is now the group's new first item.
+    public func scrollRowID(for itemID: String) -> String? {
+        streams[itemID]?.row.id ?? rows.first(where: { $0.id == itemID })?.id
+    }
+
+    func stackRows(expandedTurns: Set<String>) -> [Row] {
+        // Imported histories have no foldable turns. Share the original
+        // array instead of copying it on every viewport update.
+        if hiddenActiveCompactionRowIDs.isEmpty && foldTurnByHiddenRowID.isEmpty { return rows }
+        return rows.filter { row in
+            turnFoldsByAnchor[row.id] != nil || row.id == workingAnchorRowID
+                || !isRowHidden(row.id, expandedTurns: expandedTurns)
         }
     }
 

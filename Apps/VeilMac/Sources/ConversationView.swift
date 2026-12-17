@@ -427,13 +427,13 @@ struct ThreadPageContent: View, Equatable {
         guard store.snapshotGeneration > 0 else { return }
         let epoch = viewport.navigationEpoch
         if let anchor = viewport.pendingRestore {
-            while !store.timeline.rows.contains(where: { $0.id == anchor }), store.hasMoreBefore {
+            while store.timeline.scrollRowID(for: anchor) == nil, store.hasMoreBefore {
                 guard !Task.isCancelled, viewport.navigationEpoch == epoch, await store.loadEarlier(quietly: true) else { return }
             }
             await Task.yield()
             guard !Task.isCancelled, viewport.navigationEpoch == epoch, viewport.pendingRestore == anchor else { return }
             viewport.pendingRestore = nil
-            proxy.scrollTo(anchor, anchor: .top)
+            if let target = store.timeline.scrollRowID(for: anchor) { proxy.scrollTo(target, anchor: .top) }
             return
         }
         // Render the small first snapshot before backfilling. Avoid moving
@@ -523,7 +523,11 @@ struct ThreadPageContent: View, Equatable {
                                 let epoch = viewport.navigationEpoch
                                 guard await store.loadEarlier(), viewport.navigationEpoch == epoch else { return }
                                 if let anchor {
-                                    DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
+                                    DispatchQueue.main.async {
+                                        guard viewport.navigationEpoch == epoch,
+                                              let target = store.timeline.scrollRowID(for: anchor) else { return }
+                                        proxy.scrollTo(target, anchor: .top)
+                                    }
                                 }
                             }
                         }
@@ -740,7 +744,9 @@ struct ThreadPageContent: View, Equatable {
                         viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
                     } else if let anchor = viewport.hiddenScrollAnchor {
                         viewport.scrollTracker.pauseFollowing()
-                        DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
+                        DispatchQueue.main.async {
+                            if let target = store.timeline.scrollRowID(for: anchor) { proxy.scrollTo(target, anchor: .top) }
+                        }
                     }
                 } else {
                     viewport.restoredThreadID = store.threadID
