@@ -170,6 +170,7 @@ CREDENTIAL_ALLOW = {
 # 7. Network clients: only these files open outbound connections, each for a stated reason.
 NETWORK_RX = re.compile(r"\b(?:URLSession|URLRequest|NWConnection)\b")
 NETWORK_ALLOW = {
+    "Packages/VeilKit/Sources/VeilClientRuntime/ReleaseNotes.swift": "reads public GitHub release notes for the installed Veil tag",
     CREDENTIAL_HOME: "official account-usage endpoints, with the instance's own credentials (PRV-09)",
     "Packages/VeilHostKit/Sources/VeilProviders/OpenCodeHTTP.swift": "the loopback `opencode serve` the host started",
     "Packages/VeilHostKit/Sources/VeilProviders/Replay.swift": "the replay agent calls the host's own MCP server",

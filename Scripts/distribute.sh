@@ -11,7 +11,7 @@ product="$PWD/.build/xcode-$arch/Build/Products/Release/Veil.app"
 plist="$product/Contents/Info.plist"
 [[ $(plutil -extract CFBundleVersion raw "$plist") == "$version" ]]
 [[ $(plutil -extract SUFeedURL raw "$plist") == "https://github.com/${GITHUB_REPOSITORY:-veildawn/veil-macos}/releases/latest/download/appcast-$arch.xml" ]]
-lipo "$product/Contents/MacOS/Veil" -verify_arch "$arch"
+Scripts/check-app-dependencies.sh "$product" "$arch"
 codesign --verify --deep --strict "$product"
 work="$PWD/.build/distribution/$version-$arch"
 archive="$work/Veil.xcarchive"
@@ -51,6 +51,7 @@ for attempt in {1..60}; do
   sleep 30
 done
 signed="$work/notarized/Veil.app"
+Scripts/check-app-dependencies.sh "$signed" "$arch"
 codesign --verify --deep --strict "$signed"
 codesign -dv --verbose=4 "$signed" 2>&1 | grep -Fx "TeamIdentifier=$team"
 xcrun stapler validate "$signed"

@@ -581,35 +581,3 @@ struct GuidedTaskDraft: View {
         }
     }
 }
-
-struct WhatsNewSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(WindowModel.self) private var window
-    @Environment(\.openSettings) private var openSettings
-    static var version: String {
-        let info = Bundle.main.infoDictionary
-        return [info?["CFBundleShortVersionString"], info?["CFBundleVersion"]].compactMap { $0 as? String }.joined(separator: ".")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("guide.whatsNew").font(.title2.bold())
-            feature(.delegation, icon: "person.3") { openSettings() }
-            if let id = window.route.threadID {
-                feature(.pipeline, icon: "arrow.triangle.branch") { window.openTool(.pipelines, for: id) }
-                feature(.mobile, icon: "iphone") { window.openTool(.devices, for: id) }
-            }
-            Button("palette.title") { dismiss(); window.showingCommands = true }
-            Divider()
-            ReleaseCheckRow()
-            HStack { Spacer(); Button("palette.close") { dismiss() }.keyboardShortcut(.defaultAction) }
-        }.padding(24).frame(width: 475)
-    }
-
-    private func feature(_ topic: GuideTopic, icon: String, action: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading) {
-            Button { dismiss(); action() } label: { Label(topic.title, systemImage: icon) }.buttonStyle(.link)
-            Text(topic.message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}

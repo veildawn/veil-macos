@@ -114,7 +114,9 @@ struct SurfaceCaptureSheet: View {
                 return
             }
             let draft = host.draft(for: thread)
-            draft.attachments.append(DraftAttachment(name: fileName, isImage: true, attachment: attachment))
+            var item = DraftAttachment(name: fileName, isImage: true, attachment: attachment)
+            item.thumbnailPNG = await DraftAttachment.thumbnail(from: data)
+            draft.attachments.append(item)
             if !comment.isEmpty { draft.text += (draft.text.isEmpty ? "" : "\n") + comment }
             dismiss()
             if window.selectedThread != thread { window.go(.thread(thread)) }

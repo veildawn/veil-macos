@@ -140,6 +140,23 @@ import VeilProtocol
         #expect(draft.explicitWorkspaceMode == nil && draft.baseBranch.isEmpty)
     }
 
+    @Test func switchingWorkspaceOnlySendsTheSelectedBaseForWorktrees() throws {
+        let project = makeProject()
+        let provider = makeProvider()
+        var draft = LaunchDraft(text: "Review changes", projectID: project.id,
+                                assignee: .agent(instanceID: provider.id), baseBranch: "release")
+        for mode in [VPWorkspaceMode.worktree, .main, .worktree] {
+            draft.explicitWorkspaceMode = mode
+            let output = try LaunchPlan.build(
+                draft: draft, source: .with { $0.kind = .home },
+                projects: [project.id: project], providers: [provider.id: provider], members: [:]
+            ).get()
+            guard case let .thread(request) = output else { Issue.record("Expected thread"); return }
+            #expect(request.workspaceMode == mode)
+            #expect(request.baseBranch == (mode == .worktree ? "release" : ""))
+        }
+    }
+
     @Test func choosingTaskOnHomeKeepsTheDraftAndUsesTaskWorkspaceDefaults() {
         let project = makeProject()
         let provider = makeProvider()

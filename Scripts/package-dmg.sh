@@ -35,9 +35,7 @@ for removed in "$contents/MacOS/veil-browser" "$contents/Frameworks/Chromium Emb
     exit 1
   fi
 done
-for binary in "$contents"/MacOS/{Veil,veild}; do
-  lipo "$binary" -verify_arch "$arch"
-done
+Scripts/check-app-dependencies.sh "$app" "$arch"
 [[ "$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")" == "$version" ]]
 
 mkdir -p dist

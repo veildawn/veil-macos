@@ -344,23 +344,24 @@ struct LaunchComposerView: View {
     private var parameterRow: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
-                primaryParameterControls
-                if isLaunchPage { Spacer(minLength: 4) }
-                secondaryParameterControls
-                if !isLaunchPage { Spacer(minLength: 0) }
+                projectControl.fixedSize()
+                if project?.isGitRepo == true {
+                    Divider().frame(height: 14)
+                    // Leave room for a branch even while using the main checkout.
+                    HStack(spacing: 6) { workspaceControls }
+                        .frame(minWidth: 270, alignment: .leading)
+                }
+                Spacer(minLength: 0)
+                launchOptions
             }
-            .fixedSize(horizontal: !isLaunchPage, vertical: false)
-
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    primaryParameterControls
+                    projectControl
                     Spacer(minLength: 0)
+                    launchOptions
                 }
-                if hasSecondaryParameterControls {
-                    HStack(spacing: 6) {
-                        secondaryParameterControls
-                        Spacer(minLength: 0)
-                    }
+                if project?.isGitRepo == true {
+                    HStack(spacing: 6) { workspaceControls }
                 }
             }
         }
@@ -369,38 +370,32 @@ struct LaunchComposerView: View {
     }
 
     @ViewBuilder
-    private var primaryParameterControls: some View {
+    private var projectControl: some View {
         if isLaunchPage && host.shell.projects.isEmpty && !hasInvalidProject {
             LaunchAddProjectButton()
         } else {
             projectMenu.frame(maxWidth: 180, alignment: .leading)
         }
-        if !isLaunchPage && showsOrchestration {
-            workModePicker
-        }
     }
 
     private var showsOrchestration: Bool { resolved.member == nil && host.isConnected }
-
-    private var hasSecondaryParameterControls: Bool {
-        project?.isGitRepo == true || showsAddCriteriaButton || (isLaunchPage && showsOrchestration)
-    }
 
     private var showsAddCriteriaButton: Bool {
         isTaskIntent && !showCriteria && draft.acceptanceCriteria.isEmpty
     }
 
     @ViewBuilder
-    private var secondaryParameterControls: some View {
-        if project?.isGitRepo == true {
-            workspaceMenu
-                .fixedSize(horizontal: true, vertical: false)
-            if resolved.workspaceMode == .worktree {
-                baseBranchMenu
-                    .frame(maxWidth: 180, alignment: .leading)
-            }
+    private var workspaceControls: some View {
+        workspacePicker
+        if resolved.workspaceMode == .worktree {
+            baseBranchMenu
+                .frame(maxWidth: 150, alignment: .leading)
+                .disabled(working)
         }
-        if isLaunchPage && showsOrchestration { workModePicker }
+    }
+
+    @ViewBuilder
+    private var launchOptions: some View {
         if showsAddCriteriaButton {
             Button { showCriteria = true } label: {
                 Label("launch.criteria.add", systemImage: "plus")
@@ -413,6 +408,7 @@ struct LaunchComposerView: View {
             }
             .buttonStyle(HoverHighlightStyle())
         }
+        if showsOrchestration { workModePicker }
     }
 
     private var taskTracking: some View {
@@ -499,29 +495,34 @@ struct LaunchComposerView: View {
             .disabled(working)
     }
 
-    private var workspaceMenu: some View {
-        let wsBinding = Binding<Bool>(
-            get: { resolved.workspaceMode == .worktree },
-            set: { isWT in
-                window.launchDraft.explicitWorkspaceMode = isWT ? .worktree : .main
-                lastWorktree = isWT
-            }
-        )
-        return Menu {
-            Picker(selection: wsBinding) {
-                Label("new.workspace.main", systemImage: "laptopcomputer").tag(false)
-                Label("new.workspace.worktree", systemImage: "arrow.triangle.branch").tag(true)
-            } label: { EmptyView() }
-            .pickerStyle(.inline)
+    private var workspacePicker: some View {
+        let inWorktree = resolved.workspaceMode == .worktree
+        let title: LocalizedStringKey = inWorktree ? "launch.workspace.worktree" : "launch.workspace.main"
+        let hint: LocalizedStringKey = inWorktree ? "launch.workspace.to_main" : "launch.workspace.to_worktree"
+        return Button {
+            window.launchDraft.explicitWorkspaceMode = inWorktree ? .main : .worktree
+            lastWorktree = !inWorktree
         } label: {
-            Chip(icon: resolved.workspaceMode == .worktree ? "arrow.triangle.branch" : "laptopcomputer",
-                 text: String(localized: resolved.workspaceMode == .worktree ? "new.workspace.worktree" : "new.workspace.main"))
+            HStack(spacing: 5) {
+                Image(systemName: inWorktree ? "arrow.triangle.branch" : "laptopcomputer")
+                    .font(.system(size: 11))
+                Text(title).font(.system(size: 12.5))
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(VeilTheme.tertiaryText)
+            }
+            .foregroundStyle(VeilTheme.secondaryText)
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
+        .buttonStyle(HoverHighlightStyle())
         .fixedSize()
-        .help(Text("new.workspace"))
+        .disabled(working)
+        .help(Text(hint))
+        .accessibilityLabel(Text(title))
+        .accessibilityHint(Text(hint))
+        .accessibilityIdentifier("launch.workspace")
     }
 
     private var baseBranchMenu: some View {
@@ -529,7 +530,7 @@ struct LaunchComposerView: View {
             get: { window.launchDraft.baseBranch },
             set: { window.launchDraft.baseBranch = $0 }
         )
-        let label = draft.baseBranch.isEmpty ? String(localized: "new.base_branch.head") : draft.baseBranch
+        let label = draft.baseBranch.isEmpty ? "HEAD" : draft.baseBranch
         return Menu {
             Picker(selection: branchBinding) {
                 Text("new.base_branch.head").tag("")
@@ -539,12 +540,20 @@ struct LaunchComposerView: View {
             } label: { EmptyView() }
             .pickerStyle(.inline)
         } label: {
-            Chip(icon: "point.topleft.down.curvedto.point.bottomright.up", text: label)
+            HStack(spacing: 5) {
+                Text(verbatim: label).font(.system(size: 12.5)).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+            }
+            .foregroundStyle(VeilTheme.secondaryText)
+            .padding(.horizontal, 6)
+            .frame(height: 26)
+            .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize(horizontal: false, vertical: true)
+        .accessibilityHint(Text("new.base_branch.help"))
         .help(draft.baseBranch.isEmpty ? Text("new.base_branch.help") : Text(verbatim: label))
     }
 

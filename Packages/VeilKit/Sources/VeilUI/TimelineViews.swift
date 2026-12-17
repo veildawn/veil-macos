@@ -394,7 +394,7 @@ public struct UserMessageBubble: View {
                 }
                 if !item.text.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: item.text)
+                        MessageFileText(item.text)
                             .font(.system(size: 14))
                             .lineSpacing(3)
                             .foregroundStyle(VeilTheme.userBubbleText)

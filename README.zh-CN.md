@@ -87,6 +87,8 @@ eval "$(make cli-dev)"
 
 分别为两种架构运行 [package-dmg.sh](./Scripts/package-dmg.sh)，传入架构名（`arm64` 或 `x86_64`）和不带 `v` 的版本号。两个架构共用暂存目录，请依次构建。
 
+构建应用时会扫描 `veild` 所需的 Swift 兼容库，并将其放入 `Contents/Frameworks`。打包和发布前会检查 `Veil` 和 `veild` 的包内依赖是否齐全并支持目标架构。
+
 CI 产物采用临时签名。正式发布时，在具备 Developer ID 权限的 Mac 上设置 `VEIL_TEAM_ID`，用相同参数运行 [distribute.sh](./Scripts/distribute.sh)。两个应用都通过公证后，将版本号传给 [prepare-release.sh](./Scripts/prepare-release.sh)。上传全部产物后再发布。维护自己的分支发行版时，请配置独立的 Sparkle 密钥对、`SUPublicEDKey` 和 `GITHUB_REPOSITORY`。
 
 </details>

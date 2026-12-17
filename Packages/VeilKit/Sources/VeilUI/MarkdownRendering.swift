@@ -378,7 +378,7 @@ struct MarkdownBlockView: View, Equatable {
     }
 }
 
-private extension View {
+extension View {
     @ViewBuilder
     func interceptMarkdownFileLinks(_ action: MarkdownFileLinkAction?, webURL: MarkdownWebLinkAction? = nil) -> some View {
         if action != nil || webURL != nil {
@@ -503,6 +503,9 @@ public struct InlineText: View, Equatable {
             let plain = AttributedString(text)
             cache.storeInline(plain, source: text, size: size, enableFileLinks: enableFileLinks)
             return plain
+        }
+        if enableFileLinks, text.contains("<ref_file") {
+            attributed = MarkdownFileLinks.renderReferences(attributed)
         }
         for run in attributed.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {

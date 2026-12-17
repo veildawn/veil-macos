@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 import VeilClientRuntime
@@ -8,6 +9,25 @@ import VeilUI
 /// A file on its way into a message (THR-04): referenced in place when it is
 /// in the workspace, otherwise uploaded to the host first.
 typealias ComposerAttachment = DraftAttachment
+
+extension DraftAttachment {
+    nonisolated static func thumbnail(from data: Data? = nil, file: URL? = nil) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            let source = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+                ?? file.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }
+            guard let source,
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceThumbnailMaxPixelSize: 144
+                  ] as CFDictionary) else { return nil }
+            let result = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(result, UTType.png.identifier as CFString, 1, nil) else { return nil }
+            CGImageDestinationAddImage(destination, image, nil)
+            return CGImageDestinationFinalize(destination) ? result as Data : nil
+        }.value
+    }
+}
 
 private enum AttachmentReadError: Error { case unreadable, tooLarge }
 
@@ -138,8 +158,18 @@ struct ComposerCard<Accessory: View>: View {
                         ForEach(attachments) { item in
                             let previewURL = previewableURL(for: item)
                             HStack(spacing: 4) {
-                                AttachmentChip(name: item.name, isImage: item.isImage, reference: item.attachment?.blobID.isEmpty ?? false)
-                                    .opacity(item.isReady ? 1 : 0.5)
+                                if let data = item.thumbnailPNG, let image = NSImage(data: data) {
+                                    Image(nsImage: image)
+                                        .resizable().scaledToFit()
+                                        .frame(width: 60, height: 52)
+                                        .background(VeilTheme.primaryText.opacity(0.06))
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .help(item.name)
+                                        .accessibilityLabel(Text(verbatim: item.name))
+                                } else {
+                                    AttachmentChip(name: item.name, isImage: item.isImage, reference: item.attachment?.blobID.isEmpty ?? false)
+                                        .opacity(item.isReady ? 1 : 0.5)
+                                }
                                 if let previewURL {
                                     Button { quickLookURL = previewURL } label: {
                                         Image(systemName: "eye").foregroundStyle(VeilTheme.tertiaryText)
@@ -766,6 +796,14 @@ struct ComposerCard<Accessory: View>: View {
                 })
                 localFileURLs[item.id] = url
                 attachments.append(item)
+                if type.conforms(to: .image) {
+                    Task {
+                        let thumbnail = await DraftAttachment.thumbnail(file: url)
+                        if let index = attachments.firstIndex(where: { $0.id == item.id }) {
+                            attachments[index].thumbnailPNG = thumbnail
+                        }
+                    }
+                }
             } else {
                 let pending = ComposerAttachment(name: url.lastPathComponent, isImage: image)
                 localFileURLs[pending.id] = url
@@ -832,6 +870,11 @@ struct ComposerCard<Accessory: View>: View {
         let pending = staged ?? ComposerAttachment(name: name, isImage: image)
         if staged == nil { attachments.append(pending) }
         Task {
+            if type.conforms(to: .image), data.count <= 6 * 1024 * 1024 {
+                let thumbnail = await DraftAttachment.thumbnail(from: data)
+                guard let index = attachments.firstIndex(where: { $0.id == pending.id }) else { return }
+                attachments[index].thumbnailPNG = thumbnail
+            }
             // Images go as images only to agents that take image input (PRV-07).
             let mediaType = image ? (type.preferredMIMEType ?? "image/png") : (type.conforms(to: .image) ? "application/octet-stream" : type.preferredMIMEType ?? "")
             guard let uploaded = await host.uploadBlob(name: name, mediaType: mediaType, data: data) else {
@@ -941,49 +984,5 @@ private struct ChatEmojiPicker: View {
         .buttonStyle(HoverHighlightStyle(cornerRadius: 7))
         .fixedSize()
         .padding(10)
-    }
-}
-
-/// Shared by task launchers. Home embeds the field in the composer's focus ring.
-struct ComposerCriteriaField: View {
-    @Binding var text: String
-    @Binding var expanded: Bool
-    let focus: FocusState<Bool>.Binding
-    let embedded: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("launch.criteria.label")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(VeilTheme.secondaryText)
-                Spacer()
-                Button {
-                    text = ""
-                    expanded = false
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(VeilTheme.tertiaryText)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(text.isEmpty ? "action.close" : "launch.criteria.clear"))
-                .help(Text(text.isEmpty ? "action.close" : "launch.criteria.clear"))
-            }
-            TextField("launch.criteria.placeholder", text: $text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
-                .lineLimit(1...4)
-                .focused(focus)
-                .onAppear { if expanded { focus.wrappedValue = true } }
-                .accessibilityLabel(Text("task.section.criteria"))
-        }
-        .padding(.horizontal, embedded ? 16 : 12)
-        .padding(.vertical, embedded ? 12 : 8)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: embedded ? 0 : 10, style: .continuous))
-        .overlay {
-            if !embedded { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border) }
-        }
-        .padding(.horizontal, embedded ? 2 : 0)
     }
 }

@@ -8,8 +8,12 @@ version=$(plutil -extract CFBundleShortVersionString raw "$source/Info.plist")
 work=$(mktemp -d /tmp/veil-host.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 app="$work/Check.app/Contents"
-mkdir -p "$app/MacOS" "$app/Resources" "$work/home"
+mkdir -p "$app/MacOS" "$app/Resources" "$app/Frameworks" "$work/home"
 cp "$source/MacOS/veild" "$app/MacOS/"
+# Preserve the host's Frameworks runpath on older macOS versions.
+for library in "$source"/Frameworks/libswift*.dylib; do
+  if [[ -f "$library" ]]; then cp "$library" "$app/Frameworks/"; fi
+done
 # Release startup must not depend on the development fingerprint.
 # Run once with the normal resource and once without it.
 echo '{"CFBundleIdentifier":"local.veil.launch-check","CFBundleExecutable":"Check","CFBundlePackageType":"APPL"}' |

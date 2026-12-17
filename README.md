@@ -87,6 +87,8 @@ Client code lives in [VeilKit](./Packages/VeilKit) and host services in [VeilHos
 
 Run [package-dmg.sh](./Scripts/package-dmg.sh) once per architecture, passing `arm64` or `x86_64` and the version without a leading `v`. Build sequentially because both targets share a staging directory.
 
+The app build scans `veild` for Swift compatibility libraries and embeds them in `Contents/Frameworks`. Packaging and release checks verify that bundled dependencies for both `Veil` and `veild` support the target architecture.
+
 CI produces ad-hoc builds. For distribution, set `VEIL_TEAM_ID` and run [distribute.sh](./Scripts/distribute.sh) with the same arguments on a Mac with Developer ID access. Once both apps are notarized, run [prepare-release.sh](./Scripts/prepare-release.sh) with the version. Upload all generated assets before publishing the release. Forks need their own Sparkle key pair, `SUPublicEDKey` and `GITHUB_REPOSITORY`.
 
 </details>

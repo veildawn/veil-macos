@@ -119,6 +119,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.veildawn.veil
         PRODUCT_NAME: Veil
+        # Include the standalone veild executable in Xcode's Swift runtime scan.
+        PRODUCT_TYPE_SWIFT_STDLIB_TOOL_FLAGS: '$(inherited) --scan-executable "$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/veild"'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_APP_SANDBOX: NO

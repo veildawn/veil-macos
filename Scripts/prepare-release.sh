@@ -25,7 +25,7 @@ for arch in arm64 x86_64; do
   codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$team"
   xcrun stapler validate "$app"
   spctl --assess --type execute -vv "$app"
-  lipo "$app/Contents/MacOS/Veil" -verify_arch "$arch"
+  Scripts/check-app-dependencies.sh "$app" "$arch"
   plist="$app/Contents/Info.plist"
   [[ $(plutil -extract CFBundleVersion raw "$plist") == "$version" ]]
   [[ $(plutil -extract SUFeedURL raw "$plist") == "https://github.com/$repo/releases/latest/download/appcast-$arch.xml" ]]
@@ -62,7 +62,7 @@ for arch in arm64 x86_64; do
     hdiutil detach "$mount"
     codesign --verify --deep --strict "$patched"
     [[ $(plutil -extract CFBundleVersion raw "$patched/Contents/Info.plist") == "$version" ]]
-    lipo "$patched/Contents/MacOS/Veil" -verify_arch "$arch"
+    Scripts/check-app-dependencies.sh "$patched" "$arch"
     cp "dist/$delta" "$out/"
   done
 done

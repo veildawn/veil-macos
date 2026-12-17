@@ -207,7 +207,7 @@ struct MainView: View {
                     .transition(.opacity)
                 }
             }
-            .sheet(isPresented: $window.showingWhatsNew) { WhatsNewSheet().environment(window) }
+            .sheet(isPresented: $window.showingWhatsNew) { WhatsNewSheet() }
             .sheet(isPresented: $window.showingHistoryImport) { HistoryImportSheet { window.go(.thread($0)) }.environment(host) }
             .sheet(isPresented: $window.showingCommands, onDismiss: {
                 window.handleCommandsDismissed()
@@ -261,7 +261,9 @@ struct MainView: View {
             .onChange(of: host.shell.hasSnapshot) {
                 if host.shell.hasSnapshot, !Onboarding.isDone, host.claimOnboarding() { showOnboarding = true }
                 if host.shell.hasSnapshot, WindowRegistry.preferredOwner === window, seenVersion != WhatsNewSheet.version {
-                    if !seenVersion.isEmpty && Onboarding.isDone { window.showingWhatsNew = true }
+                    if !seenVersion.isEmpty && Onboarding.isDone && AppUpdates.shared.source != nil {
+                        window.showingWhatsNew = true
+                    }
                     seenVersion = WhatsNewSheet.version
                 }
             }

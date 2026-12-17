@@ -130,3 +130,28 @@ import VeilProtocol
         #expect(presentationNoEdits.turnFoldsByAnchor["c1"]?.changeStats == nil)
     }
 }
+
+@MainActor extension MarkdownFileLinksTests {
+    @Test func fileTagsInPlainAndMarkdownMessages() {
+        let source = #"看 <ref_file file="/tmp/My File.swift" /> 和 <ref_file file="docs/文件.md"/>"#
+        for value in [MarkdownFileLinks.renderReferences(AttributedString(source)),
+                      InlineText.attributed(source, size: 14, enableFileLinks: true)] {
+            #expect(String(value.characters) == "看  📄 My File.swift  和  📄 文件.md ")
+            #expect(value.runs.compactMap { $0.link.flatMap(MarkdownFileLinks.parseURL)?.path } == ["/tmp/My File.swift", "docs/文件.md"])
+        }
+    }
+
+    @Test func quotesInFilenamesAndMismatchedDelimiters() {
+        let source = #"<ref_file file="Sam's notes.md" /> <ref_file file='b.md' /> <ref_file file="unfinished' />"#
+        let value = MarkdownFileLinks.renderReferences(AttributedString(source))
+        #expect(value.runs.compactMap { $0.link.flatMap(MarkdownFileLinks.parseURL)?.path } == ["Sam's notes.md", "b.md"])
+        #expect(String(value.characters).hasSuffix(#"<ref_file file="unfinished' />"#))
+    }
+
+    @Test func literalFileExamplesAndIncompleteTagsStayVisible() {
+        let source = #"`<ref_file file="a.swift" />` <ref_file file="../b" /> <ref_file file="c""#
+        let value = InlineText.attributed(source, size: 14, enableFileLinks: true)
+        #expect(!value.runs.contains { $0.link != nil })
+        #expect(String(value.characters).contains("<ref_file"))
+    }
+}

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The system text view, so input methods compose normally (§19.4). Return
 /// sends; Shift- or Option-Return inserts a newline; Return that confirms an
@@ -287,10 +288,16 @@ final class PastingTextView: NSTextView {
         if event.type == .keyDown,
            window?.firstResponder === self,
            !hasMarkedText(),
-           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           event.keyCode == 36 || event.keyCode == 76,
-           paster?.submitWithCommand() == true {
-            return true
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+            if (event.keyCode == 36 || event.keyCode == 76), paster?.submitWithCommand() == true {
+                return true
+            }
+            // SwiftUI's plain-text Paste command can be disabled for image-only content.
+            if isEditable, event.charactersIgnoringModifiers == "v",
+               NSPasteboard.general.availableType(from: Self.imageTypes + [.fileURL]) != nil {
+                paste(nil)
+                return true
+            }
         }
         return super.performKeyEquivalent(with: event)
     }
@@ -313,14 +320,27 @@ final class PastingTextView: NSTextView {
         if bounds.width != previousWidth, !string.isEmpty { paster?.measure() }
     }
 
+    private static let imageTypes: [NSPasteboard.PasteboardType] =
+        [UTType.png, .tiff, .jpeg, .heic, .webP, .gif].map { .init($0.identifier) }
+
+    // AppKit validates Paste against this list before dispatching ⌘V to a plain-text view.
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        super.readablePasteboardTypes + [.fileURL] + Self.imageTypes
+    }
+
     override func paste(_ sender: Any?) {
+        guard isEditable else { return }
         let board = NSPasteboard.general
         if let paster {
             if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
                 return paster.paste(files: urls)
             }
-            if let png = board.data(forType: .png) ?? board.data(forType: .tiff).flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) {
-                return paster.paste(image: png)
+            for type in Self.imageTypes {
+                guard let data = board.data(forType: type), !data.isEmpty else { continue }
+                if type == .png { return paster.paste(image: data) }
+                if let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) {
+                    return paster.paste(image: png)
+                }
             }
             if let text = board.string(forType: .string),
                text.count > Self.longPasteCharacters || text.split(whereSeparator: \.isNewline).count > Self.longPasteLines {

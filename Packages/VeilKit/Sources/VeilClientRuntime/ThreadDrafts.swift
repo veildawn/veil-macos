@@ -8,6 +8,8 @@ public struct DraftAttachment: Identifiable, Equatable, Sendable {
     public var name: String
     public var isImage: Bool
     public var attachment: VPAttachment?
+    /// Downsampled image for the local draft only. Never included in the message payload.
+    public var thumbnailPNG: Data?
     /// A file the user can retry or remove. Never saved on the host.
     public var failedFile: URL?
 

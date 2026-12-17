@@ -245,3 +245,45 @@ public enum MarkdownFileLinks {
         return ext.isEmpty ? "" : String(ext)
     }
 }
+
+extension MarkdownFileLinks {
+    /// Replace complete references only. Keep literal examples in code and existing links intact.
+    static func renderReferences(_ value: AttributedString) -> AttributedString {
+        let source = String(value.characters)
+        let pattern = #/<ref_file\s+file\s*=\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)')\s*\/>/#
+        var result = value
+        for match in source.matches(of: pattern).reversed() {
+            guard let captured = match.1 ?? match.2 else { continue }
+            let path = String(captured)
+            guard !path.contains("://"), !path.split(separator: "/").contains(".."),
+                  !path.trimmingCharacters(in: .whitespaces).isEmpty,
+                  let url = url(for: MarkdownFileReference(path: path)),
+                  let range = Range(match.range, in: result),
+                  !result[range].runs.contains(where: { $0.link != nil || $0.inlinePresentationIntent?.contains(.code) == true })
+            else { continue }
+            var chip = AttributedString(" 📄 " + (path as NSString).lastPathComponent + " ")
+            chip.link = url
+            chip.backgroundColor = VeilTheme.inlineCode
+            result.replaceSubrange(range, with: chip)
+        }
+        return result
+    }
+}
+
+/// Outgoing messages remain plain text except for explicit file references.
+public struct MessageFileText: View {
+    @Environment(\.veilOpenFileLink) private var openFile
+    private let text: String
+
+    public init(_ text: String) { self.text = text }
+
+    public var body: some View {
+        if let openFile, text.contains("<ref_file") {
+            Text(MarkdownFileLinks.renderReferences(AttributedString(text)))
+                .tint(.primary)
+                .interceptMarkdownFileLinks(openFile)
+        } else {
+            Text(verbatim: text)
+        }
+    }
+}

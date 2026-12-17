@@ -231,6 +231,9 @@ struct BrowserAnnotationOverlay: View {
         let pending = DraftAttachment(name: fileName, isImage: true)
         draft.attachments.append(pending)
         Task {
+            let thumbnail = await DraftAttachment.thumbnail(from: png)
+            guard let index = draft.attachments.firstIndex(where: { $0.id == pending.id }) else { return }
+            draft.attachments[index].thumbnailPNG = thumbnail
             guard let uploaded = await host.uploadBlob(name: fileName, mediaType: "image/png", data: png) else {
                 draft.attachments.removeAll { $0.id == pending.id }
                 return

@@ -109,14 +109,14 @@ struct ChatMessageRow<Details: View>: View {
             if !item.text.isEmpty {
                 VStack(alignment: .leading, spacing: 7) {
                     if let quote = parts.quote {
-                        Text(verbatim: quote)
+                        MessageFileText(quote)
                             .font(.system(size: 12.5))
                             .lineLimit(expanded ? nil : 3)
                             .textSelection(.enabled)
                             .padding(8)
                             .background(.black.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                     }
-                    Text(verbatim: parts.body)
+                    MessageFileText(parts.body)
                         .font(.system(size: ChatLayout.bodySize * fontScale * VeilDynamicType.multiplier(for: typeSize)))
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
