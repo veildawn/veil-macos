@@ -317,6 +317,11 @@ public struct MarkdownBlockView: View, Equatable {
     let block: MarkdownBlock
     let fontSize: CGFloat
     let muted: Bool
+    @Environment(\.veilDocumentOpenURL) private var documentOpenURL
+
+    public nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.block == rhs.block && lhs.fontSize == rhs.fontSize && lhs.muted == rhs.muted
+    }
 
     public var body: some View {
         switch block {
@@ -326,13 +331,15 @@ public struct MarkdownBlockView: View, Equatable {
                     .equatable()
             }
             .padding(.top, level <= 2 ? 4 : 2)
+            .accessibilityAddTraits(.isHeader)
         case let .paragraph(text):
             MarkdownMediaContent(source: text) { segment in
                 InlineText(segment, size: fontSize, muted: muted).equatable()
             }
         case let .code(language, code):
             if let language, ["mermaid", "latex", "tex", "math", "html", "svg"].contains(language.lowercased()),
-               code.utf8.count < 32_768 {
+               code.utf8.count < 32_768,
+               documentOpenURL == nil || !["html", "svg"].contains(language.lowercased()) {
                 DiagramBlock(language: language, code: code)
             } else {
                 CodeBlockView(language: language, code: code)
@@ -392,10 +399,21 @@ public struct MarkdownBlockView: View, Equatable {
 }
 
 extension View {
-    @ViewBuilder
     func interceptMarkdownFileLinks(_ action: MarkdownFileLinkAction?, webURL: MarkdownWebLinkAction? = nil) -> some View {
-        if action != nil || webURL != nil {
-            environment(\.openURL, OpenURLAction { url in
+        modifier(MarkdownLinkRouter(action: action, webURL: webURL))
+    }
+}
+
+private struct MarkdownLinkRouter: ViewModifier {
+    let action: MarkdownFileLinkAction?
+    let webURL: MarkdownWebLinkAction?
+    @Environment(\.veilDocumentOpenURL) private var documentOpenURL
+
+    func body(content: Content) -> some View {
+        if let documentOpenURL {
+            content.environment(\.openURL, documentOpenURL)
+        } else if action != nil || webURL != nil {
+            content.environment(\.openURL, OpenURLAction { url in
                 if let action, let ref = MarkdownFileLinks.parseURL(url) {
                     action(ref)
                     return .handled
@@ -417,7 +435,7 @@ extension View {
                 return .systemAction
             })
         } else {
-            self
+            content
         }
     }
 }

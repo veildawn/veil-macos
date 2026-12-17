@@ -71,11 +71,7 @@ enum MarkdownMedia: Equatable {
                   let label = Range(match.range(at: 3), in: text),
                   let target = Range(match.range(at: 4), in: text) else { return }
             let alt = text[label].trimmingCharacters(in: .whitespaces)
-            var raw = text[target].trimmingCharacters(in: .whitespaces)
-            if let suffix = title.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),
-               let range = Range(suffix.range, in: raw) { raw.removeSubrange(range) }
-            if raw.hasPrefix("<"), raw.hasSuffix(">") { raw = String(raw.dropFirst().dropLast()) }
-            raw = raw.replacingOccurrences(of: #"\("#, with: "(").replacingOccurrences(of: #"\)"#, with: ")")
+            let raw = destination(String(text[target]))
             let media: MarkdownMedia
             if let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased()),
                url.host?.isEmpty == false {
@@ -102,6 +98,40 @@ enum MarkdownMedia: Equatable {
         return result
     }
 
+    private static func destination(_ value: String) -> String {
+        var raw = value.trimmingCharacters(in: .whitespaces)
+        if let suffix = title.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),
+           let range = Range(suffix.range, in: raw) { raw.removeSubrange(range) }
+        if raw.hasPrefix("<"), raw.hasSuffix(">") { raw = String(raw.dropFirst().dropLast()) }
+        return raw.replacingOccurrences(of: #"\("#, with: "(").replacingOccurrences(of: #"\)"#, with: ")")
+    }
+
+    enum DocumentPart {
+        case text(String)
+        case image(MarkdownDocument.Asset)
+    }
+
+    /// Keep Markdown image syntax out of the normal chat-media reader in
+    /// document mode; its resolver admits /tmp and supports network images.
+    static func documentParts(_ text: String) -> [DocumentPart] {
+        guard text.contains("![") else { return [.text(text)] }
+        var result: [DocumentPart] = []
+        var start = text.startIndex
+        pattern.enumerateMatches(in: text, range: NSRange(text.startIndex..., in: text)) { match, _, _ in
+            guard let match, let full = Range(match.range, in: text),
+                  let bang = Range(match.range(at: 2), in: text), !bang.isEmpty,
+                  let label = Range(match.range(at: 3), in: text),
+                  let target = Range(match.range(at: 4), in: text) else { return }
+            if start < full.lowerBound {
+                result.append(.text(String(text[start..<full.lowerBound])))
+            }
+            result.append(.image(.init(source: destination(String(text[target])), alt: String(text[label]), width: nil)))
+            start = full.upperBound
+        }
+        if start < text.endIndex || result.isEmpty { result.append(.text(String(text[start...]))) }
+        return result
+    }
+
     private static func localURL(_ raw: String, context: MarkdownMediaContext) -> URL? {
         let path: String
         if raw.lowercased().hasPrefix("file:///"), let url = URL(string: raw), url.isFileURL {
@@ -123,10 +153,32 @@ enum MarkdownMedia: Equatable {
 
 struct MarkdownMediaContent<Content: View>: View {
     @Environment(\.veilMarkdownMedia) private var context
+    @Environment(\.veilDocumentAssets) private var document
     let source: String
     @ViewBuilder let render: (String) -> Content
 
     var body: some View {
+        if document != nil {
+            let parts = MarkdownMedia.documentParts(source)
+            if parts.count == 1, case .text = parts[0] {
+                render(source)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                        switch part {
+                        case let .text(text):
+                            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { render(text) }
+                        case let .image(asset): MarkdownDocumentImage(asset: asset)
+                        }
+                    }
+                }
+            }
+        } else {
+            chatMedia
+        }
+    }
+
+    @ViewBuilder private var chatMedia: some View {
         let segments = context == nil ? [HistoryEmbed.text(source)] : HistoryEmbed.parts(source)
         if segments.count == 1, case .text = segments[0] {
             media(source)

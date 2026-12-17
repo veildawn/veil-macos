@@ -524,7 +524,7 @@ struct FilesPanel: View {
         } else if let openedFile {
             if let kind = FileReaderKind(path), kind.hasSource, !openedFile.tooLarge,
                !openedFile.isBinary, svgDisplayMode == .preview {
-                DocumentReader(kind: kind, source: draftContent, path: path, workspace: workspace) { ref in
+                DocumentReader(threadID: thread.id, kind: kind, source: draftContent, path: path) { ref in
                     requestOpenFile(ref.path, line: ref.lines)
                 }
                 .id(revision)
