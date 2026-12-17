@@ -3,6 +3,15 @@ import Testing
 @testable import VeilClientRuntime
 
 @Suite struct InspectorTabsTests {
+    @Test func fileLineOnlyAppliesToItsOwnNavigation() {
+        var deck = InspectorTabDeck()
+        deck.openTool(.files, filePath: "Route.swift", fileLine: 10, fileEndLine: 22)
+        #expect(deck.pendingFileLine == 10 && deck.pendingFileEndLine == 22)
+        deck.openTool(.files, filePath: "data.csv")
+        #expect(deck.pendingFilePath == "data.csv")
+        #expect(deck.pendingFileLine == nil && deck.pendingFileEndLine == nil)
+    }
+
     @Test func startsOnSingleNewTabWithoutAddButton() {
         let deck = InspectorTabDeck()
         #expect(deck.tabs.count == 1)

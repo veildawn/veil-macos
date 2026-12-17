@@ -10,6 +10,8 @@ package struct HistoryLink: Codable, Equatable, Sendable {
     package var title: String
     package var count: Int
     package var digest: String
+    /// Absent on text-only links created before typed history import.
+    package var contentVersion: Int?
     package var detached = false
 
     package init(source: HistorySource, sessionID: String, projectPath: String, title: String, count: Int, digest: String) {
@@ -49,8 +51,19 @@ public struct HistoryMutation: Sendable {
     let create: NewThread?
     let link: HistoryLink
     let messages: [ImportedMessage]
+    package struct Repair: Sendable {
+        let item: ItemRecord
+        let message: ImportedMessage
 
-    package init(previous: ThreadRecord?, create: NewThread?, link: HistoryLink, messages: [ImportedMessage]) {
+        package init(item: ItemRecord, message: ImportedMessage) {
+            self.item = item
+            self.message = message
+        }
+    }
+    let repairs: [Repair]
+
+    package init(previous: ThreadRecord?, create: NewThread?, link: HistoryLink, messages: [ImportedMessage],
+                 repairs: [Repair] = []) {
         self.previous = previous.map {
             Version(id: $0.id, historyLink: $0.historyLink, importedThroughOrdinal: $0.importedThroughOrdinal,
                     nextItemOrdinal: $0.nextItemOrdinal)
@@ -58,6 +71,7 @@ public struct HistoryMutation: Sendable {
         self.create = create
         self.link = link
         self.messages = messages
+        self.repairs = repairs
     }
 }
 
@@ -102,15 +116,45 @@ extension DecisionContext {
             throw DomainError(VPErrorCode.invalidArgument)
         }
 
+        for repair in change.repairs {
+            var item = repair.item
+            guard change.create == nil, destination.forkedFromThreadID == nil,
+                  item.threadID == destination.id, item.turnID == nil, item.status == .completed,
+                  item.ordinal <= (destination.importedThroughOrdinal ?? 0),
+                  item.kind == .userMessage || item.kind == .assistantMessage else {
+                throw DomainError(VPErrorCode.commandConflict)
+            }
+            item.updatedAt = now
+            writeImported(repair.message, item: &item)
+        }
         destination.historyLink = change.link
         destination.importedThroughOrdinal = destination.nextItemOrdinal - 1 + UInt64(change.messages.count)
         put(destination)
-        for message in change.messages {
-            var item = newItem(thread: destination.id, turn: nil,
-                               kind: message.speaker == .user ? .userMessage : .assistantMessage, status: .completed)
-            replaceText(&item, message.text)
-            put(item)
-        }
+        for message in change.messages { appendImported(message, to: destination.id) }
         result = .thread(destination.id, turn: nil)
+    }
+
+    /// Historical activities have no live turn, approval or executable effect.
+    mutating func appendImported(_ message: ImportedMessage, to thread: ThreadID) {
+        var item = newItem(thread: thread, turn: nil, kind: .assistantMessage, status: .completed)
+        writeImported(message, item: &item)
+    }
+
+    private mutating func writeImported(_ message: ImportedMessage, item: inout ItemRecord) {
+        item.kind = switch message.speaker {
+        case .user: .userMessage
+        case .assistant: .assistantMessage
+        case .progress: .reasoning
+        case .command: .command
+        case .tool: .toolCall
+        }
+        if !message.answers.isEmpty { item.historyAnswers = message.answers }
+        if !message.attachments.isEmpty { item.attachments = message.attachments }
+        switch message.speaker {
+        case .command: item.command = CommandDetails(command: message.text)
+        case let .tool(name): item.toolCall = ToolCallDetails(tool: name, argumentsSummary: message.text)
+        case .user, .assistant, .progress: replaceText(&item, message.text)
+        }
+        put(item)
     }
 }

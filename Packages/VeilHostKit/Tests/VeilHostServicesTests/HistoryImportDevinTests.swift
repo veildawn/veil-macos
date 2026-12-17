@@ -67,3 +67,31 @@ struct HistoryImportDevinTests {
 private extension Array {
     var only: Element? { count == 1 ? first : nil }
 }
+
+extension HistoryImportDevinTests {
+    @Test func restoresEmbeddedImagesQuestionsAndStepsFromToolCalls() throws {
+        let home = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let directory = home.appendingPathComponent(".local/share/devin/cli")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let queue = try DatabaseQueue(path: directory.appendingPathComponent("sessions.db").path)
+        try queue.write { db in
+            try db.execute(sql: #"""
+                CREATE TABLE sessions (id TEXT, working_directory TEXT, last_activity_at INTEGER, title TEXT,
+                                       main_chain_id INTEGER, hidden INTEGER);
+                CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, parent_node_id INTEGER,
+                                            chat_message TEXT, metadata TEXT);
+                INSERT INTO sessions VALUES ('demo', '/tmp/demo', 1800000000, 'Sample', 3, 0);
+                INSERT INTO message_nodes VALUES
+                  ('demo', 1, NULL, '{"role":"user","content":"Review","metadata":{"is_user_input":true},"images":[{"mime_type":"image/png","base64_data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}', NULL),
+                  ('demo', 2, 1, '{"role":"assistant","tool_calls":[{"name":"todo_write","arguments":{"todos":[{"content":"Check","status":"done"}]}},{"name":"ask_user_question","id":"q","arguments":{"questions":[{"question":"Which?"}]}}]}', NULL),
+                  ('demo', 3, 2, '{"role":"tool","tool_call_id":"q","content":"User response: {\"Which?\":{\"selected\":[\"A\",\"B\"]}}"}', NULL);
+                """#)
+        }
+        let item = try #require(HistoryImporter.scan(homeDirectory: home.path).only)
+        let rows = try item.materialize(offset: 0, blobs: Blobs(root: home.appendingPathComponent("blobs").path))
+        #expect(rows.first?.attachments.first?.mediaType == "image/png")
+        #expect(rows.contains { $0.text == HistoryContent.card(.steps, "- [x] Check") })
+        #expect(rows.last?.answers == [.init(question: "Which?", answer: "A, B")])
+    }
+}

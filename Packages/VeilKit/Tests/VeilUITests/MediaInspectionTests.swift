@@ -1,0 +1,68 @@
+import AVFoundation
+import CoreGraphics
+import Testing
+@testable import VeilUI
+
+@Suite struct MediaInspectionTests {
+    @Test func displaysTimeWithoutWrappingHours() {
+        #expect(mediaTime(0) == "0:00")
+        #expect(mediaTime(59.9) == "0:59")
+        #expect(mediaTime(3661) == "1:01:01")
+        #expect(mediaTime(.nan) == "–:––")
+    }
+
+    @Test func officeAndMediaLinksAreClassified() {
+        for ext in ["docx", "pptx", "key", "numbers", "XLSX", "pdf", "svg"] {
+            #expect(MarkdownMedia.Kind(URL(fileURLWithPath: "/workspace/file." + ext)) == .document)
+        }
+        #expect(MarkdownMedia.Kind(URL(fileURLWithPath: "/workspace/file.mp4")) == .video)
+        #expect(MarkdownMedia.Kind(URL(fileURLWithPath: "/workspace/file.aiff")) == .audio)
+        #expect(MarkdownMedia.Kind(URL(fileURLWithPath: "/workspace/file.app")) == nil)
+    }
+
+    @Test func onlyRendersRequestedPDFPage() throws {
+        let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var rect = CGRect(x: 0, y: 0, width: 300, height: 600)
+        let pdf = try #require(CGContext(url as CFURL, mediaBox: &rect, nil))
+        for shade in [CGFloat(0), 1] {
+            pdf.beginPDFPage(nil)
+            pdf.setFillColor(gray: shade, alpha: 1)
+            pdf.fill(rect)
+            pdf.endPDFPage()
+        }
+        pdf.closePDF()
+        guard case let .page(image, number, count) = MediaInspection.pdf(url, page: 2) else {
+            Issue.record("Second page missing")
+            return
+        }
+        #expect(number == 2)
+        #expect(count == 2)
+        #expect(image.width == 400)
+        #expect(image.height == 800)
+        if case .unavailable = MediaInspection.pdf(url, page: 3) {} else { Issue.record("Invalid page accepted") }
+    }
+
+    @Test func realWaveformKeepsSilentAndLoudRegions() async throws {
+        let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
+            buffer.frameLength = buffer.frameCapacity
+            let channel = try #require(buffer.floatChannelData?[0])
+            for i in 0..<44100 { channel[i] = i < 22050 ? 0 : 0.5 }
+            try file.write(from: buffer)
+        }
+        guard case let .audio(peaks, duration, rate) = await MediaInspection.read(url, kind: .audio, page: 1) else {
+            Issue.record("Missing audio")
+            return
+        }
+        #expect(peaks.count == 128)
+        #expect(peaks.first == 0)
+        #expect(peaks.last == 1)
+        #expect(abs(duration - 1) < 0.01)
+        #expect(rate == 44100)
+    }
+}

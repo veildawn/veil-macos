@@ -86,6 +86,34 @@ struct HistoryImportSyncTests {
         await host.shutdown()
     }
 
+    @Test func olderTextOnlyImportsKeepTheirThreadWhenRestoringActivity() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let logs = box.home.appendingPathComponent(".gemini/antigravity/brain/\(UUID().uuidString)/.system_generated/logs")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let file = logs.appendingPathComponent("transcript_full.jsonl")
+        let prompt = #"{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"<USER_REQUEST>Test</USER_REQUEST>"}"#
+        let reply = #"{"type":"PLANNER_RESPONSE","source":"MODEL","content":"Done"}"#
+        let tools = #"{"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[{"name":"run_command","args":{"CommandLine":"swift test"}},{"name":"read_file","args":{"Path":"Demo.swift"}}]}"#
+        try Data([prompt, reply].joined(separator: "\n").utf8).write(to: file)
+        let host = try await box.start(driver: "antigravity")
+        let initial = try await box.run(host, item: box.scan(host))
+        let original = try #require(initial.importedThreadIds.first.flatMap(ThreadID.init(validating:)))
+        try Data([prompt, tools, reply].joined(separator: "\n").utf8).write(to: file)
+        let richer = try await box.scan(host)
+        #expect(richer.state == .rewritten)
+        let restored = try await box.run(host, item: richer, keep: true)
+        let copy = try #require(restored.importedThreadIds.first.flatMap(ThreadID.init(validating:)))
+        #expect(original != copy)
+        #expect(try box.text(host, original) == ["Test", "Done"])
+        let items = try host.context.store.items(in: copy, before: nil, limit: 10, maxTextBytes: 4096).items.map(\.item)
+        #expect(items.map(\.kind) == [.userMessage, .command, .toolCall, .assistantMessage])
+        #expect(items[1].command?.command == "swift test" && items[2].toolCall?.tool == "read_file")
+        #expect(items.allSatisfy { $0.turnID == nil && $0.status == .completed })
+        #expect(try await box.scan(host).state == .current)
+        await host.shutdown()
+    }
+
     @Test func concurrentImportsAndRestartOnlyAppendNewRows() async throws {
         let box = try Sandbox()
         defer { box.remove() }
@@ -348,6 +376,54 @@ struct HistoryImportSyncTests {
                                                               origin: .local, homeDirectory: box.home.path)
         #expect(result.processedCount == 3 && result.skippedCount == 2 && result.importedThreadIds.count == 1)
         #expect(await host.context.processor.read { $0.threads.values.first?.title } == "ok")
+        await host.shutdown()
+    }
+}
+
+extension HistoryImportSyncTests {
+    @Test func upgradesVerifiedTranscriptAndKeepsStableIDs() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let host = try await box.start()
+        let instance = try #require(await host.context.processor.read { $0.instances.values.first { $0.driver == "codex" } })
+        let spec = NewThread(projectID: nil, title: "Test", workspaceMode: .scratch,
+                             selection: .init(instance: instance.id, model: instance.preferences.defaultModel))
+        try box.write(["Test", "Checking", "<codex_internal_context>internal</codex_internal_context>", "Done"])
+        let old = try #require(HistoryImporter.scan(homeDirectory: box.home.path).first)
+        var legacy = old
+        legacy.messages = old.legacyRows
+        legacy.messageCount = legacy.messages.count
+        var oldLink = HistoryPlan(item: legacy).link
+        oldLink.contentVersion = nil
+        let change = HistoryMutation(previous: nil, create: spec, link: oldLink, messages: legacy.messages)
+        let receipt = try await host.context.processor.submit(.syncHistory(change), origin: .local)
+        guard case let .thread(id, _) = receipt.result else { throw CancellationError() }
+        let before = try host.context.store.items(in: id, before: nil, limit: 10, maxTextBytes: 2048).items
+        var content = try String(contentsOf: box.file, encoding: .utf8)
+        content = content.replacingOccurrences(of: #""message":"Checking""#, with: #""message":"Checking","phase":"commentary""#)
+        try content.write(to: box.file, atomically: true, encoding: .utf8)
+        let update = try await box.scan(host)
+        #expect(update.state == .update)
+        #expect(try await box.run(host, item: update).updatedCount == 1)
+        let after = try host.context.store.items(in: id, before: nil, limit: 10, maxTextBytes: 2048).items
+        #expect(before.map(\.item.id) == after.map(\.item.id))
+        #expect(after.map(\.text) == ["Test", "Checking", "", "Done"])
+        #expect(after[1].item.kind == .reasoning && after[2].item.kind == .reasoning)
+        #expect(try await box.scan(host).state == .current)
+        await host.shutdown()
+    }
+}
+
+extension HistoryImportSyncTests {
+    @Test func newImageWithSamePromptRequiresRewriteDecision() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let host = try await box.start()
+        try box.write(["Image"])
+        _ = try await box.run(host)
+        let record = #"{"type":"response_item","payload":{"role":"user","content":[{"text":"Image"},{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}}"#
+        try box.write([], tail: "\n" + record)
+        #expect(try await box.scan(host).state == .rewritten)
         await host.shutdown()
     }
 }

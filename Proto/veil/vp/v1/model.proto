@@ -396,6 +396,13 @@ message Item {
   repeated Attachment attachments = 18;
   // User messages: threads referenced with `@thread` (THR-04).
   repeated string thread_refs = 19;
+  // Read-only question/answer pairs. Never an actionable request.
+  repeated HistoryAnswer history_answers = 20;
+}
+
+message HistoryAnswer {
+  string question = 1;
+  string answer = 2;
 }
 
 enum RequestKind {

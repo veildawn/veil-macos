@@ -15,45 +15,11 @@ public struct RemoteMarkdownImage: Equatable, Hashable, Sendable {
 /// images are never fetched automatically when rendering Markdown (SEC-06).
 public enum MarkdownRemoteImages {
     public static func extract(from text: String) -> [RemoteMarkdownImage] {
-        var results: [RemoteMarkdownImage] = []
         var seen: Set<URL> = []
-        var index = text.startIndex
-        while index < text.endIndex {
-            guard text[index] == "!" else {
-                index = text.index(after: index)
-                continue
-            }
-            let afterBang = text.index(after: index)
-            guard afterBang < text.endIndex, text[afterBang] == "[" else {
-                index = afterBang
-                continue
-            }
-            guard let closeBracket = text[text.index(after: afterBang)...].firstIndex(of: "]") else {
-                break
-            }
-            let afterBracket = text.index(after: closeBracket)
-            guard afterBracket < text.endIndex, text[afterBracket] == "(",
-                  let closeParen = text[text.index(after: afterBracket)...].firstIndex(of: ")") else {
-                index = afterBang
-                continue
-            }
-            let alt = String(text[text.index(after: afterBang)..<closeBracket])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            var rawURL = String(text[text.index(after: afterBracket)..<closeParen])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if let space = rawURL.firstIndex(where: { $0.isWhitespace }) {
-                rawURL = String(rawURL[..<space])
-            }
-            if let url = URL(string: rawURL),
-               let scheme = url.scheme?.lowercased(),
-               (scheme == "https" || scheme == "http"),
-               let host = url.host, !host.isEmpty,
-               seen.insert(url).inserted {
-                results.append(RemoteMarkdownImage(alt: alt, url: url))
-            }
-            index = text.index(after: closeParen)
+        return MarkdownMedia.parts(text, context: nil).compactMap { part in
+            guard case let .remote(image) = part, seen.insert(image.url).inserted else { return nil }
+            return image
         }
-        return results
     }
 }
 
@@ -102,7 +68,7 @@ struct MarkdownRemoteImageCard: View {
             Spacer(minLength: 8)
 
             if failed {
-                Text("markdown.remote_image.failed")
+                Text("markdown.remote_image.failed", bundle: .module)
                     .font(.system(size: 11))
                     .foregroundStyle(VeilTheme.warning)
             }
@@ -110,8 +76,10 @@ struct MarkdownRemoteImageCard: View {
             if loading {
                 ProgressView().controlSize(.mini)
             } else {
-                Button(failed ? LocalizedStringKey("conversation.retry") : LocalizedStringKey("markdown.remote_image.load")) {
+                Button {
                     Task { await fetchImage() }
+                } label: {
+                    Text(failed ? "conversation.retry" : "markdown.remote_image.load", bundle: .module)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

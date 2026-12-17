@@ -6,10 +6,13 @@ import SwiftUI
 public struct MarkdownFileReference: Equatable, Sendable {
     public let path: String
     public let line: Int?
+    public let endLine: Int?
+    public var lines: ClosedRange<Int>? { line.map { $0...(endLine ?? $0) } }
 
-    public init(path: String, line: Int? = nil) {
+    public init(path: String, line: Int? = nil, endLine: Int? = nil) {
         self.path = path
         self.line = line
+        self.endLine = line.flatMap { start in endLine.flatMap { $0 > start ? $0 : nil } }
     }
 }
 
@@ -92,7 +95,7 @@ public enum MarkdownFileLinks {
         }
     }
 
-    private static let githubLineRegex = try! NSRegularExpression(pattern: #"#L(\d+)(?:-L?\d+)?$"#)
+    private static let githubLineRegex = try! NSRegularExpression(pattern: #"#L(\d+)(?:-L?(\d+))?$"#)
     private static let colonLineRegex = try! NSRegularExpression(pattern: #":(\d+)(?::\d+)?$"#)
     private static let forbiddenChars = CharacterSet(charactersIn: "*?<>|\"';()[]{} \t\r\n")
 
@@ -114,9 +117,11 @@ public enum MarkdownFileLinks {
         }
 
         var line: Int?
+        var endLine: Int?
         if let stripped = stripLineSuffix(githubLineRegex, from: raw) {
             raw = stripped.path
             line = stripped.line
+            endLine = stripped.endLine
         } else if let stripped = stripLineSuffix(colonLineRegex, from: raw) {
             raw = stripped.path
             line = stripped.line
@@ -139,7 +144,7 @@ public enum MarkdownFileLinks {
         let ext = fileExtension(of: lastComponent)
 
         if explicitPath {
-            return MarkdownFileReference(path: raw, line: line)
+            return MarkdownFileReference(path: raw, line: line, endLine: endLine)
         }
         if containsSlash {
             let validExt = !ext.isEmpty && ext.count <= 16 && ext.contains(where: \.isLetter)
@@ -149,7 +154,7 @@ public enum MarkdownFileLinks {
             guard matchesExt || knownExtensionlessNames.contains(lastComponent) else { return nil }
         }
 
-        return MarkdownFileReference(path: raw, line: line)
+        return MarkdownFileReference(path: raw, line: line, endLine: endLine)
     }
 
     public static func url(for reference: MarkdownFileReference) -> URL? {
@@ -160,6 +165,7 @@ public enum MarkdownFileLinks {
         if let line = reference.line, line > 0 {
             items.append(URLQueryItem(name: "line", value: String(line)))
         }
+        if let end = reference.endLine { items.append(URLQueryItem(name: "endLine", value: String(end))) }
         components.queryItems = items
         return components.url
     }
@@ -172,7 +178,8 @@ public enum MarkdownFileLinks {
             return nil
         }
         let line = components.queryItems?.first(where: { $0.name == "line" })?.value.flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
-        return MarkdownFileReference(path: rawPath, line: line)
+        let end = components.queryItems?.first(where: { $0.name == "endLine" })?.value.flatMap(Int.init)
+        return MarkdownFileReference(path: rawPath, line: line, endLine: end)
     }
 
     /// Prefers an in-thread diff entry when the referenced file was modified,
@@ -232,15 +239,15 @@ public enum MarkdownFileLinks {
         guard !path.isEmpty, !path.split(separator: "/").contains("..") else { return nil }
         if path.hasPrefix("./") { path.removeFirst(2) }
         if let fragment = url.fragment, let parsed = stripLineSuffix(githubLineRegex, from: path + "#" + fragment) {
-            return MarkdownFileReference(path: parsed.path, line: parsed.line)
+            return MarkdownFileReference(path: parsed.path, line: parsed.line, endLine: parsed.endLine)
         }
         if let parsed = stripLineSuffix(colonLineRegex, from: path) {
-            return MarkdownFileReference(path: parsed.path, line: parsed.line)
+            return MarkdownFileReference(path: parsed.path, line: parsed.line, endLine: parsed.endLine)
         }
         return MarkdownFileReference(path: path)
     }
 
-    private static func stripLineSuffix(_ regex: NSRegularExpression, from text: String) -> (path: String, line: Int?)? {
+    private static func stripLineSuffix(_ regex: NSRegularExpression, from text: String) -> (path: String, line: Int?, endLine: Int?)? {
         let ns = text as NSString
         guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
               match.range.location > 0 else {
@@ -248,7 +255,9 @@ public enum MarkdownFileLinks {
         }
         let lineText = ns.substring(with: match.range(at: 1))
         let prefix = ns.substring(to: match.range.location)
-        return (prefix, Int(lineText).flatMap { $0 > 0 ? $0 : nil })
+        let end = match.numberOfRanges > 2 && match.range(at: 2).location != NSNotFound
+            ? Int(ns.substring(with: match.range(at: 2))) : nil
+        return (prefix, Int(lineText).flatMap { $0 > 0 ? $0 : nil }, end)
     }
 
     private static func fileExtension(of filename: String) -> String {
@@ -274,7 +283,8 @@ extension MarkdownFileLinks {
             icon.size = NSSize(width: size, height: size)
             let preceding = Text(AttributedString(value[start..<run.range.lowerBound]))
             let badge = Text(Image(nsImage: icon)).baselineOffset(-3)
-            output = Text("\(output)\(preceding)\(badge)")
+            let gap = Text(verbatim: " ")
+            output = Text("\(output)\(preceding)\(badge)\(gap)")
             start = run.range.lowerBound
         }
 

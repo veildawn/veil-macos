@@ -129,10 +129,52 @@ struct SearchFileRow: View {
 }
 
 /// Native AppKit monospaced text editor for lightweight file inspection and editing.
+private final class LineRuler: NSRulerView {
+    // No wrapping in the file editor. Count only the visible lines when drawing.
+    private var starts = [0]
+    func updateLines() {
+        starts = [0]
+        guard let text = clientView as? NSTextView else { return }
+        let source = text.string as NSString
+        var offset = 0
+        while offset < source.length {
+            offset = NSMaxRange(source.lineRange(for: NSRange(location: offset, length: 0)))
+            starts.append(offset)
+        }
+        needsDisplay = true
+    }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        guard let text = clientView as? NSTextView, let layoutManager = text.layoutManager,
+              let textContainer = text.textContainer else { return }
+        let origin = text.textContainerOrigin
+        let range = layoutManager.glyphRange(forBoundingRect: text.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+        let right = bounds.maxX - 5
+        let top = convert(origin, from: text).y
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        layoutManager.enumerateLineFragments(forGlyphRange: range) { [starts] rect, _, _, glyphs, _ in
+            let index = layoutManager.characterIndexForGlyph(at: glyphs.location)
+            var low = 0, high = starts.count
+            while low < high {
+                let mid = (low + high) / 2
+                if starts[mid] <= index { low = mid + 1 } else { high = mid }
+            }
+            let label = String(low) as NSString
+            let width = label.size(withAttributes: attributes).width
+            label.draw(at: NSPoint(x: right - width, y: top + rect.minY + 1), withAttributes: attributes)
+        }
+    }
+}
+
 struct LightweightCodeTextView: NSViewRepresentable {
     @Binding var text: String
     let isEditable: Bool
     let focusToken: Int
+    let targetLine: ClosedRange<Int>?
+    let language: String
     var comment: ((UInt32, String) -> Void)?
 
     func makeCoordinator() -> Coordinator {
@@ -163,7 +205,7 @@ struct LightweightCodeTextView: NSViewRepresentable {
         textView.textColor = .textColor
         textView.insertionPointColor = .textColor
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: 10, height: 10)
+        textView.textContainerInset = NSSize(width: 5, height: 10)
         textView.isHorizontallyResizable = true
         textView.isVerticallyResizable = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -179,6 +221,12 @@ struct LightweightCodeTextView: NSViewRepresentable {
         }
 
         scrollView.documentView = textView
+        let ruler = LineRuler(scrollView: scrollView, orientation: .verticalRuler)
+        ruler.clientView = textView
+        ruler.ruleThickness = 38
+        scrollView.verticalRulerView = ruler
+        scrollView.hasVerticalRuler = true
+        scrollView.rulersVisible = true
         return scrollView
     }
 
@@ -198,6 +246,57 @@ struct LightweightCodeTextView: NSViewRepresentable {
             )
             textView.setSelectedRange(clamped)
         }
+        let coordinator = context.coordinator
+        if coordinator.rendered != text || coordinator.editable != isEditable {
+            (scrollView.verticalRulerView as? LineRuler)?.updateLines()
+            coordinator.rendered = text
+            coordinator.editable = isEditable
+            coordinator.lastLine = nil
+            if let manager = textView.layoutManager {
+                let range = NSRange(location: 0, length: (text as NSString).length)
+                manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
+                manager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: range)
+                if !isEditable && text.utf8.count <= 40_000 {
+                    var offset = 0
+                    let styled = CodeHighlighter.highlight(text, language: language)
+                    for run in styled.runs {
+                        let length = String(styled[run.range].characters).utf16.count
+                        if let color = run.foregroundColor {
+                            manager.addTemporaryAttribute(.foregroundColor, value: NSColor(color),
+                                                          forCharacterRange: NSRange(location: offset, length: length))
+                        }
+                        offset += length
+                    }
+                }
+            }
+        }
+        if !isEditable, targetLine != coordinator.lastLine {
+            coordinator.lastLine = targetLine
+            let content = text as NSString
+            let all = NSRange(location: 0, length: content.length)
+            textView.layoutManager?.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+            if let targetLine, targetLine.lowerBound > 0 {
+                var start = 0
+                var line = 1
+                while line < targetLine.lowerBound, start < content.length {
+                    start = NSMaxRange(content.lineRange(for: NSRange(location: start, length: 0)))
+                    line += 1
+                }
+                let first = content.lineRange(for: NSRange(location: start, length: 0))
+                var end = NSMaxRange(first)
+                while line < targetLine.upperBound, end < content.length {
+                    end = NSMaxRange(content.lineRange(for: NSRange(location: end, length: 0)))
+                    line += 1
+                }
+                let range = NSRange(location: start, length: end - start)
+                textView.layoutManager?.addTemporaryAttribute(.backgroundColor, value: NSColor.controlAccentColor.withAlphaComponent(0.18),
+                                                             forCharacterRange: range)
+                DispatchQueue.main.async { [weak textView] in
+                    guard let textView, NSMaxRange(range) <= (textView.string as NSString).length else { return }
+                    textView.scrollRangeToVisible(first)
+                }
+            }
+        }
         if focusToken != context.coordinator.lastFocusToken {
             context.coordinator.lastFocusToken = focusToken
             if isEditable {
@@ -216,6 +315,9 @@ struct LightweightCodeTextView: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: LightweightCodeTextView
         var lastFocusToken = 0
+        var rendered = ""
+        var editable = false
+        var lastLine: ClosedRange<Int>?
 
         init(_ parent: LightweightCodeTextView) {
             self.parent = parent

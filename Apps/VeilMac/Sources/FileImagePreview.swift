@@ -77,7 +77,11 @@ struct DecodedFileImage {
             return nil
         }
 
-        guard let nsImage = NSImage(data: rawData) else { return nil }
+        return decode(data: rawData, isSVG: file.isSVGImage)
+    }
+
+    static func decode(data: Data, isSVG: Bool = false) -> DecodedFileImage? {
+        guard let nsImage = NSImage(data: data) else { return nil }
         let bestPixelRep = nsImage.representations
             .filter { $0.pixelsWide > 0 && $0.pixelsHigh > 0 }
             .max { $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh }
@@ -97,7 +101,7 @@ struct DecodedFileImage {
             return nil
         }
 
-        let isVector = file.isSVGImage || pixelDims == nil
+        let isVector = isSVG || pixelDims == nil
         let vectorDims: (width: Int, height: Int)? = pixelDims == nil
             ? (width: max(1, Int(display.width.rounded())), height: max(1, Int(display.height.rounded())))
             : nil
@@ -168,7 +172,7 @@ struct FileImagePreviewCanvas: View {
     let onCopyImage: () -> Void
     let onOpenExternally: () -> Void
     let onRevealInFinder: () -> Void
-    let onCopyPath: () -> Void
+    let onCopyPath: (() -> Void)?
 
     @State private var pinchBaseScale: CGFloat?
 
@@ -230,7 +234,7 @@ struct FileImagePreviewCanvas: View {
                     Button("inspector.files.open", action: onOpenExternally)
                     Button("inspector.files.reveal", action: onRevealInFinder)
                 }
-                Button("inspector.files.copy_path", action: onCopyPath)
+                if let onCopyPath { Button("inspector.files.copy_path", action: onCopyPath) }
             }
             .onAppear { viewportSize = viewport }
             .onChange(of: viewport) { _, updated in viewportSize = updated }
@@ -343,5 +347,45 @@ private struct ImageCheckerboardBackdrop: View {
         Image(nsImage: colorScheme == .dark ? Self.darkTile : Self.lightTile)
             .resizable(resizingMode: .tile)
             .allowsHitTesting(false)
+    }
+}
+
+struct ComposerImagePreview: View {
+    let name: String
+    let data: Data
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: FileImageZoomMode = .fit
+    @State private var viewport: CGSize = .zero
+    @State private var decoded: DecodedFileImage?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if let decoded {
+                    FileImageZoomControls(displaySize: decoded.displaySize, viewportSize: viewport, zoom: $zoom)
+                }
+                Button("action.close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+            Divider()
+            if let decoded {
+                FileImagePreviewCanvas(
+                    decoded: decoded, zoom: $zoom, viewportSize: $viewport,
+                    canOpenExternally: false,
+                    onCopyImage: {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.writeObjects([decoded.image])
+                    },
+                    onOpenExternally: {}, onRevealInFinder: {}, onCopyPath: nil
+                )
+            } else {
+                ContentUnavailableView("inspector.files.image.invalid.title", systemImage: "photo.badge.exclamationmark")
+            }
+        }
+        .frame(width: 760, height: 520)
+        .onAppear { decoded = DecodedFileImage.decode(data: data) }
     }
 }

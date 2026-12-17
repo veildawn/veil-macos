@@ -7,7 +7,7 @@ import VeilProtocol
     @Test func parsesWorkspaceAndLineReferencesAndRejectsSymbolsOrURLs() {
         #expect(MarkdownFileLinks.parseCandidate("Sources/App/Main.swift") == MarkdownFileReference(path: "Sources/App/Main.swift"))
         #expect(MarkdownFileLinks.parseCandidate("ConversationView.swift:42") == MarkdownFileReference(path: "ConversationView.swift", line: 42))
-        #expect(MarkdownFileLinks.parseCandidate("README.md#L10-L20") == MarkdownFileReference(path: "README.md", line: 10))
+        #expect(MarkdownFileLinks.parseCandidate("README.md#L10-L20") == MarkdownFileReference(path: "README.md", line: 10, endLine: 20))
         #expect(MarkdownFileLinks.parseCandidate("Packages/VeilKit/Sources/VeilUI/Markdown.swift:120:4") == MarkdownFileReference(path: "Packages/VeilKit/Sources/VeilUI/Markdown.swift", line: 120))
         #expect(MarkdownFileLinks.parseCandidate("./Makefile") == MarkdownFileReference(path: "Makefile"))
         #expect(MarkdownFileLinks.parseCandidate("config.yaml") == MarkdownFileReference(path: "config.yaml"))

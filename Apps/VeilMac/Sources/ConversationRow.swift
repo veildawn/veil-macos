@@ -141,6 +141,12 @@ final class ConversationViewport {
         let changedPaths = isGit ? store.timeline.fileItems.filter(\.isAppliedFileChange).flatMap(\.fileChanges).map(\.path) : []
         let resolution = MarkdownFileLinks.resolve(ref, workspaceRoot: workspaceRoot, changedPaths: changedPaths)
         if let diffPath = resolution.diffPath, isGit {
+            let relative = ActivityPathFormatter.relative(diffPath, workspaceRoot: workspaceRoot)
+            if let workspaceRoot, !relative.hasPrefix("/"),
+               FileManager.default.fileExists(atPath: (workspaceRoot as NSString).appendingPathComponent(relative)) {
+                window.openTool(.files, for: store.threadID, filePath: relative, fileLine: ref.line, fileEndLine: ref.endLine)
+                return
+            }
             focusDiffPath?.wrappedValue = diffPath
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                 window.openTool(.changes, for: store.threadID)
@@ -151,7 +157,7 @@ final class ConversationViewport {
                 if filePath.hasPrefix(normalizedRoot) {
                     let relative = String(filePath.dropFirst(normalizedRoot.count))
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                        window.openTool(.files, for: store.threadID, filePath: relative)
+                        window.openTool(.files, for: store.threadID, filePath: relative, fileLine: ref.line, fileEndLine: ref.endLine)
                     }
                     return
                 }
@@ -176,7 +182,7 @@ final class ConversationViewport {
                 guard !Task.isCancelled, self?.store?.threadID == threadID, let window else { return }
                 if let paths = response?.paths, paths.count < Int(request.limit),
                    let path = MarkdownFileLinks.uniqueMatch(for: query, in: paths) {
-                    window.openTool(.files, for: threadID, filePath: path)
+                    window.openTool(.files, for: threadID, filePath: path, fileLine: ref.line, fileEndLine: ref.endLine)
                 } else {
                     window.openTool(.files, for: threadID, fileQuery: query)
                 }

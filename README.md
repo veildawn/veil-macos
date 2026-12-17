@@ -19,13 +19,17 @@ Say a search page drops its filters when you reload. Ask **Codex** to fix the UR
 
 Track either conversation as a task on the **Board**. Its history and workspace stay with it, so you can ask for a revision right where the work happened.
 
+Open a workspace file from a conversation in **Files**. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff. GitHub commit and release download links can show a short hash or filename. Hover to see the source and click to open the original link.
+
 ## Get started
 
 1. **Install Veil.** Open the [latest release](https://github.com/veildawn/veil-macos/releases/latest). Choose the DMG ending in `arm64` for Apple Silicon or `x86_64` for Intel. Drag Veil into Applications.
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
-Preview local conversations from Codex, Claude Code, Devin, or Antigravity and select which ones to import. The provider dropdown opens on the first provider with local history. Antigravity requires local JSONL transcripts.
+Preview local conversations from Codex, Claude Code, Devin, or Antigravity and select which ones to import. The provider dropdown opens on the first provider with local history. Codex supports both JSONL and compressed JSONL (.jsonl.zst). Imports restore available user images, tool screenshots and Antigravity patches as local attachments. Historical commands and tools appear as read-only summaries. Plans, answers and activity use shared read-only views. Syncing an unchanged, linked text-only Codex import can restore richer content in place if you have not continued the conversation locally.
+
+Antigravity requires local JSONL transcripts. Antigravity imports include read-only plans, questions, activity summaries, errors, and links to local artifacts. HTML previews start with scripts disabled. You can enable isolated interaction for supported local visualizations. If a previous text-only import shows **Original history changed**, choose **Keep both** to restore the expanded history in a new thread.
 
 <details>
 <summary><strong>Supported agents and CLI commands</strong></summary>

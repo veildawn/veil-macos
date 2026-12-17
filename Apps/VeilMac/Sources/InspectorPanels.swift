@@ -311,11 +311,20 @@ struct InspectorPanel: View {
                 isActive: isActive,
                 initialQuery: deck.pendingFileQuery,
                 initialFilePath: deck.pendingFilePath,
+                initialLine: deck.pendingFileLine.map { $0...max($0, deck.pendingFileEndLine ?? $0) },
+                showChanges: { path in
+                    focusFilePath = path
+                    window.openTool(.changes, for: thread.id)
+                },
                 onConsumeInitialQuery: {
                     window.updateInspectorDeck(for: thread.id) { $0.pendingFileQuery = "" }
                 },
                 onConsumeInitialFilePath: {
-                    window.updateInspectorDeck(for: thread.id) { $0.pendingFilePath = "" }
+                    window.updateInspectorDeck(for: thread.id) {
+                        $0.pendingFilePath = ""
+                        $0.pendingFileLine = nil
+                        $0.pendingFileEndLine = nil
+                    }
                 }
             )
             .id(thread.id)

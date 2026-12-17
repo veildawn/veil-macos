@@ -2251,11 +2251,31 @@ public nonisolated struct VPItem: @unchecked Sendable {
     set {_uniqueStorage()._threadRefs = newValue}
   }
 
+  /// Read-only question/answer pairs. Never an actionable request.
+  public var historyAnswers: [VPHistoryAnswer] {
+    get {_storage._historyAnswers}
+    set {_uniqueStorage()._historyAnswers = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct VPHistoryAnswer: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var question: String = String()
+
+  public var answer: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// A decision option as offered by the agent. `id` is the agent's native option
@@ -4833,7 +4853,7 @@ nonisolated extension VPNotice: SwiftProtobuf.Message, SwiftProtobuf._MessageImp
 
 nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Item"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}turn_id\0\u{1}ordinal\0\u{1}kind\0\u{1}status\0\u{1}text\0\u{3}text_truncated\0\u{1}command\0\u{3}file_changes\0\u{3}tool_call\0\u{1}plan\0\u{1}notice\0\u{1}error\0\u{3}client_message_id\0\u{3}created_at_ms\0\u{3}updated_at_ms\0\u{1}attachments\0\u{3}thread_refs\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}turn_id\0\u{1}ordinal\0\u{1}kind\0\u{1}status\0\u{1}text\0\u{3}text_truncated\0\u{1}command\0\u{3}file_changes\0\u{3}tool_call\0\u{1}plan\0\u{1}notice\0\u{1}error\0\u{3}client_message_id\0\u{3}created_at_ms\0\u{3}updated_at_ms\0\u{1}attachments\0\u{3}thread_refs\0\u{3}history_answers\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -4855,6 +4875,7 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
     var _updatedAtMs: Int64 = 0
     var _attachments: [VPAttachment] = []
     var _threadRefs: [String] = []
+    var _historyAnswers: [VPHistoryAnswer] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4884,6 +4905,7 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
       _updatedAtMs = source._updatedAtMs
       _attachments = source._attachments
       _threadRefs = source._threadRefs
+      _historyAnswers = source._historyAnswers
     }
   }
 
@@ -4921,6 +4943,7 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
         case 17: try { try decoder.decodeSingularInt64Field(value: &_storage._updatedAtMs) }()
         case 18: try { try decoder.decodeRepeatedMessageField(value: &_storage._attachments) }()
         case 19: try { try decoder.decodeRepeatedStringField(value: &_storage._threadRefs) }()
+        case 20: try { try decoder.decodeRepeatedMessageField(value: &_storage._historyAnswers) }()
         default: break
         }
       }
@@ -4990,6 +5013,9 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
       if !_storage._threadRefs.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._threadRefs, fieldNumber: 19)
       }
+      if !_storage._historyAnswers.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._historyAnswers, fieldNumber: 20)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5018,10 +5044,46 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
         if _storage._updatedAtMs != rhs_storage._updatedAtMs {return false}
         if _storage._attachments != rhs_storage._attachments {return false}
         if _storage._threadRefs != rhs_storage._threadRefs {return false}
+        if _storage._historyAnswers != rhs_storage._historyAnswers {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPHistoryAnswer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".HistoryAnswer"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}question\0\u{1}answer\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.question) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.answer) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.question.isEmpty {
+      try visitor.visitSingularStringField(value: self.question, fieldNumber: 1)
+    }
+    if !self.answer.isEmpty {
+      try visitor.visitSingularStringField(value: self.answer, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPHistoryAnswer, rhs: VPHistoryAnswer) -> Bool {
+    if lhs.question != rhs.question {return false}
+    if lhs.answer != rhs.answer {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

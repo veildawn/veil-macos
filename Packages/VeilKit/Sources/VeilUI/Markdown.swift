@@ -116,6 +116,37 @@ public enum MarkdownParser {
             let lineStart = lines[index].start
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
+            // Keep a standalone SVG intact even when its contents include Markdown punctuation.
+            if trimmed.hasPrefix("<svg ") || trimmed == "<svg>" {
+                let limit = min(index + 512, lines.count)
+                if let end = lines[index..<limit].firstIndex(where: {
+                    $0.text.trimmingCharacters(in: .whitespaces).hasSuffix("</svg>")
+                }) {
+                    flush()
+                    let body = lines[index...end].map(\.text).joined(separator: "\n")
+                    appendBlock(.code(language: "svg", code: body), start: lineStart)
+                    index = end + 1
+                    continue
+                }
+            }
+            if trimmed.hasPrefix("$$"), trimmed.count >= 4, trimmed.hasSuffix("$$") {
+                flush()
+                appendBlock(.code(language: "math", code: String(trimmed.dropFirst(2).dropLast(2))), start: lineStart)
+                index += 1
+                continue
+            }
+            if trimmed == "$$" || trimmed == "\\[" {
+                let closing = trimmed == "$$" ? "$$" : "\\]"
+                if let end = lines[(index + 1)...].firstIndex(where: {
+                    $0.text.trimmingCharacters(in: .whitespaces) == closing
+                }) {
+                    flush()
+                    let body = lines[(index + 1)..<end].map(\.text).joined(separator: "\n")
+                    appendBlock(.code(language: "math", code: body), start: lineStart)
+                    index = end + 1
+                    continue
+                }
+            }
             if let fence = Fence(line) {
                 flush()
                 var body: [String] = []
@@ -326,6 +357,13 @@ public enum MarkdownParser {
             }
         }
         cells.append(current.trimmingCharacters(in: .whitespaces))
-        return cells
+        return cells.map { cell in
+            guard cell.localizedCaseInsensitiveContains("<br") else { return cell }
+            var result = cell
+            for match in cell.matches(of: #/(`+).*?\1|(?i:<br\s*\/?>)/#).reversed() where match.1 == nil {
+                result.replaceSubrange(match.range, with: "\n")
+            }
+            return result
+        }
     }
 }

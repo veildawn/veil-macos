@@ -5,6 +5,23 @@ import VeilProtocol
 
 @MainActor
 @Suite struct ThreadDraftsTests {
+    @Test func previewSourcesSurviveFailedSendAndStayLocal() throws {
+        let draft = ThreadDraftModel()
+        let uploaded = VPAttachment.with { $0.blobID = "blob_example" }
+        var pasted = DraftAttachment(name: "paste.png", isImage: true, attachment: uploaded)
+        pasted.previewPNG = Data([1, 2, 3])
+        pasted.thumbnailPNG = Data([4])
+        var file = DraftAttachment(name: "file.png", isImage: true, attachment: uploaded)
+        file.sourceURL = URL(fileURLWithPath: "/tmp/file.png")
+        draft.attachments = [pasted, file]
+
+        let send = try #require(draft.beginSend(threadID: "thr_a", delivery: .queue))
+        #expect(send.request.message.attachments == [uploaded, uploaded])
+        draft.finish(send.id, accepted: false)
+        draft.restoreFailed()
+        #expect(draft.attachments == [pasted, file])
+    }
+
     @Test func preservesAllDraftFieldsPerThreadAndClearsOnlyOnSuccess() {
         let registry = ThreadDraftRegistry()
 

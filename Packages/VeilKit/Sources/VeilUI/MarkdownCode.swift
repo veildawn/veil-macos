@@ -115,6 +115,7 @@ enum CodeLanguage {
         "js": "JavaScript", "javascript": "JavaScript", "jsx": "JSX", "ts": "TypeScript", "typescript": "TypeScript", "tsx": "TSX",
         "swift": "Swift", "py": "Python", "python": "Python", "rb": "Ruby", "ruby": "Ruby", "go": "Go", "rs": "Rust", "rust": "Rust",
         "c": "C", "h": "C", "cpp": "C++", "c++": "C++", "objc": "Objective-C", "java": "Java", "kt": "Kotlin", "kotlin": "Kotlin",
+        "mermaid": "Mermaid", "svg": "SVG", "latex": "LaTeX", "tex": "TeX", "math": "Math",
         "yaml": "YAML", "yml": "YAML", "toml": "TOML", "xml": "XML", "html": "HTML", "css": "CSS", "scss": "SCSS", "sql": "SQL",
         "diff": "Diff", "patch": "Diff", "md": "Markdown", "markdown": "Markdown", "proto": "Protobuf", "ini": "INI", "dockerfile": "Dockerfile",
         "make": "Makefile", "makefile": "Makefile", "lua": "Lua", "php": "PHP", "dart": "Dart", "text": "Text", "txt": "Text", "plaintext": "Text",
@@ -141,8 +142,14 @@ enum CodeLanguage {
 
 /// Light, language-agnostic coloring: strings, comments and numbers, plus
 /// added and removed lines in diffs. Built in one pass; large blocks stay plain.
-enum CodeHighlighter {
-    static func highlight(_ code: String, language: String?) -> AttributedString {
+public enum CodeHighlighter {
+    private static let keywords = Set("""
+        async await break case catch class const continue def defer do else enum export extension false final
+        for from func function guard if import in interface let nil null private protocol public return static
+        struct switch throw throws true try type var void while yield self fn pub mut impl package
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    public static func highlight(_ code: String, language: String?) -> AttributedString {
         guard code.utf8.count <= 40_000 else { return AttributedString(code) }
         var output = AttributedString()
         let lower = language?.lowercased()
@@ -202,6 +209,16 @@ enum CodeHighlighter {
                 emit(index..<end, VeilTheme.added)
                 index = end
                 lineStart = false
+                continue
+            }
+            if character.isLetter || character == "_" {
+                var end = index + 1
+                while end < characters.count, characters[end].isLetter || characters[end].isNumber || characters[end] == "_" { end += 1 }
+                let word = String(characters[index..<end])
+                if keywords.contains(word) { emit(index..<end, .purple) }
+                else { plain += word }
+                lineStart = false
+                index = end
                 continue
             }
             if character.isNumber, index == 0 || !(characters[index - 1].isLetter || characters[index - 1] == "_") {

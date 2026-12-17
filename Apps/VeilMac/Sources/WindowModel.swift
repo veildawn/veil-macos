@@ -435,9 +435,9 @@ final class WindowModel {
         }
     }
 
-    func openTool(_ tool: InspectorTool, for threadID: String, fileQuery: String? = nil, filePath: String? = nil) {
+    func openTool(_ tool: InspectorTool, for threadID: String, fileQuery: String? = nil, filePath: String? = nil, fileLine: Int? = nil, fileEndLine: Int? = nil) {
         updateInspectorDeck(for: threadID) { deck in
-            deck.openTool(tool, replacingTabID: deck.activeTab?.isNewTab == true ? deck.activeTab?.id : nil, fileQuery: fileQuery, filePath: filePath)
+            deck.openTool(tool, replacingTabID: deck.activeTab?.isNewTab == true ? deck.activeTab?.id : nil, fileQuery: fileQuery, filePath: filePath, fileLine: fileLine, fileEndLine: fileEndLine)
         }
         rightPanes.setPane(.tools, for: threadID)
     }

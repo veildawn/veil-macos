@@ -57,9 +57,24 @@ public enum Delivery: String, Codable, Sendable { case queue, steer }
 
 /// Transcript rows carry no provider instructions, delivery mode or runnable work.
 public struct ImportedMessage: Sendable, Equatable {
-    public enum Speaker: Sendable { case user, assistant }
+    public enum Speaker: Sendable, Equatable {
+        case user, assistant
+        case tool(String), command, progress
+    }
     public let speaker: Speaker
     public let text: String
+
+    public var attachments: [AttachmentRef] = []
+    public struct Answer: Codable, Sendable, Equatable {
+        public let question: String
+        public let answer: String
+
+        public init(question: String, answer: String) {
+            self.question = question
+            self.answer = answer
+        }
+    }
+    public var answers: [Answer] = []
 
     public init(speaker: Speaker, text: String) {
         self.speaker = speaker

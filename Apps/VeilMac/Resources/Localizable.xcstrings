@@ -1,6 +1,146 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "reader.outline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outline"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目次"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목차"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目錄"
+          }
+        }
+      }
+    },
+    "reader.table" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Table"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テーブル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테이블"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料表"
+          }
+        }
+      }
+    },
+    "reader.limited" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing a sample of the data"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データの一部を表示中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일부 데이터만 표시 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示部分数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅顯示部分資料"
+          }
+        }
+      }
+    },
+    "reader.sourceHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Source to inspect the file."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ソースに切り替えて確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소스로 전환하여 파일을 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请切换到源码查看文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請切換至原始碼檢視檔案。"
+          }
+        }
+      }
+    },
     "action.cancel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19420,13 +19560,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所有供應商"
+            "value" : "全部供应商"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全部供应商"
+            "value" : "所有供應商"
           }
         }
       }
@@ -21607,31 +21747,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil imports user and assistant text from local Codex, Claude Code, Devin, and Antigravity conversations. It checks earlier messages before appending updates and leaves the originals untouched."
+            "value" : "Veil reads local Codex, Claude Code, Devin, and Antigravity history. Antigravity imports include plans, questions, tool and command summaries, errors, and artifact links. Veil checks prior messages before adding updates and leaves the originals untouched."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ローカルの Codex、Claude Code、Devin、Antigravity からユーザーとアシスタントの会話テキストを取り込みます。更新前に過去の内容を照合し、元ファイルは変更しません。"
+            "value" : "Codex、Claude Code、Devin、Antigravity のローカル履歴を読み取ります。Antigravity では計画、質問、ツールとコマンドの概要、エラー、成果物へのリンクも取り込みます。更新前に過去の内容を照合し、元ファイルは変更しません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "로컬 Codex, Claude Code, Devin, Antigravity에서 사용자와 어시스턴트의 대화 텍스트를 가져옵니다. 업데이트 전에 이전 메시지를 대조하며 원본 파일은 변경하지 않습니다."
+            "value" : "Codex, Claude Code, Devin, Antigravity의 로컬 기록을 읽습니다. Antigravity에서는 계획, 질문, 도구 및 명령 요약, 오류, 결과물 링크도 가져옵니다. 업데이트 전에 이전 메시지를 대조하며 원본 파일은 변경하지 않습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从本机 Codex、Claude Code、Devin 和 Antigravity 导入用户与助手的对话文本。每次更新先核对已导入的内容，原文件始终只读。"
+            "value" : "从本机读取 Codex、Claude Code、Devin 和 Antigravity 的会话。Antigravity 还会导入计划、提问、工具和命令摘要、错误及产物链接。更新前会核对已导入的内容，原文件始终只读。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "從本機 Codex、Claude Code、Devin 和 Antigravity 匯入使用者與助理的對話文字。每次更新先核對已匯入的內容，原始檔始終唯讀。"
+            "value" : "從本機讀取 Codex、Claude Code、Devin 和 Antigravity 的對話。Antigravity 也會匯入計畫、提問、工具和指令摘要、錯誤及產物連結。更新前會核對已匯入的內容，原始檔始終唯讀。"
           }
         }
       }

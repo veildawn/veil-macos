@@ -6,12 +6,12 @@ import VeilProtocol
 /// What a CLI wrote to stderr before it died, for the error that reports the
 /// exit. The text reaches the event store and the client, so it is bounded and
 /// stripped of anything that looks like a credential first (SEC-03).
-enum ProcessDiagnostics {
+package enum ProcessDiagnostics {
     static let maxCharacters = 600
     private static let maxLines = 6
 
     /// The last few meaningful lines, redacted. Nil when there is nothing to say.
-    static func summary(_ raw: Data) -> String? {
+    package static func summary(_ raw: Data) -> String? {
         guard !raw.isEmpty else { return nil }
         let text = String(decoding: raw, as: UTF8.self)
         let lines = text.split(whereSeparator: \.isNewline)
@@ -31,7 +31,7 @@ enum ProcessDiagnostics {
         return error
     }
 
-    static func redact(_ text: String) -> String {
+    package static func redact(_ text: String) -> String {
         var result = text
         for (pattern, template) in rules {
             result = pattern.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: template)

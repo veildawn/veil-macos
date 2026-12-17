@@ -111,7 +111,7 @@ struct ComposerCard<Accessory: View>: View {
     @State private var workspaceSkillTask: Task<Void, Never>?
     @State private var isDropTargeted = false
     @State private var quickLookURL: URL?
-    @State private var localFileURLs: [UUID: URL] = [:]
+    @State private var previewImage: ComposerAttachment?
     @State private var recorder = DesktopRecorder()
 
     private var effectiveProvider: VPProviderInstance? {
@@ -159,13 +159,20 @@ struct ComposerCard<Accessory: View>: View {
                             let previewURL = previewableURL(for: item)
                             HStack(spacing: 4) {
                                 if let data = item.thumbnailPNG, let image = NSImage(data: data) {
-                                    Image(nsImage: image)
-                                        .resizable().scaledToFit()
-                                        .frame(width: 60, height: 52)
-                                        .background(VeilTheme.primaryText.opacity(0.06))
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        .help(item.name)
-                                        .accessibilityLabel(Text(verbatim: item.name))
+                                    Button {
+                                        if let previewURL { quickLookURL = previewURL }
+                                        else { previewImage = item }
+                                    } label: {
+                                        Image(nsImage: image)
+                                            .resizable().scaledToFit()
+                                            .frame(width: 60, height: 52)
+                                            .background(VeilTheme.primaryText.opacity(0.06))
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(item.name)
+                                    .accessibilityLabel(Text(verbatim: item.name))
                                 } else {
                                     AttachmentChip(name: item.name, isImage: item.isImage, reference: item.attachment?.blobID.isEmpty ?? false)
                                         .opacity(item.isReady ? 1 : 0.5)
@@ -186,7 +193,6 @@ struct ComposerCard<Accessory: View>: View {
                                     ProgressView().controlSize(.mini)
                                 }
                                 Button {
-                                    localFileURLs.removeValue(forKey: item.id)
                                     attachments.removeAll { $0.id == item.id }
                                 } label: {
                                     Image(systemName: "xmark.circle.fill").foregroundStyle(VeilTheme.tertiaryText)
@@ -353,6 +359,9 @@ struct ComposerCard<Accessory: View>: View {
             )
         }
         .veilQuickLookPreview($quickLookURL)
+        .sheet(item: $previewImage) { item in
+            ComposerImagePreview(name: item.name, data: item.previewPNG ?? item.thumbnailPNG ?? Data())
+        }
         .onAppear { consumeQueuedDropsIfNeeded() }
         .onChange(of: editorFocused) { embeddedFocus?.wrappedValue = editorFocused }
         .onChange(of: host.droppedURLsByThread[fileThreadID ?? ""]) { consumeQueuedDropsIfNeeded() }
@@ -789,12 +798,12 @@ struct ComposerCard<Accessory: View>: View {
             let type = UTType(filenameExtension: url.pathExtension) ?? .data
             let image = type.conforms(to: .image) && provider?.capabilities.imageInput == true
             if let workspace, !image, url.path.hasPrefix(workspace.hasSuffix("/") ? workspace : workspace + "/") {
-                let item = ComposerAttachment(name: url.lastPathComponent, isImage: false, attachment: .with {
+                var item = ComposerAttachment(name: url.lastPathComponent, isImage: false, attachment: .with {
                     $0.path = url.path
                     $0.fileName = url.lastPathComponent
                     $0.mediaType = type.preferredMIMEType ?? ""
                 })
-                localFileURLs[item.id] = url
+                item.sourceURL = url
                 attachments.append(item)
                 if type.conforms(to: .image) {
                     Task {
@@ -805,8 +814,8 @@ struct ComposerCard<Accessory: View>: View {
                     }
                 }
             } else {
-                let pending = ComposerAttachment(name: url.lastPathComponent, isImage: image)
-                localFileURLs[pending.id] = url
+                var pending = ComposerAttachment(name: url.lastPathComponent, isImage: image)
+                pending.sourceURL = url
                 attachments.append(pending)
                 read(url, into: pending)
             }
@@ -814,7 +823,7 @@ struct ComposerCard<Accessory: View>: View {
     }
 
     private func previewableURL(for item: ComposerAttachment) -> URL? {
-        if let local = localFileURLs[item.id], FileManager.default.fileExists(atPath: local.path) {
+        if let local = item.sourceURL, FileManager.default.fileExists(atPath: local.path) {
             return local
         }
         if let failed = item.failedFile, FileManager.default.fileExists(atPath: failed.path) {
@@ -873,6 +882,7 @@ struct ComposerCard<Accessory: View>: View {
             if type.conforms(to: .image), data.count <= 6 * 1024 * 1024 {
                 let thumbnail = await DraftAttachment.thumbnail(from: data)
                 guard let index = attachments.firstIndex(where: { $0.id == pending.id }) else { return }
+                if source == nil { attachments[index].previewPNG = data }
                 attachments[index].thumbnailPNG = thumbnail
             }
             // Images go as images only to agents that take image input (PRV-07).

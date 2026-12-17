@@ -1,0 +1,257 @@
+import SwiftUI
+import QuickLook
+import VeilProtocol
+
+extension HistoryCardKind {
+    var style: (LocalizedStringKey, String, Color) {
+        switch self {
+        case .note: ("markdown.note", "info.circle", VeilTheme.link)
+        case .tip: ("markdown.tip", "lightbulb", .green)
+        case .important: ("markdown.important", "exclamationmark.circle", .purple)
+        case .warning: ("markdown.warning", "exclamationmark.triangle", VeilTheme.warning)
+        case .caution: ("markdown.caution", "exclamationmark.octagon", .red)
+        case .plan: ("markdown.plan", "list.number", VeilTheme.link)
+        case .steps: ("markdown.steps", "checklist", .teal)
+        case .question: ("markdown.question", "questionmark.bubble", VeilTheme.link)
+        case .artifact: ("markdown.artifact", "doc.richtext", .purple)
+        case .error: ("markdown.error", "exclamationmark.triangle", .red)
+        }
+    }
+}
+
+struct MarkdownCallout {
+    typealias Kind = HistoryCardKind
+    let kind: Kind
+    let blocks: [MarkdownBlock]
+
+    /// A thread can contain ordinary quotes or a callout followed by more prose.
+    /// Only move actions into the header when it owns the entire message.
+    static func standalone(_ blocks: [MarkdownBlock]) -> Self? {
+        guard blocks.count == 1, case let .quote(quoted) = blocks.first else { return nil }
+        return Self(quoted)
+    }
+
+    var progress: (done: Int, total: Int)? {
+        guard kind == .steps else { return nil }
+        let tasks = blocks.flatMap { block -> [MarkdownListItem] in
+            guard case let .list(items) = block else { return [] }
+            return items.filter { $0.depth == 0 }
+        }
+        guard !tasks.isEmpty, tasks.allSatisfy({
+            $0.checked != nil || $0.text.hasPrefix("◉ ") || $0.text.hasPrefix("↷ ")
+        }) else { return nil }
+        return (tasks.filter { $0.checked == true }.count, tasks.count)
+    }
+
+    init?(_ quoted: [MarkdownBlock]) {
+        guard case let .paragraph(first) = quoted.first, first.hasPrefix("[!"),
+              let end = first.firstIndex(of: "]"),
+              let kind = Kind(rawValue: String(first.dropFirst(2).prefix(upTo: end))) else { return nil }
+        self.kind = kind
+        let body = first[first.index(after: end)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        blocks = (body.isEmpty ? [] : [.paragraph(body)]) + quoted.dropFirst()
+    }
+}
+
+struct MarkdownCalloutView: View {
+    let callout: MarkdownCallout
+    let size: CGFloat
+    let muted: Bool
+    var actions: AssistantMessageFooter?
+    @State private var expanded = false
+
+    var body: some View {
+        let (title, symbol, tint) = callout.kind.style
+        let folding = callout.kind == .steps || callout.kind == .plan
+        let question = callout.kind == .question
+        let header = HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(tint)
+            Text(title, bundle: .module)
+                .foregroundStyle(VeilTheme.primaryText)
+                .layoutPriority(1)
+            if let progress = callout.progress {
+                ProgressView(value: Double(progress.done), total: Double(progress.total))
+                    .progressViewStyle(.linear).tint(tint).frame(maxWidth: 82)
+                Text(verbatim: "\(progress.done) / \(progress.total)")
+                    .monospacedDigit().foregroundStyle(VeilTheme.secondaryText)
+            } else if !expanded, callout.kind == .plan, case let .paragraph(text) = callout.blocks.first {
+                Text(InlineText.attributed(text, size: size - 1))
+                    .fontWeight(.regular).foregroundStyle(VeilTheme.secondaryText).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: size - 1, weight: .semibold))
+
+        VStack(alignment: .leading, spacing: 7) {
+            if folding {
+                DisclosureGroup(isExpanded: $expanded) {
+                    contents.padding(.top, 6)
+                } label: {
+                    header.frame(minHeight: 22).padding(.trailing, actions == nil ? 0 : 28)
+                }
+                .overlay(alignment: .topTrailing) { actions?.fixedSize() }
+            } else {
+                HStack(spacing: 6) {
+                    header
+                    actions?.fixedSize()
+                }
+                contents
+            }
+        }
+        .padding(.horizontal, question ? 0 : 13)
+        .padding(.vertical, question ? 0 : 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if !question {
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                shape.fill(folding ? VeilTheme.surface.opacity(0.65) : tint.opacity(0.055))
+                    .overlay(shape.strokeBorder(folding ? VeilTheme.border : tint.opacity(0.18)))
+            }
+        }
+    }
+
+    private var contents: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(callout.blocks.enumerated()), id: \.offset) { _, block in
+                MarkdownBlockView(block: block, fontSize: size, muted: muted)
+            }
+        }
+    }
+}
+
+/// Provider extensions are inert in code spans and outside local conversations.
+enum HistoryEmbed: Equatable {
+    case text(String), html(URL), plugin(String)
+
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"\\.|(`++)[\s\S]*?\1|\[[^\]\r\n]*\]\((file://[^)\r\n]+\.html?|veil-plugin:[a-zA-Z0-9._-]+)\)"#
+    )
+
+    static func parts(_ text: String) -> [Self] {
+        guard text.contains("veil-plugin:") || text.contains("file://") else { return [.text(text)] }
+        var result = [Self]()
+        var start = text.startIndex
+        func append(_ end: String.Index) {
+            let segment = text[start..<end].trimmingCharacters(in: .newlines)
+            if !segment.isEmpty { result.append(.text(segment)) }
+        }
+        for m in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(m.range, in: text) else { continue }
+            let embed: Self
+            guard let target = Range(m.range(at: 2), in: text) else { continue }
+            let href = String(text[target])
+            if href.hasPrefix("veil-plugin:") {
+                embed = .plugin(String(href.dropFirst("veil-plugin:".count)))
+            } else {
+                guard let url = URL(string: href), allowed(url) else { continue }
+                embed = .html(url)
+            }
+            append(range.lowerBound)
+            result.append(embed)
+            start = range.upperBound
+        }
+        guard !result.isEmpty else { return [.text(text)] }
+        append(text.endIndex)
+        return result
+    }
+
+    static func allowed(_ url: URL, home: URL = .homeDirectory) -> Bool {
+        guard url.isFileURL, (url.host ?? "").isEmpty, ["htm", "html"].contains(url.pathExtension.lowercased()),
+              !url.pathComponents.contains("..") else { return false }
+        if url.path.hasPrefix(home.path + "/.codex/visualizations/") {
+            let parts = url.pathComponents.dropFirst(home.pathComponents.count + 2)
+            return parts.count == 5 && parts.prefix(3).allSatisfy { Int($0) != nil }
+                && UUID(uuidString: parts.dropFirst(3).first ?? "") != nil
+        }
+        guard url.path.hasPrefix(home.path + "/.gemini/") else { return false }
+        let parts = url.pathComponents.dropFirst(home.pathComponents.count + 1)
+        guard parts.count >= 4, let client = parts.first,
+              ["antigravity", "antigravity-cli", "antigravity-ide", "antigravity-insiders"].contains(client),
+              parts.dropFirst().first == "brain", let id = parts.dropFirst(2).first else { return false }
+        return UUID(uuidString: id) != nil
+    }
+
+    static func read(_ url: URL, home: URL = .homeDirectory) -> String? {
+        guard allowed(url, home: home), url.resolvingSymlinksInPath().path == url.path,
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+              let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        let limit = 4 * 1024 * 1024
+        guard let data = try? file.read(upToCount: limit + 1), data.count <= limit else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+struct HistoryHTMLCard: View {
+    let url: URL
+    @State private var expanded = false
+    @State private var source: String?
+    @State private var failed = false
+    @State private var interactive = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            if expanded {
+                Group {
+                    if let source {
+                        VStack(alignment: .leading) {
+                            if source.localizedCaseInsensitiveContains("<script") {
+                                Toggle(isOn: $interactive) { Text("history.html.interactive", bundle: .module) }
+                                    .toggleStyle(.switch).controlSize(.small)
+                            }
+                            RestrictedWebPreview(source: source, interactive: interactive)
+                                .id(interactive).frame(height: 360)
+                        }
+                    }
+                    else if failed { Text("media.unavailable", bundle: .module) }
+                    else { ProgressView().controlSize(.small) }
+                }
+                .task(id: url) {
+                    let html = await Task.detached { [url] in HistoryEmbed.read(url) }.value
+                    guard !Task.isCancelled else { return }
+                    source = html
+                    failed = html == nil
+                }
+            }
+        } label: {
+            Label { Text(verbatim: url.lastPathComponent).lineLimit(1) } icon: { Image(systemName: "doc.richtext") }
+                .font(.system(size: 13, weight: .medium))
+        }
+        .padding(10).background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+extension MarkdownMediaContext {
+    func importedImage(_ attachment: VPAttachment) -> URL? {
+        let id = attachment.blobID
+        let name = attachment.fileName
+        guard let blobRoot, attachment.mediaType.hasPrefix("image/"),
+              id.utf8.count == 64, id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              name.wholeMatch(of: #/image-[0-9]+\.(png|jpeg|gif|webp)/#) != nil else { return nil }
+        return blobRoot.appendingPathComponent(id).appendingPathComponent(name)
+    }
+}
+
+struct HistoryAttachmentViews: View {
+    let item: VPItem
+    @Environment(\.veilMarkdownMedia) private var media
+    @State private var preview: URL?
+
+    var body: some View {
+        ForEach(Array(item.attachments.enumerated()), id: \.offset) { _, attachment in
+            if item.turnID.isEmpty, let url = media?.importedImage(attachment) {
+                LocalMediaCard(generatedImage: url).id(url)
+            } else if item.turnID.isEmpty, let root = media?.blobRoot,
+                      attachment.mediaType == "text/x-patch",
+                      attachment.blobID.wholeMatch(of: #/[a-f0-9]{64}/#) != nil,
+                      attachment.fileName.wholeMatch(of: #/attachment-[0-9]+\.patch/#) != nil {
+                Button {
+                    preview = root.appendingPathComponent(attachment.blobID).appendingPathComponent(attachment.fileName)
+                } label: { AttachmentChip(attachment: attachment) }.buttonStyle(.plain)
+            } else {
+                AttachmentChip(attachment: attachment)
+            }
+        }
+        .quickLookPreview($preview)
+    }
+}

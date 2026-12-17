@@ -380,7 +380,7 @@ public struct ActivityGroupView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(group.latestToolFailed ? VeilTheme.danger : VeilTheme.secondaryText)
             }
-            Text(verbatim: headline)
+            headingText
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .modifier(LiveShimmer(active: isLive))
@@ -394,6 +394,17 @@ public struct ActivityGroupView: View {
         .font(.system(size: 13))
         .foregroundStyle(VeilTheme.secondaryText)
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var headingText: some View {
+        // Let SwiftUI resolve the count with the same locale as the history cards.
+        if !isLive, !chatActivity, group.items.first?.turnID.isEmpty == true,
+           group.commandCount > 0, group.declinedCount == 0,
+           group.items.allSatisfy({ $0.kind == .command || $0.kind == .reasoning }) {
+            Text("activity.commands \(group.commandCount)", bundle: .module)
+        } else {
+            Text(verbatim: headline)
+        }
     }
 
     private var usesOrbIndicator: Bool {
@@ -476,7 +487,10 @@ public struct ActivityGroupView: View {
                          : VeilLabels.string("activity.web \(webTotal)"))
         }
         if group.declinedCount > 0 { parts.append(VeilLabels.string("activity.declined \(group.declinedCount)")) }
-        guard !parts.isEmpty else { return VeilLabels.string("activity.reasoning") }
+        guard !parts.isEmpty else {
+            if group.items.first?.turnID.isEmpty == true { return VeilLabels.string("activity.progress") }
+            return VeilLabels.string("activity.reasoning")
+        }
         let sentence = VeilLabels.list(parts)
         return sentence.prefix(1).uppercased() + sentence.dropFirst()
     }
@@ -498,9 +512,12 @@ struct ActivityEntryView: View {
         switch item.kind {
         case .reasoning:
             VStack(alignment: .leading, spacing: 4) {
-                Label { Text("item.reasoning", bundle: .module) } icon: { Image(systemName: "brain") }
+                Label {
+                    if item.turnID.isEmpty { Text("activity.progress", bundle: .module) }
+                    else { Text("item.reasoning", bundle: .module) }
+                } icon: { Image(systemName: item.turnID.isEmpty ? "clock" : "brain") }
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(VeilTheme.tertiaryText)
+                    .foregroundStyle(VeilTheme.secondaryText)
                 MarkdownView(item.text, fontSize: 13, muted: true).equatable()
                 if item.textTruncated, let loadFullText {
                     Button { loadFullText(item.id) } label: {
@@ -514,33 +531,46 @@ struct ActivityEntryView: View {
             }
         case .command:
             let expandable = item.status == .inProgress || !item.command.outputSummary.isEmpty || item.command.outputBytes > 0
+            let summaryOnly = item.turnID.isEmpty && !expandable
             let displayed = CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
             let rawCommand = item.command.command.trimmingCharacters(in: .whitespacesAndNewlines)
             VStack(alignment: .leading, spacing: 6) {
-                Button { showOutput.toggle() } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "terminal")
-                            .frame(width: 15)
-                            .foregroundStyle(VeilTheme.tertiaryText)
-                        Text(verbatim: displayed)
+                if summaryOnly {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: "terminal").foregroundStyle(VeilTheme.secondaryText).frame(width: 15)
+                        Text(verbatim: HiddenControlVisuals.visualize(rawCommand))
                             .font(.system(size: 12.5, design: .monospaced))
                             .foregroundStyle(VeilTheme.primaryText)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                        if expandable {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
-                                .rotationEffect(.degrees(showOutput ? 90 : 0))
-                                .foregroundStyle(VeilTheme.tertiaryText)
-                        }
-                        Spacer(minLength: 8)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                         outcome
                     }
-                    .timelineRowHover(enabled: expandable)
-                    .contentShape(Rectangle())
+                } else {
+                    Button { showOutput.toggle() } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "terminal")
+                                .frame(width: 15)
+                                .foregroundStyle(VeilTheme.tertiaryText)
+                            Text(verbatim: displayed)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundStyle(VeilTheme.primaryText)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+                            if expandable {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .rotationEffect(.degrees(showOutput ? 90 : 0))
+                                    .foregroundStyle(VeilTheme.tertiaryText)
+                            }
+                            Spacer(minLength: 8)
+                            outcome
+                        }
+                        .timelineRowHover(enabled: expandable)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!expandable)
                 }
-                .buttonStyle(.plain)
-                .disabled(!expandable)
                 if showOutput, expandable {
                     if !rawCommand.isEmpty, displayed != rawCommand {
                         Text(verbatim: rawCommand)
@@ -590,33 +620,38 @@ struct ActivityEntryView: View {
         case .toolCall:
             let expandable = !item.toolCall.argumentsSummary.isEmpty || !item.toolCall.resultSummary.isEmpty
             let isBuiltIn = ToolCallPresentation.category(for: item.toolCall) != .external
-            VStack(alignment: .leading, spacing: 6) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.12)) { showOutput.toggle() }
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: ToolCallPresentation.icon(for: item.toolCall))
-                            .frame(width: 15)
-                            .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
-                        Text(verbatim: ToolCallPresentation.label(for: item.toolCall, status: item.status, workspaceRoot: workspaceRoot))
-                            .font(.system(size: 12.5, design: isBuiltIn ? .default : .monospaced))
-                            .foregroundStyle(VeilTheme.primaryText)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        if expandable {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
-                                .rotationEffect(.degrees(showOutput ? 90 : 0))
-                                .foregroundStyle(VeilTheme.tertiaryText)
-                        }
-                        Spacer(minLength: 8)
-                        outcome
-                    }
-                    .timelineRowHover(enabled: expandable)
-                    .contentShape(Rectangle())
+            let label = HStack(spacing: 7) {
+                Image(systemName: ToolCallPresentation.icon(for: item.toolCall))
+                    .frame(width: 15)
+                    .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
+                Text(verbatim: ToolCallPresentation.label(for: item.toolCall, status: item.status, workspaceRoot: workspaceRoot))
+                    .font(.system(size: 12.5, design: isBuiltIn ? .default : .monospaced))
+                    .foregroundStyle(VeilTheme.primaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if expandable {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(showOutput ? 90 : 0))
+                        .foregroundStyle(VeilTheme.tertiaryText)
                 }
-                .buttonStyle(.plain)
-                .disabled(!expandable)
+                Spacer(minLength: 8)
+                outcome
+            }
+            .timelineRowHover(enabled: expandable)
+            .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 6) {
+                if expandable {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.12)) { showOutput.toggle() }
+                    } label: { label }
+                    .buttonStyle(.plain)
+                } else {
+                    label
+                }
+                if item.turnID.isEmpty, !item.attachments.isEmpty {
+                    HistoryAttachmentViews(item: item)
+                }
                 if showOutput, expandable {
                     ToolCallDetailView(item: item)
                 }

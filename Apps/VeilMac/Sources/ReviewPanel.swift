@@ -81,6 +81,7 @@ final class DiffStore {
 }
 
 struct ReviewPanel: View {
+    @Environment(WindowModel.self) private var window
     @Environment(HostStore.self) private var host
     @Environment(\.openURL) private var openURL
     let thread: VPThreadSummary
@@ -365,7 +366,9 @@ struct ReviewPanel: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(store.rows(layout)) { row in
                         DiffRowView(row, toggle: { store.toggle($0) }, load: { path in Task { await store.loadFile(path, host: host) } },
-                                    fileMenu: { file in AnyView(FileMenu(path: absolute(file.path))) },
+                                    fileMenu: { file in AnyView(FileMenu(path: absolute(file.path)) {
+                                        window.openTool(.files, for: thread.id, filePath: file.path)
+                                    }) },
                                     onCommentLine: { target in
                                         commentingLine = target
                                     })
@@ -561,9 +564,12 @@ struct ReviewPanel: View {
 /// Per-file actions in the review: reveal and copy the path.
 private struct FileMenu: View {
     let path: String
+    let open: () -> Void
 
     var body: some View {
         Menu {
+            Button("inspector.files.mode.preview", action: open)
+                .disabled(!FileManager.default.fileExists(atPath: path))
             Button("review.reveal") { Finder.reveal(path) }
                 .disabled(!FileManager.default.fileExists(atPath: path))
             Button("review.copy_path") {

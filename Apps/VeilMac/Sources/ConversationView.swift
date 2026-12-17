@@ -4,6 +4,7 @@ import Observation
 import VeilClientRuntime
 import VeilProtocol
 import VeilUI
+import VeilTransport
 
 struct ThreadPageContent: View, Equatable {
     @Environment(HostStore.self) var host
@@ -713,6 +714,11 @@ struct ThreadPageContent: View, Equatable {
                 viewport.syncScrollPhase(interacting: interacting, proxy: proxy, reduceMotion: reduceMotion, showsScrollToBottom: &showsScrollToBottom)
             }
             .environment(\.veilToolDensity, toolDensity)
+            .environment(\.veilMarkdownMedia, MarkdownMediaContext(
+                workspaceRoot: workspaceRoot,
+                blobRoot: host.socketPath == LocalEndpoint.socketPath()
+                    ? URL(fileURLWithPath: LocalEndpoint.dataDirectory).appendingPathComponent("blobs") : nil
+            ))
             .environment(\.veilOpenFileLink, viewport.openFileLinkAction)
             .environment(\.veilOpenWebURL, viewport.openWebURLAction)
             .environment(\.veilOpenBrowser, viewport.openBrowserAction)

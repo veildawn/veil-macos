@@ -22,6 +22,7 @@ struct SelectableMarkdown: NSViewRepresentable {
     }
 
     func updateNSView(_ view: MarkdownTextView, context: Context) {
+        view.tracksGitHub = value.runs.contains { GitHubLink.accepts($0.link) }
         view.openLink = { [openURL] url in openURL(url) }
         let rendered = attributedText()
         guard view.attributedString() != rendered else { return }
@@ -58,15 +59,39 @@ struct SelectableMarkdown: NSViewRepresentable {
             }
             attributes[.font] = font
             if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            var display = String(value[run.range].characters)
             if let link = run.link {
                 attributes[.link] = link
-                if let ref = MarkdownFileLinks.parseURL(link) {
+                if GitHubLink.accepts(link) {
+                    attributes[.underlineStyle] = NSUnderlineStyle.single.union(.patternDot).rawValue
+                    let label = GitHubLink.label(for: link, original: display)
+                    if label != display { attributes[.originalURL] = display }
+                    display = label
+                    if previousLink != link {
+                        let icon = NSTextAttachment()
+                        icon.image = GitHubLink.icon()
+                        let side = ceil(size * 0.93)
+                        icon.bounds = CGRect(x: 0, y: round((font.capHeight - side) / 2), width: side * 1.375, height: side)
+                        let prefix = NSMutableAttributedString(attachment: icon)
+                        prefix.addAttributes([.link: link, .paragraphStyle: paragraph],
+                                             range: NSRange(location: 0, length: prefix.length))
+                        result.append(prefix)
+                    }
+                } else if let ref = MarkdownFileLinks.parseURL(link) {
                     attributes[.toolTip] = ref.path
                     if previousLink != link {
                         let icon = NSTextAttachment()
-                        icon.image = WorkspaceFileIcon.image(for: ref.path)
-                        let side = ceil(size + 3)
-                        icon.bounds = CGRect(x: 0, y: round((font.capHeight - side) / 2), width: side, height: side)
+                        // Reserve the gap inside the attachment so copied paths contain no extra spaces.
+                        let badge = WorkspaceFileIcon.image(for: ref.path)
+                        let side = ceil(size + 2)
+                        let gap = ceil(size * 0.36)
+                        let canvas = NSSize(width: side + gap, height: side)
+                        let padded = NSImage(size: canvas)
+                        padded.lockFocus()
+                        badge.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+                        padded.unlockFocus()
+                        icon.image = padded
+                        icon.bounds = CGRect(origin: CGPoint(x: 0, y: round((font.capHeight - side) / 2) + 1), size: canvas)
                         let prefix = NSMutableAttributedString(attachment: icon)
                         prefix.addAttributes([.link: link, .toolTip: ref.path, .paragraphStyle: paragraph],
                                              range: NSRange(location: 0, length: prefix.length))
@@ -74,27 +99,84 @@ struct SelectableMarkdown: NSViewRepresentable {
                     }
                 }
             }
-            result.append(NSAttributedString(string: String(value[run.range].characters), attributes: attributes))
+            result.append(NSAttributedString(string: display, attributes: attributes))
         }
         return result
     }
 }
 
 private extension NSAttributedString.Key {
+    static let originalURL = Self("VeilOriginalURL")
     static let inlineCode = Self("VeilInlineCode")
 }
 
 final class MarkdownTextView: NSTextView {
     var openLink: ((URL) -> Void)?
+    private let hover = GitHubHover()
+    private var tracking: NSTrackingArea?
+    var tracksGitHub = false {
+        didSet { if tracksGitHub != oldValue { updateTrackingAreas() } }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking); self.tracking = nil }
+        guard tracksGitHub else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseMoved, .mouseEnteredAndExited],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        guard tracksGitHub, let manager = layoutManager, let container = textContainer,
+              let storage = textStorage, storage.length > 0 else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let origin = textContainerOrigin
+        let index = manager.characterIndex(for: CGPoint(x: point.x - origin.x, y: point.y - origin.y),
+                                           in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+        var range = NSRange()
+        guard index < storage.length,
+              let url = storage.attribute(.link, at: index, longestEffectiveRange: &range,
+                                          in: NSRange(location: 0, length: storage.length)) as? URL,
+              GitHubLink.accepts(url) else { hover.scheduleDismissal(); return }
+        let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let rect = manager.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y)
+        if rect.contains(point) { hover.show(url, bounds: rect, in: self) }
+        else { hover.scheduleDismissal() }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        if tracking === event.trackingArea { hover.scheduleDismissal() }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        hover.dismiss()
+        super.viewWillMove(toWindow: newWindow)
+    }
 
     // A file badge is decoration. Never paste its attachment character into a path.
     override func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
-        guard let storage = textStorage, selectedRanges.contains(where: { storage.containsAttachments(in: $0.rangeValue) }) else {
+        guard let storage = textStorage, selectedRanges.contains(where: {
+            let range = $0.rangeValue
+            return storage.containsAttachments(in: range) || (range.length > 0 && storage.attribute(.originalURL, at: range.location, effectiveRange: nil) != nil)
+        }) else {
             return super.writeSelection(to: pasteboard, types: types)
         }
         let selection = NSMutableAttributedString()
         for range in selectedRanges {
-            selection.append(storage.attributedSubstring(from: range.rangeValue))
+            let piece = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range.rangeValue))
+            storage.enumerateAttribute(.originalURL, in: range.rangeValue, options: .reverse) { value, segment, _ in
+                guard let original = value as? String else { return }
+                var full = NSRange()
+                _ = storage.attribute(.originalURL, at: segment.location, longestEffectiveRange: &full, in: NSRange(location: 0, length: storage.length))
+                guard full == segment else { return }
+                piece.replaceCharacters(in: NSRange(location: segment.location - range.rangeValue.location, length: segment.length),
+                                        with: NSAttributedString(string: original))
+            }
+            selection.append(piece)
         }
         selection.enumerateAttribute(.attachment, in: NSRange(location: 0, length: selection.length), options: .reverse) {
             attachment, range, _ in

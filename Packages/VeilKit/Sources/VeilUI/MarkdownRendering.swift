@@ -252,9 +252,15 @@ private struct DeferredMarkdown<Value: Sendable, Content: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Short messages should occupy their natural width inside a trailing bubble.
+    @Entry var veilBubbleMarkdown = false
+}
+
 /// Agent-authored Markdown. Text is shown, never executed (SEC-06); links open
 /// only when clicked.
 public struct MarkdownView: View, Equatable {
+    @Environment(\.veilBubbleMarkdown) private var bubble
     @Environment(\.veilFontScale) private var fontScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let text: String
@@ -298,60 +304,67 @@ public struct MarkdownView: View, Equatable {
                     .equatable()
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
     }
 }
 
-struct MarkdownBlockView: View, Equatable {
+public struct MarkdownBlockView: View, Equatable {
+    public init(block: MarkdownBlock, fontSize: CGFloat, muted: Bool) {
+        self.block = block
+        self.fontSize = fontSize
+        self.muted = muted
+    }
     let block: MarkdownBlock
     let fontSize: CGFloat
     let muted: Bool
 
-    var body: some View {
+    public var body: some View {
         switch block {
         case let .heading(level, text):
-            InlineText(text, size: level == 1 ? fontSize + 4 : level == 2 ? fontSize + 2 : fontSize, weight: .semibold, muted: muted)
-                .equatable()
-                .padding(.top, level <= 2 ? 4 : 2)
-        case let .paragraph(text):
-            let remoteImages = MarkdownRemoteImages.extract(from: text)
-            if remoteImages.isEmpty {
-                InlineText(text, size: fontSize, muted: muted)
+            MarkdownMediaContent(source: text) { segment in
+                InlineText(segment, size: level == 1 ? fontSize + 6 : level == 2 ? fontSize + 4 : fontSize + 1, weight: .semibold, muted: muted)
                     .equatable()
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    InlineText(text, size: fontSize, muted: muted)
-                        .equatable()
-                    ForEach(remoteImages, id: \.url) { image in
-                        MarkdownRemoteImageCard(image: image)
-                    }
-                }
+            }
+            .padding(.top, level <= 2 ? 4 : 2)
+        case let .paragraph(text):
+            MarkdownMediaContent(source: text) { segment in
+                InlineText(segment, size: fontSize, muted: muted).equatable()
             }
         case let .code(language, code):
-            CodeBlockView(language: language, code: code)
+            if let language, ["mermaid", "latex", "tex", "math", "html", "svg"].contains(language.lowercased()),
+               code.utf8.count < 32_768 {
+                DiagramBlock(language: language, code: code)
+            } else {
+                CodeBlockView(language: language, code: code)
+            }
         case let .list(items):
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 9) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        marker(item)
-                        InlineText(item.text, size: fontSize, muted: muted)
-                            .equatable()
+                    HStack(alignment: .top, spacing: 8) {
+                        marker(item).frame(height: ceil(fontSize * 1.35))
+                        MarkdownMediaContent(source: item.text) { segment in
+                            InlineText(segment, size: fontSize, muted: muted).equatable()
+                        }
                     }
                     .padding(.leading, CGFloat(item.depth) * 18)
                 }
             }
         case let .quote(blocks):
-            HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5).fill(VeilTheme.tick).frame(width: 3)
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, inner in
-                        MarkdownBlockView(block: inner, fontSize: fontSize, muted: muted)
-                            .equatable()
+            if let callout = MarkdownCallout(blocks) {
+                MarkdownCalloutView(callout: callout, size: fontSize, muted: muted)
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(VeilTheme.tick).frame(width: 3)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(blocks.enumerated()), id: \.offset) { _, inner in
+                            MarkdownBlockView(block: inner, fontSize: fontSize, muted: muted)
+                                .equatable()
+                        }
                     }
+                    .foregroundStyle(VeilTheme.secondaryText)
                 }
-                .foregroundStyle(VeilTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
         case .rule:
             Rectangle().fill(VeilTheme.separator).frame(height: 1).padding(.vertical, 4)
         case let .table(header, rows):
@@ -411,6 +424,7 @@ extension View {
 
 /// Inline Markdown (emphasis, code, links) with code spans drawn as chips.
 public struct InlineText: View, Equatable {
+    @Environment(\.veilBubbleMarkdown) private var bubble
     @Environment(\.veilOpenFileLink) private var openFileLink
     @Environment(\.veilOpenWebURL) private var openWebURL
     let text: String
@@ -449,17 +463,17 @@ public struct InlineText: View, Equatable {
         }
             .font(.system(size: size, weight: weight))
             .lineSpacing(3)
-            .foregroundStyle(muted ? VeilTheme.secondaryText : VeilTheme.primaryText)
+            .foregroundStyle(muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText))
             .tint(VeilTheme.link)
             .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
     }
 
     @ViewBuilder
     private func content(_ value: AttributedString) -> some View {
-        if value.runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true || $0.link?.scheme == MarkdownFileLinks.scheme }) {
+        if value.runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true || GitHubLink.accepts($0.link) || $0.link?.scheme == MarkdownFileLinks.scheme }) {
             SelectableMarkdown(value: value, size: size, weight: weight, muted: muted)
         } else {
             Text(value)
@@ -487,6 +501,26 @@ public struct InlineText: View, Equatable {
         render(text, size: size, enableFileLinks: enableFileLinks, cache: .shared)
     }
 
+    // CommonMark can leave paired delimiters beside CJK punctuation.
+    // Work backwards on the parsed runs to retain nested link and code styles.
+    private nonisolated static func repairStrongEmphasis(_ value: inout AttributedString) {
+        let source = String(value.characters)
+        guard source.contains("**") else { return }
+        let pairs = #/\*\*([^*\n]+?)\*\*(?!\*)/#
+        for m in source.matches(of: pairs).reversed() {
+            guard m.1.contains(where: { $0.isLetter || $0.isNumber }),
+                  let range = Range(m.range, in: value),
+                  let body = Range(m.1.startIndex..<m.1.endIndex, in: value),
+                  value[range].runs.first?.inlinePresentationIntent?.contains(.code) != true,
+                  value[range].runs.last?.inlinePresentationIntent?.contains(.code) != true else { continue }
+            var replacement = AttributedString(value[body])
+            for run in replacement.runs {
+                replacement[run.range].inlinePresentationIntent = (run.inlinePresentationIntent ?? InlinePresentationIntent()).union(.stronglyEmphasized)
+            }
+            value.replaceSubrange(range, with: replacement)
+        }
+    }
+
     nonisolated static func render(_ text: String, size: CGFloat, enableFileLinks: Bool,
                                    cache: MarkdownRenderingCache) -> AttributedString {
         if let cached = cache.inline(text, size: size, enableFileLinks: enableFileLinks) {
@@ -499,13 +533,19 @@ public struct InlineText: View, Equatable {
         }
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                               failurePolicy: .returnPartiallyParsedIfPossible)
-        guard var attributed = try? AttributedString(markdown: text, options: options) else {
+        guard var attributed = try? AttributedString(markdown: GitHubLink.normalize(text), options: options) else {
             let plain = AttributedString(text)
             cache.storeInline(plain, source: text, size: size, enableFileLinks: enableFileLinks)
             return plain
         }
+        if text.contains("**"), !text.contains("\\*") {
+            repairStrongEmphasis(&attributed)
+        }
         if enableFileLinks, text.contains("<ref_file") {
             attributed = MarkdownFileLinks.renderReferences(attributed)
+        }
+        if text.localizedCaseInsensitiveContains("github.com/") {
+            GitHubLink.detect(in: &attributed)
         }
         for run in attributed.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
@@ -582,32 +622,45 @@ struct TableBlockView: View {
                 table.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             }
         }
-        .background(VeilTheme.codeBackground.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private func tableCell(_ text: String, weight: Font.Weight) -> some View {
         TableCellLayout {
-            MarkdownFileLinks.decoratedText(InlineText.attributed(text, size: fontSize - 1, enableFileLinks: openFileLink != nil), size: fontSize)
-                .font(.system(size: fontSize - 1, weight: weight))
-                .lineLimit(nil)
+            MarkdownMediaContent(source: text) { segment in
+                MarkdownFileLinks.decoratedText(InlineText.attributed(segment, size: fontSize - 1, enableFileLinks: openFileLink != nil), size: fontSize)
+                    .font(.system(size: fontSize - 1, weight: weight))
+                    .lineLimit(nil)
+            }
         }
+    }
+
+    private var columnWidth: CGFloat {
+        guard !header.isEmpty else { return 0 }
+        return max(0, floor((viewportWidth - 2) / CGFloat(header.count)) - 24)
     }
 
     private var table: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 Color.clear.frame(width: 1, height: 1).id(EdgeID.start)
-                Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 7) {
+                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                     GridRow {
                         ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
                             tableCell(cell, weight: .semibold)
+                                .frame(minWidth: columnWidth, alignment: .leading)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
                         }
                     }
-                    Rectangle().fill(VeilTheme.separator).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                    .background(VeilTheme.surface)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        Rectangle().fill(VeilTheme.separator).frame(height: 1).gridCellUnsizedAxes(.horizontal)
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                                 tableCell(cell, weight: .regular)
+                                    .monospacedDigit()
+                                    .padding(.horizontal, 12).padding(.vertical, 8)
                             }
                         }
                     }
@@ -616,7 +669,6 @@ struct TableBlockView: View {
                 .tint(VeilTheme.link)
                 .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
                 .textSelection(.enabled)
-                .padding(12)
                 Color.clear.frame(width: 1, height: 1).id(EdgeID.end)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }

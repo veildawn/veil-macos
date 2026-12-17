@@ -16,6 +16,11 @@ struct FilesPanel: View {
     var isActive: Bool = true
     var initialQuery = ""
     var initialFilePath = ""
+    var initialLine: ClosedRange<Int>?
+    var showChanges: ((String) -> Void)?
+    @State private var targetLine: ClosedRange<Int>?
+    @State private var revision = UUID()
+    @AppStorage("VeilMarkdownSource") private var preferSource = false
     var onConsumeInitialQuery: () -> Void = {}
     var onConsumeInitialFilePath: () -> Void = {}
 
@@ -56,7 +61,7 @@ struct FilesPanel: View {
     }
 
     private enum PendingUnsavedAction {
-        case openFile(String, startEditing: Bool)
+        case openFile(String, startEditing: Bool, line: ClosedRange<Int>?)
         case backToList
         case exitEditMode
         case reloadFile(String)
@@ -144,6 +149,22 @@ struct FilesPanel: View {
                 guard !Task.isCancelled else { return }
             }
             await loadBrowser()
+        }
+        .task(id: selectedPath) {
+            // Poll the path, not the inode: editors commonly replace a file on save.
+            guard let path = selectedPath else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                guard isActive, !workspace.isEmpty, !isEditing, !isDirty, !savingFile, !loadingFile,
+                      let file = openedFile, file.modifiedAtMs > 0, selectedPath == path else { continue }
+                let url = URL(fileURLWithPath: workspace).appendingPathComponent(path)
+                let modified = await Task.detached(priority: .utility) {
+                    try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                }.value
+                guard !Task.isCancelled, let modified, !isEditing, !isDirty, selectedPath == path,
+                      Int64((modified.timeIntervalSince1970 * 1000).rounded()) != file.modifiedAtMs else { continue }
+                await loadFile(path: path, startEditing: false)
+            }
         }
         .onDisappear { syncDraftToStore() }
         .onChange(of: draftContent) { syncDraftToStore() }
@@ -343,7 +364,8 @@ struct FilesPanel: View {
                     ProgressView().controlSize(.mini)
                 }
 
-                if let openedFile, openedFile.isSVGImage, !openedFile.tooLarge {
+                if let openedFile, !openedFile.tooLarge, !openedFile.isBinary,
+                   openedFile.isSVGImage || FileReaderKind(path)?.hasSource == true {
                     Picker("", selection: $svgDisplayMode) {
                         Text("inspector.files.mode.preview").tag(SVGDisplayMode.preview)
                         Text("inspector.files.mode.source").tag(SVGDisplayMode.source)
@@ -377,6 +399,10 @@ struct FilesPanel: View {
                 }
 
                 Menu {
+                    if let showChanges, thread.workspacePath != "", thread.isGit(project: host.shell.projects[thread.projectID]) {
+                        Button("inspector.changes") { showChanges(path) }
+                        Divider()
+                    }
                     if isShowingImagePreview, let decoded = decodedImage {
                         Button("inspector.files.copy_image") {
                             copyImageToPasteboard(decoded.image)
@@ -441,6 +467,9 @@ struct FilesPanel: View {
             editorContent(path: path, absolute: absolute)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onChange(of: svgDisplayMode) { _, mode in
+                    if FileReaderKind(path) == .markdown, targetLine == nil, !isEditing {
+                        preferSource = mode == .source
+                    }
                     if mode == .preview, let openedFile, openedFile.isSVGImage {
                         decodedImage = DecodedFileImage.decode(from: openedFile, svgTextOverride: draftContent)
                     }
@@ -493,7 +522,16 @@ struct FilesPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(18)
         } else if let openedFile {
-            if openedFile.tooLarge {
+            if let kind = FileReaderKind(path), kind.hasSource, !openedFile.tooLarge,
+               !openedFile.isBinary, svgDisplayMode == .preview {
+                DocumentReader(kind: kind, source: draftContent, path: path, workspace: workspace) { ref in
+                    requestOpenFile(ref.path, line: ref.lines)
+                }
+                .id(revision)
+            } else if let kind = FileReaderKind(path), !kind.hasSource, !workspace.isEmpty {
+                LocalDocumentReader(kind: kind, workspace: workspace, path: path)
+                    .id(revision)
+            } else if openedFile.tooLarge {
                 let formatted = ByteCountFormatter.string(fromByteCount: Int64(openedFile.sizeBytes), countStyle: .file)
                 ContentUnavailableView {
                     Label("inspector.files.too_large.title", systemImage: openedFile.isImageFile ? "photo" : "doc.badge.ellipsis")
@@ -560,6 +598,8 @@ struct FilesPanel: View {
                     text: $draftContent,
                     isEditable: isEffectivelyEditing && !savingFile,
                     focusToken: editorFocusToken,
+                    targetLine: targetLine,
+                    language: (path as NSString).pathExtension,
                     comment: { number, snippet in
                         commentingLine = DiffLineTarget(path: path, side: "new", lineNumber: number, text: snippet)
                     }
@@ -598,12 +638,12 @@ struct FilesPanel: View {
         guard !initialFilePath.isEmpty else { return }
         let target = initialFilePath
         onConsumeInitialFilePath()
-        requestOpenFile(target, startEditing: false)
+        requestOpenFile(target, line: initialLine)
     }
 
     private func enableEditing() {
-        guard canEditCurrentFile else { return }
-        if openedFile?.isSVGImage == true {
+        guard canEditCurrentFile, !loadingFile else { return }
+        if openedFile?.isSVGImage == true || selectedPath.flatMap(FileReaderKind.init)?.hasSource == true {
             svgDisplayMode = .source
         }
         isEditing = true
@@ -631,18 +671,20 @@ struct FilesPanel: View {
         Task { await loadFile(path: path, startEditing: isEditing) }
     }
 
-    private func requestOpenFile(_ path: String, startEditing: Bool = false) {
+    private func requestOpenFile(_ path: String, startEditing: Bool = false, line: ClosedRange<Int>? = nil) {
         if selectedPath == path, openedFile != nil {
+            targetLine = line
+            if line != nil { svgDisplayMode = .source }
             if startEditing {
                 enableEditing()
             }
             return
         }
         if isDirty {
-            pendingAction = .openFile(path, startEditing: startEditing)
+            pendingAction = .openFile(path, startEditing: startEditing, line: line)
             return
         }
-        Task { await loadFile(path: path, startEditing: startEditing) }
+        Task { await loadFile(path: path, startEditing: startEditing, line: line) }
     }
 
     private func requestBackToList() {
@@ -656,8 +698,8 @@ struct FilesPanel: View {
     private func runPendingAction(_ action: PendingUnsavedAction?) {
         guard let action else { return }
         switch action {
-        case let .openFile(path, startEditing):
-            Task { await loadFile(path: path, startEditing: startEditing) }
+        case let .openFile(path, startEditing, line):
+            Task { await loadFile(path: path, startEditing: startEditing, line: line) }
         case .backToList:
             clearSelection()
         case .exitEditMode:
@@ -801,11 +843,12 @@ struct FilesPanel: View {
         }
     }
 
-    private func loadFile(path: String, startEditing: Bool) async {
+    private func loadFile(path: String, startEditing: Bool, line: ClosedRange<Int>? = nil) async {
         let wasSameFile = (selectedPath == path)
         let wasEditing = isEditing
         if !wasSameFile {
             clearSelection()
+            targetLine = line
             restoreParkedDraft(path: path)
             if selectedPath != nil { return }
         }
@@ -827,12 +870,13 @@ struct FilesPanel: View {
                 $0.path = path
             })
             guard !Task.isCancelled, selectedPath == path else { return }
+            revision = UUID()
             openedFile = response
             draftContent = response.content
             decodedImage = response.tooLarge ? nil : DecodedFileImage.decode(from: response)
             fileFailure = nil
             let editable = startEditing && !response.isBinary && !response.tooLarge && !response.readOnly
-            if editable && response.isSVGImage {
+            if editable || line != nil || (!wasSameFile && FileReaderKind(path) == .markdown && preferSource) {
                 svgDisplayMode = .source
             } else if !wasSameFile {
                 svgDisplayMode = .preview

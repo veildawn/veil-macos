@@ -124,6 +124,8 @@ public struct InspectorTabDeck: Equatable, Sendable {
     public var pendingTerminalFocus = false
     public var pendingFileQuery = ""
     public var pendingFilePath = ""
+    public var pendingFileLine: Int?
+    public var pendingFileEndLine: Int?
     public var focusNewTabSearchCount = 0
     public private(set) var hasSyncedBrowserOnce = false
 
@@ -154,7 +156,7 @@ public struct InspectorTabDeck: Equatable, Sendable {
         focusNewTabSearchCount += 1
     }
 
-    public mutating func openTool(_ tool: InspectorTool, replacingTabID: UUID? = nil, fileQuery: String? = nil, filePath: String? = nil) {
+    public mutating func openTool(_ tool: InspectorTool, replacingTabID: UUID? = nil, fileQuery: String? = nil, filePath: String? = nil, fileLine: Int? = nil, fileEndLine: Int? = nil) {
         if tool == .browser {
             requestBrowserFocus(surfaceID: nil, replacingTabID: replacingTabID)
             return
@@ -165,7 +167,11 @@ public struct InspectorTabDeck: Equatable, Sendable {
         }
         if tool == .files {
             if let fileQuery { pendingFileQuery = fileQuery }
-            if let filePath { pendingFilePath = filePath }
+            if let filePath {
+                pendingFilePath = filePath
+                pendingFileLine = fileLine
+                pendingFileEndLine = fileEndLine
+            }
         }
         let targetContent = InspectorTabContent.tool(tool)
         if let existing = tabs.first(where: { $0.content == targetContent }) {

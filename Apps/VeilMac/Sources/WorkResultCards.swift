@@ -1,5 +1,4 @@
 import AppKit
-import ImageIO
 import SwiftUI
 import VeilProtocol
 import VeilUI
@@ -26,7 +25,7 @@ struct WorkResultCards: View {
                 ForEach(cards) { card in
                     switch card {
                     case .generatedImage(_, let url):
-                        GeneratedImageResultCard(url: url).id(url)
+                        LocalMediaCard(generatedImage: url).id(url)
                     case .fileChange(let model):
                         FileChangeResultCard(
                             model: model,
@@ -52,110 +51,8 @@ struct WorkResultCards: View {
 
 // MARK: - Card Views
 
-private struct GeneratedImageResultCard: View {
-    let url: URL
-    private struct Thumbnail: Sendable {
-        let image: CGImage
-        let dimensions: String
-    }
-
-    @State private var thumbnail: Thumbnail?
-    @State private var copied = false
-    @State private var failed = false
-    @State private var preview: URL?
-
-    var body: some View {
-        Group {
-            if let thumbnail {
-                let aspect = CGFloat(thumbnail.image.width) / CGFloat(thumbnail.image.height)
-                VStack(spacing: 0) {
-                    Button { preview = url } label: {
-                        Image(decorative: thumbnail.image, scale: 2)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 360)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("inspector.files.quick_look"))
-                    .help(Text("inspector.files.quick_look"))
-
-                    HStack(spacing: 6) {
-                        Text(verbatim: url.pathExtension.uppercased())
-                            .font(.system(size: 10, weight: .semibold))
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
-                        Text(verbatim: thumbnail.dimensions)
-                            .font(.system(size: 12).monospacedDigit())
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        Button {
-                            guard let original = NSImage(contentsOf: url) else { return }
-                            NSPasteboard.general.clearContents()
-                            copied = NSPasteboard.general.writeObjects([original])
-                        } label: {
-                            Image(systemName: copied ? "checkmark" : "square.on.square")
-                                .frame(width: 26, height: 28)
-                        }
-                        .help(Text("inspector.files.copy_image"))
-                        .accessibilityLabel(Text("inspector.files.copy_image"))
-                        .task(id: copied) {
-                            guard copied else { return }
-                            try? await Task.sleep(for: .seconds(1.5))
-                            copied = false
-                        }
-                        Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
-                            Image(systemName: "folder").frame(width: 26, height: 28)
-                        }
-                        .help(Text("inspector.files.reveal"))
-                        .accessibilityLabel(Text("inspector.files.reveal"))
-                        Button { preview = url } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 26, height: 28)
-                        }
-                        .help(Text("inspector.files.quick_look"))
-                        .accessibilityLabel(Text("inspector.files.quick_look"))
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 5)
-                }
-                .frame(maxWidth: min(520, max(220, 360 * aspect)))
-                .background(VeilTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(VeilTheme.border))
-            } else if failed {
-                Label("inspector.files.image.invalid.title", systemImage: "photo")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .help(url.path)
-            } else {
-                ProgressView().controlSize(.small).frame(height: 80)
-            }
-        }
-        .veilQuickLookPreview($preview)
-        .task {
-            guard thumbnail == nil else { return }
-            let image = await Task.detached(priority: .userInitiated) { [url] () -> Thumbnail? in
-                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-                guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 1040
-                ] as CFDictionary) else { return nil }
-                let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-                let width = metadata?[kCGImagePropertyPixelWidth] as? Int
-                let height = metadata?[kCGImagePropertyPixelHeight] as? Int
-                let dimensions = if let width, let height { "\(width) × \(height)" } else { "" }
-                return Thumbnail(image: image, dimensions: dimensions)
-            }.value
-            guard !Task.isCancelled else { return }
-            thumbnail = image
-            failed = image == nil
-        }
-    }
-}
-
 private struct FileChangeResultCard: View {
+    @Environment(\.veilOpenFileLink) private var openFile
     let model: FileChangeCardModel
     let openFileDiff: ((String) -> Void)?
 
@@ -251,7 +148,18 @@ private struct FileChangeResultCard: View {
         .contentShape(Rectangle())
         .padding(.vertical, 2)
 
-        if let openFileDiff {
+        if let openFile, !entry.isDeleted && !entry.isSensitive {
+            HStack {
+                Button { openFile(.init(path: entry.path)) } label: { content }
+                if let openFileDiff {
+                    Button { openFileDiff(entry.path) } label: {
+                        Image(systemName: "plus.forwardslash.minus")
+                    }
+                    .help(Text("inspector.changes"))
+                }
+            }
+            .buttonStyle(.plain)
+        } else if let openFileDiff {
             Button {
                 openFileDiff(entry.path)
             } label: {

@@ -1,0 +1,104 @@
+import Foundation
+import VeilProtocol
+import Testing
+@testable import VeilUI
+
+@Suite struct MarkdownHistoryTests {
+    @Test func embedsPreserveSurroundingTextAndExcludeCodeAndUntrustedPaths() throws {
+        let url = URL.homeDirectory.appendingPathComponent(".gemini/antigravity/brain/\(UUID().uuidString)/demo.html")
+        let embed = "[demo](\(url.absoluteString))"
+        let plugin = "[demo](veil-plugin:demo)"
+        #expect(HistoryEmbed.parts("Intro\n\(embed)\n\(plugin)\nEnd") == [.text("Intro"), .html(url), .plugin("demo"), .text("End")])
+        #expect(HistoryEmbed.parts("[demo](\(url.absoluteString))") == [.html(url)])
+        for text in ["`\(embed)`", "`\(plugin)`", "[demo](file:///tmp/demo.html)"] {
+            #expect(HistoryEmbed.parts(text) == [.text(text)])
+        }
+    }
+
+    @Test func rejectsSymlinkedHTML() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: home) }
+        let dir = home.appendingPathComponent(".gemini/antigravity-cli/brain/\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let html = dir.appendingPathComponent("test.html")
+        try Data("demo".utf8).write(to: html)
+        #expect(HistoryEmbed.read(html, home: home) == "demo")
+        let alias = dir.appendingPathComponent("alias.html")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: html)
+        #expect(HistoryEmbed.read(alias, home: home) == nil)
+    }
+
+    @Test func standaloneSVGKeepsMarkupAndCodeExamples() {
+        let image = "<svg width=\"280\">\n<text>A: 2</text>\n</svg>"
+        #expect(MarkdownParser.blocks("Start\n" + image + "\nEnd") == [
+            .paragraph("Start"), .code(language: "svg", code: image), .paragraph("End")
+        ])
+        #expect(MarkdownParser.blocks("```text\n" + image + "\n```") == [.code(language: "text", code: image)])
+        #expect(MarkdownParser.blocks("<svg>") == [.paragraph("<svg>")])
+    }
+
+    @Test func alertsAndTableBreaks() throws {
+        for tag in ["NOTE", "WARNING", "CAUTION", "STEPS", "PLAN", "QUESTION", "ARTIFACT", "ERROR"] {
+            guard case let .quote(quoted) = MarkdownParser.blocks("> [!\(tag)]\n> Test\n> - [x] done").first else {
+                Issue.record("Missing quote")
+                return
+            }
+            let callout = try #require(MarkdownCallout(quoted))
+            #expect(callout.kind.rawValue == tag)
+            #expect(callout.blocks.first == .paragraph("Test"))
+        }
+        #expect(MarkdownCallout([.paragraph("ordinary")]) == nil)
+        #expect(MarkdownParser.cells("|a<br>b<BR />c|`<br>`|") == ["a\nb\nc", "`<br>`"])
+    }
+
+    @MainActor @Test func emphasisAndRangeLinks() throws {
+        let parsed = InlineText.attributed("支持**「预览」**操作与`**字面值**`", size: 14)
+        #expect(String(parsed.characters) == "支持「预览」操作与**字面值**")
+        #expect(parsed.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+        let link = InlineText.attributed("[demo](file:///work/Demo.swift#L10-L20)", size: 14, enableFileLinks: true)
+        let url = try #require(link.runs.first?.link)
+        #expect(MarkdownFileLinks.parseURL(url)?.lines == 10...20)
+        #expect(MarkdownFileLinks.parseCandidate("Demo.swift#L12-17")?.lines == 12...17)
+        #expect(MarkdownFileLinks.parseCandidate("Demo.swift#L12-L2")?.lines == 12...12)
+    }
+}
+
+extension MarkdownHistoryTests {
+    @Test func importedPreviewsStayInTrustedDirectories() {
+        let file = URL.homeDirectory.appendingPathComponent(".codex/visualizations/2026/01/01/\(UUID().uuidString)/example.html")
+        #expect(HistoryEmbed.parts("[example](\(file.absoluteString))") == [.html(file)])
+        #expect(!HistoryEmbed.allowed(.homeDirectory.appendingPathComponent(".codex/private.html")))
+        let context = MarkdownMediaContext(workspaceRoot: nil, blobRoot: URL(fileURLWithPath: "/tmp/blobs"))
+        var attachment = VPAttachment.with {
+            $0.fileName = "image-1.png"
+            $0.mediaType = "image/png"
+            $0.blobID = String(repeating: "a", count: 64)
+        }
+        #expect(context.importedImage(attachment)?.lastPathComponent == "image-1.png")
+        attachment.fileName = "../image-1.png"
+        #expect(context.importedImage(attachment) == nil)
+    }
+}
+
+extension MarkdownHistoryTests {
+    @Test func standaloneCalloutsKeepSurroundingMessagesSeparate() throws {
+        let card = "> [!PLAN]\n> Review the changes"
+        #expect(MarkdownCallout.standalone(MarkdownParser.blocks(card))?.kind == .plan)
+        for text in [card + "\n\nMore text", "Start\n\n" + card, "> Normal quote", ""] {
+            #expect(MarkdownCallout.standalone(MarkdownParser.blocks(text)) == nil)
+        }
+    }
+
+    @Test func checklistProgressUsesTopLevelTasksAndSkipsOrdinaryLists() throws {
+        let steps = "> [!STEPS]\n> - [x] Read\n> - ◉ Check\n> - [ ] Deploy"
+        let parsed = try #require(MarkdownCallout.standalone(MarkdownParser.blocks(steps)))
+        let progress = try #require(parsed.progress)
+        #expect(progress.done == 1)
+        #expect(progress.total == 3)
+        for text in ["> [!STEPS]\n> - A\n> - B", "> [!PLAN]\n> - [x] Read", "> [!STEPS]\n> Pending"] {
+            let card = try #require(MarkdownCallout.standalone(MarkdownParser.blocks(text)))
+            #expect(card.progress == nil)
+        }
+    }
+}

@@ -43,7 +43,7 @@ extension HostContext {
             for plan in plans where plan.state == .update {
                 try Task.checkCancellation()
                 guard let path = plan.item.projectPath, projects.contains(path),
-                      plan.item.messageCount > plan.offset, plan.previous?.historyLink?.projectPath == path else { continue }
+                      plan.upgrade || plan.item.messageCount > plan.offset, plan.previous?.historyLink?.projectPath == path else { continue }
                 // One busy thread must not hold up other projects. Retry on the next tick.
                 _ = try? await applyHistory(plan, createWith: nil)
             }
@@ -161,8 +161,30 @@ extension HostContext {
             }
             create = spec
         }
+        let rows = try item.materialize(offset: plan.upgrade ? 0 : offset, blobs: blobs)
+        var repairs: [HistoryMutation.Repair] = []
+        if plan.upgrade, let previous = plan.previous, let link = previous.historyLink {
+            // Keep existing IDs and ordinals, including the positions of hidden
+            // internal messages. Only repair an exact, untouched imported prefix.
+            let stored = try store.items(in: previous.id, before: nil, limit: link.count, maxTextBytes: 1).items
+            guard stored.count == link.count else { throw DomainError(VPErrorCode.commandConflict) }
+            var visible = 0
+            for (index, saved) in stored.enumerated() {
+                let replacement: ImportedMessage
+                if visible < offset, item.legacyOffsets[visible] == index + 1 {
+                    replacement = rows[visible]
+                    visible += 1
+                } else {
+                    replacement = ImportedMessage(speaker: .progress, text: "")
+                }
+                if replacement != item.legacyRows[index] {
+                    repairs.append(.init(item: saved.item, message: replacement))
+                }
+            }
+            guard visible == offset else { throw DomainError(VPErrorCode.commandConflict) }
+        }
         let change = HistoryMutation(previous: plan.previous, create: create, link: plan.link,
-                                     messages: Array(item.messages.dropFirst(offset)))
+                                     messages: plan.upgrade ? Array(rows.dropFirst(offset)) : rows, repairs: repairs)
         let receipt = try await submit(.syncHistory(change), commandID: CommandID.make().rawValue, origin: .local)
         guard case let .thread(id, _) = receipt.result else { throw DomainError(VPErrorCode.hostInternal) }
         return id

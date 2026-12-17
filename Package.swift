@@ -25,7 +25,9 @@ let hashTrees = Target.Dependency.product(name: "HashTreeCollections", package: 
 let package = Package(
     name: "Veil",
     defaultLocalization: "en",
-    platforms: [.macOS(.v14)],
+    // iOS is for the four portable VeilKit client modules only (VeilProtocol,
+    // VeilTransport, VeilClientRuntime, VeilMedia), which veil-mobile reuses.
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         // VeilKit: shared by the host and every client.
         .library(name: "VeilProtocol", targets: ["VeilProtocol"]),
@@ -49,6 +51,7 @@ let package = Package(
         .package(url: "https://github.com/groue/GRDB.swift.git", .upToNextMinor(from: "7.12.1")),
         .package(url: "https://github.com/apple/swift-argument-parser.git", .upToNextMinor(from: "1.8.2")),
         // Persistent hash maps for the engine's resident projections.
+        .package(url: "https://github.com/facebook/zstd.git", exact: "1.5.7"),
         .package(url: "https://github.com/apple/swift-collections.git", .upToNextMinor(from: "1.7.7")),
     ],
     targets: [
@@ -60,7 +63,7 @@ let package = Package(
         .target(name: "VeilMedia", path: "\(kit)/Sources/VeilMedia"),
         // Shared SwiftUI components and labels for the Mac app.
         .target(name: "VeilUI", dependencies: ["VeilClientRuntime", "VeilProtocol", "VeilMedia"], path: "\(kit)/Sources/VeilUI",
-                resources: [.process("Localizable.xcstrings"), .process("Assets.xcassets")]),
+                resources: [.process("Localizable.xcstrings"), .process("Assets.xcassets"), .copy("Renderers")]),
 
         // MARK: VeilHostKit
         // forkpty and window size for the visible terminal; the only C in the host.
@@ -75,7 +78,7 @@ let package = Package(
         .target(name: "VeilSurfaces", dependencies: ["CVeilFile", "VeilEngine", "VeilSystem", "VeilProtocol"], path: "\(hostKit)/Sources/VeilSurfaces"),
         .target(
             name: "VeilHostServices",
-            dependencies: ["VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain", "VeilSystem", "VeilSurfaces",
+            dependencies: [.product(name: "libzstd", package: "zstd"), "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain", "VeilSystem", "VeilSurfaces",
                            "VeilProtocol", "VeilTransport", protobuf, grdb],
             path: "\(hostKit)/Sources/VeilHostServices"
         ),

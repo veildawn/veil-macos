@@ -19,13 +19,17 @@
 
 任何一段对话都能转为任务，在**看板**上跟踪。原有记录和工作区会一起保留，需要返工时，在原对话里提出修改就好。
 
+点击会话里的工作区文件，在「文件」面板打开。像 `Route.swift:10` 这样的引用会定位到指定行。Markdown、CSV/TSV、JSON/JSONL、图表、公式和静态 HTML 支持切换预览与源码。面板也能查看图片、PDF、系统支持的音视频和 Office 文档、ZIP 目录及 SQLite 只读数据样本。通过「变更」查看差异。会话里的 GitHub 提交链接可显示短提交号，Release 下载链接可显示文件名。悬停查看来源，点击打开原链接。
+
 ## 开始使用
 
 1. **安装 Veil。** 打开[最新发布页](https://github.com/veildawn/veil-macos/releases/latest)，Apple Silicon 选 `arm64`，Intel 选 `x86_64`。打开 DMG，将 Veil 拖入「应用程序」。
 2. **连接智能体。** Veil 会检测已安装的命令行工具，并展示安装和登录命令。使用你已有的服务商账号或 API 密钥即可。
 3. **打开项目。** 添加 Git 仓库，从首页新建线程。需要同时处理几项独立改动时，为每条线程选择单独的工作树。
 
-可预览并选择导入 Codex、Claude Code、Devin 或 Antigravity 的本地对话。供应商下拉菜单默认选中首个有记录的供应商。导入 Antigravity 会话需要本地 JSONL 日志。
+可预览并选择导入 Codex、Claude Code、Devin 或 Antigravity 的本地对话。供应商下拉菜单默认选中首个有记录的供应商。Codex 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的用户图片、工具截图和 Antigravity 补丁恢复为本地附件。历史命令和工具调用显示为只读摘要。计划、问答和活动记录使用统一的只读视图。此前导入的纯文本 Codex 会话若仍关联原始记录、已导入部分未改写且未在本地续聊，同步时可原地补全。
+
+导入 Antigravity 会话需要本地 JSONL 日志。导入内容包括只读的计划、问答、活动摘要、错误和本地产物链接。HTML 预览默认禁用脚本，受支持的本地可视化文件可手动开启隔离交互。若旧版纯文本导入显示「原会话已改写」，可选「保留两份」，在新会话中恢复完整记录。
 
 <details>
 <summary><strong>支持的智能体与命令</strong></summary>

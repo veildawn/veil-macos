@@ -952,12 +952,7 @@ struct DecisionContext {
             record.importedThroughOrdinal = UInt64(spec.importedHistory.count)
         }
         put(record)
-        for message in spec.importedHistory {
-            var item = newItem(thread: threadID, turn: nil, kind: message.speaker == .user ? .userMessage : .assistantMessage,
-                               status: .completed)
-            replaceText(&item, message.text)
-            put(item)
-        }
+        for message in spec.importedHistory { appendImported(message, to: threadID) }
         if let preparation { enqueue(.prepareWorkspace(preparation), lane: threadID) }
         var turnID: TurnID?
         if let message = spec.initialMessage {

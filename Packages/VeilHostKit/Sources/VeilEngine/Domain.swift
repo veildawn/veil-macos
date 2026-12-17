@@ -691,6 +691,7 @@ public struct ItemRecord: Codable, Sendable, Equatable {
     public var clientMessageID: String?
     /// User messages: the files sent along (THR-04).
     public var attachments: [AttachmentRef]?
+    public var historyAnswers: [ImportedMessage.Answer]?
     /// User messages: threads referenced with `@thread` (THR-04).
     public var threadRefs: [ThreadID]?
     /// UTF-8 length of the stored text; the text itself lives in the store.

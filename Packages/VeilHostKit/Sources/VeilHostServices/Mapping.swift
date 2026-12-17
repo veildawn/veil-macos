@@ -342,6 +342,11 @@ enum VPMap {
             }
             $0.text = text ?? ""
             $0.textTruncated = truncated
+            if !truncated, let answers = record.historyAnswers {
+                $0.historyAnswers = answers.map { pair in
+                    .with { $0.question = pair.question; $0.answer = pair.answer }
+                }
+            }
             if let command = record.command {
                 $0.command = .with {
                     $0.command = command.command

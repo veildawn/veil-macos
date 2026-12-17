@@ -3,18 +3,30 @@ import Foundation
 import VeilEngine
 import VeilProtocol
 
-private func digest<S: Sequence>(_ rows: S) -> String where S.Element == ImportedMessage {
+private func digest<S: Sequence>(_ rows: S, images: [Int: HistoryImageRecord] = [:]) -> String where S.Element == ImportedMessage {
     var hash = SHA256()
-    for row in rows {
+    for (index, row) in rows.enumerated() {
         // Role and UTF-8 byte length make the encoding unambiguous across row boundaries.
-        hash.update(data: Data("\(row.speaker == .user ? 1 : 0):\(row.text.utf8.count):".utf8))
+        let role: String = switch row.speaker {
+        case .user: "1"
+        case .assistant: "0"
+        case .command: "2"
+        case .progress: "4"
+        case let .tool(name): "3:\(name.utf8.count):\(name)"
+        }
+        hash.update(data: Data("\(role):\(row.text.utf8.count):".utf8))
         hash.update(data: Data(row.text.utf8))
+        if let image = images[index] {
+            hash.update(data: Data("image:".utf8))
+            hash.update(data: Data(image.digest))
+        }
     }
     return Data(hash.finalize()).base64EncodedString()
 }
 
 private func excerpts(_ rows: [ImportedMessage]) -> [VPHistoryImportExcerpt] {
-    rows.suffix(3).map { row in
+    let dialogue = rows.filter { $0.speaker == .user || $0.speaker == .assistant }
+    return dialogue.suffix(3).map { row in
         .with {
             $0.fromUser = row.speaker == .user
             let text = EngineStore.truncateUTF8(row.text, maxBytes: 480)
@@ -29,10 +41,13 @@ struct HistoryPlan: Sendable {
     var nativeThread: ThreadID?
     var state: VPHistoryImportState = .fresh
     var offset: Int = 0
+    var upgrade = false
 
     var link: HistoryLink {
-        HistoryLink(source: item.source, sessionID: item.sessionID, projectPath: item.projectPath ?? "",
-                    title: item.title, count: item.messageCount, digest: digest(item.messages))
+        var result = HistoryLink(source: item.source, sessionID: item.sessionID, projectPath: item.projectPath ?? "",
+                    title: item.title, count: item.messageCount, digest: digest(item.messages, images: item.imageRecords))
+        result.contentVersion = 1
+        return result
     }
 
     var revision: String {
@@ -127,15 +142,25 @@ extension HostContext {
             } else if item.incomplete {
                 plan.state = .incomplete
             } else if let thread = plan.previous, let link = thread.historyLink {
-                let prefix = item.messageCount >= link.count && digest(item.messages.prefix(link.count)) == link.digest
+                // Older Codex imports included internal rows. Match the original
+                // prefix before translating the cursor to visible message indices.
+                var cursor = link.count
+                var prefix = item.messageCount >= cursor && digest(item.messages.prefix(cursor), images: item.imageRecords) == link.digest
+                if !prefix, link.contentVersion == nil, !item.legacyRows.isEmpty, item.legacyRows.count >= cursor,
+                   digest(item.legacyRows.prefix(cursor)) == link.digest {
+                    cursor = item.legacyOffsets.prefix { $0 <= link.count }.count
+                    prefix = true
+                    plan.upgrade = !thread.continuedLocally && thread.forkedFromThreadID == nil &&
+                        thread.importedThroughOrdinal == UInt64(link.count)
+                }
                 if thread.lifecycle != .active { plan.state = .paused }
                 else if thread.historyBusy { plan.state = .busy }
                 else if !prefix { plan.state = .rewritten }
                 else {
-                    plan.offset = link.count
+                    plan.offset = cursor
                     if thread.continuedLocally {
-                        plan.state = item.messageCount == link.count ? .local : .conflict
-                    } else if item.messageCount > link.count || (!thread.userRenamed && item.title != link.title) {
+                        plan.state = item.messageCount == cursor ? .local : .conflict
+                    } else if plan.upgrade || item.messageCount > cursor || (!thread.userRenamed && item.title != link.title) {
                         plan.state = .update
                     } else { plan.state = .current }
                 }

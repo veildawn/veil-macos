@@ -350,7 +350,8 @@ struct MainView: View {
                     window.presentTerminal(for: threadID)
                 } else {
                     let openFile = tool == .files ? UserDefaults.standard.string(forKey: "VeilOpenFile") : nil
-                    window.openTool(tool, for: threadID, filePath: openFile)
+                    let line = UserDefaults.standard.integer(forKey: "VeilOpenLine")
+                    window.openTool(tool, for: threadID, filePath: openFile, fileLine: line > 0 ? line : nil)
                 }
             }
         }

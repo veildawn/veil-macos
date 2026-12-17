@@ -377,13 +377,11 @@ public struct UserMessageBubble: View {
     }
 
     public var body: some View {
-        HStack {
-            Spacer(minLength: 80)
+        HStack(spacing: 6) {
+            Spacer(minLength: inlineCopy ? 44 : 72)
             VStack(alignment: .trailing, spacing: 6) {
                 if !item.attachments.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(Array(item.attachments.enumerated()), id: \.offset) { _, attachment in AttachmentChip(attachment: attachment) }
-                    }
+                    HistoryAttachmentViews(item: item)
                 }
                 if !item.threadRefs.isEmpty {
                     HStack(spacing: 6) {
@@ -394,7 +392,30 @@ public struct UserMessageBubble: View {
                 }
                 if !item.text.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        MessageFileText(item.text)
+                        Group {
+                            if !item.historyAnswers.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(Array(item.historyAnswers.enumerated()), id: \.offset) { pair in
+                                        if pair.offset > 0 { Divider() }
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(verbatim: pair.element.question)
+                                                .font(.subheadline)
+                                                .foregroundStyle(VeilTheme.userBubbleText.opacity(0.78))
+                                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .foregroundStyle(VeilTheme.link)
+                                                Text(verbatim: pair.element.answer).fontWeight(.semibold)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if item.turnID.isEmpty, !isLong || expanded {
+                                MarkdownView(item.text).equatable()
+                                    .environment(\.veilBubbleMarkdown, true)
+                            } else {
+                                MessageFileText(item.text)
+                            }
+                        }
                             .font(.system(size: 14))
                             .lineSpacing(3)
                             .foregroundStyle(VeilTheme.userBubbleText)
@@ -419,35 +440,45 @@ public struct UserMessageBubble: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(VeilTheme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                if hasText || onEditResend != nil {
-                    HStack(spacing: 2) {
-                        if let onEditResend {
-                            Button(action: onEditResend) {
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .buttonStyle(MessageFooterIconButtonStyle())
-                            .help(Text("message.edit_resend", bundle: .module))
-                            .accessibilityLabel(Text("message.edit_resend", bundle: .module))
-                        }
-                        if hasText {
-                            Button(action: copyText) {
-                                Image(systemName: copied ? "checkmark" : "square.on.square")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .buttonStyle(MessageFooterIconButtonStyle(tint: copied ? VeilTheme.added : nil))
-                            .help(Text(copied ? "message.copied" : "message.copy", bundle: .module))
-                            .accessibilityLabel(Text(copied ? "message.copied" : "message.copy", bundle: .module))
-                        }
+                    .background(VeilTheme.userBubble, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(alignment: .leading) {
+                        if inlineCopy { actions.offset(x: -28) }
                     }
-                    .opacity(hovered || copied ? 1 : 0)
                 }
+                if !inlineCopy, hasText || onEditResend != nil { actions }
             }
             .frame(maxWidth: 560, alignment: .trailing)
-            .onHover { hovered = $0 }
         }
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+    }
+
+    private var inlineCopy: Bool {
+        item.turnID.isEmpty && hasText && onEditResend == nil
+    }
+
+    private var actions: some View {
+        HStack(spacing: 2) {
+            if let onEditResend {
+                Button(action: onEditResend) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(MessageFooterIconButtonStyle())
+                .help(Text("message.edit_resend", bundle: .module))
+                .accessibilityLabel(Text("message.edit_resend", bundle: .module))
+            }
+            if hasText {
+                Button(action: copyText) {
+                    Image(systemName: copied ? "checkmark" : "square.on.square")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(MessageFooterIconButtonStyle(tint: copied ? VeilTheme.added : nil))
+                .help(Text(copied ? "message.copied" : "message.copy", bundle: .module))
+                .accessibilityLabel(Text(copied ? "message.copied" : "message.copy", bundle: .module))
+            }
+        }
+        .opacity(hovered || copied ? 1 : 0)
     }
 
     private func copyText() {
@@ -549,13 +580,34 @@ public struct AssistantMessageView: View {
     }
 
     /// Chats show this same action set in a popover instead of beneath every bubble.
-    public var footer: some View {
+    public var footer: some View { messageActions }
+
+    private var messageActions: AssistantMessageFooter {
         AssistantMessageFooter(text: item.text, meta: meta, onFork: onFork,
                                onOpenTurnDiff: onOpenTurnDiff, onRollbackTurn: onRollbackTurn,
                                retryActions: retryActions)
     }
 
+    @Environment(\.veilFontScale) private var fontScale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var standaloneCard: MarkdownCallout? {
+        guard item.turnID.isEmpty, item.status == .completed, !item.textTruncated,
+              item.text.hasPrefix("> [!"), item.text.utf8.count < 2048,
+              meta == nil, retryActions == nil, onFork == nil, onRollbackTurn == nil else { return nil }
+        return MarkdownCallout.standalone(MarkdownRenderingCache.shared.blocks(for: item.text))
+    }
+
     public var body: some View {
+        if let card = standaloneCard {
+            MarkdownCalloutView(callout: card, size: 14 * fontScale * VeilDynamicType.multiplier(for: dynamicTypeSize),
+                                muted: false, actions: messageActions)
+        } else {
+            message
+        }
+    }
+
+    private var message: some View {
         VStack(alignment: .leading, spacing: 6) {
             MarkdownView(item.text).equatable()
             if item.textTruncated, let loadFullText {

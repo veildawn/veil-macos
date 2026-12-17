@@ -10,6 +10,10 @@ public struct DraftAttachment: Identifiable, Equatable, Sendable {
     public var attachment: VPAttachment?
     /// Downsampled image for the local draft only. Never included in the message payload.
     public var thumbnailPNG: Data?
+    /// Local preview sources follow the draft across composer recreation.
+    public var sourceURL: URL?
+    /// Original bytes for pasted images and captures without a backing file.
+    public var previewPNG: Data?
     /// A file the user can retry or remove. Never saved on the host.
     public var failedFile: URL?
 
