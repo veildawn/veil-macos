@@ -10,10 +10,11 @@ struct DocumentReader: View {
     let threadID: String
     let kind: FileReaderKind
     let source: String
+    var bytes = Data()
     let path: String
     let open: (MarkdownFileReference) -> Void
     @State private var table: PreviewTable?
-    @State private var json: PreviewNode?
+    @State private var tree: PreviewNode?
     @State private var document: MarkdownDocument?
     @State private var failed = false
 
@@ -21,7 +22,7 @@ struct DocumentReader: View {
         Group {
             if failed {
                 ContentUnavailableView("inspector.files.unavailable.title", systemImage: "doc.badge.ellipsis",
-                                       description: Text("reader.sourceHint"))
+                                       description: bytes.isEmpty ? Text("reader.sourceHint") : nil)
             } else if kind == .html {
                 RestrictedWebPreview(source: source)
             } else if kind == .mermaid || kind == .math {
@@ -31,41 +32,25 @@ struct DocumentReader: View {
                                      openFile: open, openWeb: openWeb, loadImage: loadImage)
             } else if let table {
                 TablePreview(table: table)
-            } else if let json {
-                List {
-                    OutlineGroup(json.children?.isEmpty == false ? json.children! : [json], children: \.children) { node in
-                        HStack(spacing: 10) {
-                            Text(verbatim: node.label)
-                            Spacer(minLength: 4)
-                            Text(verbatim: node.value).foregroundStyle(node.children == nil ? VeilTheme.accent : VeilTheme.primaryText)
-                                .textSelection(.enabled)
-                        }
-                        .padding(.vertical, 5)
-                        .font(.system(size: 12.5, design: .monospaced))
-                        .contextMenu {
-                            Button("inspector.files.copy_path") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(node.path, forType: .string)
-                            }
-                        }
-                    }
-                }
-                .listStyle(.plain)
+            } else if let tree {
+                FileDataOutline(node: tree)
             } else { ProgressView() }
         }
         .task {
-            let result = await Task.detached(priority: .userInitiated) { [source, kind] in
+            let result = await Task.detached(priority: .userInitiated) { [source, bytes, kind] in
                 switch kind {
                 case .csv, .tsv: return Parsed.table(PreviewTable(source: source, separator: kind == .csv ? "," : "\t"))
-                case .json, .jsonLines: return Parsed.json(try? PreviewNode(json: source, lines: kind == .jsonLines))
+                case .json, .jsonLines: return Parsed.tree(try? PreviewNode(json: source, lines: kind == .jsonLines))
+                case .jsonComments: return Parsed.tree(try? PreviewNode(json: source, allowingComments: true))
+                case .propertyList: return Parsed.tree(try? PreviewNode(propertyList: bytes.isEmpty ? Data(source.utf8) : bytes))
                 case .markdown: return Parsed.markdown(MarkdownDocument(source))
-                default: return Parsed.other
+                case .html, .mermaid, .math, .pdf, .media, .office, .archive, .database: return Parsed.other
                 }
             }.value
             guard !Task.isCancelled else { return }
             switch result {
             case .table(let t): table = t; failed = t == nil
-            case .json(let j): json = j; failed = j == nil
+            case .tree(let parsed): tree = parsed; failed = parsed == nil
             case .markdown(let parsed): document = parsed
             case .other: break
             }
@@ -73,7 +58,7 @@ struct DocumentReader: View {
     }
 
     private enum Parsed: Sendable {
-        case table(PreviewTable?), json(PreviewNode?), markdown(MarkdownDocument), other
+        case table(PreviewTable?), tree(PreviewNode?), markdown(MarkdownDocument), other
     }
 
     private func openWeb(_ url: URL) {
@@ -95,6 +80,34 @@ struct DocumentReader: View {
         guard !Task.isCancelled, let result, !result.tooLarge, result.isBinary,
               result.isImageFile, !result.isSVGImage else { return nil }
         return DecodedFileImage.decode(from: result)?.image
+    }
+}
+
+/// Shared key/value outline for JSON variants and Apple property lists.
+struct FileDataOutline: View {
+    let node: PreviewNode
+
+    var body: some View {
+        let roots = node.children.flatMap { $0.isEmpty ? nil : $0 } ?? [node]
+        List {
+            OutlineGroup(roots, children: \.children) { node in
+                HStack(spacing: 10) {
+                    Text(verbatim: node.label)
+                    Spacer(minLength: 4)
+                    Text(verbatim: node.value).foregroundStyle(node.children == nil ? VeilTheme.accent : VeilTheme.primaryText)
+                        .textSelection(.enabled)
+                }
+                .padding(.vertical, 5)
+                .font(.system(size: 12.5, design: .monospaced))
+                .contextMenu {
+                    Button("inspector.files.copy_path") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(node.path, forType: .string)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
     }
 }
 

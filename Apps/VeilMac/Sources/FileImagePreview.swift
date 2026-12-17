@@ -42,6 +42,10 @@ enum WorkspaceImageKind {
 }
 
 extension VPFileReadResponse {
+    var isBinaryPropertyList: Bool {
+        isBinary && mediaType == "application/x-apple-binary-plist" && !data.isEmpty
+    }
+
     var isImageFile: Bool {
         mediaType.hasPrefix("image/")
     }

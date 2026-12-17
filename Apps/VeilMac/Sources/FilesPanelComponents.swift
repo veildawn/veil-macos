@@ -465,7 +465,17 @@ struct FilesPanelFooter: View {
                 Text(verbatim: formattedSize)
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(VeilTheme.secondaryText)
-                if !file.isBinary {
+                if file.isBinaryPropertyList {
+                    Text("inspector.files.binary.plist")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(VeilTheme.tertiaryText)
+                    Text("inspector.files.read_only")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(VeilTheme.secondaryText.opacity(0.12), in: Capsule())
+                } else if !file.isBinary {
                     Text("inspector.files.encoding.utf8")
                         .font(.system(size: 11))
                         .foregroundStyle(VeilTheme.tertiaryText)

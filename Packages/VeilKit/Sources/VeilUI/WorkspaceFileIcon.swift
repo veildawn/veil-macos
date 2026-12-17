@@ -90,7 +90,7 @@ public struct WorkspaceFileIcon: View {
         case "java": label = "JV"
         case "json", "jsonc", "json5": label = "{}"
         case "html", "htm": label = "<>"
-        case "yaml": label = "YML"
+        case "yaml", "yml": label = "YML"
         case "markdown": label = "MD"
         case "jpeg": label = "JPG"
         case "webp": label = "WP"

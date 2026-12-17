@@ -391,7 +391,8 @@ struct FilesPanel: View {
                     requestReloadFile(path)
                 }
 
-                if canReveal, let file = openedFile, !file.isBinary || file.isImageFile || FileReaderKind(path) != nil {
+                if canReveal, let file = openedFile,
+                   !file.isBinary || file.isImageFile || file.isBinaryPropertyList || FileReaderKind(path)?.hasSource == false {
                     ChromeButton("eye", help: "inspector.files.quick_look") {
                         quickLookURL = MarkdownFileLinks.localFile(path: path, workspace: workspace)
                     }
@@ -522,7 +523,10 @@ struct FilesPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(18)
         } else if let openedFile {
-            if let kind = FileReaderKind(path), kind.hasSource, !openedFile.tooLarge,
+            if openedFile.isBinaryPropertyList, !openedFile.tooLarge {
+                DocumentReader(threadID: thread.id, kind: .propertyList, source: "", bytes: openedFile.data, path: path, open: { _ in })
+                    .id(revision)
+            } else if let kind = FileReaderKind(path), kind.hasSource, !openedFile.tooLarge,
                !openedFile.isBinary, svgDisplayMode == .preview {
                 DocumentReader(threadID: thread.id, kind: kind, source: draftContent, path: path) { ref in
                     requestOpenFile(ref.path, line: ref.lines)
@@ -582,7 +586,7 @@ struct FilesPanel: View {
                     isEditable: isEffectivelyEditing && !savingFile,
                     focusToken: editorFocusToken,
                     targetLine: targetLine,
-                    language: (path as NSString).pathExtension,
+                    language: FileReaderKind.sourceLanguage(for: path),
                     comment: { number, snippet in
                         commentingLine = DiffLineTarget(path: path, side: "new", lineNumber: number, text: snippet)
                     }

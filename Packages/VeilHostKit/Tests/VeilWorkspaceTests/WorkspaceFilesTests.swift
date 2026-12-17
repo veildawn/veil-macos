@@ -144,6 +144,45 @@ import Testing
         #expect(bmRead.content == bmText)
     }
 
+    @Test func readsPlistBytesOnlyWithinWorkspaceAndKeepsConfigSource() throws {
+        let (service, root, outside) = try makeWorkspace()
+        defer {
+            try? FileManager.default.removeItem(atPath: root)
+            try? FileManager.default.removeItem(atPath: outside)
+        }
+        let manager = FileManager.default
+        let data = try PropertyListSerialization.data(fromPropertyList: ["name": "Veil", "enabled": true], format: .binary, options: 0)
+        try data.write(to: URL(fileURLWithPath: "\(root)/Example.PLIST"))
+        let response = try service.readFile(workspace: root, path: "Example.PLIST")
+        #expect(response.isBinary && response.readOnly && !response.tooLarge)
+        #expect(response.mediaType == "application/x-apple-binary-plist")
+        #expect(response.data == data)
+        #expect(response.content.isEmpty)
+
+        let xml = try PropertyListSerialization.data(fromPropertyList: ["enabled": true], format: .xml, options: 0)
+        try xml.write(to: URL(fileURLWithPath: "\(root)/Example.entitlements"))
+        let textResponse = try service.readFile(workspace: root, path: "Example.entitlements")
+        #expect(!textResponse.isBinary)
+        #expect(textResponse.content == String(decoding: xml, as: UTF8.self))
+
+        let yaml = "job: &defaults\n  retries: 3\n---\nuses: *defaults\n"
+        try yaml.write(toFile: "\(root)/WORKFLOW.YML", atomically: true, encoding: .utf8)
+        let yamlRead = try service.readFile(workspace: root, path: "WORKFLOW.YML")
+        #expect(!yamlRead.isBinary)
+        #expect(yamlRead.content == yaml)
+
+        let huge = try PropertyListSerialization.data(fromPropertyList: ["fixture": Data(repeating: 42, count: 513 * 1024)], format: .binary, options: 0)
+        try huge.write(to: URL(fileURLWithPath: "\(root)/too-large.plist"))
+        let largeRead = try service.readFile(workspace: root, path: "too-large.plist")
+        #expect(largeRead.tooLarge)
+        #expect(largeRead.data.isEmpty)
+        try data.write(to: URL(fileURLWithPath: "\(outside)/outside.plist"))
+        try manager.createSymbolicLink(atPath: "\(root)/outside.plist", withDestinationPath: "\(outside)/outside.plist")
+        #expect(throws: WorkspaceFileError.outsideWorkspace) {
+            _ = try service.readFile(workspace: root, path: "outside.plist")
+        }
+    }
+
     @Test func writeFileChecksOptimisticSHA256AndBounds() throws {
         let (service, root, outside) = try makeWorkspace()
         defer {
