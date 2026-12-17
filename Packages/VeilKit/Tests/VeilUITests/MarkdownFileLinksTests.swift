@@ -136,7 +136,7 @@ import VeilProtocol
         let source = #"看 <ref_file file="/tmp/My File.swift" /> 和 <ref_file file="docs/文件.md"/>"#
         for value in [MarkdownFileLinks.renderReferences(AttributedString(source)),
                       InlineText.attributed(source, size: 14, enableFileLinks: true)] {
-            #expect(String(value.characters) == "看  📄 My File.swift  和  📄 文件.md ")
+            #expect(String(value.characters) == "看  My File.swift  和  文件.md ")
             #expect(value.runs.compactMap { $0.link.flatMap(MarkdownFileLinks.parseURL)?.path } == ["/tmp/My File.swift", "docs/文件.md"])
         }
     }
@@ -153,5 +153,41 @@ import VeilProtocol
         let value = InlineText.attributed(source, size: 14, enableFileLinks: true)
         #expect(!value.runs.contains { $0.link != nil })
         #expect(String(value.characters).contains("<ref_file"))
+    }
+}
+
+extension MarkdownFileLinksTests {
+    @Test @MainActor func fileTypesAndExplicitLinks() {
+        let names = """
+        AuthActivity.kt build.gradle.kts ic_check.XML Main.java main.py types.pyi window.pyw sample.ipynb
+        app.tsx index.mjs util.rs mod.go main.cpp script.psm1 project.bzl config.toml local.properties
+        clip.mp4 song.flac archive.tar.gz notes.pdf app.vue table.xlsx slides.pptx font.woff2 model.glb
+        data.parquet logo.svg package.json test.sql settings.gradle app.apk example.jar Package.resolved
+        """
+        for name in names.split(whereSeparator: { $0.isWhitespace }).map(String.init) {
+            #expect(MarkdownFileLinks.parseCandidate(name)?.path == name)
+        }
+        #expect(MarkdownFileLinks.parseCandidate("./sample.customformat")?.path == "sample.customformat")
+        #expect(MarkdownFileLinks.parseCandidate("./tool")?.path == "tool")
+        #expect(FileBadge.known("kt") != FileBadge.known("xml"))
+        let source = "[Kotlin](src/AuthActivity.kt#L12) [data](assets/My%20File.customformat) [web](https://example.com/a.xml)"
+        let value = InlineText.attributed(source, size: 14, enableFileLinks: true)
+        #expect(value.runs.compactMap { $0.link.flatMap(MarkdownFileLinks.parseURL) } == [
+            MarkdownFileReference(path: "src/AuthActivity.kt", line: 12),
+            MarkdownFileReference(path: "assets/My File.customformat")
+        ])
+        #expect(value.runs.last?.link?.scheme == "https")
+    }
+
+    @Test func exactAndAmbiguousFilenames() {
+        let paths = ["a/Test.kt", "b/Test.kt", "b/Test.kt"]
+        #expect(MarkdownFileLinks.uniqueMatch(for: "Test.kt", in: paths) == nil)
+        #expect(MarkdownFileLinks.uniqueMatch(for: "Test.kt", in: ["a/Test.kt", "OtherTest.kt", "Test.kt.old"]) == "a/Test.kt")
+        let hit = MarkdownFileLinks.resolve(.init(path: "Test.kt"), workspaceRoot: "/repo",
+                                            changedPaths: paths + ["Test.kt"], fileExists: { _ in false })
+        #expect(hit.diffPath == "Test.kt")
+        let miss = MarkdownFileLinks.resolve(.init(path: "/repo/src/Test.kt"), workspaceRoot: "/repo",
+                                             changedPaths: ["Test.kt"], fileExists: { _ in true })
+        #expect(miss.filePath == "/repo/src/Test.kt")
     }
 }

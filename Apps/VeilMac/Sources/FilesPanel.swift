@@ -590,6 +590,7 @@ struct FilesPanel: View {
         if query != initialQuery {
             query = initialQuery
         }
+        if !isSplitLayout, selectedPath != nil { requestBackToList() }
         onConsumeInitialQuery()
     }
 

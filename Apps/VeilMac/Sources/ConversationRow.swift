@@ -80,6 +80,8 @@ final class ConversationViewport {
         if showsScrollToBottom != shouldShow { showsScrollToBottom = shouldShow }
     }
 
+    private weak var host: HostStore?
+    private var fileLookup: Task<Void, Never>?
     weak var store: ThreadStore?
     weak var window: WindowModel?
     var thread: VPThreadSummary?
@@ -100,6 +102,7 @@ final class ConversationViewport {
     }
 
     func bind(
+        host: HostStore,
         store: ThreadStore,
         window: WindowModel,
         thread: VPThreadSummary?,
@@ -107,6 +110,8 @@ final class ConversationViewport {
         reduceMotion: Bool,
         focusDiffPath: Binding<String?>
     ) {
+        if self.store !== store { fileLookup?.cancel() }
+        self.host = host
         self.store = store
         self.window = window
         self.thread = thread
@@ -129,6 +134,7 @@ final class ConversationViewport {
     }
 
     private func openFileLink(_ ref: MarkdownFileReference) {
+        fileLookup?.cancel()
         guard let store, let window else { return }
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         let isGit = thread?.isGit(project: project) == true
@@ -151,6 +157,30 @@ final class ConversationViewport {
                 }
             }
             SafeExternalOpen.open(filePath)
+        } else if let host {
+            // Short names often refer to a file nested several directories deep.
+            // Keep ambiguous or truncated results visible for manual selection.
+            let query = ActivityPathFormatter.relative(ref.path, workspaceRoot: workspaceRoot)
+            guard !query.hasPrefix("/"), !query.hasPrefix("~/"), !query.isEmpty else {
+                NSSound.beep()
+                return
+            }
+            let threadID = store.threadID
+            fileLookup = Task { [weak self, weak window] in
+                let request = VPFileFindRequest.with {
+                    $0.threadID = threadID
+                    $0.query = query
+                    $0.limit = 200
+                }
+                let response: VPFileFindResponse? = try? await host.request(.fileFind, request)
+                guard !Task.isCancelled, self?.store?.threadID == threadID, let window else { return }
+                if let paths = response?.paths, paths.count < Int(request.limit),
+                   let path = MarkdownFileLinks.uniqueMatch(for: query, in: paths) {
+                    window.openTool(.files, for: threadID, filePath: path)
+                } else {
+                    window.openTool(.files, for: threadID, fileQuery: query)
+                }
+            }
         }
     }
 }

@@ -130,6 +130,7 @@ struct ThreadPageContent: View, Equatable {
         @Bindable var window = window
         @Bindable var draft = host.draft(for: store.threadID)
         let _ = viewport.bind(
+            host: host,
             store: store,
             window: window,
             thread: thread,

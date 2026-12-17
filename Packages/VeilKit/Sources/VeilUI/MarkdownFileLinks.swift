@@ -96,24 +96,14 @@ public enum MarkdownFileLinks {
     private static let colonLineRegex = try! NSRegularExpression(pattern: #":(\d+)(?::\d+)?$"#)
     private static let forbiddenChars = CharacterSet(charactersIn: "*?<>|\"';()[]{} \t\r\n")
 
-    private static let knownExtensions: Set<String> = [
-        "swift", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rs", "go",
-        "c", "h", "cc", "cpp", "hpp", "m", "mm", "java", "kt", "kts", "rb",
-        "sh", "bash", "zsh", "json", "jsonc", "yaml", "yml", "toml", "md", "mdx",
-        "proto", "xcstrings", "plist", "sql", "css", "scss", "html", "xml", "txt",
-        "pbxproj", "xcconfig", "entitlements", "gradle", "lock", "env",
-        "gitignore", "editorconfig", "dockerfile", "svg", "csv", "tsv", "log",
-        "png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "bmp", "tif", "tiff",
-        "heic", "heif", "avif", "ico", "icns"
-    ]
-
     private static let knownExtensionlessNames: Set<String> = [
         "Makefile", "Dockerfile", "Procfile", "Gemfile", "Podfile",
         "Package", "README", "LICENSE", "CHANGELOG", "AGENTS", "CLAUDE",
-        ".gitignore", ".editorconfig", ".env", ".gitattributes"
+        ".gitignore", ".editorconfig", ".env", ".gitattributes", ".npmrc", ".dockerignore",
+        "Rakefile", "Brewfile", "Jenkinsfile", "Justfile", "gradlew", "NOTICE", "COPYING"
     ]
 
-    /// Pure O(1) heuristic parser: never inspects the filesystem.
+    /// Recognize inline paths without probing the workspace.
     public static func parseCandidate(_ span: String) -> MarkdownFileReference? {
         var raw = span.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty, raw.count <= 260 else { return nil }
@@ -132,6 +122,7 @@ public enum MarkdownFileLinks {
             line = stripped.line
         }
 
+        let explicitPath = raw.hasPrefix("./") || raw.hasPrefix("/") || raw.hasPrefix("~/")
         if raw.hasPrefix("./") {
             raw = String(raw.dropFirst(2))
         }
@@ -147,11 +138,14 @@ public enum MarkdownFileLinks {
         let lastComponent = String(segments.last!)
         let ext = fileExtension(of: lastComponent)
 
+        if explicitPath {
+            return MarkdownFileReference(path: raw, line: line)
+        }
         if containsSlash {
             let validExt = !ext.isEmpty && ext.count <= 16 && ext.contains(where: \.isLetter)
             guard validExt || knownExtensionlessNames.contains(lastComponent) else { return nil }
         } else {
-            let matchesExt = !ext.isEmpty && knownExtensions.contains(ext.lowercased())
+            let matchesExt = !ext.isEmpty && FileBadge.known(ext.lowercased()) != nil
             guard matchesExt || knownExtensionlessNames.contains(lastComponent) else { return nil }
         }
 
@@ -190,15 +184,14 @@ public enum MarkdownFileLinks {
         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     ) -> Resolution {
         let rel = ActivityPathFormatter.relative(reference.path, workspaceRoot: workspaceRoot)
-        for changed in changedPaths {
-            let changedRel = ActivityPathFormatter.relative(changed, workspaceRoot: workspaceRoot)
-            if changed == reference.path
-                || changed == rel
-                || changedRel == rel
-                || changed.hasSuffix("/" + rel)
-                || rel.hasSuffix("/" + changedRel) {
-                return Resolution(diffPath: changed, filePath: nil)
-            }
+        if let exact = changedPaths.first(where: {
+            $0 == reference.path || ActivityPathFormatter.relative($0, workspaceRoot: workspaceRoot) == rel
+        }) {
+            return Resolution(diffPath: exact, filePath: nil)
+        }
+        if !reference.path.hasPrefix("/"), !reference.path.hasPrefix("~/"),
+           let match = uniqueMatch(for: rel, in: changedPaths) {
+            return Resolution(diffPath: match, filePath: nil)
         }
 
         if reference.path.hasPrefix("/") {
@@ -226,6 +219,27 @@ public enum MarkdownFileLinks {
         return Resolution(diffPath: nil, filePath: nil)
     }
 
+    public static func uniqueMatch(for path: String, in paths: [String]) -> String? {
+        let matches = Set(paths.filter { $0 == path || $0.hasSuffix("/" + path) })
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    /// Explicit local links may contain spaces and extensions unknown to the OS.
+    static func localReference(_ url: URL) -> MarkdownFileReference? {
+        if let ref = parseURL(url) { return ref }
+        guard url.scheme == nil || url.isFileURL, url.host == nil || url.host == "" else { return nil }
+        var path = url.path(percentEncoded: false)
+        guard !path.isEmpty, !path.split(separator: "/").contains("..") else { return nil }
+        if path.hasPrefix("./") { path.removeFirst(2) }
+        if let fragment = url.fragment, let parsed = stripLineSuffix(githubLineRegex, from: path + "#" + fragment) {
+            return MarkdownFileReference(path: parsed.path, line: parsed.line)
+        }
+        if let parsed = stripLineSuffix(colonLineRegex, from: path) {
+            return MarkdownFileReference(path: parsed.path, line: parsed.line)
+        }
+        return MarkdownFileReference(path: path)
+    }
+
     private static func stripLineSuffix(_ regex: NSRegularExpression, from text: String) -> (path: String, line: Int?)? {
         let ns = text as NSString
         guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
@@ -247,6 +261,27 @@ public enum MarkdownFileLinks {
 }
 
 extension MarkdownFileLinks {
+    /// Preserve the surrounding SwiftUI font, line limit and bubble color.
+    @MainActor static func decoratedText(_ value: AttributedString, size: CGFloat) -> Text {
+        guard value.runs.contains(where: { $0.link?.scheme == scheme }) else { return Text(value) }
+        var output = Text(verbatim: "")
+        var start = value.startIndex
+        var previousLink: URL?
+        for run in value.runs {
+            defer { previousLink = run.link }
+            guard let link = run.link, link != previousLink, let ref = parseURL(link),
+                  let icon = WorkspaceFileIcon.image(for: ref.path).copy() as? NSImage else { continue }
+            icon.size = NSSize(width: size, height: size)
+            let preceding = Text(AttributedString(value[start..<run.range.lowerBound]))
+            let badge = Text(Image(nsImage: icon)).baselineOffset(-3)
+            output = Text("\(output)\(preceding)\(badge)")
+            start = run.range.lowerBound
+        }
+
+        let tail = Text(AttributedString(value[start...]))
+        return Text("\(output)\(tail)")
+    }
+
     /// Replace complete references only. Keep literal examples in code and existing links intact.
     static func renderReferences(_ value: AttributedString) -> AttributedString {
         let source = String(value.characters)
@@ -261,7 +296,7 @@ extension MarkdownFileLinks {
                   let range = Range(match.range, in: result),
                   !result[range].runs.contains(where: { $0.link != nil || $0.inlinePresentationIntent?.contains(.code) == true })
             else { continue }
-            var chip = AttributedString(" 📄 " + (path as NSString).lastPathComponent + " ")
+            var chip = AttributedString(" " + (path as NSString).lastPathComponent + " ")
             chip.link = url
             chip.backgroundColor = VeilTheme.inlineCode
             result.replaceSubrange(range, with: chip)
@@ -279,7 +314,7 @@ public struct MessageFileText: View {
 
     public var body: some View {
         if let openFile, text.contains("<ref_file") {
-            Text(MarkdownFileLinks.renderReferences(AttributedString(text)))
+            MarkdownFileLinks.decoratedText(MarkdownFileLinks.renderReferences(AttributedString(text)), size: 15)
                 .tint(.primary)
                 .interceptMarkdownFileLinks(openFile)
         } else {

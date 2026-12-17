@@ -506,7 +506,14 @@ public struct AttachmentChip: View {
         Label {
             Text(verbatim: name).lineLimit(1).truncationMode(.middle)
         } icon: {
-            Image(systemName: isImage ? "photo" : (reference ? "at" : "doc"))
+            if (name as NSString).pathExtension.isEmpty {
+                Image(systemName: isImage ? "photo" : (reference ? "at" : "doc"))
+            } else {
+                HStack(spacing: 2) {
+                    if reference { Image(systemName: "at").font(.caption2) }
+                    WorkspaceFileIcon(name).frame(width: 16, height: 16)
+                }
+            }
         }
         .font(.system(size: 12))
         .foregroundStyle(VeilTheme.primaryText)

@@ -39,3 +39,29 @@ import Testing
         }
     }
 }
+
+@MainActor extension SelectableMarkdownTests {
+    @Test func fileBadgeIsLinkedAndCopiesCleanly() throws {
+        _ = NSApplication.shared
+        let value = InlineText.attributed("See [AuthActivity.kt](app/src/AuthActivity.kt)", size: 14, enableFileLinks: true)
+        let text = SelectableMarkdown(value: value, size: 14, weight: .regular, muted: false).attributedText()
+        let icon = 4
+        #expect(text.attribute(.attachment, at: icon, effectiveRange: nil) != nil)
+        let view = MarkdownTextView()
+        view.textStorage?.setAttributedString(text)
+        var opened: [MarkdownFileReference] = []
+        view.openLink = { url in
+            if let ref = MarkdownFileLinks.parseURL(url) { opened.append(ref) }
+        }
+        for position in [icon, icon + 1] {
+            let url = try #require(text.attribute(.link, at: position, effectiveRange: nil) as? URL)
+            view.clicked(onLink: url, at: position)
+        }
+        #expect(opened == Array(repeating: MarkdownFileReference(path: "app/src/AuthActivity.kt"), count: 2))
+        view.selectAll(nil)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        #expect(view.writeSelection(to: board, types: view.writablePasteboardTypes))
+        #expect(board.string(forType: .string) == "See AuthActivity.kt")
+    }
+}

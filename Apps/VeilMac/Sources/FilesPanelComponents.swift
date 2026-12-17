@@ -32,10 +32,7 @@ struct TreeEntryRow: View {
                         .frame(width: 15)
                 } else {
                     Spacer().frame(width: 11)
-                    Image(systemName: WorkspaceImageKind.isImagePath(entry.path) ? "photo" : "doc.text")
-                        .font(.system(size: 12))
-                        .foregroundStyle(selected ? VeilTheme.accent : VeilTheme.secondaryText)
-                        .frame(width: 15)
+                    WorkspaceFileIcon(entry.path).frame(width: 15, height: 17)
                 }
 
                 Text(verbatim: entry.name)
@@ -92,10 +89,7 @@ struct SearchFileRow: View {
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 9) {
-                Image(systemName: WorkspaceImageKind.isImagePath(path) ? "photo" : "doc.text")
-                    .font(.system(size: 12))
-                    .foregroundStyle(selected ? VeilTheme.accent : VeilTheme.secondaryText)
-                    .frame(width: 17)
+                WorkspaceFileIcon(path).frame(width: 17, height: 17)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: name)
                         .font(.system(size: 12.5, weight: selected ? .medium : .regular))

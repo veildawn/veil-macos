@@ -459,7 +459,7 @@ public struct InlineText: View, Equatable {
 
     @ViewBuilder
     private func content(_ value: AttributedString) -> some View {
-        if value.runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true }) {
+        if value.runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true || $0.link?.scheme == MarkdownFileLinks.scheme }) {
             SelectableMarkdown(value: value, size: size, weight: weight, muted: muted)
         } else {
             Text(value)
@@ -520,7 +520,12 @@ public struct InlineText: View, Equatable {
                     }
                 }
             }
-            if run.link != nil { attributed[run.range].foregroundColor = VeilTheme.link }
+            if let link = run.link {
+                if enableFileLinks, let ref = MarkdownFileLinks.localReference(link) {
+                    attributed[run.range].link = MarkdownFileLinks.url(for: ref)
+                }
+                attributed[run.range].foregroundColor = VeilTheme.link
+            }
         }
         cache.storeInline(attributed, source: text, size: size, enableFileLinks: enableFileLinks)
         return attributed
@@ -582,7 +587,7 @@ struct TableBlockView: View {
 
     private func tableCell(_ text: String, weight: Font.Weight) -> some View {
         TableCellLayout {
-            Text(InlineText.attributed(text, size: fontSize - 1, enableFileLinks: openFileLink != nil))
+            MarkdownFileLinks.decoratedText(InlineText.attributed(text, size: fontSize - 1, enableFileLinks: openFileLink != nil), size: fontSize)
                 .font(.system(size: fontSize - 1, weight: weight))
                 .lineLimit(nil)
         }

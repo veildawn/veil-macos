@@ -452,10 +452,7 @@ private struct NewTabFileRow: View {
             }
         } label: {
             HStack(spacing: 9) {
-                Image(systemName: WorkspaceImageKind.isImagePath(path) ? "photo" : "doc.text")
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.secondaryText)
-                    .frame(width: 17)
+                WorkspaceFileIcon(path).frame(width: 17, height: 17)
                 Text(verbatim: name)
                     .font(.system(size: 12.5))
                     .foregroundStyle(VeilTheme.primaryText)
