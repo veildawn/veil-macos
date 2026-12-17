@@ -69,6 +69,8 @@ make app
 
 Run `make browser` to fetch the pinned component for integration tests. For local browser development, set `VEIL_BROWSER_APP` to the built app path when running `make run-host`.
 
+Browser tests check the actual screen scale, including the 1× fallback. For a strict Retina run, connect a 2× display and run `VEIL_REQUIRE_RETINA=1 swift test --no-parallel --filter BrowserEndToEndTests` after fetching the component.
+
 For the main app, `Scripts/prepare-release.sh` looks for up to four earlier stable releases. It checks each available DMG against its published digest and tests the generated Sparkle patches before packaging them alongside the full update.
 
 <details>

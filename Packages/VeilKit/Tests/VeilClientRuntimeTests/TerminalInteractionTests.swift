@@ -60,12 +60,19 @@ import VeilTransport
         })
         session.attach(client: client)
         defer { session.detach(); client.close(); peer.close() }
-        session.resize(rows: 24, cols: 60)
-        session.resize(rows: 24, cols: 80)
-        try await Task.sleep(for: .milliseconds(60))
-        session.resize(rows: 24, cols: 90)
-        session.resize(rows: 24, cols: 100)
-        try await Task.sleep(for: .milliseconds(60))
+        // Release each frame only after both changes. Sleeps can allow an
+        // intermediate width to escape or the sentinel to overtake the resize.
+        for (first, last) in [(60, 80), (90, 100)] {
+            let (frames, tick) = AsyncStream<Void>.makeStream()
+            let commit = try #require(session.resize(rows: 24, cols: first) {
+                var iterator = frames.makeAsyncIterator()
+                _ = await iterator.next()
+            })
+            session.resize(rows: 24, cols: last)
+            tick.yield()
+            tick.finish()
+            await commit.value
+        }
         session.sendText("done")
         var widths: [UInt32] = []
         for try await frame in peer.inbound {

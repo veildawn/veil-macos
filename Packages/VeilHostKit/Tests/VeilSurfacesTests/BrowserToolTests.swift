@@ -4,17 +4,11 @@ import Testing
 import VeilEngine
 @testable import VeilSurfaces
 import VeilSystem
+import VeilTestSupport
 
 /// Drives the browser tools against the real kernel (`make browser` fetches it).
 /// Skipped when the kernel is unavailable on this machine.
-enum Kernel {
-    static var appPath: String? {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let path = ProcessInfo.processInfo.environment["VEIL_BROWSER_APP"] ?? root.appendingPathComponent(".build/browser/veil-browser.app").path
-        return FileManager.default.fileExists(atPath: path) ? path : nil
-    }
-}
+typealias Kernel = BrowserTestEnvironment
 
 struct Fixture {
     static let index = """

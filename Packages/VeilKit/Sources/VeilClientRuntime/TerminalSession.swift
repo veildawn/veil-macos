@@ -436,26 +436,34 @@ public final class TerminalSession: @unchecked Sendable {
 
     // MARK: Resize & Input Encoding
 
-    public func resize(rows newRows: Int, cols newCols: Int) {
+    public func resize(rows: Int, cols: Int) {
+        _ = resize(rows: rows, cols: cols, waitForFrame: { try await Task.sleep(for: .milliseconds(16)) })
+    }
+
+    /// The first change schedules the frame. Later changes share that task,
+    /// so callers controlling the frame boundary can await the actual commit.
+    func resize(rows newRows: Int, cols newCols: Int,
+                waitForFrame: @escaping @Sendable () async throws -> Void) -> Task<Void, Never>? {
         let rows = min(500, max(1, newRows))
         let cols = min(500, max(2, newCols))
-        let (changed, dirtyHandler) = withCore { core -> (Bool, (@Sendable () -> Void)?) in
-            guard core.emulator.rows != rows || core.emulator.cols != cols else { return (false, nil) }
+        let (changed, dirtyHandler, task) = withCore { core -> (Bool, (@Sendable () -> Void)?, Task<Void, Never>?) in
+            guard core.emulator.rows != rows || core.emulator.cols != cols else { return (false, nil, core.resizeTask) }
             core.emulator.resize(rows: rows, cols: cols)
             // Coalesce one frame of live resizing. A continuous drag must not
             // keep restarting the delay or leave the PTY at an intermediate size.
             if core.resizeTask == nil, core.client != nil, core.running {
                 core.resizeTask = Task { [weak self] in
-                    do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                    do { try await waitForFrame() } catch { return }
                     await self?.commitResize()
                 }
             }
-            return (true, core.onFrameDirty)
+            return (true, core.onFrameDirty, core.resizeTask)
         }
         if changed {
             dirtyHandler?()
             pushMetadata(immediate: false)
         }
+        return task
     }
 
     private func commitResize() async {

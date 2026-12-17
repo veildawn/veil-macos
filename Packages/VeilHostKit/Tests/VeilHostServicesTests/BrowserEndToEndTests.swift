@@ -10,18 +10,14 @@ import VeilProtocol
 import VeilProviders
 import VeilSystem
 import VeilTransport
+import VeilTestSupport
 @testable import VeilHostServices
 
 /// The whole path (architecture §8.6, §10.4): a scripted agent calls the
 /// browser tools over the host's HTTP MCP endpoint, the host drives the real
 /// kernel, and results land on the timeline. Skipped without a built kernel.
 @Suite(.serialized) struct BrowserEndToEndTests {
-    static var kernel: String? {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let path = ProcessInfo.processInfo.environment["VEIL_BROWSER_APP"] ?? root.appendingPathComponent(".build/browser/veil-browser.app").path
-        return FileManager.default.fileExists(atPath: path) ? path : nil
-    }
+    static var kernel: String? { BrowserTestEnvironment.appPath }
 
     @Test func agentUsesTheBrowserThroughMCP() async throws {
         guard let app = Self.kernel else { return }
@@ -217,8 +213,14 @@ import VeilTransport
         await host.shutdown()
     }
 
-    @Test func surfaceOpenWithInitialViewportProducesMatchingFirstFrame() async throws {
+    // Exercise both native and fallback selection on a single-scale host.
+    @Test(arguments: [1, 2])
+    func surfaceOpenWithInitialViewportProducesMatchingFirstFrame(requested: Int) async throws {
         guard let app = Self.kernel else { return }
+        let scale = try await BrowserTestEnvironment.backingScale(requested: requested)
+        let width = 560 * scale
+        // VideoToolbox H.264 4:2:0 output crops the odd final row at 1×.
+        let height = (753 * scale) & ~1
         let env = Fixture()
         var configuration = env.configuration()
         configuration.browserApp = app
@@ -229,7 +231,7 @@ import VeilTransport
             $0.url = "data:text/html;base64," + Data(html.utf8).base64EncodedString()
             $0.width = 560
             $0.height = 753
-            $0.scale = 2
+            $0.scale = Double(requested)
         })
         let (_, events) = client.watch(.surfaceWatch, VPSurfaceWatchRequest.with { $0.surfaceID = opened.surfaceID })
         let assembler = H264SampleAssembler()
@@ -247,14 +249,14 @@ import VeilTransport
             }
             if ContinuousClock.now > deadline { break }
         }
-        #expect(decoded?.0 == 1120 && decoded?.1 == 1506, "expected 1120x1506 first frame, got \(String(describing: decoded))")
+        #expect(decoded?.0 == width && decoded?.1 == height, "expected \(width)x\(height) first frame, got \(String(describing: decoded))")
 
         // A redundant configure with the same size must not shrink or stall the stream.
         let _: VPEmpty = try await client.call(.surfaceConfigure, VPSurfaceConfigureRequest.with {
             $0.surfaceID = opened.surfaceID
             $0.width = 560
             $0.height = 753
-            $0.scale = 2
+            $0.scale = Double(requested)
         })
         let list: VPSurfaceListResponse = try await client.call(.surfaceList, VPSurfaceListRequest())
         #expect(list.userPages.contains { $0.surfaceID == opened.surfaceID })
@@ -265,6 +267,7 @@ import VeilTransport
     /// Live resize (dragging the panel): every new size reaches the viewer as a frame of that size, fast.
     @Test func resizingFollowsTheDrag() async throws {
         guard let app = Self.kernel else { return }
+        let scale = try await BrowserTestEnvironment.backingScale(requested: 2)
         let env = Fixture()
         var configuration = env.configuration()
         configuration.browserApp = app
@@ -281,7 +284,7 @@ import VeilTransport
             var signal = started.makeAsyncIterator()
             guard await signal.next() != nil else { return }
             for width in widths {
-                sent.withLock { $0[width * 2] = .now }
+                sent.withLock { $0[width * scale] = .now }
                 let _: VPEmpty = try await client.call(.surfaceConfigure, VPSurfaceConfigureRequest.with {
                     $0.surfaceID = opened.surfaceID; $0.width = UInt32(width); $0.height = 700; $0.scale = 2
                 })
@@ -302,7 +305,7 @@ import VeilTransport
                     guard assembler.configure(frame.payload), playing else { continue }
                     let width = Int(assembler.dimensions.width)
                     if let asked = sent.withLock({ $0.removeValue(forKey: width) }) { lags.append(.now - asked) }
-                    if width == widths.last! * 2 { break }
+                    if width == widths.last! * scale { break }
                 } else if !playing, frame.flags & 1 != 0, assembler.sample(frame.payload, ptsMicros: frame.ptsUs) != nil {
                     // Measure a drag on a live stream, independently of CEF and encoder startup.
                     playing = true
@@ -318,7 +321,7 @@ import VeilTransport
         }
         timeout.cancel()
         #expect(playing, "no initial video keyframe before the drag")
-        #expect(Int(assembler.dimensions.width) == widths.last! * 2)
+        #expect(Int(assembler.dimensions.width) == widths.last! * scale)
         let worst = lags.max() ?? .seconds(99)
         let average = lags.isEmpty ? .seconds(99) : lags.reduce(.zero, +) / lags.count
         print("resize: \(lags.count)/\(widths.count) sizes seen, average \(average), worst \(worst)")
@@ -334,6 +337,7 @@ import VeilTransport
     /// size of a drag is on screen soon after it was asked for.
     @Test func resizingFollowsTheDragOnTheLayer() async throws {
         guard let app = Self.kernel else { return }
+        let scale = try await BrowserTestEnvironment.backingScale(requested: 2)
         let env = Fixture()
         var configuration = env.configuration()
         configuration.browserApp = app
@@ -349,7 +353,7 @@ import VeilTransport
         let driver = Task {
             for await _ in started { break }
             for width in widths {
-                sent.withLock { $0[width * 2] = .now }
+                sent.withLock { $0[width * scale] = .now }
                 let _: VPEmpty = try await client.call(.surfaceConfigure, VPSurfaceConfigureRequest.with {
                     $0.surfaceID = opened.surfaceID; $0.width = UInt32(width); $0.height = 700; $0.scale = 2
                 })
@@ -380,7 +384,7 @@ import VeilTransport
                 default:
                     continue
                 }
-                if last.width == UInt32(widths.last! * 2), last.height == 1400 {
+                if last.width == UInt32(widths.last! * scale), last.height == UInt32(700 * scale) {
                     finalReports += 1
                     if finalReports == 2 { break }
                     // Resync a static page after a missed final layer report.
@@ -397,7 +401,8 @@ import VeilTransport
         print("layer resize: context \(context), \(lags.count)/\(widths.count) sizes shown, average \(average), worst \(worst), \(videoFrames) video frames")
         #expect(context != 0)
         #expect(finalReports == 2)
-        #expect(last.width == UInt32(widths.last! * 2) && last.height == 1400, "last shown \(last.width)x\(last.height)")
+        #expect(last.width == UInt32(widths.last! * scale) && last.height == UInt32(700 * scale), "last shown \(last.width)x\(last.height)")
+        #expect(last.scale == Double(scale))
         #expect(videoFrames == 0, "a layer viewer should not get video")
         #expect(lags.count >= 6, "only \(lags.count) sizes shown during the drag")
         #expect(average < .milliseconds(50), "average lag \(average)")
@@ -409,6 +414,7 @@ import VeilTransport
     /// letterboxed frames with black bars on any edge.
     @Test func resizingNeverSendsLetterboxedFrames() async throws {
         guard let app = Self.kernel else { return }
+        let scale = try await BrowserTestEnvironment.backingScale(requested: 2)
         let env = Fixture()
         var configuration = env.configuration()
         configuration.browserApp = app
@@ -419,7 +425,7 @@ import VeilTransport
         })
         let (_, events) = client.watch(.surfaceWatch, VPSurfaceWatchRequest.with { $0.surfaceID = opened.surfaceID })
         let steps = (0..<30).map { (600 + $0 * 10, 700 - $0 * 5) }
-        let final = "\(steps.last!.0 * 2)x\(steps.last!.1 * 2)"
+        let final = "\(steps.last!.0 * scale)x\((steps.last!.1 * scale) & ~1)"
         let (started, start) = AsyncStream<Void>.makeStream()
         let driver = Task {
             for await _ in started { break }
@@ -438,20 +444,21 @@ import VeilTransport
         let inspector = FrameEdges()
         var frames = 0
         var letterboxed: [String] = []
-        var sawFinal = false
+        var lastSize: String?
         do {
             for try await event in events {
                 guard case let .frame(frame) = event, let (size, edges) = inspector.decode(frame) else { continue }
                 if frames == 0 { start.yield() }
                 frames += 1
                 if edges.contains(true) { letterboxed.append("\(size) black edges \(edges)") }
-                if size == final { sawFinal = true; break }
+                lastSize = size
+                if size == final { break }
             }
         } catch {}
         timeout.cancel()
         try? await driver.value
         print("letterbox: \(frames) frames, \(letterboxed.count) letterboxed")
-        #expect(sawFinal, "never saw the final size \(final)")
+        #expect(lastSize == final, "never saw the final size \(final)")
         #expect(letterboxed.isEmpty, "\(letterboxed)")
         client.close()
         await host.shutdown()
