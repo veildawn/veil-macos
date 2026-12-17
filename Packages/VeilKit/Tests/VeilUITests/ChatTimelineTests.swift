@@ -7,6 +7,17 @@ import VeilProtocol
 /// MA-50/51. A team chat shows the conversation between the user and its
 /// members; the bookkeeping of catching a member up stays out of it.
 @Suite @MainActor struct ChatTimelineTests {
+    @Test func guardrailNoticeUsesLocalizedTemplate() {
+        let notice = VPNotice.with {
+            $0.code = "guardrail.blocked"
+            $0.args = ["rule": "no-deploy", "command": "deploy example"]
+        }
+        let text = NoticeRowView.text(notice, status: .completed)
+        #expect(!text.contains("notice.guardrail.blocked"))
+        #expect(text.contains("no-deploy"))
+        #expect(text.contains("deploy example"))
+    }
+
     private func item(_ id: String, _ kind: VPItemKind, ordinal: UInt64, turn: String = "t1", notice: String = "") -> VPItem {
         .with {
             $0.id = id

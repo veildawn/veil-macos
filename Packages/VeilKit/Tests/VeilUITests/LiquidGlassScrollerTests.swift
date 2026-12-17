@@ -47,6 +47,38 @@ struct LiquidGlassScrollerTests {
     }
 
     @MainActor
+    @Test func timelineUsesNativeKnobAboveDock() async throws {
+        _ = NSApplication.shared
+        VeilScrollbars.install()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 540),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        func timeline(dock: CGFloat) -> some View {
+            ScrollView {
+                Color.clear.frame(height: 1800).veilTimelineScroller()
+            }
+            .contentMargins(.bottom, dock + 8, for: .scrollIndicators)
+            .frame(width: 420, height: 540)
+        }
+        let hosting = NSHostingView(rootView: timeline(dock: 126))
+        window.contentView = hosting
+        window.orderBack(nil)
+        for dock: CGFloat in [126, 216] {
+            hosting.rootView = timeline(dock: dock)
+            hosting.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            let scroll = try #require(collectScrollViews(in: hosting).first)
+            scroll.tile()
+            let knob = try #require(scroll.verticalScroller)
+            #expect(!(knob is LiquidGlassScroller))
+            #expect(scroll.scrollerStyle == .overlay)
+            #expect(scroll.autohidesScrollers)
+            #expect(knob.frame.maxY <= scroll.bounds.height - dock - 8)
+            #expect(scroll.contentView.bounds.height == 540)
+        }
+    }
+
+    @MainActor
     @Test func swiftUIScrollViewsAreOverlayAutoHiddenAndGlassStyled() async throws {
         _ = NSApplication.shared
         VeilScrollbars.install()

@@ -203,7 +203,7 @@ import VeilProtocol
         #expect(hitDelete?.ruleID == "protect-root-delete")
     }
 
-    @Test func fullAccessModeEnforcesGuardrailsBeforeAutoApproving() throws {
+    @Test func fullAccessSkipsDefaultsButEnforcesExplicitRulesAndKeepsNetworkApproval() throws {
         var h = Harness()
         let project = try h.addProject()
         let decision = try h.run(.createThread(NewThread(
@@ -221,20 +221,33 @@ import VeilProtocol
         _ = h.takeOutbox()
         try h.agent(thread, turnID, .sessionReady(nativeSessionID: "n1"), .turnStarted(nativeTurnID: "t1"))
 
-        // Dangerous command must be blocked by guardrails even in .fullAccess.
-        try h.agent(thread, turnID, .requestOpened(AgentRequest(nativeID: "r1", kind: .commandApproval, command: "git push --force origin main", autoApproveAfterGuardrails: true)))
-        let blocked = try #require(h.state.requests.values.first { $0.nativeID == "r1" })
-        #expect(blocked.status == .resolved)
-        #expect(blocked.resolution?.decision.kind == .decline)
-        #expect(h.state.items.values.contains { $0.notice?.code == "guardrail.blocked" })
-
-        // Safe command in .fullAccess still auto-approves without leaving an open request.
-        _ = h.takeOutbox()
-        try h.agent(thread, turnID, .requestOpened(AgentRequest(nativeID: "r2", kind: .commandApproval, command: "echo safe", autoApproveAfterGuardrails: true)))
-        let allowed = try #require(h.state.requests.values.first { $0.nativeID == "r2" })
-        #expect(allowed.status == .resolved)
-        #expect(allowed.resolution?.decision.kind == .accept)
+        let cleanup = #"review_export=$(mktemp -d) && trap 'rm -rf -- "$review_export"' EXIT"#
+        let push = "git push --force origin main"
+        for command in [cleanup, push, "git reset --hard", "echo safe"] {
+            try h.agent(thread, turnID, .requestOpened(AgentRequest(nativeID: command, kind: .commandApproval,
+                                                                    command: command, autoApproveAfterGuardrails: true)))
+            let request = try #require(h.state.requests.values.first { $0.nativeID == command })
+            #expect(request.resolution?.decision.kind == .accept)
+        }
+        #expect(!h.state.items.values.contains { $0.notice?.code == "guardrail.blocked" })
         #expect(h.thread(thread).pendingRequestCount == 0)
+
+        let global = GuardrailRule(id: "protect-force-push", match: "git push", guidance: "No pushes")
+        let local = GuardrailRule(id: "no-cleanup", match: "review_export", guidance: "No cleanup")
+        try h.run(.updateGuardrails(global: GuardrailPolicy(rules: [global]),
+                                    projects: [project: GuardrailPolicy(rules: [local])]), origin: .system)
+        for (rule, command) in [(global, push), (local, cleanup)] {
+            try h.agent(thread, turnID, .requestOpened(AgentRequest(nativeID: rule.id, kind: .commandApproval,
+                                                                    command: command, autoApproveAfterGuardrails: true)))
+            let request = try #require(h.state.requests.values.first { $0.nativeID == rule.id })
+            #expect(request.resolution?.decision.kind == .decline)
+            #expect(request.resolution?.decision.feedback == rule.guidance)
+        }
+
+        try h.agent(thread, turnID, .requestOpened(AgentRequest(nativeID: "network", kind: .commandApproval,
+                                                                command: "git fetch", autoApproveAfterGuardrails: false)))
+        let network = try #require(h.state.requests.values.first { $0.nativeID == "network" })
+        #expect(network.status == .open)
     }
 
     @Test func fullAccessAutoApprovesToolsAndRespectsEffectiveMode() throws {
@@ -293,5 +306,11 @@ import VeilProtocol
                     .requestOpened(AgentRequest(nativeID: "perm-2", kind: .permissionApproval, reason: "Write file", autoApproveAfterGuardrails: true)))
         let stillOpen = try #require(h.state.requests.values.first { $0.nativeID == "perm-2" })
         #expect(stillOpen.status == .open)
+
+        try h.agent(fallbackThread, fallbackTurnID,
+                    .requestOpened(AgentRequest(nativeID: "push", kind: .commandApproval,
+                                                command: "git push --force origin main", autoApproveAfterGuardrails: true)))
+        let blocked = try #require(h.state.requests.values.first { $0.nativeID == "push" })
+        #expect(blocked.resolution?.decision.kind == .decline)
     }
 }

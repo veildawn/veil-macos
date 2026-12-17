@@ -210,12 +210,40 @@ final class CompletionModel {
     var commands: [CompletionItem] = []
     var selection = 0
 
-    var items: [CompletionItem] {
-        (trigger == .slash || trigger == .dollar)
-            ? projectSkills + addedSkills + commands
-            : files.map { .file(path: $0) } + browserPages + members + threads + roles + models
+    // The list and the editor must use the same order, including after async file results arrive.
+    var sections: [(header: String, items: [CompletionItem])] {
+        let groups: [(header: String, items: [CompletionItem])]
+        if trigger == .slash || trigger == .dollar {
+            groups = [
+                ("completion.section.project_skills", projectSkills),
+                ("completion.section.added_skills", addedSkills),
+                (trigger == .dollar ? "completion.section.builtin_skills" : "completion.section.builtin_commands", commands)
+            ]
+        } else {
+            groups = [
+                ("completion.section.files", files.map { .file(path: $0) }),
+                ("completion.section.browser_pages", browserPages),
+                ("completion.section.members", members),
+                ("completion.section.threads", threads),
+                ("orchestration.roles", roles),
+                ("completion.section.models", models)
+            ]
+        }
+        return groups.filter { !$0.items.isEmpty }
+    }
+
+    var items: [CompletionItem] { sections.flatMap(\.items) }
+    var selectedItem: CompletionItem? {
+        let items = self.items
+        return items.indices.contains(selection) ? items[selection] : nil
     }
     var isOpen: Bool { query != nil }
+
+    func select(_ item: CompletionItem) -> Bool {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return false }
+        selection = index
+        return true
+    }
 
     func move(_ delta: Int) {
         let count = items.count
@@ -229,121 +257,124 @@ final class CompletionModel {
     }
 }
 
-/// The panel itself: flat rows grouped under small section headers, the
-/// selected row highlighted, nothing focusable — keys stay in the composer.
+/// A scrollable menu sharing the composer's width. Only mixed results need section titles.
 struct CompletionPanel: View {
     let model: CompletionModel
-    var onSelect: ((Int) -> Void)? = nil
+    let onSelect: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var overflow: VerticalEdge.Set = []
+    @State private var pointerSelection: String?
 
-    private struct Row: Identifiable {
-        let item: CompletionItem
-        let index: Int
-        var id: String { item.id }
-    }
-
-    private var rows: [(header: String?, rows: [Row])] {
-        var result: [(String?, [Row])] = []
-        var index = 0
-        if model.trigger == .slash || model.trigger == .dollar {
-            if !model.projectSkills.isEmpty {
-                let rows = model.projectSkills.map { item -> Row in defer { index += 1 }; return Row(item: item, index: index) }
-                result.append(("completion.section.project_skills", rows))
-            }
-            if !model.addedSkills.isEmpty {
-                let rows = model.addedSkills.map { item -> Row in defer { index += 1 }; return Row(item: item, index: index) }
-                result.append(("completion.section.added_skills", rows))
-            }
-            if !model.commands.isEmpty {
-                let rows = model.commands.map { item -> Row in defer { index += 1 }; return Row(item: item, index: index) }
-                let header = model.trigger == .dollar ? "completion.section.builtin_skills" : "completion.section.builtin_commands"
-                result.append((header, rows))
-            }
-            return result
-        }
-        if !model.files.isEmpty {
-            let rows = model.files.map { path -> Row in defer { index += 1 }; return Row(item: .file(path: path), index: index) }
-            result.append(("completion.section.files", rows))
-        }
-        if !model.browserPages.isEmpty {
-            let rows = model.browserPages.map { item -> Row in defer { index += 1 }; return Row(item: item, index: index) }
-            result.append(("completion.section.browser_pages", rows))
-        }
-        if !model.members.isEmpty {
-            let rows = model.members.map { item -> Row in defer { index += 1 }; return Row(item: item, index: index) }
-            result.append(("completion.section.members", rows))
-        }
-        if !model.threads.isEmpty {
-            let rows = model.threads.map { item -> Row in defer { index += 1 }; return Row(item: item, index: index) }
-            result.append(("completion.section.threads", rows))
-        }
-        if !model.roles.isEmpty {
-            let rows = model.roles.map { item -> Row in defer { index += 1 }; return Row(item: item, index: index) }
-            result.append(("orchestration.roles", rows))
-        }
-        if !model.models.isEmpty {
-            let rows = model.models.map { item -> Row in defer { index += 1 }; return Row(item: item, index: index) }
-            result.append(("completion.section.models", rows))
-        }
-        return result
-    }
-
-    static let rowHeight: CGFloat = 26
-    static let headerHeight: CGFloat = 20
+    private static let inset: CGFloat = 7
+    private static let rowHeight: CGFloat = 28.5
+    private static let headerHeight: CGFloat = 24
+    private static let fadeHeight: CGFloat = 20
+    static let minHeight = rowHeight + 2 * inset
 
     static func height(for model: CompletionModel) -> CGFloat {
-        let sections: Int
-        if model.trigger == .slash || model.trigger == .dollar {
-            sections = (model.projectSkills.isEmpty ? 0 : 1) + (model.addedSkills.isEmpty ? 0 : 1) + (model.commands.isEmpty ? 0 : 1)
-        } else {
-            var count = 0
-            if !model.files.isEmpty { count += 1 }
-            if !model.browserPages.isEmpty { count += 1 }
-            if !model.members.isEmpty { count += 1 }
-            if !model.threads.isEmpty { count += 1 }
-            if !model.roles.isEmpty { count += 1 }
-            if !model.models.isEmpty { count += 1 }
-            sections = count
-        }
-        let rows = model.items.count
-        guard rows > 0 else { return 60 }
-        return min(CGFloat(rows) * rowHeight + CGFloat(sections) * headerHeight + 12, 320)
+        let sections = model.sections
+        let rows = sections.reduce(0) { $0 + $1.items.count }
+        let headers = sections.count > 1 ? sections.count : 0
+        return min(320, max(minHeight, CGFloat(rows) * rowHeight + CGFloat(headers) * headerHeight + 2 * inset))
     }
 
+    private enum Anchor: Hashable { case top, row(String) }
+
     var body: some View {
+        let sections = model.sections
+        let selectedID = model.selectedItem?.id
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if model.items.isEmpty {
+                    if sections.isEmpty {
                         Text("completion.empty")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(VeilTheme.tertiaryText)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
+                            .foregroundStyle(VeilTheme.secondaryText)
+                            .padding(.horizontal, 8)
+                            .frame(height: Self.rowHeight)
                     }
-                    ForEach(rows, id: \.header) { section in
-                        if let header = section.header {
-                            Text(LocalizedStringKey(header))
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(VeilTheme.tertiaryText)
-                                .padding(.horizontal, 12)
-                                .padding(.top, 8)
-                                .frame(height: Self.headerHeight, alignment: .bottom)
+                    ForEach(sections, id: \.header) { section in
+                        if sections.count > 1 {
+                            Text(LocalizedStringKey(section.header))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(VeilTheme.secondaryText)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .frame(height: Self.headerHeight)
+                                .accessibilityAddTraits(.isHeader)
                         }
-                        ForEach(section.rows) { row in
-                            CompletionRow(item: row.item, commandPrefix: model.trigger == .dollar ? "$" : "/", selected: row.index == model.selection)
-                                .frame(height: Self.rowHeight)
-                                .id(row.index)
-                                .onTapGesture { onSelect?(row.index) }
+                        ForEach(section.items) { item in
+                            button(for: item, selected: item.id == selectedID)
+                                .background {
+                                    // Keep keyboard selection clear of the fades without enlarging the hit area.
+                                    Color.clear.frame(height: Self.rowHeight + 2 * Self.fadeHeight)
+                                        .allowsHitTesting(false)
+                                        .id(Anchor.row(item.id))
+                                }
                         }
                     }
                 }
-                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Self.inset)
+                .id(Anchor.top)
+                .onGeometryChange(for: VerticalEdge.Set.self) { geometry in
+                    guard let visible = geometry.bounds(of: .scrollView) else { return [] }
+                    var edges: VerticalEdge.Set = []
+                    if visible.minY > 1 { edges.insert(.top) }
+                    if visible.maxY < geometry.size.height - 1 { edges.insert(.bottom) }
+                    return edges
+                } action: { overflow = $0 }
             }
-            .onChange(of: model.selection) { _, selected in
-                proxy.scrollTo(selected, anchor: .center)
+            .scrollBounceBehavior(.basedOnSize)
+            .mask {
+                VStack(spacing: 0) {
+                    if overflow.contains(.top) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fadeHeight)
+                    }
+                    Color.black
+                    if overflow.contains(.bottom) {
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.fadeHeight)
+                    }
+                }
+            }
+            .onChange(of: selectedID) { _, id in
+                defer { pointerSelection = nil }
+                guard let id, id != pointerSelection else { return }
+                if model.selection == 0 {
+                    proxy.scrollTo(Anchor.top, anchor: .top)
+                } else {
+                    proxy.scrollTo(Anchor.row(id))
+                }
+            }
+            .onChange(of: model.query) {
+                proxy.scrollTo(Anchor.top, anchor: .top)
             }
         }
-        .frame(width: 340)
+        .font(.system(size: 13))
+        .background(VeilTheme.background)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(contrast == .increased ? VeilTheme.secondaryText : VeilTheme.border.opacity(0.7)).allowsHitTesting(false))
+    }
+
+    private func button(for item: CompletionItem, selected: Bool) -> some View {
+        let highlight = VeilTheme.primaryText.opacity(contrast == .increased ? 0.16 : 0.065)
+        return Button {
+            if model.select(item) { onSelect() }
+        } label: {
+            CompletionRow(item: item, commandPrefix: model.trigger == .dollar ? "$" : "/", selected: selected)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: Self.rowHeight)
+                .background(selected ? highlight : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onContinuousHover { phase in
+            // Scrolling or filtering beneath a stationary pointer must not change the selection.
+            guard case .active = phase, NSApp.currentEvent?.type == .mouseMoved, !selected else { return }
+            if model.select(item) { pointerSelection = item.id }
+        }
     }
 }
 
@@ -351,75 +382,73 @@ private struct CompletionRow: View {
     let item: CompletionItem
     let commandPrefix: String
     let selected: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        HStack(spacing: 8) {
-            switch item {
-            case let .file(path):
+        switch item {
+        case let .file(path):
+            row((path as NSString).lastPathComponent, (path as NSString).deletingLastPathComponent, truncation: .head) {
                 Image(systemName: "doc")
-                Text(verbatim: (path as NSString).lastPathComponent).lineLimit(1)
-                Text(verbatim: (path as NSString).deletingLastPathComponent)
-                    .foregroundStyle(VeilTheme.tertiaryText)
-                    .font(.system(size: 11))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-            case let .thread(_, title, driver):
-                Image(systemName: "bubble.left.and.bubble.right")
-                Text(verbatim: title).lineLimit(1)
-                Text(verbatim: VeilLabels.driver(driver))
-                    .foregroundStyle(VeilTheme.tertiaryText)
-                    .font(.system(size: 11))
-            case let .browserPage(_, label, title, url):
-                Image(systemName: "globe")
-                Text(verbatim: title.isEmpty ? label : "\(label) · \(title)").lineLimit(1)
-                Text(verbatim: url)
-                    .foregroundStyle(VeilTheme.tertiaryText)
-                    .font(.system(size: 11))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            case let .role(role):
-                Image(systemName: "person.2")
-                Text(verbatim: role.name.isEmpty ? role.id : role.name).lineLimit(1)
-                Spacer()
-                Text(verbatim: role.selection.model).foregroundStyle(.secondary).lineLimit(1)
-            case let .member(member):
-                MemberAvatarView(member.author, size: 18)
-                Text(verbatim: "@\(member.name)").lineLimit(1)
-                if !member.duty.isEmpty {
-                    Text(verbatim: member.duty)
-                        .foregroundStyle(VeilTheme.tertiaryText)
-                        .font(.system(size: 11))
-                        .lineLimit(1)
-                }
-            case let .model(row):
-                Image(systemName: "cpu")
-                Text(verbatim: row.model?.displayName ?? VeilLabels.instance(row.provider)).lineLimit(1)
-                Text(verbatim: VeilLabels.instance(row.provider))
-                    .foregroundStyle(VeilTheme.tertiaryText)
-                    .font(.system(size: 11))
-            case let .command(name, detail, inputHint, _, source):
-                let icon = switch source {
-                case .projectSkill: "folder"
-                case .addedSkill: "puzzlepiece.extension"
-                case .builtinSkill: "sparkles"
-                case .builtinCommand: "slash.circle"
-                }
-                Image(systemName: icon)
-                Text(verbatim: "\(commandPrefix)\(name)").lineLimit(1)
-                let note = detail.isEmpty ? inputHint : detail
-                if !note.isEmpty {
-                    Text(verbatim: note)
-                        .foregroundStyle(VeilTheme.tertiaryText)
-                        .font(.system(size: 11))
-                        .lineLimit(1)
-                }
             }
-            Spacer(minLength: 4)
+        case let .thread(_, title, driver):
+            row(title, VeilLabels.driver(driver)) { Image(systemName: "bubble.left.and.bubble.right") }
+        case let .browserPage(_, label, title, url):
+            row(title.isEmpty ? label : "\(label) · \(title)", url, truncation: .middle) { Image(systemName: "globe") }
+        case let .role(role):
+            row(role.name.isEmpty ? role.id : role.name, role.selection.model) { Image(systemName: "person.2") }
+        case let .member(member):
+            row("@\(member.name)", member.duty) { MemberAvatarView(member.author, size: 18) }
+        case let .model(model):
+            let provider = VeilLabels.instance(model.provider)
+            row(model.model?.displayName ?? provider, model.model == nil ? "" : provider) { Image(systemName: "cpu") }
+        case let .command(name, detail, inputHint, _, source):
+            row("\(commandPrefix)\(name)", detail.isEmpty ? inputHint : detail) {
+                Image(systemName: commandIcon(name, source: source))
+            }
         }
-        .font(.system(size: 12.5))
-        .foregroundStyle(VeilTheme.primaryText)
-        .padding(.horizontal, 12)
-        .background(selected ? VeilTheme.accent.opacity(0.18) : .clear)
-        .contentShape(Rectangle())
+    }
+
+    private func row(_ title: String, _ detail: String, truncation: Text.TruncationMode = .tail, @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            icon().frame(width: 16).accessibilityHidden(true)
+            Text(verbatim: title)
+                .fontWeight(.medium)
+                .layoutPriority(1)
+            if !detail.isEmpty {
+                Text(verbatim: detail)
+                    .foregroundStyle(VeilTheme.primaryText.opacity(contrast == .increased ? 0.8 : selected ? 0.68 : 0.55))
+                    .truncationMode(truncation)
+            }
+        }
+        .lineLimit(1)
+        .foregroundStyle(VeilTheme.primaryText.opacity(selected || contrast == .increased ? 1 : 0.76))
+        .padding(.horizontal, 8)
+        .help(Text(verbatim: detail.isEmpty ? title : "\(title) — \(detail)"))
+    }
+
+    private func commandIcon(_ name: String, source: SlashEntrySource) -> String {
+        switch source {
+        case .projectSkill: "folder"
+        case .addedSkill: "puzzlepiece.extension"
+        case .builtinSkill: "sparkles"
+        case .builtinCommand:
+            switch name.lowercased() {
+            case "ask": "bubble.left"
+            case "billing", "usage": "creditcard"
+            case "bug", "feedback": "exclamationmark.bubble"
+            case "bypass", "permissions": "lock.open"
+            case "cloud-setup": "cloud"
+            case "code": "chevron.left.forwardslash.chevron.right"
+            case "compact": "arrow.down.right.and.arrow.up.left"
+            case "context": "chart.pie"
+            case "fast": "bolt"
+            case "goal": "target"
+            case "help": "questionmark.circle"
+            case "mcp": "puzzlepiece.extension"
+            case "model": "cpu"
+            case "plan", "review": "checklist"
+            default: "terminal"
+            }
+        }
     }
 }

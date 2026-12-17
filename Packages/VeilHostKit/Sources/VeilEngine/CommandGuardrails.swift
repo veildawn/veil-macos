@@ -83,8 +83,9 @@ public enum CommandGuardrails {
         ),
     ]
 
-    public static func effectiveRules(global: GuardrailPolicy?, project: GuardrailPolicy?) -> [GuardrailRule] {
-        var merged: [GuardrailRule] = (global?.useDefaults == false) ? [] : builtInRules
+    public static func effectiveRules(global: GuardrailPolicy?, project: GuardrailPolicy?, runtimeMode: RuntimeMode = .supervised) -> [GuardrailRule] {
+        // Full access skips defaults only. Explicit rules can reuse a built-in ID.
+        var merged = runtimeMode == .fullAccess || global?.useDefaults == false ? [] : builtInRules
         func mergeGlobal(_ rules: [GuardrailRule]) {
             for rule in rules {
                 if let index = merged.firstIndex(where: { $0.id == rule.id }) {
@@ -132,6 +133,7 @@ public enum CommandGuardrails {
     }
 
     public static func evaluate(command: String, cwd: String?, workspaceMode: WorkspaceMode, rules: [GuardrailRule]) -> GuardrailHit? {
+        guard !rules.isEmpty else { return nil }
         let candidates = candidateCommands(command)
         for rule in rules where rule.enabled {
             if let modes = rule.workspaceModes, !modes.contains(workspaceMode) {

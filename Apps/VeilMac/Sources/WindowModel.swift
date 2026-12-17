@@ -180,8 +180,7 @@ enum WindowRegistry {
     }
 }
 
-/// MAC-01. Only one title bar destination can be active at a time: overview
-/// floats over the conversation while tools (including changes) dock as a right sidebar.
+/// MAC-01. The overview cards and the tools sidebar are mutually exclusive.
 typealias RightPane = ThreadRightPane
 
 typealias Inspector = InspectorTool

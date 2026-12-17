@@ -131,16 +131,13 @@ struct ThreadPageContent: View, Equatable {
         @Bindable var window = window
         @Bindable var draft = host.draft(for: store.threadID)
         let _ = viewport.bind(
-            host: host,
-            store: store,
-            window: window,
-            thread: thread,
-            project: project,
-            reduceMotion: reduceMotion
+            host: host, store: store, window: window,
+            thread: thread, project: project, reduceMotion: reduceMotion
         )
         let isGit = thread?.isGit(project: project) == true
         let reported = isGit ? [] : ReportedFileChange.collect(store.timeline.fileItems)
         let threadRightPane = window.rightPane(for: store.threadID)
+        let showsOverview = threadRightPane == .overview && thread != nil && chat == nil
         let showsInspector = threadRightPane == .tools && thread != nil && window.splitThreadID == nil && chat == nil
         let hidesConversation = columns.hidesConversation && showsInspector
         HStack(alignment: .top, spacing: 0) {
@@ -186,10 +183,10 @@ struct ThreadPageContent: View, Equatable {
                             }
                         } trailing: {
                             if thread != nil {
-                                ChromeButton("rectangle.grid.1x2", help: "menu.toggle_overview", active: threadRightPane == .overview) {
+                                ChromeButton("rectangle.grid.1x2", help: "menu.toggle_overview", active: showsOverview) {
                                     toggle(.overview)
                                 }
-                                .accessibilityAddTraits(threadRightPane == .overview ? .isSelected : [])
+                                .accessibilityAddTraits(showsOverview ? .isSelected : [])
                                 .accessibilityIdentifier("thread.overview")
                                 if !showsInspector {
                                     ChromeButton("sidebar.right", help: "menu.toggle_panel", active: false) {
@@ -205,10 +202,10 @@ struct ThreadPageContent: View, Equatable {
                         ScheduledTaskThreadBar(threadID: store.threadID)
                     }
 
-                    GeometryReader { geometry in
+                    ConversationWithOverview(showsOverview: showsOverview) { size in
+                        let inset = chat == nil ? WorkspaceColumns.conversationInset(for: size.width) : ChatLayout.inset
                         let planLayout = FloatingPlanLayout(
-                            conversationWidth: geometry.size.width,
-                            conversationInset: columns.conversationInset,
+                            conversationWidth: size.width, conversationInset: inset,
                             showsTurnScrubber: chat == nil && store.timeline.userMessages.count > 1
                         )
                         let activePlan = store.failed == nil ? store.timeline.latestPlan : nil
@@ -224,21 +221,20 @@ struct ThreadPageContent: View, Equatable {
                                 }
                                 .padding(.bottom, dockHeight)
                             } else {
-                                timeline(viewportSize: geometry.size)
-                                    .animation(nil, value: geometry.size.width)
+                                timeline(viewportSize: size, inset: inset)
+                                    .animation(nil, value: size.width)
                             }
-                            bottomDock(availableHeight: geometry.size.height, draft: draft, dockedPlan: dockedPlan)
+                            bottomDock(availableHeight: size.height, inset: inset, draft: draft, dockedPlan: dockedPlan)
                                 .disabled(store.failed != nil)
                                 .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockHeight = $0 }
                         }
-                        .frame(width: geometry.size.width, height: geometry.size.height)
                         .overlay(alignment: .topLeading) {
                             if let plan = activePlan, case let .leftGutter(leading, top, cardWidth) = planLayout.placement {
                                 PlanPanel(
                                     item: plan,
                                     threadStatus: planThreadStatus,
                                     placement: .floating,
-                                    maxHeight: max(160, geometry.size.height - top - FloatingPlanLayout.bottomInset),
+                                    maxHeight: max(160, size.height - top - FloatingPlanLayout.bottomInset),
                                     expandedPlanID: $expandedPlanID
                                 )
                                 .frame(width: cardWidth)
@@ -246,14 +242,12 @@ struct ThreadPageContent: View, Equatable {
                                 .padding(.leading, leading)
                             }
                         }
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if threadRightPane == .overview, chat == nil, let thread {
+                    } overview: {
+                        if let thread {
                             RightPanel(thread: thread, items: store.timeline.sources, project: project, missingPath: missingWorkspacePath)
-                                .frame(width: VeilTheme.Metrics.panelWidth)
-                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .topTrailing)))
                         }
                     }
+                    .transaction(value: showsOverview) { viewport.trackOverviewTransition(&$0) }
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -492,7 +486,7 @@ struct ThreadPageContent: View, Equatable {
 
     // MARK: Timeline
 
-    private func timelineScroll(viewportHeight: CGFloat, proxy: ScrollViewProxy) -> some View {
+    private func timelineScroll(viewportHeight: CGFloat, inset: CGFloat, proxy: ScrollViewProxy) -> some View {
         let rowSpacing: CGFloat = chat == nil ? 18 : ChatLayout.rowGap
         let activeTurn = store.activeTurn?.id
         let awaitingUser = awaitingUser
@@ -680,9 +674,10 @@ struct ThreadPageContent: View, Equatable {
                     Color.clear.frame(height: dockHeight + (chat == nil ? 6 : 14)).id("bottom")
                 }
                 .frame(maxWidth: chat == nil ? VeilTheme.Metrics.conversationMaxWidth : ChatLayout.column)
-                .padding(.horizontal, chat == nil ? columns.conversationInset : ChatLayout.inset)
+                .padding(.horizontal, inset)
                 .padding(.top, chat == nil ? 20 : 8)
                 .frame(maxWidth: .infinity, minHeight: chat == nil ? nil : viewportHeight, alignment: .bottom)
+                .veilTimelineScroller()
                 .modifier(ChatReadMarker(chatID: chat?.chatID, store: store))
                 .onGeometryChange(for: ScrollViewportMetrics?.self) { geometry in
                     guard let visible = geometry.bounds(of: .scrollView) else { return nil }
@@ -697,11 +692,11 @@ struct ThreadPageContent: View, Equatable {
             }
     }
 
-    private func timeline(viewportSize: CGSize) -> some View {
+    private func timeline(viewportSize: CGSize, inset: CGFloat) -> some View {
         let messages = store.timeline.userMessages
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         return ScrollViewReader { proxy in
-            timelineScroll(viewportHeight: viewportSize.height, proxy: proxy)
+            timelineScroll(viewportHeight: viewportSize.height, inset: inset, proxy: proxy)
             .overlay(alignment: .top) {
                 if chat != nil {
                     LinearGradient(colors: [VeilTheme.background, VeilTheme.background.opacity(0)],
@@ -710,8 +705,8 @@ struct ThreadPageContent: View, Equatable {
                         .allowsHitTesting(false)
                 }
             }
-            .onChange(of: viewportSize.width.rounded()) {
-                // The proxy may still resolve the bottom against the pre-split layout.
+            .onChange(of: viewportSize) {
+                // The final line can move as the panel animates and text wraps.
                 guard viewport.atBottom, !viewport.scrollTracker.isUserInteracting else { return }
                 let epoch = viewport.navigationEpoch
                 let threadID = store.threadID
@@ -738,6 +733,7 @@ struct ThreadPageContent: View, Equatable {
             .environment(\.veilOpenWebURL, viewport.openWebURLAction)
             .environment(\.veilOpenBrowser, viewport.openBrowserAction)
             .scrollIndicators(.automatic)
+            .contentMargins(.bottom, dockHeight + 8, for: .scrollIndicators)
             // Follow new output only when the reader is already at the bottom;
             // agent activity never moves someone's reading position (§5.10).
             .task(id: store.snapshotGeneration) { await prepareHistory(proxy: proxy) }
@@ -798,7 +794,7 @@ struct ThreadPageContent: View, Equatable {
                         viewport.scrollTracker.pauseFollowing()
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .top) }
                     }
-                    .padding(.leading, max(0, columns.conversationInset - 22))
+                    .padding(.leading, max(0, inset - 22))
                     .padding(.bottom, dockHeight)
                 }
             }
@@ -809,7 +805,7 @@ struct ThreadPageContent: View, Equatable {
 
     // MARK: Requests, status and composer
 
-    private func bottomDock(availableHeight: CGFloat, draft: ThreadDraftModel, dockedPlan: VPItem?) -> some View {
+    private func bottomDock(availableHeight: CGFloat, inset: CGFloat, draft: ThreadDraftModel, dockedPlan: VPItem?) -> some View {
         @Bindable var draft = draft
         let errorThread = thread.flatMap {
             $0.hasStatusError && [.failed, .cannotRun, .limited, .interrupted].contains($0.status) ? $0 : nil
@@ -965,7 +961,7 @@ struct ThreadPageContent: View, Equatable {
             .padding(.top, -24)
             .allowsHitTesting(false)
         }
-        .padding(.horizontal, chat == nil ? columns.conversationInset : ChatLayout.inset)
+        .padding(.horizontal, inset)
         .frame(maxWidth: .infinity)
     }
 

@@ -210,7 +210,8 @@ final class TimelinePrinter {
         case "workspace.recovery_saved":
             return L("notice.workspace.recovery_saved \(notice.args["ref"] ?? "")")
         case "guardrail.blocked":
-            return L("notice.guardrail.blocked \(notice.args["rule"] ?? "") \(notice.args["command"] ?? "")")
+            let detail = "\(notice.args["rule"] ?? "") \(notice.args["command"] ?? "")"
+            return L("notice.guardrail.blocked \(detail)")
         case "thread.rolled_back":
             let turns = notice.args["turns"] ?? "1"
             return notice.args["restored"] == "1"

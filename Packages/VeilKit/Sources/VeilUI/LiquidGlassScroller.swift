@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import ObjectiveC.runtime
 
 /// Resolved colors for `LiquidGlassScroller` across appearance, interaction,
@@ -363,5 +364,33 @@ public final class LiquidGlassScroller: NSScroller {
             changed = true
         }
         return changed
+    }
+}
+
+/// Opt a single enclosing scroll view out of the app-wide glass knob.
+private final class NativeOverlayScroller: NSScroller {
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+}
+
+private struct NativeScrollerAnchor: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let scroll = enclosingScrollView,
+                  let current = scroll.verticalScroller as? LiquidGlassScroller else { return }
+            let native = NativeOverlayScroller(frame: current.frame)
+            native.controlSize = current.controlSize
+            scroll.verticalScroller = native
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ nsView: Anchor, context: Context) {}
+}
+
+public extension View {
+    /// Apply to the content inside the timeline ScrollView.
+    func veilTimelineScroller() -> some View {
+        background { NativeScrollerAnchor().frame(width: 0, height: 0) }
     }
 }

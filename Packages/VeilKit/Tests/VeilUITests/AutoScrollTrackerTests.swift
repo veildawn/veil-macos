@@ -58,6 +58,23 @@ import Testing
         #expect(!tracker.isFollowing)
     }
 
+    @Test func overviewAllowsLazyHeightCorrectionsUntilTheReaderScrolls() {
+        var tracker = AutoScrollTracker()
+        _ = tracker.handleMetrics(metrics(content: 2000, viewport: 600, minY: 1400), now: 1)
+        // The stack revises its height and offset again at the same width.
+        let correction = metrics(content: 1800, viewport: 600, minY: 960)
+        #expect(tracker.handleMetrics(correction, isResizing: true, now: 1.1) == .scrollToBottom(animated: false))
+        #expect(tracker.isFollowing)
+
+        _ = tracker.handleScrollPhase(interacting: true, now: 1.2)
+        let reading = metrics(content: 1800, viewport: 600, minY: 900)
+        #expect(tracker.handleMetrics(reading, isResizing: true, now: 1.3) == .none)
+        #expect(!tracker.isFollowing)
+        _ = tracker.handleScrollPhase(interacting: false, now: 1.4)
+        #expect(tracker.handleMetrics(correction, isResizing: true, now: 1.5) == .none)
+        #expect(!tracker.isFollowing)
+    }
+
     @Test func staticUpwardUserScrollImmediatelyDisengages() {
         var tracker = AutoScrollTracker(following: true)
         _ = tracker.handleMetrics(metrics(content: 1200, viewport: 400, minY: 800), now: 1.0)

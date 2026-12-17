@@ -26,7 +26,7 @@ struct ComposerQuotaButton: View {
                         }
                         label.fixedSize()
                         if let remaining {
-                            Text(verbatim: percent(remaining)).fixedSize()
+                            Text(verbatim: UsageMetrics.composerPercent(remaining)).fixedSize()
                         }
                     }
                     .font(.system(size: 12, weight: .medium)).monospacedDigit()
@@ -54,10 +54,12 @@ struct ComposerQuotaButton: View {
                         }
                     }
                     TimelineView(.periodic(from: .now, by: 60)) { context in
-                        let card = CompactUsageAccountCard(provider: provider, account: account, showDefault: false, now: context.date)
+                        let card = ComposerQuotaCard(provider: provider, account: account, now: context.date)
                         ViewThatFits(in: .vertical) {
-                            card.fixedSize(horizontal: false, vertical: true)
+                            card
                             ScrollView { card }
+                                .clipShape(ComposerQuotaCard.shape)
+                                .scrollIndicatorsFlash(onAppear: true)
                         }
                         .frame(maxHeight: 360)
                     }
@@ -68,16 +70,9 @@ struct ComposerQuotaButton: View {
         }
     }
 
-    private func percent(_ remaining: Double) -> String {
-        if remaining > 0 && remaining < 1 {
-            return String(localized: "composer.context.less_than \(UsageMetrics.formatPercent(1))")
-        }
-        return UsageMetrics.formatPercent(remaining, maxFractionDigits: 1)
-    }
-
     private func summary(_ account: VPAccountInfo, remaining: Double?) -> Text {
         guard let remaining else { return Text(verbatim: VeilLabels.creditBalance(account.credits)) }
-        return remaining == 0 ? Text("usage.status.exhausted") : Text("usage.remaining \(percent(remaining))")
+        return remaining == 0 ? Text("usage.status.exhausted") : Text("usage.remaining \(UsageMetrics.composerPercent(remaining))")
     }
 
     private func tint(_ account: VPAccountInfo, remaining: Double?) -> Color {

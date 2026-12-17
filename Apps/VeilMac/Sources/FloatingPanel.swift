@@ -35,15 +35,13 @@ enum PanelPlacement {
     case centeredAbove(minHeight: CGFloat)
 }
 
-/// A floating glass panel above its anchor, with no arrow. Liquid Glass on macOS
-/// 26 and later, the menu material before (architecture §3.4). It closes when
-/// it loses focus, on Esc, and when the presentation closes.
+/// A borderless panel next to its anchor. The model picker uses system glass.
+/// Composer completions draw their own opaque surface and never take focus.
 struct FloatingPanel<Content: View>: NSViewRepresentable {
     let presentation: PanelPresentation
     let size: CGSize
     var placement: PanelPlacement = .trailing
-    /// Passive panels never take key status: keystrokes stay in the view
-    /// below, clicks still reach the rows. For the `@` completion (THR-04).
+    /// Keystrokes stay in the editor, clicks still reach the completion rows.
     var passive = false
     @ViewBuilder let content: () -> Content
 
@@ -89,7 +87,7 @@ struct FloatingPanel<Content: View>: NSViewRepresentable {
             panel.passive = passive
             panel.isOpaque = false
             panel.backgroundColor = .clear
-            panel.hasShadow = true
+            panel.hasShadow = !passive
             panel.isMovable = false
             panel.isReleasedWhenClosed = false
             panel.animationBehavior = .none
@@ -99,7 +97,7 @@ struct FloatingPanel<Content: View>: NSViewRepresentable {
 
             let hosting = NSHostingView(rootView: content)
             hosting.sizingOptions = []
-            panel.contentView = Self.background(around: hosting, size: size)
+            panel.contentView = passive ? hosting : Self.background(around: hosting, size: size)
             self.panel = panel
             self.hosting = hosting
 
@@ -170,7 +168,7 @@ struct FloatingPanel<Content: View>: NSViewRepresentable {
             guard let panel, let anchor, let window = anchor.window else { return }
             let rect = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
             let visible = window.screen?.visibleFrame ?? window.frame
-            let gap: CGFloat = 8
+            let gap: CGFloat = panel.passive ? 4 : 8
             var size = preferredSize
             var origin = CGPoint(x: rect.maxX - size.width, y: rect.maxY + gap)
             if case let .centeredAbove(minHeight) = placement {

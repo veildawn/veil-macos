@@ -387,13 +387,13 @@ struct ComposerCard<Accessory: View>: View {
                 }
             }
         }
-        // The passive `@` completion stays aligned to the whole prompt box.
+        // Match both edges of the composer, including in a narrow split pane.
         .background {
-            FloatingPanel(presentation: completionPanel, size: CGSize(width: 340, height: CompletionPanel.height(for: completion)), passive: true) {
-                CompletionPanel(model: completion) { index in
-                    guard index >= 0, index < completion.items.count else { return }
-                    completion.selection = index
-                    clickAcceptNonce &+= 1
+            GeometryReader { geometry in
+                FloatingPanel(presentation: completionPanel,
+                              size: CGSize(width: geometry.size.width, height: CompletionPanel.height(for: completion)),
+                              placement: .outsideComposer(minHeight: CompletionPanel.minHeight), passive: true) {
+                    CompletionPanel(model: completion) { clickAcceptNonce &+= 1 }
                 }
             }
         }
@@ -730,8 +730,7 @@ struct ComposerCard<Accessory: View>: View {
     }
 
     private func acceptReplacementText() -> String {
-        guard completion.isOpen, !completion.items.isEmpty else { return "" }
-        let item = completion.items[completion.selection]
+        guard completion.isOpen, let item = completion.selectedItem else { return "" }
         // In creation inputs, picking a member via `@` assigns the executor without keeping `@Name` in text (MAC-16).
         if case let .member(member) = item {
             return assignMember != nil ? "" : "@\(member.name) "
@@ -745,8 +744,8 @@ struct ComposerCard<Accessory: View>: View {
 
     private func acceptCompletion() -> Bool {
         completion.clamp()
-        guard completion.isOpen, !completion.items.isEmpty else { return false }
-        switch completion.items[completion.selection] {
+        guard completion.isOpen, let item = completion.selectedItem else { return false }
+        switch item {
         case let .file(path):
             guard let workspace else { return false }
             add([URL(fileURLWithPath: (workspace as NSString).appendingPathComponent(path))])

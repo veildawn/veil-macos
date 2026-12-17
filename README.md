@@ -43,6 +43,8 @@ For Pi, open **Model Providers → Add custom provider**. Enter a provider ID, a
 
 Model options, permissions and tools vary by CLI. Switch agents within a thread to hand off context while keeping the same worktree. For offline demos and tests, use the built-in Replay driver.
 
+**Full access** skips Veil’s built-in command guardrails. Recursive deletion, force pushes, and hard resets may run without confirmation. Explicit global and project rules still apply, and Codex managed network requests still require approval.
+
 </details>
 
 ## What runs on your Mac

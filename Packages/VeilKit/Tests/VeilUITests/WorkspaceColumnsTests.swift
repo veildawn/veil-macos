@@ -35,6 +35,59 @@ import Testing
         #expect(editor.conversationWidth == 960)
     }
 
+    @MainActor
+    @Test func overviewMovesTheReadingColumnAndKeepsNarrowSplitsClear() {
+        final class Frames {
+            var conversation = CGRect.zero
+            var overview = CGRect.zero
+        }
+        let frames = Frames()
+        func root(open: Bool, progress: CGFloat? = nil) -> some View {
+            var workspace = ConversationWithOverview(showsOverview: open) { size in
+                Color.clear
+                    .frame(maxWidth: VeilTheme.Metrics.conversationMaxWidth)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workspace")) } action: { frames.conversation = $0 }
+                    .padding(.horizontal, WorkspaceColumns.conversationInset(for: size.width))
+            } overview: {
+                Color.clear
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workspace")) } action: { frames.overview = $0 }
+            }
+            if let progress { workspace.animatableData = progress }
+            return workspace.coordinateSpace(name: "workspace")
+        }
+
+        let host = NSHostingView(rootView: root(open: false))
+        func layout(width: CGFloat, open: Bool, progress: CGFloat? = nil) {
+            host.frame = NSRect(x: 0, y: 0, width: width, height: 720)
+            host.rootView = root(open: open, progress: progress)
+            host.layoutSubtreeIfNeeded()
+        }
+
+        layout(width: 1168, open: false)
+        let original = frames.conversation
+        #expect(original.width == VeilTheme.Metrics.conversationMaxWidth)
+        #expect(original.midX == 584)
+        layout(width: 1168, open: true, progress: 0.5)
+        #expect(frames.conversation.midX == original.midX - VeilTheme.Metrics.panelWidth / 4)
+        #expect(frames.conversation.maxX < frames.overview.minX)
+        layout(width: 1168, open: true)
+        #expect(frames.overview.maxX == 1168)
+        #expect(frames.overview.width == VeilTheme.Metrics.panelWidth)
+        #expect(frames.conversation == original.offsetBy(dx: -frames.overview.width / 2, dy: 0))
+        #expect(frames.conversation.maxX < frames.overview.minX)
+        layout(width: 1168, open: false)
+        #expect(frames.conversation == original)
+
+        layout(width: 528, open: true)
+        #expect(frames.conversation.width >= 296)
+        #expect(frames.conversation.maxX < frames.overview.minX)
+        layout(width: 360, open: true)
+        #expect(frames.conversation.width == 328)
+        #expect(frames.overview.height > 0)
+        #expect(frames.overview.maxY <= frames.conversation.minY)
+        #expect(frames.conversation.maxY == 720)
+    }
+
     @Test func resizingPreservesTheReadingColumnAndClampsBothDragRanges() {
         for width in stride(from: CGFloat(960), through: 2400, by: 16) {
             let layout = WorkspaceColumns(width: width, sidebar: 500, inspector: .expanded(preferredWidth: 2000))

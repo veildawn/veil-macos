@@ -354,11 +354,12 @@ extension DecisionContext {
                                      kind: request.kind, decision: decision), lane: thread.id)
             return
         }
+        let effectiveMode = approvalMode(request, parent: thread.runtimeMode)
         // APR-04: declarative command guardrails decline predictable footguns
         // with corrective guidance before asking the user.
         if agentRequest.kind == .commandApproval, let command = agentRequest.command {
             let projectPolicy = thread.projectID.flatMap { state.projects[$0]?.guardrails }
-            let rules = CommandGuardrails.effectiveRules(global: config.globalGuardrails, project: projectPolicy)
+            let rules = CommandGuardrails.effectiveRules(global: config.globalGuardrails, project: projectPolicy, runtimeMode: effectiveMode)
             if let hit = CommandGuardrails.evaluate(command: command, cwd: agentRequest.cwd ?? thread.workspace.path,
                                                     workspaceMode: thread.workspaceMode, rules: rules) {
                 let decision = RequestDecision(kind: .decline, feedback: hit.guidance)
@@ -374,7 +375,6 @@ extension DecisionContext {
                 return
             }
         }
-        let effectiveMode = approvalMode(request, parent: thread.runtimeMode)
         let autoApproved = (agentRequest.autoApproveAfterGuardrails && effectiveMode == .fullAccess)
             || (agentRequest.builtinVeilMCP && effectiveMode != .supervised)
         if autoApproved, let decision = autoApprovalDecision(for: request) {

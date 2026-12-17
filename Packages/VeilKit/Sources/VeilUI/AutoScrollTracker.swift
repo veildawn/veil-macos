@@ -165,6 +165,7 @@ public struct AutoScrollTracker: Sendable {
     public mutating func handleMetrics(
         _ metrics: ScrollViewportMetrics,
         autoFollowEnabled: Bool = true,
+        isResizing: Bool = false,
         now: TimeInterval
     ) -> Action {
         let previous = lastMetrics
@@ -184,9 +185,9 @@ public struct AutoScrollTracker: Sendable {
         if let previous {
             let minYDelta = metrics.boundedMinY - previous.boundedMinY
             let distDelta = metrics.distanceFromBottom - previous.distanceFromBottom
-            // Opening an inspector can rewrap the entire transcript and move
-            // the visible origin upward without any scroll input.
-            let reflow = previous.viewportWidth != metrics.viewportWidth && !isUserInteracting
+            // Lazy rows can correct their heights between frames of a panel
+            // animation even when two consecutive measurements have the same width.
+            let reflow = (isResizing || previous.viewportWidth != metrics.viewportWidth) && !isUserInteracting
             contentOrRangeChanged = reflow || abs(metrics.scrollRange - previous.scrollRange) > 0.5
                 || abs(metrics.contentHeight - previous.contentHeight) > 0.5
             // A whole wheel interaction can be just one quantized point. Applying

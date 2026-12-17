@@ -687,11 +687,12 @@ struct HostToolDispatcher: Sendable {
         if record.workspaceMode == .main, BranchGuard.switchesBranch(command: command) {
             throw HostToolFailure("branch_guard_blocked: Switching branches on the shared main checkout is blocked.")
         }
-        let rules = CommandGuardrails.effectiveRules(global: snapshot.1, project: snapshot.2)
+        let mode = snapshot.3 ?? .supervised
+        let rules = CommandGuardrails.effectiveRules(global: snapshot.1, project: snapshot.2, runtimeMode: mode)
         if let hit = CommandGuardrails.evaluate(command: command, cwd: cwd, workspaceMode: record.workspaceMode, rules: rules) {
             throw HostToolFailure("guardrail_blocked (\(hit.ruleID)): \(hit.guidance)")
         }
-        return (cwd, snapshot.3 ?? .supervised)
+        return (cwd, mode)
     }
 
     private func authorizeShellCommand(_ command: String, thread: ThreadID, requestTag: String,

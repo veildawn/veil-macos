@@ -36,9 +36,16 @@ final class ConversationViewport {
     var restoredThreadID: String?
     var pendingRestore: String?
     var navigationEpoch = 0
+    private var overviewTransitions = 0
+
+    func trackOverviewTransition(_ transaction: inout Transaction) {
+        guard transaction.animation != nil else { return }
+        overviewTransitions += 1
+        transaction.addAnimationCompletion(criteria: .removed) { self.overviewTransitions -= 1 }
+    }
 
     func handleMetrics(_ metrics: ScrollViewportMetrics) -> AutoScrollTracker.Action {
-        scrollTracker.handleMetrics(metrics, now: ProcessInfo.processInfo.systemUptime)
+        scrollTracker.handleMetrics(metrics, isResizing: overviewTransitions > 0, now: ProcessInfo.processInfo.systemUptime)
     }
 
     func handleScrollPhase(interacting: Bool) -> AutoScrollTracker.Action {

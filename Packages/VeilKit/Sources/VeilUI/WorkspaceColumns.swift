@@ -52,7 +52,60 @@ public struct WorkspaceColumns: Equatable, Sendable {
 
     /// Use the same measure for messages, requests and the editor.
     public var conversationInset: CGFloat {
-        min(32, max(16, (conversationWidth - 320) / 8))
+        Self.conversationInset(for: conversationWidth)
+    }
+
+    public static func conversationInset(for width: CGFloat) -> CGFloat {
+        min(32, max(16, (width - 320) / 8))
+    }
+}
+
+/// Keep the title bar full width while the timeline and composer share the
+/// space beside the overview. A split pane can be narrower than half the window.
+public struct ConversationWithOverview<Conversation: View, Overview: View>: View, Animatable {
+    // Animate the space reserved for the cards. Let text wrap at the current
+    // width instead of animating individual lines between two layouts.
+    public var animatableData: CGFloat
+    private let conversation: (CGSize) -> Conversation
+    private let overview: () -> Overview
+
+    public init(
+        showsOverview: Bool,
+        @ViewBuilder conversation: @escaping (CGSize) -> Conversation,
+        @ViewBuilder overview: @escaping () -> Overview
+    ) {
+        self.animatableData = showsOverview ? 1 : 0
+        self.conversation = conversation
+        self.overview = overview
+    }
+
+    public var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            // Preserve the same minimum reading width as the tools sidebar at
+            // the smallest window size. Stack the cards above very narrow splits.
+            let availableWidth = size.width - 328
+            let stacked = availableWidth < 200
+            let panelWidth = stacked ? size.width : min(VeilTheme.Metrics.panelWidth, availableWidth)
+            let panelHeight = stacked ? size.height / 3 : size.height
+            let progress = min(1, max(0, animatableData))
+            let reservedWidth = stacked ? 0 : panelWidth * progress
+            let reservedHeight = stacked && progress > 0 ? panelHeight : 0
+            let viewport = CGSize(width: size.width - reservedWidth, height: size.height - reservedHeight)
+            conversation(viewport)
+                .frame(width: viewport.width, height: viewport.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .overlay(alignment: .topTrailing) {
+                    if progress > 0 {
+                        overview()
+                            .frame(width: panelWidth, height: panelHeight, alignment: .top)
+                            .frame(width: stacked ? panelWidth : reservedWidth, alignment: .leading)
+                            .clipped()
+                            .opacity(progress)
+                    }
+                }
+                .animation(nil, value: progress)
+        }
     }
 }
 
