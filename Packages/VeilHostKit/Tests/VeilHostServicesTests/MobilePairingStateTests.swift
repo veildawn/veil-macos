@@ -386,7 +386,10 @@ extension MobilePairingStateTests {
         \(expectCommand(5, window))
         \(event(0, .relay(.with { $0.url = origin; $0.connected = true })))
         \(event(5, .ticket(.with { $0.url = origin; $0.token = "fixture"; $0.expiresAt = Int64(Date().timeIntervalSince1970) + 300 })))
-        exec cat >/dev/null
+        # Keep the event pipe open until the host closes stdin. Redirecting
+        # stdout in an exec would make the host see EOF as soon as we reply.
+        cat >/dev/null
+        exit 0
         """
         try script.write(to: exe, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: exe.path)
