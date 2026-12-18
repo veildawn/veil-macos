@@ -90,6 +90,8 @@ public nonisolated struct VPMobileRemoteDevice: Sendable {
 
   public var canViewDetails: Bool = false
 
+  public var canViewMedia: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -118,36 +120,60 @@ public nonisolated struct VPMobileRemotePending: Sendable {
   fileprivate var _device: VPMobileRemoteDevice? = nil
 }
 
-public nonisolated struct VPMobileRemoteStatusResponse: Sendable {
+public nonisolated struct VPMobileRemoteStatusResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var sidecarAvailable: Bool = false
+  public var sidecarAvailable: Bool {
+    get {_storage._sidecarAvailable}
+    set {_uniqueStorage()._sidecarAvailable = newValue}
+  }
 
-  public var running: Bool = false
+  public var running: Bool {
+    get {_storage._running}
+    set {_uniqueStorage()._running = newValue}
+  }
 
-  public var devices: [VPMobileRemoteDevice] = []
+  public var devices: [VPMobileRemoteDevice] {
+    get {_storage._devices}
+    set {_uniqueStorage()._devices = newValue}
+  }
 
   public var pending: VPMobileRemotePending {
-    get {_pending ?? VPMobileRemotePending()}
-    set {_pending = newValue}
+    get {_storage._pending ?? VPMobileRemotePending()}
+    set {_uniqueStorage()._pending = newValue}
   }
   /// Returns true if `pending` has been explicitly set.
-  public var hasPending: Bool {self._pending != nil}
+  public var hasPending: Bool {_storage._pending != nil}
   /// Clears the value of `pending`. Subsequent reads from it will return its default value.
-  public mutating func clearPending() {self._pending = nil}
+  public mutating func clearPending() {_uniqueStorage()._pending = nil}
 
-  public var relayURL: String = String()
+  public var relayURL: String {
+    get {_storage._relayURL}
+    set {_uniqueStorage()._relayURL = newValue}
+  }
 
-  public var relayManaged: Bool = false
+  public var relayManaged: Bool {
+    get {_storage._relayManaged}
+    set {_uniqueStorage()._relayManaged = newValue}
+  }
 
-  public var enrollmentPending: Bool = false
+  public var enrollmentPending: Bool {
+    get {_storage._enrollmentPending}
+    set {_uniqueStorage()._enrollmentPending = newValue}
+  }
 
-  public var relayConnection: VPMobileRemoteStatusResponse.RelayConnection = .offline
+  public var relayConnection: VPMobileRemoteStatusResponse.RelayConnection {
+    get {_storage._relayConnection}
+    set {_uniqueStorage()._relayConnection = newValue}
+  }
 
   /// confirmed for this relay by this host process
-  public var relayRegistered: Bool = false
+  public var relayRegistered: Bool {
+    get {_storage._relayRegistered}
+    set {_uniqueStorage()._relayRegistered = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -200,7 +226,7 @@ public nonisolated struct VPMobileRemoteStatusResponse: Sendable {
 
   public init() {}
 
-  fileprivate var _pending: VPMobileRemotePending? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct VPMobileRemoteBeginRequest: Sendable {
@@ -262,7 +288,7 @@ public nonisolated struct VPMobileRemoteSetAccessRequest: Sendable {
 
   public var endpointID: String = String()
 
-  /// Set either access or the independent details grant, never both.
+  /// Set exactly one permission per request.
   public var access: VPMobileAccess = .unspecified
 
   public var allowDetails: Bool {
@@ -274,11 +300,21 @@ public nonisolated struct VPMobileRemoteSetAccessRequest: Sendable {
   /// Clears the value of `allowDetails`. Subsequent reads from it will return its default value.
   public mutating func clearAllowDetails() {self._allowDetails = nil}
 
+  public var allowMedia: Bool {
+    get {_allowMedia ?? false}
+    set {_allowMedia = newValue}
+  }
+  /// Returns true if `allowMedia` has been explicitly set.
+  public var hasAllowMedia: Bool {self._allowMedia != nil}
+  /// Clears the value of `allowMedia`. Subsequent reads from it will return its default value.
+  public mutating func clearAllowMedia() {self._allowMedia = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _allowDetails: Bool? = nil
+  fileprivate var _allowMedia: Bool? = nil
 }
 
 /// Local-only. An empty URL selects direct connections. Never return the enrollment code.
@@ -306,7 +342,7 @@ nonisolated extension VPMobileAccess: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension VPMobileRemoteDevice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileRemoteDevice"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}endpoint_id\0\u{3}device_name\0\u{3}thread_id\0\u{3}can_send\0\u{3}can_create\0\u{3}can_manage\0\u{3}can_view_details\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}endpoint_id\0\u{3}device_name\0\u{3}thread_id\0\u{3}can_send\0\u{3}can_create\0\u{3}can_manage\0\u{3}can_view_details\0\u{3}can_view_media\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -321,6 +357,7 @@ nonisolated extension VPMobileRemoteDevice: SwiftProtobuf.Message, SwiftProtobuf
       case 5: try { try decoder.decodeSingularBoolField(value: &self.canCreate) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.canManage) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.canViewDetails) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.canViewMedia) }()
       default: break
       }
     }
@@ -348,6 +385,9 @@ nonisolated extension VPMobileRemoteDevice: SwiftProtobuf.Message, SwiftProtobuf
     if self.canViewDetails != false {
       try visitor.visitSingularBoolField(value: self.canViewDetails, fieldNumber: 7)
     }
+    if self.canViewMedia != false {
+      try visitor.visitSingularBoolField(value: self.canViewMedia, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -359,6 +399,7 @@ nonisolated extension VPMobileRemoteDevice: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.canCreate != rhs.canCreate {return false}
     if lhs.canManage != rhs.canManage {return false}
     if lhs.canViewDetails != rhs.canViewDetails {return false}
+    if lhs.canViewMedia != rhs.canViewMedia {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -407,71 +448,123 @@ nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, Swift
   public static let protoMessageName: String = _protobuf_package + ".MobileRemoteStatusResponse"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}sidecar_available\0\u{1}running\0\u{1}devices\0\u{1}pending\0\u{3}relay_url\0\u{3}relay_managed\0\u{3}enrollment_pending\0\u{3}relay_connection\0\u{3}relay_registered\0")
 
+  fileprivate class _StorageClass {
+    var _sidecarAvailable: Bool = false
+    var _running: Bool = false
+    var _devices: [VPMobileRemoteDevice] = []
+    var _pending: VPMobileRemotePending? = nil
+    var _relayURL: String = String()
+    var _relayManaged: Bool = false
+    var _enrollmentPending: Bool = false
+    var _relayConnection: VPMobileRemoteStatusResponse.RelayConnection = .offline
+    var _relayRegistered: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _sidecarAvailable = source._sidecarAvailable
+      _running = source._running
+      _devices = source._devices
+      _pending = source._pending
+      _relayURL = source._relayURL
+      _relayManaged = source._relayManaged
+      _enrollmentPending = source._enrollmentPending
+      _relayConnection = source._relayConnection
+      _relayRegistered = source._relayRegistered
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBoolField(value: &self.sidecarAvailable) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self.running) }()
-      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.devices) }()
-      case 4: try { try decoder.decodeSingularMessageField(value: &self._pending) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.relayURL) }()
-      case 6: try { try decoder.decodeSingularBoolField(value: &self.relayManaged) }()
-      case 7: try { try decoder.decodeSingularBoolField(value: &self.enrollmentPending) }()
-      case 8: try { try decoder.decodeSingularEnumField(value: &self.relayConnection) }()
-      case 9: try { try decoder.decodeSingularBoolField(value: &self.relayRegistered) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularBoolField(value: &_storage._sidecarAvailable) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._running) }()
+        case 3: try { try decoder.decodeRepeatedMessageField(value: &_storage._devices) }()
+        case 4: try { try decoder.decodeSingularMessageField(value: &_storage._pending) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._relayURL) }()
+        case 6: try { try decoder.decodeSingularBoolField(value: &_storage._relayManaged) }()
+        case 7: try { try decoder.decodeSingularBoolField(value: &_storage._enrollmentPending) }()
+        case 8: try { try decoder.decodeSingularEnumField(value: &_storage._relayConnection) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._relayRegistered) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if self.sidecarAvailable != false {
-      try visitor.visitSingularBoolField(value: self.sidecarAvailable, fieldNumber: 1)
-    }
-    if self.running != false {
-      try visitor.visitSingularBoolField(value: self.running, fieldNumber: 2)
-    }
-    if !self.devices.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.devices, fieldNumber: 3)
-    }
-    try { if let v = self._pending {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
-    } }()
-    if !self.relayURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.relayURL, fieldNumber: 5)
-    }
-    if self.relayManaged != false {
-      try visitor.visitSingularBoolField(value: self.relayManaged, fieldNumber: 6)
-    }
-    if self.enrollmentPending != false {
-      try visitor.visitSingularBoolField(value: self.enrollmentPending, fieldNumber: 7)
-    }
-    if self.relayConnection != .offline {
-      try visitor.visitSingularEnumField(value: self.relayConnection, fieldNumber: 8)
-    }
-    if self.relayRegistered != false {
-      try visitor.visitSingularBoolField(value: self.relayRegistered, fieldNumber: 9)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._sidecarAvailable != false {
+        try visitor.visitSingularBoolField(value: _storage._sidecarAvailable, fieldNumber: 1)
+      }
+      if _storage._running != false {
+        try visitor.visitSingularBoolField(value: _storage._running, fieldNumber: 2)
+      }
+      if !_storage._devices.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._devices, fieldNumber: 3)
+      }
+      try { if let v = _storage._pending {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+      } }()
+      if !_storage._relayURL.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._relayURL, fieldNumber: 5)
+      }
+      if _storage._relayManaged != false {
+        try visitor.visitSingularBoolField(value: _storage._relayManaged, fieldNumber: 6)
+      }
+      if _storage._enrollmentPending != false {
+        try visitor.visitSingularBoolField(value: _storage._enrollmentPending, fieldNumber: 7)
+      }
+      if _storage._relayConnection != .offline {
+        try visitor.visitSingularEnumField(value: _storage._relayConnection, fieldNumber: 8)
+      }
+      if _storage._relayRegistered != false {
+        try visitor.visitSingularBoolField(value: _storage._relayRegistered, fieldNumber: 9)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPMobileRemoteStatusResponse, rhs: VPMobileRemoteStatusResponse) -> Bool {
-    if lhs.sidecarAvailable != rhs.sidecarAvailable {return false}
-    if lhs.running != rhs.running {return false}
-    if lhs.devices != rhs.devices {return false}
-    if lhs._pending != rhs._pending {return false}
-    if lhs.relayURL != rhs.relayURL {return false}
-    if lhs.relayManaged != rhs.relayManaged {return false}
-    if lhs.enrollmentPending != rhs.enrollmentPending {return false}
-    if lhs.relayConnection != rhs.relayConnection {return false}
-    if lhs.relayRegistered != rhs.relayRegistered {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._sidecarAvailable != rhs_storage._sidecarAvailable {return false}
+        if _storage._running != rhs_storage._running {return false}
+        if _storage._devices != rhs_storage._devices {return false}
+        if _storage._pending != rhs_storage._pending {return false}
+        if _storage._relayURL != rhs_storage._relayURL {return false}
+        if _storage._relayManaged != rhs_storage._relayManaged {return false}
+        if _storage._enrollmentPending != rhs_storage._enrollmentPending {return false}
+        if _storage._relayConnection != rhs_storage._relayConnection {return false}
+        if _storage._relayRegistered != rhs_storage._relayRegistered {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -613,7 +706,7 @@ nonisolated extension VPMobileRemoteRevokeRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension VPMobileRemoteSetAccessRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileRemoteSetAccessRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}endpoint_id\0\u{1}access\0\u{3}allow_details\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}endpoint_id\0\u{1}access\0\u{3}allow_details\0\u{3}allow_media\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -624,6 +717,7 @@ nonisolated extension VPMobileRemoteSetAccessRequest: SwiftProtobuf.Message, Swi
       case 1: try { try decoder.decodeSingularStringField(value: &self.endpointID) }()
       case 2: try { try decoder.decodeSingularEnumField(value: &self.access) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self._allowDetails) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self._allowMedia) }()
       default: break
       }
     }
@@ -643,6 +737,9 @@ nonisolated extension VPMobileRemoteSetAccessRequest: SwiftProtobuf.Message, Swi
     try { if let v = self._allowDetails {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 3)
     } }()
+    try { if let v = self._allowMedia {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -650,6 +747,7 @@ nonisolated extension VPMobileRemoteSetAccessRequest: SwiftProtobuf.Message, Swi
     if lhs.endpointID != rhs.endpointID {return false}
     if lhs.access != rhs.access {return false}
     if lhs._allowDetails != rhs._allowDetails {return false}
+    if lhs._allowMedia != rhs._allowMedia {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

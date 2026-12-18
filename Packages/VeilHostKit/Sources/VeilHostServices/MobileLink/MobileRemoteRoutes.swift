@@ -50,7 +50,8 @@ enum MobileRemoteRoutes {
             }
             do {
                 try await host.mobileAccess.setAccess(request.access, for: request.endpointID,
-                                                      details: request.hasAllowDetails ? request.allowDetails : nil)
+                                                      details: request.hasAllowDetails ? request.allowDetails : nil,
+                                                      media: request.hasAllowMedia ? request.allowMedia : nil)
             } catch MobilePairingWire.Failure.unauthorized {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "access"])
             }
@@ -78,6 +79,7 @@ enum MobileRemoteRoutes {
             $0.canCreate = device.grant.canCreate
             $0.canManage = device.grant.canManage
             $0.canViewDetails = device.grant.canViewDetails
+            $0.canViewMedia = device.grant.canViewMedia
         }
     }
 }

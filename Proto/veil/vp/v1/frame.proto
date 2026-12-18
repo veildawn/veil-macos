@@ -61,6 +61,7 @@ message Hello {
   // Only the remote gateway sets this, after verifying the paired endpoint.
   MobileAccess mobile_access = 12;
   bool mobile_view_details = 13;
+  bool mobile_view_media = 14;
 }
 
 // One-shot call. Mutating ops carry `command_id`, the idempotency key; a retry

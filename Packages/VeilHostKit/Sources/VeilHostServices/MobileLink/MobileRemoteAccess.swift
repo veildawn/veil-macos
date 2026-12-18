@@ -278,11 +278,11 @@ actor MobileRemoteAccess {
         }
     }
 
-    func setAccess(_ access: VPMobileAccess, for endpointID: String, details: Bool? = nil) throws {
+    func setAccess(_ access: VPMobileAccess, for endpointID: String, details: Bool? = nil, media: Bool? = nil) throws {
         guard !deciding, !configuring, !windowInProgress else { throw MobilePairingWire.Failure.unavailable }
         try load()
         var updated = state
-        try updated.setAccess(access, for: endpointID, details: details)
+        try updated.setAccess(access, for: endpointID, details: details, media: media)
         guard updated.devices[endpointID] != state.devices[endpointID] else { return }
         // No suspension between durable commit and invalidating this phone's
         // sessions. The sidecar and relay still trust the same paired identity.

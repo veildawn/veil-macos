@@ -128,6 +128,15 @@ public enum MobilePairingWire {
             return grant
         }
 
+        private var viewMedia: Bool?
+        public var canViewMedia: Bool { viewMedia == true }
+
+        public func allowingMedia(_ enabled: Bool) -> Self {
+            var grant = self
+            grant.viewMedia = enabled ? true : nil
+            return grant
+        }
+
         public var access: VPMobileAccess {
             canManage ? .manage : canCreate ? .sendAndCreate : canSend ? .send : .readOnly
         }
@@ -144,7 +153,7 @@ public enum MobilePairingWire {
                 next = Self(threadID: threadID, canSend: true, allowCreation: true)
             default: throw Failure.unauthorized
             }
-            return next.allowingDetails(canViewDetails)
+            return next.allowingDetails(canViewDetails).allowingMedia(canViewMedia)
         }
 
         public init(threadID: String, canSend: Bool, allowCreation: Bool = false, allowManagement: Bool = false) {

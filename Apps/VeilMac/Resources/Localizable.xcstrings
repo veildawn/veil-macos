@@ -2517,6 +2517,108 @@
         }
       }
     },
+    "phone_access.media" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View conversation media"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話のメディアを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화 미디어 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看会话媒体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢視對話媒體"
+          }
+        }
+      }
+    },
+    "phone_access.media_confirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow this device to view conversation media?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスに会話のメディアの表示を許可しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에서 대화 미디어를 보도록 허용할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许此设备查看会话媒体？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許此裝置檢視對話媒體？"
+          }
+        }
+      }
+    },
+    "phone_access.media_warning" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone can download original images viewed by the assistant and media linked in replies from the workspace and temporary folders. Files may contain private information."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この端末はアシスタントが閲覧した元画像と返信にリンクされた画像、動画、音声をワークスペースや一時フォルダからダウンロードできます。個人情報が含まれる場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기는 작업 공간 및 임시 폴더에서 어시스턴트가 본 원본 이미지와 답변에 연결된 이미지, 동영상 및 오디오를 다운로드할 수 있습니다. 개인 정보가 포함될 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台手机可以从工作区和临时目录下载助手查看过的原图，以及回复中引用的图片、视频和音频。文件可能包含隐私信息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此手機可從工作區和暫存目錄下載助理檢視過的原圖，以及回覆中引用的圖片、影片和音訊。檔案可能包含私人資訊。"
+          }
+        }
+      }
+    },
     "phone_access.details_confirm" : {
       "localizations" : {
         "en" : {

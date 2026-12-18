@@ -303,6 +303,8 @@ public nonisolated struct VPHello: Sendable {
 
   public var mobileViewDetails: Bool = false
 
+  public var mobileViewMedia: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -983,7 +985,7 @@ nonisolated extension VPProtocolVersion: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension VPHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Hello"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}version\0\u{1}kind\0\u{3}app_version\0\u{4}\u{2}host_id\0\u{2}\u{4}error\0\u{3}client_instance_id\0\u{3}schema_fingerprint\0\u{3}mobile_access\0\u{3}mobile_view_details\0\u{c}\u{4}\u{1}\u{c}\u{6}\u{1}\u{c}\u{7}\u{1}\u{c}\u{8}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}version\0\u{1}kind\0\u{3}app_version\0\u{4}\u{2}host_id\0\u{2}\u{4}error\0\u{3}client_instance_id\0\u{3}schema_fingerprint\0\u{3}mobile_access\0\u{3}mobile_view_details\0\u{3}mobile_view_media\0\u{c}\u{4}\u{1}\u{c}\u{6}\u{1}\u{c}\u{7}\u{1}\u{c}\u{8}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1000,6 +1002,7 @@ nonisolated extension VPHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
       case 11: try { try decoder.decodeSingularStringField(value: &self.schemaFingerprint) }()
       case 12: try { try decoder.decodeSingularEnumField(value: &self.mobileAccess) }()
       case 13: try { try decoder.decodeSingularBoolField(value: &self.mobileViewDetails) }()
+      case 14: try { try decoder.decodeSingularBoolField(value: &self.mobileViewMedia) }()
       default: break
       }
     }
@@ -1037,6 +1040,9 @@ nonisolated extension VPHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
     if self.mobileViewDetails != false {
       try visitor.visitSingularBoolField(value: self.mobileViewDetails, fieldNumber: 13)
     }
+    if self.mobileViewMedia != false {
+      try visitor.visitSingularBoolField(value: self.mobileViewMedia, fieldNumber: 14)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1050,6 +1056,7 @@ nonisolated extension VPHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
     if lhs.schemaFingerprint != rhs.schemaFingerprint {return false}
     if lhs.mobileAccess != rhs.mobileAccess {return false}
     if lhs.mobileViewDetails != rhs.mobileViewDetails {return false}
+    if lhs.mobileViewMedia != rhs.mobileViewMedia {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

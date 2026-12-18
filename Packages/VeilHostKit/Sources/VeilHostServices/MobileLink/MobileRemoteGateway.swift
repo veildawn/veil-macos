@@ -35,6 +35,7 @@ struct MobileRemoteGateway: Sendable {
                         if matching {
                             $0.mobileAccess = grant.access
                             $0.mobileViewDetails = grant.canViewDetails
+                            $0.mobileViewMedia = grant.canViewMedia
                         }
                         if !matching { $0.error = VPVeilError(code: VPErrorCode.protocolUnsupportedVersion) }
                     }
@@ -205,7 +206,7 @@ struct MobileRemoteGateway: Sendable {
                 }
             }.serializedData()
         case .itemBody:
-            guard grant.canViewDetails else { throw MobilePairingWire.Failure.unauthorized }
+            guard grant.canViewDetails || grant.canViewMedia else { throw MobilePairingWire.Failure.unauthorized }
             let input = try VPItemBodyRequest(serializedBytes: request.payload)
             return try await activityDetail(input).serializedData()
         case .threadPage:

@@ -21,6 +21,7 @@ struct SettingsPhoneAccessSection: View {
     @State private var statusFailed = false
     @State private var actionFailure: LocalizedStringKey?
     @State private var detailsTarget: VPMobileRemoteDevice?
+    @State private var mediaTarget: VPMobileRemoteDevice?
     @State private var manageTarget: VPMobileRemoteDevice?
     @State private var revokeTarget: VPMobileRemoteDevice?
     @State private var updatingDevice: String?
@@ -73,6 +74,15 @@ struct SettingsPhoneAccessSection: View {
             }
         } message: { device in
             Text(verbatim: device.deviceName + "\n" + String(localized: "phone_access.details_warning"))
+        }
+        .confirmationDialog("phone_access.media_confirm", isPresented: Binding(
+            get: { mediaTarget != nil }, set: { if !$0 { mediaTarget = nil } }
+        ), titleVisibility: .visible, presenting: mediaTarget) { device in
+            Button("phone_access.media", role: .destructive) {
+                Task { await changeDetails(device.endpointID, media: true, enabled: true) }
+            }
+        } message: { device in
+            Text(verbatim: device.deviceName + "\n" + String(localized: "phone_access.media_warning"))
         }
         .confirmationDialog("phone_access.manage_confirm", isPresented: Binding(
             get: { manageTarget != nil }, set: { if !$0 { manageTarget = nil } }
@@ -386,6 +396,16 @@ struct SettingsPhoneAccessSection: View {
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             .disabled(runningAction || status.pending.device.endpointID == device.endpointID)
+                            Toggle("phone_access.media", isOn: Binding(
+                                get: { device.canViewMedia },
+                                set: { enabled in
+                                    if enabled { mediaTarget = device }
+                                    else { Task { await changeDetails(device.endpointID, media: true, enabled: false) } }
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .disabled(runningAction || status.pending.device.endpointID == device.endpointID)
                         }
                         Spacer()
                         if updatingDevice == device.endpointID {
@@ -434,14 +454,14 @@ struct SettingsPhoneAccessSection: View {
         .help(Text(scopeLabel(device)))
     }
 
-    private func changeDetails(_ endpoint: String, enabled: Bool) async {
+    private func changeDetails(_ endpoint: String, media: Bool = false, enabled: Bool) async {
         guard !runningAction else { return }
         updatingDevice = endpoint
         defer { updatingDevice = nil }
         await action(failure: "phone_access.change_failed") {
             let _: VPEmpty = try await host.request(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
                 $0.endpointID = endpoint
-                $0.allowDetails = enabled
+                if media { $0.allowMedia = enabled } else { $0.allowDetails = enabled }
             })
         }
     }
