@@ -8,9 +8,12 @@ import VeilTransport
 
 /// Kept independently of the local socket and off until a local client
 /// explicitly requests an invite. The UI is the authority for authorizing
-/// one device to one specific thread.
+/// a device to access conversations.
 actor MobileRemoteAccess {
     struct Snapshot: Sendable {
+        let relayURL: String?
+        let relayManaged: Bool
+        let enrollmentPending: Bool
         let available: Bool
         let running: Bool
         let devices: [MobilePairingState.Device]
@@ -31,7 +34,10 @@ actor MobileRemoteAccess {
     }
 
     private let vault: any SecretVault
-    private let relayURL: String?
+    private let managedURL: String?
+    private var relay: MobileRelayConfiguration?
+    private var relayURL: String? { managedURL ?? relay?.origin }
+    private static let relayKey = "relay-configuration"
     private let executable: URL?
     private let socketPath: String
     private let hostName: String
@@ -54,16 +60,40 @@ actor MobileRemoteAccess {
         socketPath = root.appendingPathComponent("run/veild-link.sock").path
         self.executable = executable
         self.hostName = MobilePairingWire.label(hostName) ? hostName : "Veil Mac"
-        self.relayURL = relayURL
+        self.managedURL = relayURL
         self.vault = vault
     }
 
     func snapshot() throws -> Snapshot {
         try load()
-        return Snapshot(available: executable.map({ FileManager.default.isExecutableFile(atPath: $0.path) }) ?? false,
+        return Snapshot(relayURL: relayURL, relayManaged: managedURL != nil,
+                        enrollmentPending: relay?.enrollmentCode.isEmpty == false,
+                        available: executable.map({ FileManager.default.isExecutableFile(atPath: $0.path) }) ?? false,
                         running: ready != nil,
                         devices: state.devices.values.sorted { $0.endpointID < $1.endpointID },
                         pending: state.pending)
+    }
+
+    func configureRelay(address: String, code: String) throws {
+        try load()
+        guard managedURL == nil, link == nil, !configuring, !windowInProgress, !deciding else {
+            throw MobilePairingWire.Failure.unavailable
+        }
+        if address.isEmpty && code.isEmpty {
+            if relay != nil { try vault.delete(Self.relayKey) }
+            relay = nil
+            return
+        }
+        let next = try MobileRelayConfiguration(address: address, code: code)
+        if next.origin == relay?.origin && next.enrollmentCode.isEmpty { return }
+        try persistRelay(next)
+    }
+
+    private func persistRelay(_ next: MobileRelayConfiguration) throws {
+        // One Keychain item prevents sending a previously saved code to a different server.
+        let payload = try JSONEncoder().encode([next.origin, next.enrollmentCode])
+        try vault.set(Self.relayKey, value: String(decoding: payload, as: UTF8.self))
+        relay = next
     }
 
     func begin(host: HostContext, grant: MobilePairingWire.Grant) async throws -> String {
@@ -249,7 +279,10 @@ actor MobileRemoteAccess {
             let event = try await process.request(.configure(config))
             guard case let .ready(info) = event, MobilePairingWire.endpointID(info.hostID),
                   self.link === process else { throw MobilePairingWire.Failure.unavailable }
-            if let relayURL, let invite = try vault.get("relay-invite") {
+            if let relay, !relay.enrollmentCode.isEmpty {
+                try await manage(.register(.with { $0.invite = relay.enrollmentCode }), relay: relay.origin, link: process)
+                try persistRelay(MobileRelayConfiguration(address: relay.origin, code: ""))
+            } else if let relayURL = managedURL, let invite = try vault.get("relay-invite") {
                 try await manage(.register(.with { $0.invite = invite }), relay: relayURL, link: process)
                 try vault.delete("relay-invite")
             }
@@ -345,6 +378,11 @@ actor MobileRemoteAccess {
 
     private func load() throws {
         guard !loaded else { return }
+        if managedURL == nil, let json = try vault.get(Self.relayKey) {
+            let pair = try JSONDecoder().decode([String].self, from: Data(json.utf8))
+            guard pair.count == 2 else { throw MobilePairingWire.Failure.malformed }
+            relay = try MobileRelayConfiguration(address: pair[0], code: pair[1])
+        }
         if let json = try vault.get("device-grants") {
             state = try MobilePairingState(devices: JSONDecoder().decode([MobilePairingState.Device].self, from: Data(json.utf8)))
         }

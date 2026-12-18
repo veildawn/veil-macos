@@ -7,6 +7,7 @@ import VeilUI
 struct SettingsPhoneAccessSection: View {
     @Environment(HostStore.self) private var host
     @State private var status: VPMobileRemoteStatusResponse?
+    @State private var editingRelay = false
     @State private var canSend = false
     @State private var expired = false
     @State private var inviteAllowsSending = false
@@ -30,6 +31,17 @@ struct SettingsPhoneAccessSection: View {
                 setup
             }
 
+            if host.isConnected, let status {
+                PhoneRelaySettings(status: status, editing: $editingRelay) { address, code in
+                    let _: VPEmpty = try await host.request(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest.with {
+                        $0.relayURL = address
+                        $0.enrollmentCode = code
+                    })
+                    statusRevision += 1
+                    await refresh()
+                }
+                .disabled(runningAction)
+            }
             if host.isConnected, let status, status.sidecarAvailable {
                 if status.devices.isEmpty && !status.running && !status.hasPending && invite == nil {
                     instructions
@@ -143,6 +155,7 @@ struct SettingsPhoneAccessSection: View {
                             .padding(.vertical, 4)
                         }
                         .buttonStyle(PrimaryCapsuleStyle())
+                        .disabled(editingRelay)
                     }
                     .padding(.horizontal, 22)
                     .padding(.vertical, 18)

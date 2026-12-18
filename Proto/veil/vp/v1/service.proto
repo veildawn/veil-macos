@@ -43,6 +43,8 @@ service Host {
   rpc AuditList(AuditQuery) returns (AuditPage);
   // @op phoneLink.status
   rpc MobileRemoteStatus(Empty) returns (MobileRemoteStatusResponse);
+  // @op phoneLink.configure ordered
+  rpc MobileRemoteConfigure(MobileRemoteConfigureRequest) returns (Empty);
   // @op phoneLink.begin ordered
   rpc MobileRemoteBegin(MobileRemoteBeginRequest) returns (MobileRemoteBeginResponse);
   // @op phoneLink.decide ordered

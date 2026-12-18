@@ -11,6 +11,9 @@ enum MobileRemoteRoutes {
             return VPMobileRemoteStatusResponse.with {
                 $0.sidecarAvailable = status.available
                 $0.running = status.running
+                $0.relayURL = status.relayURL ?? ""
+                $0.relayManaged = status.relayManaged
+                $0.enrollmentPending = status.enrollmentPending
                 $0.devices = status.devices.map(wire)
                 if let pending = status.pending {
                     $0.pending = .with {
@@ -19,6 +22,10 @@ enum MobileRemoteRoutes {
                     }
                 }
             }
+        }
+        routes.on(.mobileRemoteConfigure) { host, request, _ in
+            try await host.mobileAccess.configureRelay(address: request.relayURL, code: request.enrollmentCode)
+            return VPEmpty()
         }
         routes.on(.mobileRemoteBegin) { host, request, _ in
             let grant = MobilePairingWire.Grant(threadID: request.threadID, canSend: request.allowSending)

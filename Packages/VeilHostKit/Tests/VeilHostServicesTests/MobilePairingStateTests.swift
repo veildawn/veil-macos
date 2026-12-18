@@ -119,7 +119,9 @@ extension MobilePairingStateTests {
     @Test func phoneCanPageAcrossThreadsWhileLegacyDeviceRemainsScoped() async throws {
         let fixture = Fixture()
         defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
-        let host = try await VeilHost.start(fixture.configuration())
+        var config = fixture.configuration()
+        config.mobileLinkVault = InMemorySecretVault()
+        let host = try await VeilHost.start(config)
         defer { Task { await host.shutdown() } }
         try await host.probeProviders()
         let local = try await fixture.client()
@@ -145,6 +147,14 @@ extension MobilePairingStateTests {
         let first = try await create("First")
         let phone = try await connect(MobilePairingWire.Grant.allThreads)
         defer { phone.close() }
+        let _: VPEmpty = try await local.call(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest.with {
+            $0.relayURL = "https://relay.example.com"
+        })
+        await #expect(throws: (any Error).self) {
+            let _: VPEmpty = try await phone.call(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest())
+        }
+        let settings: VPMobileRemoteStatusResponse = try await local.call(.mobileRemoteStatus, VPEmpty())
+        #expect(settings.relayURL == "https://relay.example.com/")
         let second = try await create("Second")
         let page: VPThreadListResponse = try await phone.call(.threadList, VPThreadListRequest.with { $0.limit = 1 })
         #expect(!page.nextPageToken.isEmpty)
@@ -167,6 +177,43 @@ extension MobilePairingStateTests {
         #expect(list.threads.map(\.id) == [first])
         await #expect(throws: (any Error).self) {
             let _: VPThreadPageResponse = try await legacy.call(.threadPage, VPThreadPageRequest.with { $0.threadID = second })
+        }
+    }
+}
+
+extension MobilePairingStateTests {
+    @Test func relayConfigurationIsOriginBoundDurableAndCanReturnToDirect() async throws {
+        let vault = InMemorySecretVault()
+        func makeAccess() -> MobileRemoteAccess {
+            MobileRemoteAccess(executable: nil, dataDirectory: "/tmp/veil-example", hostName: "Example", vault: vault)
+        }
+        let access = makeAccess()
+        let origin = "https://relay.example.com/"
+        let originField = Data(origin.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
+        let code = "veil1." + originField + "." + String(repeating: "A", count: 43)
+        try await access.configureRelay(address: "https://Relay.Example.com:443", code: code)
+        let restored = makeAccess()
+        let snapshot = try await restored.snapshot()
+        #expect(snapshot.relayURL == origin)
+        #expect(snapshot.enrollmentPending)
+        await #expect(throws: MobilePairingWire.Failure.unauthorized) {
+            try await restored.configureRelay(address: "https://other.example.com", code: code)
+        }
+        #expect(try await restored.snapshot().relayURL == origin)
+        try await restored.configureRelay(address: "https://other.example.com:8443", code: "")
+        #expect(try await makeAccess().snapshot().enrollmentPending == false)
+        try await restored.configureRelay(address: "", code: "")
+        #expect(try await makeAccess().snapshot().relayURL == nil)
+        #expect(try vault.listNames().isEmpty)
+    }
+
+    @Test func invalidServerAddressesNeverReplaceRelayConfiguration() throws {
+        for value in ["", "http://relay.example.com", "https://user@relay.example.com", "https://example.com:0",
+                      "https://example.com:65536", "https://example.com/a", "https://example.com/?code=a",
+                      "https://example.com/#a", "https://example.com/%2F"] {
+            #expect(throws: MobilePairingWire.Failure.malformed) {
+                try MobileRelayConfiguration(address: value, code: "")
+            }
         }
     }
 }

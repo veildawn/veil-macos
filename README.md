@@ -61,6 +61,8 @@ Installed browsers check for updates daily while idle. In **Settings → Browser
 
 Open **Settings → Host → Phone Access** and show the pairing code. Newly approved devices can read all current and future conversations. Pair again to expand an older single-conversation grant. Scan the single-use code in Veil Mobile and compare the device fingerprint before approving on the Mac. Text sending requires separate permission. Revoke a device on the same page.
 
+Under **Server address**, choose a direct connection or a custom HTTPS relay. For initial registration, enter the one-time code from that server. The host stores it in Keychain until registration succeeds at pairing time. Stop phone access before changing servers and pair the devices again.
+
 For a Debug build with phone access, run `make app VEIL_LINK_EXECUTABLE=/absolute/path/to/veil-link` with a trusted, compatible executable from the Veil relay project. The default build omits this component. Pairing requires a reachable network path.
 
 ## Build from source

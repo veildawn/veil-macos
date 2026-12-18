@@ -7,6 +7,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     case traceReport = "diagnostics.report"
     case auditList = "audit.list"
     case mobileRemoteStatus = "phoneLink.status"
+    case mobileRemoteConfigure = "phoneLink.configure"
     case mobileRemoteBegin = "phoneLink.begin"
     case mobileRemoteDecide = "phoneLink.decide"
     case mobileRemoteRevoke = "phoneLink.revoke"
@@ -203,7 +204,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     /// Calls a connection runs in arrival order: every mutating call, plus these.
     public var isOrdered: Bool {
         switch self {
-        case .traceCapture, .mobileRemoteBegin, .mobileRemoteDecide, .mobileRemoteRevoke, .mobileRemoteStop, .mobileAction, .orchestratorPut, .pipelineStart, .roleTest, .delegationApply, .hostDatabaseArchive, .projectSetupTrust, .projectRun, .projectAdd, .projectUpdate, .projectDelete, .threadSideChat, .threadResume, .threadCreate, .threadDraftPut, .threadRename, .threadSetLifecycle, .threadSetSelection, .threadDismissRestartInterruption, .threadPromote, .threadFork, .threadRollback, .threadResumeOnReset, .turnSend, .turnInterrupt, .turnCancelQueued, .requestRespond, .fileWrite, .blobPut, .gitCommit, .gitPush, .gitPRCreate, .workspaceIntegrate, .workspaceCleanup, .waitCancel, .shareAnswer, .workCreate, .workUpdate, .workSlots, .taskCreate, .taskStart, .taskUpdate, .taskDeliver, .taskReview, .taskCancel, .taskReopen, .taskUntrack, .taskArchive, .taskVerify, .taskSetIntegration, .secretPut, .secretDelete, .providerCreate, .providerUpdate, .providerDelete, .providerAPIKeyPut, .providerAPIKeyDelete, .providerCloudConfigPut, .providerCloudConfigDelete, .historyImportConfigure, .historyImportRun, .triggerFire, .triggerWebhookConfigure, .providerSetupStart, .providerSetupCancel, .providerSetupInput, .environmentPut, .skillPut, .skillDelete, .mcpPut, .mcpDelete, .mcpBuiltinPut, .mcpInboundPut, .mcpInboundRotate, .settingsPut, .surfaceComponent, .surfaceOpen, .surfaceClose, .surfaceNavigate, .surfaceControl, .surfaceAdopt, .surfaceDialog, .surfaceConfigure, .surfaceFind, .surfaceProfileDelete, .surfaceDataClear, .terminalOpen, .terminalClose, .terminalResize, .scheduleCreate, .scheduleUpdate, .scheduleDelete, .scheduleRun, .teamCreatePresets, .memberPut, .memberDelete, .chatCreate, .chatUpdate, .chatReset, .chatDelete, .memoryPut, .memoryRevert, .proposalAnswer, .rulePut, .ruleDelete, .ruleRun: true
+        case .traceCapture, .mobileRemoteConfigure, .mobileRemoteBegin, .mobileRemoteDecide, .mobileRemoteRevoke, .mobileRemoteStop, .mobileAction, .orchestratorPut, .pipelineStart, .roleTest, .delegationApply, .hostDatabaseArchive, .projectSetupTrust, .projectRun, .projectAdd, .projectUpdate, .projectDelete, .threadSideChat, .threadResume, .threadCreate, .threadDraftPut, .threadRename, .threadSetLifecycle, .threadSetSelection, .threadDismissRestartInterruption, .threadPromote, .threadFork, .threadRollback, .threadResumeOnReset, .turnSend, .turnInterrupt, .turnCancelQueued, .requestRespond, .fileWrite, .blobPut, .gitCommit, .gitPush, .gitPRCreate, .workspaceIntegrate, .workspaceCleanup, .waitCancel, .shareAnswer, .workCreate, .workUpdate, .workSlots, .taskCreate, .taskStart, .taskUpdate, .taskDeliver, .taskReview, .taskCancel, .taskReopen, .taskUntrack, .taskArchive, .taskVerify, .taskSetIntegration, .secretPut, .secretDelete, .providerCreate, .providerUpdate, .providerDelete, .providerAPIKeyPut, .providerAPIKeyDelete, .providerCloudConfigPut, .providerCloudConfigDelete, .historyImportConfigure, .historyImportRun, .triggerFire, .triggerWebhookConfigure, .providerSetupStart, .providerSetupCancel, .providerSetupInput, .environmentPut, .skillPut, .skillDelete, .mcpPut, .mcpDelete, .mcpBuiltinPut, .mcpInboundPut, .mcpInboundRotate, .settingsPut, .surfaceComponent, .surfaceOpen, .surfaceClose, .surfaceNavigate, .surfaceControl, .surfaceAdopt, .surfaceDialog, .surfaceConfigure, .surfaceFind, .surfaceProfileDelete, .surfaceDataClear, .terminalOpen, .terminalClose, .terminalResize, .scheduleCreate, .scheduleUpdate, .scheduleDelete, .scheduleRun, .teamCreatePresets, .memberPut, .memberDelete, .chatCreate, .chatUpdate, .chatReset, .chatDelete, .memoryPut, .memoryRevert, .proposalAnswer, .rulePut, .ruleDelete, .ruleRun: true
         default: false
         }
     }
@@ -215,6 +216,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .traceReport: VPTraceQuery.self
         case .auditList: VPAuditQuery.self
         case .mobileRemoteStatus: VPEmpty.self
+        case .mobileRemoteConfigure: VPMobileRemoteConfigureRequest.self
         case .mobileRemoteBegin: VPMobileRemoteBeginRequest.self
         case .mobileRemoteDecide: VPMobileRemoteDecideRequest.self
         case .mobileRemoteRevoke: VPMobileRemoteRevokeRequest.self
@@ -399,6 +401,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .traceReport: VPTraceReport.self
         case .auditList: VPAuditPage.self
         case .mobileRemoteStatus: VPMobileRemoteStatusResponse.self
+        case .mobileRemoteConfigure: VPEmpty.self
         case .mobileRemoteBegin: VPMobileRemoteBeginResponse.self
         case .mobileRemoteDecide: VPEmpty.self
         case .mobileRemoteRevoke: VPEmpty.self
@@ -599,6 +602,10 @@ extension VPOp where Request == VPAuditQuery, Response == VPAuditPage {
 
 extension VPOp where Request == VPEmpty, Response == VPMobileRemoteStatusResponse {
     public static var mobileRemoteStatus: Self { Self(.mobileRemoteStatus) }
+}
+
+extension VPOp where Request == VPMobileRemoteConfigureRequest, Response == VPEmpty {
+    public static var mobileRemoteConfigure: Self { Self(.mobileRemoteConfigure) }
 }
 
 extension VPOp where Request == VPMobileRemoteBeginRequest, Response == VPMobileRemoteBeginResponse {
@@ -1264,5 +1271,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "5f08d6889daeeddf634464740db68fb882c32461ebc58817cd7e23bef5975a4e"
+    public static let schemaFingerprint = "5c403fd11da393a8ec7152deddae8141dd98e0a9c34effed0ddd4b3ad37b8e97"
 }

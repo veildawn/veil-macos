@@ -18,6 +18,9 @@ message MobileRemoteStatusResponse {
   bool running = 2;
   repeated MobileRemoteDevice devices = 3;
   MobileRemotePending pending = 4;
+  string relay_url = 5;
+  bool relay_managed = 6;
+  bool enrollment_pending = 7;
 }
 message MobileRemoteBeginRequest {
   string thread_id = 1;
@@ -32,4 +35,10 @@ message MobileRemoteDecideRequest {
 }
 message MobileRemoteRevokeRequest {
   string endpoint_id = 1;
+}
+
+// Local-only. An empty URL selects direct connections. Never return the enrollment code.
+message MobileRemoteConfigureRequest {
+  string relay_url = 1;
+  string enrollment_code = 2;
 }

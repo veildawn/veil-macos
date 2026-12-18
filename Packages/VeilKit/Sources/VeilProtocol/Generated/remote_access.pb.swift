@@ -83,6 +83,12 @@ public nonisolated struct VPMobileRemoteStatusResponse: Sendable {
   /// Clears the value of `pending`. Subsequent reads from it will return its default value.
   public mutating func clearPending() {self._pending = nil}
 
+  public var relayURL: String = String()
+
+  public var relayManaged: Bool = false
+
+  public var enrollmentPending: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -136,6 +142,21 @@ public nonisolated struct VPMobileRemoteRevokeRequest: Sendable {
   // methods supported on all messages.
 
   public var endpointID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Local-only. An empty URL selects direct connections. Never return the enrollment code.
+public nonisolated struct VPMobileRemoteConfigureRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var relayURL: String = String()
+
+  public var enrollmentCode: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -232,7 +253,7 @@ nonisolated extension VPMobileRemotePending: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileRemoteStatusResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}sidecar_available\0\u{1}running\0\u{1}devices\0\u{1}pending\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}sidecar_available\0\u{1}running\0\u{1}devices\0\u{1}pending\0\u{3}relay_url\0\u{3}relay_managed\0\u{3}enrollment_pending\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -244,6 +265,9 @@ nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, Swift
       case 2: try { try decoder.decodeSingularBoolField(value: &self.running) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.devices) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._pending) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.relayURL) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.relayManaged) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.enrollmentPending) }()
       default: break
       }
     }
@@ -266,6 +290,15 @@ nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, Swift
     try { if let v = self._pending {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     } }()
+    if !self.relayURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.relayURL, fieldNumber: 5)
+    }
+    if self.relayManaged != false {
+      try visitor.visitSingularBoolField(value: self.relayManaged, fieldNumber: 6)
+    }
+    if self.enrollmentPending != false {
+      try visitor.visitSingularBoolField(value: self.enrollmentPending, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -274,6 +307,9 @@ nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, Swift
     if lhs.running != rhs.running {return false}
     if lhs.devices != rhs.devices {return false}
     if lhs._pending != rhs._pending {return false}
+    if lhs.relayURL != rhs.relayURL {return false}
+    if lhs.relayManaged != rhs.relayManaged {return false}
+    if lhs.enrollmentPending != rhs.enrollmentPending {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -404,6 +440,41 @@ nonisolated extension VPMobileRemoteRevokeRequest: SwiftProtobuf.Message, SwiftP
 
   public static func ==(lhs: VPMobileRemoteRevokeRequest, rhs: VPMobileRemoteRevokeRequest) -> Bool {
     if lhs.endpointID != rhs.endpointID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPMobileRemoteConfigureRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MobileRemoteConfigureRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}relay_url\0\u{3}enrollment_code\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.relayURL) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.enrollmentCode) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.relayURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.relayURL, fieldNumber: 1)
+    }
+    if !self.enrollmentCode.isEmpty {
+      try visitor.visitSingularStringField(value: self.enrollmentCode, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPMobileRemoteConfigureRequest, rhs: VPMobileRemoteConfigureRequest) -> Bool {
+    if lhs.relayURL != rhs.relayURL {return false}
+    if lhs.enrollmentCode != rhs.enrollmentCode {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
