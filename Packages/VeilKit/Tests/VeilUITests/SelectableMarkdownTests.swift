@@ -4,6 +4,76 @@ import Testing
 
 @MainActor
 @Suite struct SelectableMarkdownTests {
+    private func findTextView(in node: NSView) -> MarkdownTextView? {
+        if let view = node as? MarkdownTextView { return view }
+        for child in node.subviews {
+            if let view = findTextView(in: child) { return view }
+        }
+        return nil
+    }
+
+    @Test func copyPlainReplyAndWebLink() throws {
+        _ = NSApplication.shared
+        let url = "https://example.org/help?id=1#steps"
+        let source = "⚠ Service unavailable. Please try again.\n\nHelp: " + url
+        let host = NSHostingView(rootView: MarkdownView(source).frame(width: 280))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 280, height: 160),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(findTextView(in: host))
+        #expect(view.isSelectable && !view.isEditable)
+        #expect(view.string == source)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let text = view.string as NSString
+        for part in ["Service unavailable", "try again.\n\nHelp: " + url, url] {
+            let range = text.range(of: part)
+            try #require(range.location != NSNotFound)
+            view.setSelectedRange(range)
+            #expect(view.writeSelection(to: board, types: view.writablePasteboardTypes))
+            #expect(board.string(forType: .string) == part)
+        }
+    }
+
+    @Test func optionClickCopiesDestinationWithoutOpening() throws {
+        _ = NSApplication.shared
+        let url = "https://example.org/path?q=1#help"
+        var opened: [URL] = []
+        let host = NSHostingView(rootView: MarkdownView("[Help](\(url))")
+            .environment(\.veilOpenWebURL, MarkdownWebLinkAction { opened.append($0); return true })
+            .frame(width: 200, height: 100, alignment: .topLeading))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(findTextView(in: host))
+        #expect(view.string == "Help")
+        let target = try #require(view.textStorage?.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        view.activateLink(target, modifiers: .option, pasteboard: board)
+        #expect(board.string(forType: .string) == url)
+        #expect(opened.isEmpty)
+        board.clearContents()
+        view.activateLink(target, modifiers: [], pasteboard: board)
+        #expect(opened == [target])
+        #expect(board.string(forType: .string) == nil)
+    }
+
+    @Test func shortBubbleKeepsItsNaturalWidth() throws {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: MarkdownView("你好")
+            .environment(\.veilBubbleMarkdown, true)
+            .frame(width: 400, alignment: .trailing))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(findTextView(in: host))
+        #expect(view.frame.width > 0 && view.frame.width < 100)
+    }
+
     @Test func copyInlineCommand() throws {
         _ = NSApplication.shared
         let source = "✅ 可以运行 `brew uninstall opencode` 完成，或用 `other`。"
@@ -13,13 +83,6 @@ import Testing
         window.contentView = host
         host.layoutSubtreeIfNeeded()
 
-        func findTextView(in node: NSView) -> NSTextView? {
-            if let view = node as? NSTextView { return view }
-            for child in node.subviews {
-                if let view = findTextView(in: child) { return view }
-            }
-            return nil
-        }
         let view = try #require(findTextView(in: host))
         #expect(view.isSelectable && !view.isEditable)
         #expect(view.frame.height > 30)

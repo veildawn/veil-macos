@@ -299,12 +299,28 @@ public struct MarkdownView: View, Equatable {
 
     private func rendered(_ blocks: [MarkdownBlock]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                MarkdownBlockView(block: block, fontSize: effectiveFontSize, muted: muted)
-                    .equatable()
+            if let prose = continuousProse(blocks) {
+                InlineText(prose, size: effectiveFontSize, muted: muted).equatable()
+            } else {
+                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                    MarkdownBlockView(block: block, fontSize: effectiveFontSize, muted: muted)
+                        .equatable()
+                }
             }
         }
         .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
+    }
+
+    // Keep short replies in one selection, without bypassing media previews
+    // or re-rendering long, streaming documents on every token.
+    private func continuousProse(_ blocks: [MarkdownBlock]) -> String? {
+        guard blocks.count > 1, text.utf8.count < 1024, !text.contains("](") else { return nil }
+        var paragraphs: [String] = []
+        for block in blocks {
+            guard case let .paragraph(paragraph) = block else { return nil }
+            paragraphs.append(paragraph)
+        }
+        return paragraphs.joined(separator: "\n\n")
     }
 }
 
@@ -491,23 +507,13 @@ public struct InlineText: View, Equatable {
                 .id(InlineStyle(size: size, fileLinks: links))
             }
         }
-            .font(.system(size: size, weight: weight))
-            .lineSpacing(3)
-            .foregroundStyle(muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText))
-            .tint(VeilTheme.link)
-            .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
+        .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
     private func content(_ value: AttributedString) -> some View {
-        if value.runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true || GitHubLink.accepts($0.link) || $0.link?.scheme == MarkdownFileLinks.scheme }) {
-            SelectableMarkdown(value: value, size: size, weight: weight, muted: muted)
-        } else {
-            Text(value)
-        }
+        SelectableMarkdown(value: value, size: size, weight: weight, muted: muted, bubble: bubble)
     }
 
     private struct InlineStyle: Hashable {
@@ -555,6 +561,16 @@ public struct InlineText: View, Equatable {
                                    cache: MarkdownRenderingCache) -> AttributedString {
         if let cached = cache.inline(text, size: size, enableFileLinks: enableFileLinks) {
             return cached
+        }
+        // Inline markup cannot span Markdown paragraph boundaries.
+        if text.contains("\n\n") {
+            var joined = AttributedString()
+            for (index, paragraph) in text.components(separatedBy: "\n\n").enumerated() {
+                if index > 0 { joined.append(AttributedString("\n\n")) }
+                joined.append(render(paragraph, size: size, enableFileLinks: enableFileLinks, cache: cache))
+            }
+            cache.storeInline(joined, source: text, size: size, enableFileLinks: enableFileLinks)
+            return joined
         }
         guard containsInlineSyntax(text) else {
             let plain = AttributedString(text)

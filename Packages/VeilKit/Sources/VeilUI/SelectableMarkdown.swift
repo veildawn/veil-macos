@@ -1,13 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// Keep inline code and surrounding prose in a single native selection.
+/// Native selection and link menus for plain and styled message text alike.
 struct SelectableMarkdown: NSViewRepresentable {
     @Environment(\.openURL) private var openURL
     let value: AttributedString
     let size: CGFloat
     let weight: Font.Weight
     let muted: Bool
+    var bubble = false
 
     func makeNSView(context: Context) -> MarkdownTextView {
         let view = MarkdownTextView()
@@ -30,24 +31,31 @@ struct SelectableMarkdown: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarkdownTextView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite,
-              let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
-        container.containerSize = CGSize(width: max(1, width), height: CGFloat.greatestFiniteMagnitude)
+        guard let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
+        let width = proposal.width ?? .infinity
+        container.containerSize = CGSize(width: width.isFinite ? max(1, width) : .greatestFiniteMagnitude,
+                                         height: .greatestFiniteMagnitude)
         layout.ensureLayout(for: container)
-        return CGSize(width: width, height: ceil(layout.usedRect(for: container).height))
+        let height = ceil(layout.usedRect(for: container).height)
+        guard bubble || !width.isFinite else { return CGSize(width: width, height: height) }
+        // usedRect can span the entire container even for a two-character bubble.
+        let glyphs = layout.glyphRange(for: container)
+        let bounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        return CGSize(width: min(width, ceil(bounds.width)), height: height)
     }
 
     func attributedText() -> NSAttributedString {
         let result = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
-        let foreground = NSColor(muted ? VeilTheme.secondaryText : VeilTheme.primaryText)
+        let foreground = NSColor(muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText))
+        let baseWeight: NSFont.Weight = weight == .semibold ? .semibold : weight == .medium ? .medium : .regular
         var previousLink: URL?
         for run in value.runs {
             defer { previousLink = run.link }
             let intent = run.inlinePresentationIntent ?? []
             let bold = intent.contains(.stronglyEmphasized)
-            var font = NSFont.systemFont(ofSize: size, weight: bold ? .bold : weight == .semibold ? .semibold : .regular)
+            var font = NSFont.systemFont(ofSize: size, weight: bold ? .bold : baseWeight)
             var attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: paragraph, .foregroundColor: foreground]
             if intent.contains(.code) {
                 font = .monospacedSystemFont(ofSize: size - 1, weight: bold ? .bold : .regular)
@@ -62,6 +70,9 @@ struct SelectableMarkdown: NSViewRepresentable {
             var display = String(value[run.range].characters)
             if let link = run.link {
                 attributes[.link] = link
+                if link.isWebLink {
+                    attributes[.toolTip] = link.absoluteString + "\n" + VeilLabels.string("markdown.copy_link_hint")
+                }
                 if GitHubLink.accepts(link) {
                     attributes[.underlineStyle] = NSUnderlineStyle.single.union(.patternDot).rawValue
                     let label = GitHubLink.label(for: link, original: display)
@@ -101,8 +112,20 @@ struct SelectableMarkdown: NSViewRepresentable {
             }
             result.append(NSAttributedString(string: display, attributes: attributes))
         }
+        // Preserve both newlines on copy, with the same 10 pt gap as the block stack.
+        let text = result.string
+        for gap in text.ranges(of: "\n\n") {
+            let spacer = NSMutableParagraphStyle()
+            spacer.maximumLineHeight = 10 - paragraph.lineSpacing
+            let index = NSRange(gap, in: text).location + 1
+            result.addAttribute(.paragraphStyle, value: spacer, range: NSRange(location: index, length: 1))
+        }
         return result
     }
+}
+
+private extension URL {
+    var isWebLink: Bool { scheme?.lowercased() == "https" || scheme?.lowercased() == "http" }
 }
 
 private extension NSAttributedString.Key {
@@ -188,7 +211,17 @@ final class MarkdownTextView: NSTextView {
 
     // Use the same file and web routing as SwiftUI Markdown links.
     override func clicked(onLink link: Any, at charIndex: Int) {
-        if let url = link as? URL { openLink?(url) }
+        guard let url = link as? URL else { return }
+        activateLink(url, modifiers: NSApp.currentEvent?.modifierFlags ?? [])
+    }
+
+    func activateLink(_ url: URL, modifiers: NSEvent.ModifierFlags, pasteboard: NSPasteboard = .general) {
+        if url.isWebLink, modifiers.contains(.option) {
+            pasteboard.clearContents()
+            pasteboard.setString(url.absoluteString, forType: .string)
+        } else {
+            openLink?(url)
+        }
     }
 
     override func selectionRange(forProposedRange range: NSRange, granularity: NSSelectionGranularity) -> NSRange {
