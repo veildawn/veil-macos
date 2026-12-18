@@ -3,12 +3,13 @@ import Testing
 @testable import VeilUI
 
 @Suite struct AutoScrollTrackerTests {
-    private func metrics(content: CGFloat, viewport: CGFloat, minY: CGFloat) -> ScrollViewportMetrics {
+    private func metrics(content: CGFloat, viewport: CGFloat, minY: CGFloat, width: CGFloat = 0) -> ScrollViewportMetrics {
         ScrollViewportMetrics(
             contentHeight: content,
             viewportHeight: viewport,
             visibleMinY: minY,
-            visibleMaxY: minY + viewport
+            visibleMaxY: minY + viewport,
+            viewportWidth: width
         )
     }
 
@@ -72,6 +73,49 @@ import Testing
         #expect(!tracker.isFollowing)
         _ = tracker.handleScrollPhase(interacting: false, now: 1.4)
         #expect(tracker.handleMetrics(correction, isResizing: true, now: 1.5) == .none)
+        #expect(!tracker.isFollowing)
+    }
+
+    @Test func togglingSidebarKeepsFollowingThroughDelayedImageLayout() {
+        var tracker = AutoScrollTracker()
+        func frame(_ width: CGFloat, _ height: CGFloat, _ y: CGFloat) -> ScrollViewportMetrics {
+            .quantized(contentHeight: height, visibleBounds: CGRect(x: 0, y: y, width: width, height: 720))
+        }
+        _ = tracker.handleMetrics(frame(668, 16293, 15573), now: 1)
+        // The lazy stack first shrinks with the old offset, then revises both
+        // the image heights and the offset at the already settled width.
+        _ = tracker.handleMetrics(frame(404, 8858, 15573), now: 1.1)
+        _ = tracker.handleMetrics(frame(404, 10534, 15573), now: 1.12)
+        #expect(tracker.handleMetrics(frame(404, 10951, 9186), now: 1.14) == .scrollToBottom(animated: false))
+        // Height and offset can also settle on separate frames.
+        _ = tracker.handleMetrics(frame(404, 13993, 13273), now: 1.2)
+        _ = tracker.handleMetrics(frame(404, 12233, 13273), now: 1.22)
+        #expect(tracker.handleMetrics(frame(404, 12233, 9591), now: 1.24) == .scrollToBottom(animated: false))
+        _ = tracker.handleMetrics(frame(404, 12930, 12210), now: 1.3)
+        _ = tracker.handleMetrics(frame(668, 12864, 12210), now: 2)
+        #expect(tracker.handleMetrics(frame(668, 13374, 11431), now: 2.05) == .scrollToBottom(animated: false))
+        #expect(tracker.isFollowing)
+    }
+
+    @Test func sidebarSettlingDoesNotMaskUserScrollingOrLaterContentUpdates() {
+        var tracker = AutoScrollTracker()
+        let wide = metrics(content: 1200, viewport: 400, minY: 800, width: 900)
+        let narrow = metrics(content: 1600, viewport: 400, minY: 1200, width: 636)
+        _ = tracker.handleMetrics(wide, now: 1)
+        _ = tracker.handleMetrics(narrow, now: 1.1)
+
+        var wheel = tracker
+        let reading = metrics(content: 1600, viewport: 400, minY: 1170, width: 636)
+        #expect(wheel.handleMetrics(reading, now: 1.15) == .none)
+        #expect(!wheel.isFollowing)
+
+        let growing = metrics(content: 1700, viewport: 400, minY: 1170, width: 636)
+        var gesture = tracker
+        _ = gesture.handleScrollPhase(interacting: true, now: 1.12)
+        #expect(gesture.handleMetrics(growing, now: 1.15) == .none)
+        #expect(!gesture.isFollowing)
+
+        #expect(tracker.handleMetrics(growing, now: 2) == .none)
         #expect(!tracker.isFollowing)
     }
 

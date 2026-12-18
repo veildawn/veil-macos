@@ -70,6 +70,7 @@ public struct AutoScrollTracker: Sendable {
 
     private var lastMetrics: ScrollViewportMetrics?
     private var programmaticDeadline: TimeInterval?
+    private var reflowDeadline: TimeInterval?
     private var lastUserScrollWasUpward = false
 
     public init(
@@ -104,6 +105,7 @@ public struct AutoScrollTracker: Sendable {
         isUserInteracting = false
         lastMetrics = nil
         programmaticDeadline = nil
+        reflowDeadline = nil
         lastUserScrollWasUpward = false
     }
 
@@ -111,6 +113,7 @@ public struct AutoScrollTracker: Sendable {
     public mutating func pauseFollowing() {
         isFollowing = false
         programmaticDeadline = nil
+        reflowDeadline = nil
     }
 
     /// Re-engages auto-follow and arms the programmatic scroll guard.
@@ -133,6 +136,7 @@ public struct AutoScrollTracker: Sendable {
         isUserInteracting = interacting
         if interacting {
             programmaticDeadline = nil
+            reflowDeadline = nil
             return .none
         }
         if wasInteracting {
@@ -185,11 +189,19 @@ public struct AutoScrollTracker: Sendable {
         if let previous {
             let minYDelta = metrics.boundedMinY - previous.boundedMinY
             let distDelta = metrics.distanceFromBottom - previous.distanceFromBottom
-            // Lazy rows can correct their heights between frames of a panel
-            // animation even when two consecutive measurements have the same width.
-            let reflow = (isResizing || previous.viewportWidth != metrics.viewportWidth) && !isUserInteracting
-            contentOrRangeChanged = reflow || abs(metrics.scrollRange - previous.scrollRange) > 0.5
+            let resizing = (isResizing || previous.viewportWidth != metrics.viewportWidth) && !isUserInteracting
+            if resizing && isFollowing {
+                reflowDeadline = now + programmaticGuardDuration
+            }
+            let heightChanged = abs(metrics.scrollRange - previous.scrollRange) > 0.5
                 || abs(metrics.contentHeight - previous.contentHeight) > 0.5
+            // Lazy image rows can correct the height after the width settles.
+            // The old offset can also linger beyond the new bottom for a frame.
+            // Keep ordinary in-bounds wheel scrolling responsive on macOS 14.
+            let staleOffset = previous.visibleMinY > previous.scrollRange + 1
+            let settling = reflowDeadline.map { now < $0 } ?? false
+            let reflow = resizing || (settling && (heightChanged || staleOffset))
+            contentOrRangeChanged = reflow || heightChanged
             // A whole wheel interaction can be just one quantized point. Applying
             // the layout tolerance to it would snap back at the end of every step.
             let tolerance = isUserInteracting ? 0 : upwardScrollTolerance
@@ -203,8 +215,7 @@ public struct AutoScrollTracker: Sendable {
 
         if userScrolledUp {
             lastUserScrollWasUpward = true
-            isFollowing = false
-            programmaticDeadline = nil
+            pauseFollowing()
             return .none
         }
 
