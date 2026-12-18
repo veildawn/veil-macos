@@ -89,7 +89,59 @@ public nonisolated struct VPMobileRemoteStatusResponse: Sendable {
 
   public var enrollmentPending: Bool = false
 
+  public var relayConnection: VPMobileRemoteStatusResponse.RelayConnection = .offline
+
+  /// confirmed for this relay by this host process
+  public var relayRegistered: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// The live relay transport is independent of enrollment and the pairing window.
+  public nonisolated enum RelayConnection: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case offline // = 0
+    case connecting // = 1
+    case connected // = 2
+    case unavailable // = 3
+    case denied // = 4
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .offline
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .offline
+      case 1: self = .connecting
+      case 2: self = .connected
+      case 3: self = .unavailable
+      case 4: self = .denied
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .offline: return 0
+      case .connecting: return 1
+      case .connected: return 2
+      case .unavailable: return 3
+      case .denied: return 4
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [VPMobileRemoteStatusResponse.RelayConnection] = [
+      .offline,
+      .connecting,
+      .connected,
+      .unavailable,
+      .denied,
+    ]
+
+  }
 
   public init() {}
 
@@ -253,7 +305,7 @@ nonisolated extension VPMobileRemotePending: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileRemoteStatusResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}sidecar_available\0\u{1}running\0\u{1}devices\0\u{1}pending\0\u{3}relay_url\0\u{3}relay_managed\0\u{3}enrollment_pending\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}sidecar_available\0\u{1}running\0\u{1}devices\0\u{1}pending\0\u{3}relay_url\0\u{3}relay_managed\0\u{3}enrollment_pending\0\u{3}relay_connection\0\u{3}relay_registered\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -268,6 +320,8 @@ nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, Swift
       case 5: try { try decoder.decodeSingularStringField(value: &self.relayURL) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.relayManaged) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.enrollmentPending) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.relayConnection) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.relayRegistered) }()
       default: break
       }
     }
@@ -299,6 +353,12 @@ nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, Swift
     if self.enrollmentPending != false {
       try visitor.visitSingularBoolField(value: self.enrollmentPending, fieldNumber: 7)
     }
+    if self.relayConnection != .offline {
+      try visitor.visitSingularEnumField(value: self.relayConnection, fieldNumber: 8)
+    }
+    if self.relayRegistered != false {
+      try visitor.visitSingularBoolField(value: self.relayRegistered, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -310,9 +370,15 @@ nonisolated extension VPMobileRemoteStatusResponse: SwiftProtobuf.Message, Swift
     if lhs.relayURL != rhs.relayURL {return false}
     if lhs.relayManaged != rhs.relayManaged {return false}
     if lhs.enrollmentPending != rhs.enrollmentPending {return false}
+    if lhs.relayConnection != rhs.relayConnection {return false}
+    if lhs.relayRegistered != rhs.relayRegistered {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension VPMobileRemoteStatusResponse.RelayConnection: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0OFFLINE\0\u{1}CONNECTING\0\u{1}CONNECTED\0\u{1}UNAVAILABLE\0\u{1}DENIED\0")
 }
 
 nonisolated extension VPMobileRemoteBeginRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

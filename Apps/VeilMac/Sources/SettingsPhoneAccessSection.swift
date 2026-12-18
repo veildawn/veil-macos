@@ -8,6 +8,7 @@ struct SettingsPhoneAccessSection: View {
     @Environment(HostStore.self) private var host
     @State private var status: VPMobileRemoteStatusResponse?
     @State private var editingRelay = false
+    @State private var savingRelay = false
     @State private var canSend = false
     @State private var expired = false
     @State private var inviteAllowsSending = false
@@ -18,7 +19,7 @@ struct SettingsPhoneAccessSection: View {
     @State private var runningAction = false
     @State private var statusRevision = 0
     @State private var statusFailed = false
-    @State private var actionFailed = false
+    @State private var actionFailure: LocalizedStringKey?
     @State private var revokeTarget: VPMobileRemoteDevice?
 
     var body: some View {
@@ -31,8 +32,18 @@ struct SettingsPhoneAccessSection: View {
                 setup
             }
 
+            if let message = actionFailure ?? (host.isConnected && statusFailed ? LocalizedStringKey("phone_access.failed") : nil) {
+                Label(message, systemImage: "exclamationmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(VeilTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if host.isConnected, let status {
                 PhoneRelaySettings(status: status, editing: $editingRelay) { address, code in
+                    savingRelay = true
+                    defer { savingRelay = false }
+                    actionFailure = nil
                     let _: VPEmpty = try await host.request(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest.with {
                         $0.relayURL = address
                         $0.enrollmentCode = code
@@ -49,11 +60,6 @@ struct SettingsPhoneAccessSection: View {
                     devices(status)
                 }
             }
-            if actionFailed || (host.isConnected && statusFailed) {
-                Label("phone_access.failed", systemImage: "exclamationmark.circle")
-                    .font(.callout)
-                    .foregroundStyle(VeilTheme.danger)
-            }
         }
         .foregroundStyle(VeilTheme.primaryText)
         .confirmationDialog("phone_access.revoke_confirm", isPresented: Binding(
@@ -66,6 +72,7 @@ struct SettingsPhoneAccessSection: View {
         .onDisappear { clearInvite() }
         .task(id: host.isConnected) {
             status = nil
+            actionFailure = nil
             canSend = false
             expired = false
             clearInvite()
@@ -155,7 +162,7 @@ struct SettingsPhoneAccessSection: View {
                             .padding(.vertical, 4)
                         }
                         .buttonStyle(PrimaryCapsuleStyle())
-                        .disabled(editingRelay)
+                        .disabled(editingRelay || savingRelay)
                     }
                     .padding(.horizontal, 22)
                     .padding(.vertical, 18)
@@ -241,6 +248,11 @@ struct SettingsPhoneAccessSection: View {
                 Text(qrImage == nil ? "phone_access.qr_unavailable" : "phone_access.scan")
                     .foregroundStyle(VeilTheme.composerSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)
+                if let route = try? MobilePairingWire.decodeInvite(code) {
+                    let label: LocalizedStringKey = route.relay == nil ? "phone_access.direct" :
+                        (route.addresses.isEmpty ? "phone_access.custom" : "phone_access.dual")
+                    Label(label, systemImage: "network").font(.callout)
+                }
                 if let inviteDeadline { countdown(to: inviteDeadline) }
                 Label(inviteAllowsSending ? "phone_access.all_send" : "phone_access.all_read", systemImage: "lock")
                     .font(.callout)
@@ -427,9 +439,11 @@ struct SettingsPhoneAccessSection: View {
         guard !runningAction else { return }
         statusRevision += 1
         runningAction = true
-        actionFailed = false
+        actionFailure = nil
         defer { runningAction = false }
-        do { try await run() } catch { actionFailed = true }
+        do { try await run() } catch {
+            actionFailure = PhoneRelaySettings.message(for: error, fallback: "phone_access.failed")
+        }
         await refresh()
     }
 }

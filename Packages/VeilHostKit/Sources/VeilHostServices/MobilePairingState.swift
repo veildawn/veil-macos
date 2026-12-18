@@ -10,6 +10,8 @@ struct MobilePairingState: Sendable {
         let endpointID: String
         let name: String
         let grant: MobilePairingWire.Grant
+        // nil preserves registry cleanup for grants written by previous builds.
+        var directOnly: Bool?
     }
 
     struct Pending: Sendable, Equatable {
@@ -22,6 +24,7 @@ struct MobilePairingState: Sendable {
         let digest: Data
         let grant: MobilePairingWire.Grant
         let expiresAt: ContinuousClock.Instant
+        let offersRelay: Bool
         var attempts: Int
     }
 
@@ -43,7 +46,7 @@ struct MobilePairingState: Sendable {
     /// The raw random bytes are displayed once in the QR and immediately
     /// replaced in memory by their digest. No plaintext invite in Keychain.
     mutating func begin(hostID: String, hostName: String, addresses: [String],
-                        relay: MobilePairingWire.Relay? = nil, grant: MobilePairingWire.Grant,
+                        relay: MobilePairingWire.Relay? = nil, hostModel: String? = nil, grant: MobilePairingWire.Grant,
                         now: ContinuousClock.Instant = .now,
                         lifetime: Duration = Self.lifetime) throws -> MobilePairingWire.Invite {
         guard grant.isValid, lifetime > .zero, lifetime <= Self.lifetime,
@@ -51,8 +54,9 @@ struct MobilePairingState: Sendable {
         else { throw MobilePairingWire.Failure.unavailable }
         let secret = try Self.randomKey()
         let invite = try MobilePairingWire.Invite(hostID: hostID, hostName: hostName,
-                                               secret: secret, addresses: addresses, relay: relay).validated()
-        window = Window(digest: Self.digest(secret), grant: grant, expiresAt: now + lifetime, attempts: 5)
+                                               secret: secret, addresses: addresses, relay: relay, hostModel: hostModel).validated()
+        window = Window(digest: Self.digest(secret), grant: grant, expiresAt: now + lifetime,
+                        offersRelay: relay != nil, attempts: 5)
         return invite
     }
 
@@ -73,7 +77,8 @@ struct MobilePairingState: Sendable {
         }
         window = nil
         let candidate = Pending(id: UUID(),
-                                device: Device(endpointID: peerID, name: request.deviceName, grant: running.grant),
+                                device: Device(endpointID: peerID, name: request.deviceName, grant: running.grant,
+                                               directOnly: !running.offersRelay || request.directOnly == true),
                                 expiresAt: running.expiresAt)
         pending = candidate
         return candidate

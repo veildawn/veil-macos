@@ -11,6 +11,69 @@ struct MobilePairingStateTests {
     private static let other = String(repeating: "c", count: 64)
     private static let grant = MobilePairingWire.Grant(threadID: TypeID.make("thr"), canSend: false)
 
+    @Test func timelineProjectsAllItemKindsAndFiltersPrivateFieldsAndAppends() throws {
+        let kinds: [VPItemKind] = [.userMessage, .assistantMessage, .reasoning, .command, .fileChange,
+                                  .toolCall, .plan, .webSearch, .notice, .error, .agentSwitch]
+        let items = kinds.enumerated().map { index, kind in
+            VPItem.with {
+                $0.id = "item-\(index)"
+                $0.threadID = Self.grant.threadID
+                $0.turnID = "turn"
+                $0.kind = kind
+                $0.status = .inProgress
+                $0.text = "Example"
+                $0.command = .with { $0.command = "echo private"; $0.cwd = "/private"; $0.outputSummary = "private" }
+                $0.toolCall = .with { $0.tool = "lookup"; $0.argumentsSummary = "private"; $0.resultSummary = "private" }
+                $0.fileChanges = [.with { $0.path = "/private/main.swift"; $0.additions = 3 }]
+                $0.attachments = [.with { $0.fileName = "image.png"; $0.path = "private"; $0.blobID = "private" }]
+                $0.plan = .with { $0.steps = [.with { $0.text = "Check" }] }
+                $0.notice = .with { $0.code = "agent.switched"; $0.args = ["from": "example", "path": "private"] }
+                $0.error = .with { $0.code = "example"; $0.args = ["path": "private"] }
+            }
+        }
+        var visible = Set<String>()
+        let update = MobileRemoteGateway.mobileUpdate(.with { $0.snapshot = .with {
+            $0.items = items
+            $0.thread = .with { $0.title = "Example"; $0.initialPrompt = "private"; $0.status = .running }
+        } }, visibleItems: &visible)
+        let rows = update.snapshot.items
+        #expect(rows.map(\.kind) == kinds)
+        #expect(rows[3].command.command == "echo")
+        #expect(rows[4].fileChanges.first?.path == "main.swift")
+        #expect(rows[5].toolCall.tool == "lookup")
+        #expect(rows[6].plan.steps.first?.text == "Check")
+        #expect(update.snapshot.thread.status == .running)
+        let json = try update.jsonString()
+        #expect(!json.contains("private"))
+        let delta = MobileRemoteGateway.mobileUpdate(.with { $0.delta = .with {
+            $0.items = items
+            $0.appends = (items.map(\.id) + ["missing"]).map { id in
+                .with { $0.itemID = id; $0.text = "next"; $0.replace = true }
+            }
+        } }, visibleItems: &visible)
+        #expect(delta.delta.items == rows)
+        #expect(delta.delta.appends.map(\.itemID) == ["item-0", "item-1", "item-2", "item-7"])
+        #expect(delta.delta.appends.allSatisfy { $0.replace })
+    }
+
+    @Test func usageKeepsQuotaWithoutAccountIdentityAndOldGrantsDoNotExpand() throws {
+        let old = try JSONDecoder().decode(MobilePairingWire.Grant.self, from: Data(#"{"threadID":"*","canSend":true}"#.utf8))
+        #expect(!old.canCreate)
+        #expect(!MobilePairingWire.Grant(threadID: Self.grant.threadID, canSend: true, allowCreation: true).canCreate)
+        #expect(!MobilePairingWire.Grant(threadID: "*", canSend: false, allowCreation: true).canCreate)
+        let usage = MobileRemoteGateway.mobileUsage(.with { $0.account = .with {
+            $0.accountName = "private@example.com"
+            $0.workspaceName = "private"
+            $0.usage = [.with { $0.usedPercent = 10; $0.preciseUsedPercent = 10.5; $0.resetsAtMs = 1234; $0.subtitle = "private" }]
+            $0.credits = .with { $0.amount = "15" }
+        } })
+        #expect(usage.account.usage.first?.preciseUsedPercent == 10.5)
+        #expect(usage.account.usage.first?.resetsAtMs == 1234)
+        #expect(usage.account.credits.amount == "15")
+        let json = try usage.jsonString()
+        #expect(!json.contains("private"))
+    }
+
     @Test func allThreadsIncludesNewConversationsWithoutExpandingExistingGrants() throws {
         let grant = MobilePairingWire.Grant(threadID: MobilePairingWire.Grant.allThreads, canSend: false)
         let restored = try JSONDecoder().decode(MobilePairingWire.Grant.self, from: JSONEncoder().encode(grant))
@@ -54,6 +117,20 @@ struct MobilePairingStateTests {
         #expect(state.devices[Self.other] == nil)
         #expect(state.revoke(Self.phone) == approved)
         #expect(state.devices.isEmpty)
+    }
+
+    @Test func aSingleInvitationOffersBothRoutesWithoutRegisteringDirectOnlyPhones() throws {
+        let route = try MobilePairingWire.Relay(url: "https://relay.example.com/", credential: .ticket, token: "fixture")
+        for directOnly: Bool? in [true, false, nil] {
+            var state = try MobilePairingState()
+            let invite = try state.begin(hostID: Self.host, hostName: "Example", addresses: ["192.0.2.1:3333"],
+                                         relay: route, hostModel: "Mac mini", grant: Self.grant)
+            #expect(try MobilePairingWire.decodeInvite(MobilePairingWire.encodeInvite(invite)).hostModel == "Mac mini")
+            let request = MobilePairingWire.Request(inviteSecret: invite.secret, deviceName: "Phone", directOnly: directOnly)
+            let pending = try state.claim(request, peerID: Self.phone)
+            #expect(pending.device.directOnly == (directOnly == true))
+            #expect(pending.device.grant == Self.grant)
+        }
     }
 
     @Test func expiryAndWrongAttemptBudgetDoNotAuthorize() throws {
@@ -128,10 +205,16 @@ extension MobilePairingStateTests {
         defer { local.close() }
         let providers: VPProviderListResponse = try await local.call(.providerList)
         let replay = try #require(providers.providers.first { $0.driver == "replay" }).id
-        func create(_ name: String) async throws -> String {
+        let project: VPProjectAddResponse = try await local.call(.projectAdd, VPProjectAddRequest.with {
+            $0.path = fixture.directory
+            $0.name = "Example"
+        })
+        func create(_ name: String, projectID: String = "") async throws -> String {
             let result: VPThreadCreateResponse = try await local.call(.threadCreate, VPThreadCreateRequest.with {
                 $0.selection = .with { $0.instanceID = replay }
                 $0.title = name
+                $0.projectID = projectID
+                if !projectID.isEmpty { $0.workspaceMode = .main }
             })
             return result.threadID
         }
@@ -155,13 +238,22 @@ extension MobilePairingStateTests {
         }
         let settings: VPMobileRemoteStatusResponse = try await local.call(.mobileRemoteStatus, VPEmpty())
         #expect(settings.relayURL == "https://relay.example.com/")
-        let second = try await create("Second")
+        let empty: VPProjectListResponse = try await phone.call(.projectList)
+        #expect(empty.projects.isEmpty)
+        let second = try await create("Second", projectID: project.projectID)
+        let names: VPProjectListResponse = try await phone.call(.projectList)
+        #expect(names.projects == [VPProject.with { $0.id = project.projectID; $0.name = "Example" }])
         let page: VPThreadListResponse = try await phone.call(.threadList, VPThreadListRequest.with { $0.limit = 1 })
         #expect(!page.nextPageToken.isEmpty)
         let next: VPThreadListResponse = try await phone.call(.threadList, VPThreadListRequest.with {
             $0.pageToken = page.nextPageToken
         })
         #expect(Set((page.threads + next.threads).map(\.id)) == [first, second])
+        let rows = page.threads + next.threads
+        #expect(rows.first { $0.id == second }?.projectID == project.projectID)
+        #expect(rows.first { $0.id == first }?.projectID == "")
+        #expect(rows.allSatisfy { $0.workspacePath.isEmpty && $0.updatedAtMs > 0 && $0.initialPrompt.isEmpty && !$0.hasSelection })
+        #expect(rows.allSatisfy { $0.lifecycle == .active && $0.driver == "replay" && $0.status != .unspecified })
         for id in [first, second] {
             let _: VPThreadPageResponse = try await phone.call(.threadPage, VPThreadPageRequest.with { $0.threadID = id })
         }
@@ -173,6 +265,23 @@ extension MobilePairingStateTests {
         }
         let legacy = try await connect(first)
         defer { legacy.close() }
+        await #expect(throws: (any Error).self) {
+            let _: VPProjectListResponse = try await legacy.call(.projectList)
+        }
+        await #expect(throws: (any Error).self) {
+            let _: VPThreadCreateResponse = try await phone.call(.threadCreate, VPThreadCreateRequest.with {
+                $0.projectID = project.projectID
+                $0.selection.instanceID = replay
+                $0.runtimeMode = .supervised
+                $0.workMode = .direct
+                $0.workspaceMode = .main
+            })
+        }
+        await #expect(throws: (any Error).self) {
+            let _: VPProviderUsageResponse = try await legacy.call(.providerUsage, VPProviderUsageRequest.with {
+                $0.instanceID = TypeID.make("ins")
+            })
+        }
         let list: VPThreadListResponse = try await legacy.call(.threadList, VPThreadListRequest())
         #expect(list.threads.map(\.id) == [first])
         await #expect(throws: (any Error).self) {
@@ -191,18 +300,20 @@ extension MobilePairingStateTests {
         let origin = "https://relay.example.com/"
         let originField = Data(origin.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
         let code = "veil1." + originField + "." + String(repeating: "A", count: 43)
-        try await access.configureRelay(address: "https://Relay.Example.com:443", code: code)
+        #expect(try MobileRelayConfiguration(enrollmentCode: code).origin == origin)
+        #expect(throws: MobilePairingWire.Failure.self) { try MobileRelayConfiguration(enrollmentCode: "veil1.invalid") }
+        try await access.saveRelay(address: "https://Relay.Example.com:443", code: code)
         let restored = makeAccess()
         let snapshot = try await restored.snapshot()
         #expect(snapshot.relayURL == origin)
         #expect(snapshot.enrollmentPending)
         await #expect(throws: MobilePairingWire.Failure.unauthorized) {
-            try await restored.configureRelay(address: "https://other.example.com", code: code)
+            try await restored.saveRelay(address: "https://other.example.com", code: code)
         }
         #expect(try await restored.snapshot().relayURL == origin)
-        try await restored.configureRelay(address: "https://other.example.com:8443", code: "")
+        try await restored.saveRelay(address: "https://other.example.com:8443", code: "")
         #expect(try await makeAccess().snapshot().enrollmentPending == false)
-        try await restored.configureRelay(address: "", code: "")
+        try await restored.saveRelay(address: "", code: "")
         #expect(try await makeAccess().snapshot().relayURL == nil)
         #expect(try vault.listNames().isEmpty)
     }
@@ -215,5 +326,109 @@ extension MobilePairingStateTests {
                 try MobileRelayConfiguration(address: value, code: "")
             }
         }
+    }
+}
+
+extension MobilePairingStateTests {
+    @Test func savingEnrollsBeforePairingAndTracksTheLiveRelay() async throws {
+        let fixture = Fixture()
+        var config = fixture.configuration()
+        let root = URL(fileURLWithPath: "/tmp/veil-link-test-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(atPath: fixture.directory)
+        }
+        config.dataDirectory = root.path
+        let vault = InMemorySecretVault()
+        config.mobileLinkVault = vault
+        let exe = root.appendingPathComponent("link")
+        config.mobileLinkExecutable = exe
+        let origin = "https://relay.example.com/"
+        let code = "veil1." + Data(origin.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
+            + "." + String(repeating: "A", count: 43)
+
+        // A pipe-only sidecar. Verify the exact order of commands without writing
+        // the host's generated device key to disk or opening an external socket.
+        func event(_ id: UInt64, _ result: VMLinkEvent.OneOf_Result) throws -> String {
+            let payload = try VMLinkEvent.with { $0.id = id; $0.result = result }.serializedData()
+            var size = UInt32(payload.count).bigEndian
+            let frame = withUnsafeBytes(of: &size) { Data($0) } + payload
+            return "echo '\(frame.base64EncodedString())' | base64 -D"
+        }
+        func expectCommand(_ id: UInt64, _ op: VMLinkCommand.OneOf_Operation) throws -> String {
+            let bytes = try VMLinkCommand.with { $0.id = id; $0.operation = op }.serializedData()
+            return "[ \"$(packet | base64)\" = '\(bytes.base64EncodedString())' ] || exit 1"
+        }
+        let window = VMLinkCommand.OneOf_Operation.window(.with { $0.ttlSeconds = 300; $0.ticketRelay = origin })
+        let script = try """
+        #!/bin/sh
+        packet() {
+          set -- $(dd bs=1 count=4 2>/dev/null | od -An -tu1)
+          [ "$#" = 4 ] || exit 1
+          dd bs=1 count=$(( $3 * 256 + $4 )) 2>/dev/null
+        }
+        packet >/dev/null
+        \(event(1, .ready(.with { $0.hostID = Self.host; $0.addresses = ["192.0.2.1:1234"] })))
+        \(expectCommand(2, .manage(.with { $0.relayURL = origin; $0.register = .with { $0.invite = code } })))
+        if [ ! -f "$0.retry" ]; then
+            touch "$0.retry"
+            \(event(2, .error("management_unreachable")))
+            exit 0
+        fi
+        \(event(0, .relay(.with { $0.url = origin; $0.connected = true })))
+        \(event(2, .ok(true)))
+        \(expectCommand(3, window))
+        \(event(0, .relay(.with { $0.url = origin; $0.reason = "unavailable" })))
+        \(event(3, .error("management_unreachable")))
+        \(expectCommand(4, .window(.with { $0.ttlSeconds = 300 })))
+        \(event(4, .windowOpen(true)))
+        \(expectCommand(5, window))
+        \(event(0, .relay(.with { $0.url = origin; $0.connected = true })))
+        \(event(5, .ticket(.with { $0.url = origin; $0.token = "fixture"; $0.expiresAt = Int64(Date().timeIntervalSince1970) + 300 })))
+        exec cat >/dev/null
+        """
+        try script.write(to: exe, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: exe.path)
+        let host = try await VeilHost.start(config)
+        defer { Task { await host.shutdown() } }
+        let local = try await fixture.client()
+        defer { local.close() }
+        do {
+            _ = try await local.call(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest.with {
+                $0.relayURL = origin
+                $0.enrollmentCode = code
+            })
+            Issue.record("Enrollment failure was ignored")
+        } catch let error as VPRemoteError {
+            #expect(error.error.args["reason"] == "management_unreachable")
+        }
+        let pending = try await local.call(.mobileRemoteStatus)
+        #expect(pending.enrollmentPending && !pending.relayRegistered && !pending.running)
+        #expect(pending.relayConnection == .offline)
+        // Retry uses the origin-bound code from the vault, never a value from status.
+        let _: VPEmpty = try await local.call(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest.with {
+            $0.relayURL = origin
+        })
+        let saved = try await local.call(.mobileRemoteStatus)
+        #expect(saved.running && saved.relayRegistered && !saved.enrollmentPending)
+        #expect(saved.relayConnection == .connected)
+        #expect(!saved.hasPending && saved.devices.isEmpty)
+        #expect(try vault.get("relay-configuration")?.contains(code) == false)
+
+        let begin = VPMobileRemoteBeginRequest.with { $0.threadID = MobilePairingWire.Grant.allThreads }
+        let localOnly = try await local.call(.mobileRemoteBegin, begin)
+        let direct = try MobilePairingWire.decodeInvite(localOnly.invite)
+        #expect(direct.relay == nil && direct.addresses == ["192.0.2.1:1234"])
+        let lost = try await local.call(.mobileRemoteStatus)
+        #expect(lost.relayRegistered && lost.relayConnection == .unavailable)
+        let retry = try await local.call(.mobileRemoteBegin, begin)
+        let dual = try MobilePairingWire.decodeInvite(retry.invite)
+        #expect(dual.relay?.token == "fixture")
+        #expect(dual.addresses == direct.addresses)
+        #expect(try await local.call(.mobileRemoteStatus).relayConnection == .connected)
+        let _: VPEmpty = try await local.call(.mobileRemoteStop)
+        let stopped = try await local.call(.mobileRemoteStatus)
+        #expect(!stopped.running && stopped.relayConnection == .offline && stopped.relayRegistered)
     }
 }

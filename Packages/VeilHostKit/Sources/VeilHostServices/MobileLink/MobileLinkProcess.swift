@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import SwiftProtobuf
+import VeilEngine
 import VeilProtocol
 
 /// A private pair of anonymous pipes to a single owned veil-link process.
@@ -15,6 +16,21 @@ actor MobileLinkProcess {
     private var pending: [UInt64: CheckedContinuation<Result, any Error>] = [:]
     private var serial: UInt64 = 0
     private var ended = false
+
+    private var relayState: VMLinkRelayState?
+    private let started = ContinuousClock.now
+
+    func connection(to origin: String?) -> VPMobileRemoteStatusResponse.RelayConnection? {
+        guard !ended else { return nil }
+        guard let origin else { return .offline }
+        guard let relayState, relayState.url == origin else {
+            // No home relay may be selected while the network is offline.
+            return started.duration(to: .now) < .seconds(10) ? .connecting : .unavailable
+        }
+        if relayState.connected { return .connected }
+        if relayState.reason == "access_denied" { return .denied }
+        return relayState.reason.isEmpty ? .connecting : .unavailable
+    }
 
     var pid: Int32 { process.processIdentifier }
 
@@ -45,7 +61,7 @@ actor MobileLinkProcess {
                 do {
                     while !Task.isCancelled {
                         let event = try VMLinkEvent(serializedBytes: Self.readPacket(output))
-                        if event.id != 0 { await self?.receive(event) }
+                        await self?.receive(event)
                     }
                 } catch {}
                 await self?.stop()
@@ -82,10 +98,24 @@ actor MobileLinkProcess {
     }
 
     private func receive(_ event: VMLinkEvent) {
+        if event.id == 0 {
+            if case let .relay(state) = event.result { relayState = state }
+            return
+        }
         guard let waiter = pending.removeValue(forKey: event.id) else { return }
         guard let result = event.result else { return waiter.resume(throwing: Fault.malformed) }
-        if case .error = result { waiter.resume(throwing: Fault.rejected) }
-        else { waiter.resume(returning: result) }
+        switch result {
+        case .error(let code):
+            // Never forward arbitrary link output or server text to the client.
+            switch code {
+            case "management_unreachable", "management_denied", "management_failed", "invalid_ticket":
+                waiter.resume(throwing: DomainError(VPErrorCode.mobileActionFailed, ["reason": code]))
+            default:
+                waiter.resume(throwing: Fault.rejected)
+            }
+        default:
+            waiter.resume(returning: result)
+        }
     }
 
     private func cancel(_ id: UInt64) {

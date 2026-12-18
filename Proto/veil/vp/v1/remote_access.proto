@@ -21,6 +21,16 @@ message MobileRemoteStatusResponse {
   string relay_url = 5;
   bool relay_managed = 6;
   bool enrollment_pending = 7;
+  // The live relay transport is independent of enrollment and the pairing window.
+  enum RelayConnection {
+    OFFLINE = 0;
+    CONNECTING = 1;
+    CONNECTED = 2;
+    UNAVAILABLE = 3;
+    DENIED = 4;
+  }
+  RelayConnection relay_connection = 8;
+  bool relay_registered = 9; // confirmed for this relay by this host process
 }
 message MobileRemoteBeginRequest {
   string thread_id = 1;

@@ -421,6 +421,17 @@ extension EngineStore {
         try pool.read { db in try Data.fetchAll(db, sql: "SELECT data FROM project ORDER BY id").map { try Self.decode(ProjectRecord.self, $0) } }
     }
 
+    /// Only projects represented in the conversation library, including archived threads.
+    public func projectsWithThreads() throws -> [ProjectRecord] {
+        try pool.read { db in
+            try Data.fetchAll(db, sql: """
+                SELECT data FROM project
+                WHERE id IN (SELECT DISTINCT project_id FROM thread WHERE project_id IS NOT NULL)
+                ORDER BY id
+                """).map { try Self.decode(ProjectRecord.self, $0) }
+        }
+    }
+
     public func instances() throws -> [InstanceRecord] {
         try pool.read { db in try Data.fetchAll(db, sql: "SELECT data FROM instance ORDER BY id").map { try Self.decode(InstanceRecord.self, $0) } }
     }

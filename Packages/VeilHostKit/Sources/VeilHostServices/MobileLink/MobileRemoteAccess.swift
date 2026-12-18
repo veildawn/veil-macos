@@ -1,19 +1,21 @@
 import Darwin
 import Foundation
+import IOKit
 import os
 import SwiftProtobuf
 import VeilEngine
 import VeilProtocol
 import VeilTransport
 
-/// Kept independently of the local socket and off until a local client
-/// explicitly requests an invite. The UI is the authority for authorizing
-/// a device to access conversations.
+/// Saving a relay starts the transport. Only an explicit pairing request
+/// opens an invitation window, and grants still require local approval.
 actor MobileRemoteAccess {
     struct Snapshot: Sendable {
         let relayURL: String?
         let relayManaged: Bool
         let enrollmentPending: Bool
+        let relayConnection: VPMobileRemoteStatusResponse.RelayConnection
+        let relayRegistered: Bool
         let available: Bool
         let running: Bool
         let devices: [MobilePairingState.Device]
@@ -36,11 +38,22 @@ actor MobileRemoteAccess {
     private let vault: any SecretVault
     private let managedURL: String?
     private var relay: MobileRelayConfiguration?
+    private var relayRegistered = false
     private var relayURL: String? { managedURL ?? relay?.origin }
     private static let relayKey = "relay-configuration"
     private let executable: URL?
     private let socketPath: String
     private let hostName: String
+    private static let model: String? = {
+        let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
+        guard entry != 0 else { return nil }
+        defer { IOObjectRelease(entry) }
+        guard let data = IORegistryEntryCreateCFProperty(entry, "product-name" as CFString,
+                                                       kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data else { return nil }
+        let name = String(decoding: data, as: UTF8.self)
+        return ["MacBook Pro", "MacBook Air", "iMac", "Mac mini", "Mac Studio", "Mac Pro"]
+            .first { name.hasPrefix($0) }
+    }()
     private let gate = GrantGate()
     private var state = try! MobilePairingState()
     private var loaded = false
@@ -64,17 +77,39 @@ actor MobileRemoteAccess {
         self.vault = vault
     }
 
-    func snapshot() throws -> Snapshot {
+    func snapshot() async throws -> Snapshot {
         try load()
+        var connection: VPMobileRemoteStatusResponse.RelayConnection = .offline
+        if let link, ready != nil {
+            let current = await link.connection(to: relayURL)
+            if self.link === link {
+                if let current {
+                    connection = current
+                } else {
+                    await stop()
+                }
+            }
+        }
         return Snapshot(relayURL: relayURL, relayManaged: managedURL != nil,
                         enrollmentPending: relay?.enrollmentCode.isEmpty == false,
+                        relayConnection: connection, relayRegistered: relayRegistered,
                         available: executable.map({ FileManager.default.isExecutableFile(atPath: $0.path) }) ?? false,
                         running: ready != nil,
                         devices: state.devices.values.sorted { $0.endpointID < $1.endpointID },
                         pending: state.pending)
     }
 
-    func configureRelay(address: String, code: String) throws {
+    func configureRelay(host: HostContext, address: String, code: String) async throws {
+        try saveRelay(address: address, code: code)
+        guard let relay else { return }
+        guard executable != nil else {
+            if !relay.enrollmentCode.isEmpty { throw DomainError(VPErrorCode.mobileUnavailable) }
+            return
+        }
+        _ = try await startIfNeeded(host: host)
+    }
+
+    func saveRelay(address: String, code: String) throws {
         try load()
         guard managedURL == nil, link == nil, !configuring, !windowInProgress, !deciding else {
             throw MobilePairingWire.Failure.unavailable
@@ -82,11 +117,13 @@ actor MobileRemoteAccess {
         if address.isEmpty && code.isEmpty {
             if relay != nil { try vault.delete(Self.relayKey) }
             relay = nil
+            relayRegistered = false
             return
         }
         let next = try MobileRelayConfiguration(address: address, code: code)
         if next.origin == relay?.origin && next.enrollmentCode.isEmpty { return }
         try persistRelay(next)
+        relayRegistered = false
     }
 
     private func persistRelay(_ next: MobileRelayConfiguration) throws {
@@ -107,27 +144,22 @@ actor MobileRemoteAccess {
         try load()
         guard state.pending == nil else { throw MobilePairingWire.Failure.unavailable }
 
-        let ready = try await startIfNeeded(host: host)
+        // A pending enrollment can be retried separately. It must not block
+        // local access when the registration service is down.
+        let ready = try await startIfNeeded(host: host, enroll: false)
         guard let link else { throw MobilePairingWire.Failure.unavailable }
         state.cancel()
         do {
-            let reply = try await link.request(.window(.with {
-                $0.ttlSeconds = 300
-                $0.ticketRelay = relayURL ?? ""
-            }))
-            let relay: MobilePairingWire.Relay?
-            switch (relayURL, reply) {
-            case (nil, .windowOpen(true)):
-                relay = nil
-            case let (.some(url), .ticket(ticket)) where ticket.url == url && ticket.expiresAt > Int64(Date().timeIntervalSince1970):
-                relay = try .init(url: url, credential: .ticket, token: ticket.token)
-            default:
-                throw MobilePairingWire.Failure.unavailable
-            }
+            let relay = try await openWindow(link: link, directAvailable: !ready.addresses.isEmpty)
             guard self.link === link else { throw MobilePairingWire.Failure.unavailable }
             let invite = try state.begin(hostID: ready.hostID, hostName: hostName, addresses: ready.addresses,
-                                         relay: relay, grant: grant)
+                                         relay: relay, hostModel: Self.model, grant: grant)
             return try MobilePairingWire.encodeInvite(invite)
+        } catch let error as DomainError where error.code == VPErrorCode.mobileActionFailed {
+            // A negative window reply leaves the sidecar window closed. Preserve
+            // the registered connection and previously approved devices.
+            state.cancel()
+            throw error
         } catch {
             state.cancel()
             if self.link === link { await stop() }
@@ -135,11 +167,36 @@ actor MobileRemoteAccess {
         }
     }
 
+    private func openWindow(link: MobileLinkProcess, directAvailable: Bool) async throws -> MobilePairingWire.Relay? {
+        if let url = relayURL, relay?.enrollmentCode.isEmpty != false {
+            do {
+                let reply = try await link.request(.window(.with {
+                    $0.ttlSeconds = 300
+                    $0.ticketRelay = url
+                }))
+                guard case let .ticket(ticket) = reply, ticket.url == url,
+                      ticket.expiresAt > Int64(Date().timeIntervalSince1970), self.link === link else {
+                    throw MobilePairingWire.Failure.unavailable
+                }
+                let route = try MobilePairingWire.Relay(url: url, credential: .ticket, token: ticket.token)
+                relayRegistered = true
+                return route
+            } catch let error as DomainError where error.code == VPErrorCode.mobileActionFailed && directAvailable {
+                // The sidecar closed the failed ticket window. Explicitly start
+                // a fresh local window, keeping the same authenticated endpoint.
+                guard self.link === link else { throw MobilePairingWire.Failure.unavailable }
+            }
+        }
+        guard directAvailable, case .windowOpen(true) = try await link.request(.window(.with { $0.ttlSeconds = 300 }))
+        else { throw MobilePairingWire.Failure.unavailable }
+        return nil
+    }
+
     func approve(_ id: UUID, allow: Bool) async throws {
         guard !deciding, let waiting = pendingReply, waiting.id == id else { throw MobilePairingWire.Failure.expired }
         deciding = true
         defer { deciding = false }
-        let device = try state.takeDecision(id: id)
+        var device = try state.takeDecision(id: id)
         guard allow else {
             finish(id, .init(result: .denied))
             return
@@ -149,10 +206,14 @@ actor MobileRemoteAccess {
             throw MobilePairingWire.Failure.unavailable
         }
         let old = state
+        let register = device.directOnly != true
+        // Re-pairing over LAN must not lose the obligation to revoke an
+        // earlier relay registration for this same endpoint.
+        if let prior = old.devices[device.endpointID], prior.directOnly != true { device.directOnly = false }
         var updated = state
         updated.record(device)
         do {
-            if let relayURL {
+            if register, let relayURL {
                 try await manage(.addDevice(device.endpointID), relay: relayURL, link: link)
                 guard pendingReply?.id == id, self.link === link else { throw MobilePairingWire.Failure.expired }
             }
@@ -169,7 +230,8 @@ actor MobileRemoteAccess {
         } catch {
             // The endpoint must not stay active if a persistence/allow
             // transaction cannot be completed.
-            if let relayURL, old.devices[device.endpointID] == nil {
+            if register, let relayURL,
+               old.devices[device.endpointID] == nil || old.devices[device.endpointID]?.directOnly == true {
                 try? await manage(.removeDevice(device.endpointID), relay: relayURL, link: link)
             }
             do { try save(old) }
@@ -183,7 +245,8 @@ actor MobileRemoteAccess {
     func revoke(_ endpointID: String) async throws {
         guard !deciding, !configuring, !windowInProgress else { throw MobilePairingWire.Failure.unavailable }
         try load()
-        guard state.devices[endpointID] != nil else { return }
+        guard let device = state.devices[endpointID] else { return }
+        let registeredRelay = device.directOnly == true ? nil : relayURL
         var updated = state
         _ = updated.revoke(endpointID)
         // Fail closed for the live connection even if Keychain cannot write.
@@ -197,10 +260,10 @@ actor MobileRemoteAccess {
             if let link {
                 let response = try await link.request(.revoke(endpointID))
                 guard case .ok(true) = response else { throw MobilePairingWire.Failure.unavailable }
-                if let relayURL {
-                    try await manage(.removeDevice(endpointID), relay: relayURL, link: link)
+                if let registeredRelay {
+                    try await manage(.removeDevice(endpointID), relay: registeredRelay, link: link)
                 }
-            } else if relayURL != nil {
+            } else if registeredRelay != nil {
                 // A stopped sidecar cannot sign a registry request. Never report remote success.
                 throw MobilePairingWire.Failure.unavailable
             }
@@ -233,7 +296,7 @@ actor MobileRemoteAccess {
         guard case .ok(true) = result, self.link === link else { throw MobilePairingWire.Failure.unavailable }
     }
 
-    private func startIfNeeded(host: HostContext) async throws -> VMLinkReady {
+    private func startIfNeeded(host: HostContext, enroll: Bool = true) async throws -> VMLinkReady {
         if let ready { return ready }
         guard !configuring, let executable else { throw MobilePairingWire.Failure.unavailable }
         configuring = true
@@ -279,12 +342,14 @@ actor MobileRemoteAccess {
             let event = try await process.request(.configure(config))
             guard case let .ready(info) = event, MobilePairingWire.endpointID(info.hostID),
                   self.link === process else { throw MobilePairingWire.Failure.unavailable }
-            if let relay, !relay.enrollmentCode.isEmpty {
+            if enroll, let relay, !relay.enrollmentCode.isEmpty {
                 try await manage(.register(.with { $0.invite = relay.enrollmentCode }), relay: relay.origin, link: process)
                 try persistRelay(MobileRelayConfiguration(address: relay.origin, code: ""))
+                relayRegistered = true
             } else if let relayURL = managedURL, let invite = try vault.get("relay-invite") {
                 try await manage(.register(.with { $0.invite = invite }), relay: relayURL, link: process)
                 try vault.delete("relay-invite")
+                relayRegistered = true
             }
             ready = info
             for (id, device) in state.devices { gate.assign(id, device.grant) }

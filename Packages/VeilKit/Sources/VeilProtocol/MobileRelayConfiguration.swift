@@ -5,6 +5,20 @@ public struct MobileRelayConfiguration: Equatable, Sendable {
     public let origin: String
     public let enrollmentCode: String
 
+    /// A registration code contains its canonical origin. Show it for review
+    /// before sending anything, and apply the same checks as a typed address.
+    public init(enrollmentCode: String) throws {
+        let code = enrollmentCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fields = code.split(separator: ".", omittingEmptySubsequences: false)
+        guard fields.count == 3, fields[1].utf8.count <= 684 else { throw MobilePairingWire.Failure.malformed }
+        let encoded = fields[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let padded = encoded + String(repeating: "=", count: (4 - encoded.utf8.count % 4) % 4)
+        guard let bytes = Data(base64Encoded: padded), let address = String(data: bytes, encoding: .utf8) else {
+            throw MobilePairingWire.Failure.malformed
+        }
+        try self.init(address: address, code: code)
+    }
+
     public init(address: String, code: String) throws {
         let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let code = code.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -101,6 +101,57 @@ struct MobileRemoteGateway: Sendable {
                 $0.protocolVersion = VPProtocol.current
                 $0.startedAtMs = Int64(host.startedAt.timeIntervalSince1970 * 1_000)
             }.serializedData()
+        case .projectList:
+            // Legacy grants authorize only the conversation itself. Never export
+            // project paths, Git metadata, defaults, or unrelated projects for read-only devices.
+            guard grant.coversAllThreads, request.payload.isEmpty else {
+                throw MobilePairingWire.Failure.unauthorized
+            }
+            return try VPProjectListResponse.with { response in
+                let projects = try grant.canCreate ? host.store.projects() : host.store.projectsWithThreads()
+                response.projects = projects.map { project in
+                    .with { $0.id = project.id.rawValue; $0.name = project.name }
+                }
+            }.serializedData()
+        case .providerList:
+            guard request.payload.isEmpty else { throw MobilePairingWire.Failure.unauthorized }
+            let providers = await host.processor.read { state in
+                let used = Set(state.threads.values.filter { grant.permits($0.id.rawValue) }.map { $0.selection.instance })
+                return state.instances.values.filter { used.contains($0.id) || (grant.canCreate && Self.available($0)) }
+            }
+            return try VPProviderListResponse.with {
+                $0.providers = providers.map(Self.mobileProvider).sorted { $0.id < $1.id }
+            }.serializedData()
+        case .providerUsage:
+            let input = try VPProviderUsageRequest(serializedBytes: request.payload)
+            guard let instance = InstanceID(validating: input.instanceID),
+                  await host.processor.read({ state in state.threads.values.contains {
+                      grant.permits($0.id.rawValue) && $0.selection.instance == instance
+                  } }) else { throw MobilePairingWire.Failure.unauthorized }
+            let usage = try await host.accountUsage(instance)
+            return try Self.mobileUsage(usage).serializedData()
+        case .threadCreate:
+            let input = try VPThreadCreateRequest(serializedBytes: request.payload)
+            guard grant.canCreate, let projectID = ProjectID(validating: input.projectID),
+                  let project = try host.store.project(projectID), project.status == .ready,
+                  !input.hasInitialMessage, !input.hasInitialRoute, input.roleID.isEmpty, input.baseBranch.isEmpty,
+                  input.title.utf8.count <= 256, input.workspaceMode == .main,
+                  input.runtimeMode == .supervised, input.workMode == .direct,
+                  let instance = InstanceID(validating: input.selection.instanceID),
+                  let provider = await host.instanceMap()[instance], Self.available(provider),
+                  Self.allows(input.selection, provider: provider),
+                  let command = CommandID(validating: request.commandID)
+            else { throw MobilePairingWire.Failure.unauthorized }
+            let creation = VPThreadCreateRequest.with {
+                $0.projectID = input.projectID
+                $0.title = input.title
+                $0.workspaceMode = .main
+                $0.workMode = .direct
+                $0.runtimeMode = .supervised
+                $0.selection = .with { $0.instanceID = instance.rawValue; $0.model = input.selection.model }
+            }
+            return try await Data(host.call(.threadCreate, payload: creation.serializedData(),
+                                            commandID: scopedCommand(command, operation: "create")))
         case .threadList:
             let input = try VPThreadListRequest(serializedBytes: request.payload)
             guard input.projectID.isEmpty, input.group == .unspecified, input.pageToken.utf8.count <= 512 else {
@@ -110,10 +161,30 @@ struct MobileRemoteGateway: Sendable {
                 let cursor = ThreadID(validating: input.pageToken)
                 guard input.pageToken.isEmpty || cursor != nil else { throw MobilePairingWire.Failure.malformed }
                 let limit = Int(input.limit == 0 ? 50 : min(input.limit, 200))
+                let instances = await host.instanceMap()
                 let rows = try host.store.threadsByID(after: cursor, limit: limit + 1)
                 return try VPThreadListResponse.with { response in
                     response.threads = rows.prefix(limit).map { row in
-                        .with { $0.id = row.id.rawValue; $0.title = row.title ?? "" }
+                        .with {
+                            $0.id = row.id.rawValue
+                            $0.title = row.title ?? ""
+                            // Match the local sidebar without exporting workspace, prompt,
+                            // account, model selection or error details.
+                            $0.projectID = row.projectID?.rawValue ?? ""
+                            $0.status = VPMap.status(row.status)
+                            $0.group = VPMap.group(row.group)
+                            $0.lifecycle = VPMap.lifecycle(row.lifecycle)
+                            $0.pinned = row.pinned
+                            $0.pendingRequests = UInt32(clamping: row.pendingRequestCount)
+                            $0.driver = row.lastRunDriver ?? instances[row.selection.instance]?.driver ?? ""
+                            if let chat = row.chat { $0.chatKind = chat.kind == .group ? .group : .direct }
+                            $0.taskID = row.taskID?.rawValue ?? ""
+                            if row.pipeline == nil, let delegation = row.delegation, let parent = row.parentThreadID {
+                                $0.parentThreadID = parent.rawValue
+                                $0.roleID = delegation.role.id
+                            }
+                            $0.updatedAtMs = Int64(row.updatedAt.timeIntervalSince1970 * 1_000)
+                        }
                     }
                     if rows.count > limit { response.nextPageToken = rows[limit - 1].id.rawValue }
                 }.serializedData()
@@ -143,30 +214,93 @@ struct MobileRemoteGateway: Sendable {
             guard grant.canSend, permitted(), grant.permits(input.threadID),
                   let threadID = ThreadID(validating: input.threadID),
                   let target = try host.store.thread(threadID), target.lifecycle == .active, target.chat == nil,
-                  !input.hasRoute, input.memberID.isEmpty,
+                  input.memberID.isEmpty,
                   input.roleID.isEmpty, input.delivery != .steer, input.message.attachments.isEmpty,
                   input.message.threadRefs.isEmpty, (1...16_384).contains(input.message.text.utf8.count),
                   input.message.clientMessageID.utf8.count <= 128,
                   let command = CommandID(validating: request.commandID)
             else { throw MobilePairingWire.Failure.unauthorized }
+            if input.hasRoute {
+                guard target.workMode == .direct, !input.route.model.isEmpty,
+                      let provider = await host.instanceMap()[target.selection.instance],
+                      Self.allows(input.route, provider: provider)
+                else { throw MobilePairingWire.Failure.unauthorized }
+            }
             let narrowed = VPTurnSendRequest.with {
                 $0.threadID = input.threadID
+                if input.hasRoute {
+                    $0.route = .with { $0.instanceID = input.route.instanceID; $0.model = input.route.model }
+                }
                 $0.delivery = .queue
                 $0.message = .with {
                     $0.text = input.message.text
                     $0.clientMessageID = input.message.clientMessageID
                 }
             }
-            // An external peer must not collide with local command keys or
-            // another device's replay journal entry.
-            let bytes = Array(SHA256.hash(data: Data("veil-mobile:1:\(deviceID):\(input.threadID):\(command.rawValue)".utf8)))
-            let time = bytes.prefix(6).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
-            let counter = (UInt16(bytes[6]) << 8 | UInt16(bytes[7])) & 0x0FFF
-            let scoped = TypeID.make("cmd", millis: time, counter: counter, entropy: bytes.dropFirst(8))
-            guard permitted() else { throw MobilePairingWire.Failure.unauthorized }
-            return try await Data(host.call(.turnSend, payload: narrowed.serializedData(), commandID: scoped))
+            return try await Data(host.call(.turnSend, payload: narrowed.serializedData(), commandID: scopedCommand(command)))
         default:
             throw MobilePairingWire.Failure.unauthorized
+        }
+    }
+
+    // Keep the old send namespace stable across upgrades and isolate creates.
+    private func scopedCommand(_ command: CommandID, operation: String = "1") -> String {
+        let bytes = Array(SHA256.hash(data: Data("veil-mobile:\(operation):\(deviceID):\(command.rawValue)".utf8)))
+        let time = bytes.prefix(6).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+        let counter = (UInt16(bytes[6]) << 8 | UInt16(bytes[7])) & 0x0FFF
+        return TypeID.make("cmd", millis: time, counter: counter, entropy: bytes.dropFirst(8))
+    }
+
+    private static func available(_ provider: InstanceRecord) -> Bool {
+        provider.state.isRunnable && provider.capabilities.permissionModes.contains(.supervised)
+    }
+
+    private static func selectable(_ model: ModelInfo) -> Bool {
+        !model.hidden && model.supportsInteractiveApproval && model.promptLoginTarget == nil
+    }
+
+    private static func allows(_ selection: VPModelSelection, provider: InstanceRecord) -> Bool {
+        guard selection.instanceID == provider.id.rawValue, selection.options.isEmpty else { return false }
+        return selection.model.isEmpty ? provider.models.isEmpty :
+            provider.models.contains { $0.id == selection.model && selectable($0) }
+    }
+
+    private static func mobileProvider(_ provider: InstanceRecord) -> VPProviderInstance {
+        .with {
+            $0.id = provider.id.rawValue
+            $0.driver = provider.driver
+            $0.capabilities.accountUsage = provider.capabilities.accountUsage
+            if available(provider) { $0.capabilities.permissionModes = [.supervised] }
+            $0.models = provider.models.filter(selectable).map { model in
+                .with { $0.id = model.id; $0.displayName = model.displayName ?? ""; $0.isDefault = model.isDefault }
+            }
+            if !provider.models.isEmpty && $0.models.isEmpty { $0.capabilities.permissionModes = [] }
+        }
+    }
+
+    static func mobileUsage(_ usage: VPProviderUsageResponse) -> VPProviderUsageResponse {
+        .with {
+            $0.checkedAtMs = usage.checkedAtMs
+            $0.account.usage = usage.account.usage.map { window in
+                .with {
+                    $0.kind = window.kind
+                    $0.usedPercent = window.usedPercent
+                    if window.hasPreciseUsedPercent { $0.preciseUsedPercent = window.preciseUsedPercent }
+                    $0.windowMinutes = window.windowMinutes
+                    $0.resetsAtMs = window.resetsAtMs
+                    $0.scope = window.scope
+                    $0.usedAmount = window.usedAmount
+                    $0.limitAmount = window.limitAmount
+                    $0.remainingAmount = window.remainingAmount
+                }
+            }
+            if usage.account.hasCredits {
+                $0.account.credits = .with {
+                    $0.amount = usage.account.credits.amount
+                    $0.unlimited = usage.account.credits.unlimited
+                    $0.available = usage.account.credits.available
+                }
+            }
         }
     }
 
@@ -200,40 +334,126 @@ struct MobileRemoteGateway: Sendable {
         })
     }
 
-    private static func mobileItem(_ item: VPItem) -> VPItem {
-        VPItem.with {
-            $0.ordinal = item.ordinal
-            if item.kind == .userMessage || item.kind == .assistantMessage {
-                $0.id = item.id
-                $0.threadID = item.threadID
-                $0.kind = item.kind
-                $0.text = item.text
-                $0.textTruncated = item.textTruncated
+    // The page and the stream share one projection. Build fresh messages so new
+    // local-only fields cannot accidentally cross the remote access boundary.
+    private static func carriesText(_ item: VPItem) -> Bool {
+        switch item.kind {
+        case .userMessage, .assistantMessage, .reasoning, .webSearch: true
+        default: false
+        }
+    }
+
+    static func mobileItem(_ item: VPItem) -> VPItem {
+        func basename(_ path: String) -> String { String(path.split(separator: "/").last ?? "") }
+        return .with { row in
+            row.id = item.id
+            row.threadID = item.threadID
+            row.turnID = item.turnID
+            row.ordinal = item.ordinal
+            row.kind = item.kind
+            row.status = item.status
+            if carriesText(item) {
+                row.text = item.text
+                row.textTruncated = item.textTruncated
+            }
+            row.historyAnswers = item.historyAnswers.map { pair in
+                .with { $0.question = pair.question; $0.answer = pair.answer }
+            }
+            switch item.kind {
+            case .userMessage:
+                row.attachments = item.attachments.map { file in
+                    .with { $0.fileName = basename(file.fileName); $0.byteSize = file.byteSize; $0.mediaType = file.mediaType }
+                }
+            case .command:
+                // Never include shell arguments, working directories or terminal output.
+                row.command = .with {
+                    if let first = item.command.command.split(whereSeparator: { $0.isWhitespace }).first {
+                        let name = basename(String(first))
+                        if !name.isEmpty, name.utf8.count <= 64,
+                           name.allSatisfy({ $0.isLetter || $0.isNumber || "._-".contains($0) }) {
+                            $0.command = name
+                        }
+                    }
+                    if item.command.hasExitCode { $0.exitCode = item.command.exitCode }
+                    $0.durationMs = item.command.durationMs
+                }
+            case .fileChange:
+                row.fileChanges = item.fileChanges.map { file in
+                    .with {
+                        $0.path = basename(file.path)
+                        $0.movedFrom = basename(file.movedFrom)
+                        $0.kind = file.kind
+                        $0.additions = file.additions
+                        $0.deletions = file.deletions
+                    }
+                }
+            case .toolCall:
+                row.toolCall = .with {
+                    $0.tool = item.toolCall.tool
+                    if item.toolCall.hasSubagent {
+                        let child = item.toolCall.subagent
+                        $0.subagent = .with {
+                            $0.name = child.name
+                            $0.driver = child.driver
+                            $0.toolCount = child.toolCount
+                            $0.stepCount = child.stepCount
+                            $0.reportedOutcome = child.reportedOutcome
+                        }
+                    }
+                }
+            case .plan:
+                row.plan = .with {
+                    $0.explanation = item.plan.explanation
+                    $0.steps = item.plan.steps.map { step in .with { $0.text = step.text; $0.status = step.status } }
+                }
+            case .notice, .agentSwitch:
+                row.notice = .with {
+                    $0.code = item.notice.code
+                    if ["agent.switched", "context.sync"].contains(item.notice.code) {
+                        $0.args = item.notice.args.filter { ["from", "to"].contains($0.key) }
+                    }
+                }
+            case .error:
+                row.error = VPVeilError(code: item.error.code)
+            default: break
             }
         }
     }
 
-    private static func mobileUpdate(_ update: VPThreadUpdate, visibleItems: inout Set<String>) -> VPThreadUpdate {
+    private static func summary(_ thread: VPThreadSummary) -> VPThreadSummary {
+        .with {
+            $0.id = thread.id
+            $0.title = thread.title
+            $0.workMode = thread.workMode
+            $0.driver = thread.driver
+            $0.selection = .with { $0.instanceID = thread.selection.instanceID; $0.model = thread.selection.model }
+            $0.lifecycle = thread.lifecycle
+            $0.status = thread.status
+            $0.pendingRequests = thread.pendingRequests
+        }
+    }
+
+    static func mobileUpdate(_ update: VPThreadUpdate, visibleItems: inout Set<String>) -> VPThreadUpdate {
         switch update.kind {
         case let .snapshot(snapshot):
-            visibleItems = Set(snapshot.items.filter { $0.kind == .userMessage || $0.kind == .assistantMessage }.map(\.id))
+            visibleItems = Set(snapshot.items.filter(carriesText).map(\.id))
             return .with { $0.snapshot = .with {
-                $0.thread = .with { $0.id = snapshot.thread.id; $0.title = snapshot.thread.title }
+                $0.thread = summary(snapshot.thread)
                 $0.items = snapshot.items.map(mobileItem)
                 $0.hasMoreBefore_p = snapshot.hasMoreBefore_p
             } }
         case let .delta(delta):
             for item in delta.items {
-                if item.kind == .userMessage || item.kind == .assistantMessage { visibleItems.insert(item.id) }
+                if carriesText(item) { visibleItems.insert(item.id) }
                 else { visibleItems.remove(item.id) }
             }
-            // A stream resumed with no snapshot must not leak unknown append
-            // targets. Fresh clients in this slice start with a snapshot.
-            let safeAppends = delta.appends.filter { visibleItems.contains($0.itemID) }
+            let appends = delta.appends.filter { visibleItems.contains($0.itemID) }
             return .with { $0.delta = .with {
-                if delta.hasThread { $0.thread = .with { $0.id = delta.thread.id; $0.title = delta.thread.title } }
+                if delta.hasThread { $0.thread = summary(delta.thread) }
                 $0.items = delta.items.map(mobileItem)
-                $0.appends = safeAppends
+                $0.appends = appends.map { op in
+                    .with { $0.itemID = op.itemID; $0.text = op.text; $0.replace = op.replace }
+                }
             } }
         case nil: return VPThreadUpdate()
         }

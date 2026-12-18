@@ -47,14 +47,17 @@ public enum MobilePairingWire {
         public let version: Int
         public let hostID: String
         public let hostName: String
+        /// Coarse device family for the phone icon, never a serial number.
+        public let hostModel: String?
         public let secret: Data
         public let addresses: [String]
         public let relay: Relay?
 
-        public init(hostID: String, hostName: String, secret: Data, addresses: [String], relay: Relay? = nil) {
+        public init(hostID: String, hostName: String, secret: Data, addresses: [String], relay: Relay? = nil, hostModel: String? = nil) {
             version = MobilePairingWire.version
             self.hostID = hostID
             self.hostName = hostName
+            self.hostModel = hostModel
             self.secret = secret
             self.addresses = addresses
             self.relay = relay
@@ -62,7 +65,7 @@ public enum MobilePairingWire {
 
         public func validated() throws -> Invite {
             guard version == MobilePairingWire.version else { throw Failure.unsupportedVersion }
-            guard endpointID(hostID), label(hostName), secret.count == secretLength,
+            guard endpointID(hostID), label(hostName), hostModel.map(label) ?? true, secret.count == secretLength,
                   addresses.count <= 12, addresses.allSatisfy(address),
                   !addresses.isEmpty || relay != nil
             else { throw Failure.malformed }
@@ -76,10 +79,14 @@ public enum MobilePairingWire {
         public let inviteSecret: Data
         public let deviceName: String
 
-        public init(inviteSecret: Data, deviceName: String) {
+        /// Absent on older phones, which use the ticket whenever one is present.
+        public let directOnly: Bool?
+
+        public init(inviteSecret: Data, deviceName: String, directOnly: Bool? = nil) {
             version = MobilePairingWire.version
             self.inviteSecret = inviteSecret
             self.deviceName = deviceName
+            self.directOnly = directOnly
         }
 
         public func validated() throws -> Request {
@@ -103,7 +110,12 @@ public enum MobilePairingWire {
         public let threadID: String
         public let canSend: Bool
 
-        public init(threadID: String, canSend: Bool) {
+        // Existing texts-only grants never acquire project creation on upgrade.
+        private let createProjectThreads: Bool?
+        public var canCreate: Bool { coversAllThreads && canSend && createProjectThreads == true }
+
+        public init(threadID: String, canSend: Bool, allowCreation: Bool = false) {
+            self.createProjectThreads = allowCreation && canSend && threadID == Self.allThreads ? true : nil
             self.threadID = threadID
             self.canSend = canSend
         }
