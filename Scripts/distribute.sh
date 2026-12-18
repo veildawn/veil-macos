@@ -28,7 +28,8 @@ if [[ ${3:-} != export ]]; then
   fi
   test -x "$app/Contents/MacOS/BinaryDelta"
   cmp .build/update-tools/LICENSE "$app/Contents/Resources/Licenses/LICENSE"
-  # Drop the ad-hoc main executable's library-validation exception before export.
+  # Drop both ad-hoc library-validation exceptions before export.
+  codesign --force --sign - --options runtime --timestamp=none "$app/Contents/MacOS/veild"
   codesign --force --sign - --options runtime --timestamp=none "$app"
   python3 - "$archive" "$arch" "$version" "$team" <<'PY'
 import datetime, pathlib, plistlib, sys

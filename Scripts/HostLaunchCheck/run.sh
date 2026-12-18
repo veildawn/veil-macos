@@ -10,6 +10,7 @@ trap 'rm -rf "$work"' EXIT
 app="$work/Check.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources" "$app/Frameworks" "$work/home"
 cp "$source/MacOS/veild" "$app/MacOS/"
+ditto "$source/Frameworks/llama.framework" "$app/Frameworks/llama.framework"
 # Preserve the host's Frameworks runpath on older macOS versions.
 for library in "$source"/Frameworks/libswift*.dylib; do
   if [[ -f "$library" ]]; then cp "$library" "$app/Frameworks/"; fi

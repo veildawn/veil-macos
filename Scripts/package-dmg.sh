@@ -20,6 +20,8 @@ xcodebuild -quiet -project Veil.xcodeproj -scheme VeilMac -configuration Release
   VEIL_RELEASE_REPOSITORY="${GITHUB_REPOSITORY:-veildawn/veil-macos}" build
 
 app="$derived/Build/Products/Release/Veil.app"
+# Ad-hoc veild and llama lack a shared Team ID. Distribution restores validation.
+codesign --force --sign - --options runtime --timestamp=none --entitlements Apps/VeilMac/AdHoc.entitlements "$app/Contents/MacOS/veild"
 # Incremental Xcode builds can update SwiftPM resource plists after sealing
 # the app. Seal only the outer bundle, preserving the helpers' entitlements.
 codesign --force --sign - --options runtime --timestamp=none --entitlements Apps/VeilMac/AdHoc.entitlements "$app"
