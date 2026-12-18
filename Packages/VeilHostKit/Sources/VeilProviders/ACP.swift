@@ -94,6 +94,7 @@ public struct ACPProfile: Sendable {
     public var loginTargetKind: LoginTargetKind
     public var isolation: AgentIsolation?
     public var apiKeySupport: APIKeySupport?
+    var modelProviders: [ModelProviderOption] = []
 
     public init(kind: String, executable: String, arguments: [String], defaultDirectories: [String], minimumVersion: SemanticVersion,
                 loginCheck: ACPLoginCheck? = nil, sessionModes: [RuntimeMode: String], modeFallbacks: [RuntimeMode: RuntimeMode] = [:], approvesEverything: Set<RuntimeMode>,
@@ -266,7 +267,12 @@ public struct ACPProfile: Sendable {
         capabilities.nativeSubagents = subagentFormat != nil
         capabilities.accountLoginTargets = accountLoginTargets
         capabilities.loginTargetKind = loginTargetKind
-        capabilities.apiKeyEnvVar = apiKeySupport?.environmentVariableLabel
+        if loginTargetKind == .modelProvider {
+            capabilities.modelProviders = modelProviders
+            capabilities.supportsCustomModelProviders = true
+        } else {
+            capabilities.apiKeyEnvVar = apiKeySupport?.environmentVariableLabel
+        }
         return capabilities
     }
 }

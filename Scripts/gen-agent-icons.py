@@ -33,6 +33,7 @@ MARKS = {
     "antigravity": ("antigravity-color", None, False, None),
     "kiro": ("kiro", "#9046FF", False, None),
     "grok": ("grok", "#000000", True, None),
+    "dsh": ("deepseek-color", None, False, None),
     "kimi": ("kimi-color", None, False, None),
     # A monochrome mark like Grok's: template, so tiles tint it primaryText.
     "zcode": (None, "#000000", True, None),

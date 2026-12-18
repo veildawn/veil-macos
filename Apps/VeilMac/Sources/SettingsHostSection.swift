@@ -280,12 +280,9 @@ struct SettingsHostSection: View {
                                 doctorFixButton(for: check)
                             }
                         }
-                        .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                     }
                 }
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
     }

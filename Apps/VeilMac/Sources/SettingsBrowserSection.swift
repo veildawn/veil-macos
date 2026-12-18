@@ -37,6 +37,7 @@ struct SettingsBrowserSection: View {
     let searchQuery: String
     @State private var page: BrowserSettingsPage = .control
     @State private var lastEnabledAccess: VPSurfaceAccess = .ask
+    @State private var installation = BrowserInstallation()
     @State private var dataSnapshot: VPSurfaceDataListResponse?
     @State private var availableProfiles: [String] = ["default"]
     @State private var activeSheet: BrowserSettingsSheet?
@@ -76,6 +77,11 @@ struct SettingsBrowserSection: View {
 
     // MARK: - Cards
 
+    private var kernelAvailable: Bool? {
+        guard !installation.busy, !installation.failed else { return nil }
+        return installation.status.state.isEmpty ? dataSnapshot?.kernelAvailable : installation.ready
+    }
+
     private var componentHeader: some View {
         HStack(spacing: 20) {
             Image("BrowserSettings")
@@ -87,7 +93,7 @@ struct SettingsBrowserSection: View {
                 HStack(spacing: 10) {
                     Text("settings.browser.component")
                         .font(.system(size: 18, weight: .semibold))
-                    if let available = dataSnapshot?.kernelAvailable {
+                    if let available = kernelAvailable {
                         let color = available ? VeilTheme.added : VeilTheme.warning
                         Text(available ? "settings.browser.kernel.ready" : "settings.browser.kernel.missing")
                             .font(.system(size: 11.5, weight: .medium))
@@ -97,7 +103,7 @@ struct SettingsBrowserSection: View {
                             .background(color.opacity(0.11), in: Capsule())
                     }
                 }
-                BrowserComponentSettings(refresh: refreshData)
+                BrowserComponentSettings(model: installation, refresh: refreshData)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -193,12 +199,9 @@ struct SettingsBrowserSection: View {
                                     }
                                     .buttonStyle(SecondaryCapsuleStyle())
                                 }
-                                .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
                             }
                         }
-                        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
                     }
                 }
             }
@@ -363,12 +366,9 @@ struct SettingsBrowserSection: View {
                             }
                             .buttonStyle(SecondaryCapsuleStyle())
                         }
-                        .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                     }
                 }
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
     }
@@ -578,9 +578,7 @@ struct SettingsBrowserSection: View {
             }
             .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(VeilTheme.secondaryText)
-            .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(VeilTheme.surfaceRaised.opacity(0.6))
 
             Divider().overlay(VeilTheme.separator)
 
@@ -622,7 +620,6 @@ struct SettingsBrowserSection: View {
 
                 Spacer().frame(width: 24)
             }
-            .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
             ForEach(Array(browser.siteRules.enumerated()), id: \.element.pattern) { index, rule in
@@ -690,12 +687,9 @@ struct SettingsBrowserSection: View {
                     .buttonStyle(.plain)
                     .help("settings.browser.site_permissions.delete")
                 }
-                .padding(.horizontal, 12)
                 .padding(.vertical, 8)
             }
         }
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private func policyMenuPicker(selection: Binding<VPBrowserPolicy>, allowInherit: Bool) -> some View {

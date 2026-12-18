@@ -3,6 +3,16 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+extension HostStore {
+    func memberStatus(_ member: VPTeamMember) -> TeamPlan.MemberStatus {
+        _ = shell.tasks
+        _ = shell.threads
+        _ = shell.providers
+        _ = shell.hasSnapshot
+        return TeamPlan.memberStatus(member, shell: shell.model)
+    }
+}
+
 /// MA-50 / MA-94 ~ MA-96. Browsing a profile never creates a chat. Profiles belong to the
 /// whole host, so a member's active tasks, recent deliveries, runtime config, and group links
 /// are visible in one place.
@@ -23,14 +33,6 @@ struct MembersPage: View {
     @State private var editor: Editor?
     @State private var assigningTarget: AssignTarget?
     @State private var query = ""
-
-    private func memberStatus(_ member: VPTeamMember) -> TeamPlan.MemberStatus {
-        _ = host.shell.tasks
-        _ = host.shell.threads
-        _ = host.shell.providers
-        _ = host.shell.hasSnapshot
-        return TeamPlan.memberStatus(member, shell: host.shell.model)
-    }
 
     private func activeTaskCount(forMember memberID: String) -> Int {
         _ = host.shell.tasks
@@ -64,7 +66,7 @@ struct MembersPage: View {
     private var directory: some View {
         let filtered = host.team.members.filter { $0.matches(query) }
         let selected = filtered.first { $0.id == window.selectedMemberID } ?? filtered.first
-        let selectedStatus = selected.map { memberStatus($0) }
+        let selectedStatus = selected.map { host.memberStatus($0) }
         return VStack(spacing: 0) {
             TopBar { EmptyView() } trailing: { EmptyView() }
                 .background(VeilTheme.chatSidebar)
@@ -75,7 +77,7 @@ struct MembersPage: View {
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(filtered, id: \.id) { member in
-                                let status = memberStatus(member)
+                                let status = host.memberStatus(member)
                                 let activeCount = activeTaskCount(forMember: member.id)
                                 Button {
                                     window.selectedMemberID = member.id
@@ -112,7 +114,7 @@ struct MembersPage: View {
                     )
                     .id(selected.id)
                 } else {
-                    ContentUnavailableView("team.search.empty", systemImage: "magnifyingglass")
+                    TeamPanelEmpty(artwork: .memberSearchEmpty, message: "team.search.empty")
                 }
             }
         }
@@ -276,7 +278,8 @@ private struct MemberProfile: View {
     }
 
     private var currentTasksSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let tasks = activeTasks
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("team.members.current_tasks").font(.headline)
                 Spacer()
@@ -287,13 +290,14 @@ private struct MemberProfile: View {
                 .font(.callout)
                 .foregroundStyle(VeilTheme.accent)
             }
-            if activeTasks.isEmpty {
+            if tasks.isEmpty {
                 Text("team.members.no_active_tasks")
                     .font(.callout)
                     .foregroundStyle(VeilTheme.chatInk)
             } else {
                 VStack(spacing: 8) {
-                    ForEach(activeTasks, id: \.id) { task in
+                    ForEach(tasks, id: \.id) { task in
+                        if task.id != tasks.first?.id { Divider() }
                         TaskCardView(task: task, compact: true) {
                             window.presentedTaskID = task.id
                         }
@@ -334,9 +338,6 @@ private struct MemberProfile: View {
                                     Text(TaskStageStyle.evidenceLabel(task.currentDelivery.evidenceLevel))
                                         .font(.system(size: 10.5, weight: .medium))
                                         .foregroundStyle(TaskStageStyle.evidenceTint(task.currentDelivery.evidenceLevel))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(TaskStageStyle.evidenceTint(task.currentDelivery.evidenceLevel).opacity(0.12), in: Capsule())
                                 }
                                 Text(verbatim: TaskStageStyle.relativeTime(fromMs: task.deliveredAtMs > 0 ? task.deliveredAtMs : task.completedAtMs))
                                     .font(.system(size: 11).monospacedDigit())
@@ -344,10 +345,9 @@ private struct MemberProfile: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 8))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(HoverHighlightStyle(cornerRadius: 6))
                     }
                 }
             }
@@ -422,9 +422,7 @@ private struct MemberProfile: View {
                                     .foregroundStyle(VeilTheme.warning)
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.vertical, 3)
                     }
                 }
             }
@@ -503,9 +501,6 @@ struct MemberStatusBadge: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(tint)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(tint.opacity(0.12), in: Capsule())
     }
 }
 
@@ -565,9 +560,6 @@ struct MemberLine: View {
                         Text("team.members.task_count \(activeTasks)")
                             .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(VeilTheme.secondaryText)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
                     }
                 }
                 HStack(spacing: 5) {

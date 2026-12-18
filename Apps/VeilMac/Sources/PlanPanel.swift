@@ -2,14 +2,9 @@ import SwiftUI
 import VeilProtocol
 import VeilUI
 
-/// THR-02. The disclosure stays under the pointer as the list opens away
-/// from the composer (up) or from the top of the left gutter (down).
 struct PlanPanel: View {
-    enum Placement { case docked, floating }
-
     let item: VPItem
     let threadStatus: VPThreadStatus?
-    let placement: Placement
     let maxHeight: CGFloat
     @Binding var expandedPlanID: String?
 
@@ -17,9 +12,8 @@ struct PlanPanel: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hovered = false
 
-    private var floating: Bool { placement == .floating }
     private var isExpanded: Bool { expandedPlanID == item.id }
-    private var inset: CGFloat { floating ? 11 : 15 }
+    private var inset: CGFloat { 15 }
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous)
     }
@@ -28,19 +22,14 @@ struct PlanPanel: View {
         let presentation = PlanPresentation(item: item, threadStatus: threadStatus)
         CappedHeightLayout(maxHeight: maxHeight) {
             VStack(spacing: 0) {
-                if isExpanded && !floating { details(presentation) }
+                if isExpanded { details(presentation) }
                 disclosure(presentation)
-                if isExpanded && floating { details(presentation) }
             }
         }
         .background {
-            if floating {
-                FloatingCardSurface()
-            } else {
-                shape.fill(VeilTheme.background)
-                    .overlay(shape.fill(VeilTheme.primaryText.opacity(0.03)))
-                    .overlay(shape.strokeBorder(VeilTheme.primaryText.opacity(contrast == .increased ? 0.40 : 0.10)))
-            }
+            shape.fill(VeilTheme.background)
+                .overlay(shape.fill(VeilTheme.primaryText.opacity(0.03)))
+                .overlay(shape.strokeBorder(VeilTheme.primaryText.opacity(contrast == .increased ? 0.40 : 0.10)))
         }
         .onChange(of: presentation.phase) { _, phase in
             if phase == .completed && isExpanded { setExpanded(false) }
@@ -67,15 +56,15 @@ struct PlanPanel: View {
         return Button {
             setExpanded(!isExpanded)
         } label: {
-            HStack(spacing: floating ? 6 : 10) {
-                PlanSummaryView(presentation: presentation, expanded: isExpanded, compact: floating)
+            HStack(spacing: 10) {
+                PlanSummaryView(presentation: presentation, expanded: isExpanded)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(hovered ? VeilTheme.primaryText : VeilTheme.composerSecondaryText)
-                    .rotationEffect(.degrees(isExpanded == floating ? 180 : 0))
+                    .rotationEffect(.degrees(isExpanded ? 0 : 180))
             }
             .padding(.horizontal, inset)
-            .padding(.vertical, floating ? 9 : 10)
+            .padding(.vertical, 10)
             .background(hovered ? VeilTheme.primaryText.opacity(0.05) : .clear, in: shape)
             .contentShape(Rectangle())
         }
@@ -94,9 +83,9 @@ struct PlanPanel: View {
     }
 
     private func details(_ presentation: PlanPresentation) -> some View {
-        PlanExpandedBody(presentation: presentation, itemID: item.id, compact: floating)
-            .padding(.vertical, floating ? 10 : 13)
-            .overlay(alignment: floating ? .top : .bottom) {
+        PlanExpandedBody(presentation: presentation, itemID: item.id)
+            .padding(.vertical, 13)
+            .overlay(alignment: .bottom) {
                 Rectangle().fill(VeilTheme.primaryText.opacity(0.10)).frame(height: 1)
             }
             .padding(.horizontal, inset)

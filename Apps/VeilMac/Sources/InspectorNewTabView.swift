@@ -5,7 +5,7 @@ import VeilProtocol
 import VeilUI
 
 /// Default launcher shown for a New Tab in the right-hand inspector sidebar:
-/// a centered search/URL capsule and an "Open" grid of all sidebar apps.
+/// a centered search/URL capsule and an "Open" list of sidebar apps.
 struct InspectorNewTabView: View {
     @Environment(HostStore.self) private var host
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -169,11 +169,10 @@ struct InspectorNewTabView: View {
         .frame(height: 40)
         .background(searchFocused ? VeilTheme.surfaceRaised : VeilTheme.surface, in: Capsule())
         .overlay {
-            Capsule()
-                .strokeBorder(
-                    searchFocused ? VeilTheme.accent.opacity(0.6) : VeilTheme.border.opacity(0.45),
-                    lineWidth: 1
-                )
+            if searchFocused {
+                RoundedRectangle(cornerRadius: 20, style: .circular)
+                    .strokeBorder(VeilTheme.accent.opacity(0.6))
+            }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: searchFocused)
     }
@@ -255,16 +254,10 @@ struct InspectorNewTabView: View {
                     NewTabFileRow(path: path) { onOpenFile(.init(path: path)) }
                 }
             }
-            .padding(.vertical, 4)
-            .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(VeilTheme.border.opacity(0.4), lineWidth: 1)
-            }
         }
     }
 
-    // MARK: Open Apps Grid
+    // MARK: Open Apps
 
     private func appsSection(tools: [InspectorTool]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -286,12 +279,9 @@ struct InspectorNewTabView: View {
                 }
             }
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 112, maximum: 148), spacing: 10)],
-                spacing: 10
-            ) {
+            VStack(spacing: 2) {
                 ForEach(tools) { tool in
-                    InspectorAppCard(
+                    InspectorToolRow(
                         tool: tool,
                         badgeCount: badgeCount(for: tool),
                         isOpen: openTools.contains(tool),
@@ -374,7 +364,7 @@ struct InspectorNewTabView: View {
     }
 }
 
-private struct AppCardButtonStyle: ButtonStyle {
+private struct ToolRowButtonStyle: ButtonStyle {
     let reduceMotion: Bool
 
     func makeBody(configuration: Configuration) -> some View {
@@ -385,7 +375,7 @@ private struct AppCardButtonStyle: ButtonStyle {
     }
 }
 
-private struct InspectorAppCard: View {
+private struct InspectorToolRow: View {
     let tool: InspectorTool
     let badgeCount: Int
     let isOpen: Bool
@@ -396,42 +386,30 @@ private struct InspectorAppCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Image(systemName: tool.icon)
-                        .font(.system(size: 14))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                    Spacer(minLength: 0)
-                    if badgeCount > 0 {
-                        Text(badgeCount, format: .number)
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(VeilTheme.link)
-                    } else if isOpen {
-                        Circle()
-                            .fill(VeilTheme.accent.opacity(0.75))
-                            .frame(width: 6, height: 6)
-                    }
-                }
-                Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                Image(systemName: tool.icon)
+                    .font(.system(size: 14))
+                    .frame(width: 20)
+                    .foregroundStyle(VeilTheme.secondaryText)
                 Text(tool.title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(VeilTheme.primaryText)
                     .lineLimit(1)
+                Spacer(minLength: 4)
+                if badgeCount > 0 {
+                    Text(badgeCount, format: .number)
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(VeilTheme.link)
+                } else if isOpen {
+                    Circle().fill(VeilTheme.accent).frame(width: 6, height: 6)
+                }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 82, maxHeight: 82, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(hovering ? VeilTheme.surfaceRaised : VeilTheme.surface)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(VeilTheme.border.opacity(hovering ? 0.7 : 0.4), lineWidth: 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 38)
+            .background(hovering ? VeilTheme.rowHover : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(AppCardButtonStyle(reduceMotion: reduceMotion))
+        .buttonStyle(ToolRowButtonStyle(reduceMotion: reduceMotion))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         .onHover { hovering = $0 }
         .accessibilityIdentifier("inspector.launcher.\(tool.rawValue)")

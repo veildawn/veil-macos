@@ -401,7 +401,7 @@ public final class DriverRegistry: Sendable {
     /// Every real agent driver built into this host binary, in canonical order.
     public static func builtInDrivers() -> [any ProviderDriver] {
         [CodexDriver(), ClaudeDriver(), ACPDriver(.antigravity), ACPDriver(.kiro),
-         ACPDriver(.grok), ACPDriver(.kimi), ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver()]
+         ACPDriver(.grok), ACPDriver(.kimi), DSHDriver(), ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver()]
     }
 }
 

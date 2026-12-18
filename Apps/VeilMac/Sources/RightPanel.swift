@@ -14,27 +14,31 @@ struct RightPanel: View {
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            cards
-            ScrollView { cards }
+            sections
+            ScrollView { sections }
                 .scrollIndicators(.never)
         }
     }
 
-    private var cards: some View {
-        VStack(spacing: 12) {
+    private var sections: some View {
+        VStack(spacing: 16) {
             workspace
             if host.isConnected, !thread.workspacePath.isEmpty {
+                Divider()
                 WorkspaceAutomationCard(thread: thread).id(thread.id)
             }
             if !thread.workspaceOverlaps.isEmpty || thread.overlapScanPartial {
+                Divider()
                 WorkspaceOverlapCard(thread: thread)
             }
+            Divider()
             sources
         }
+        .padding(16)
+        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous))
         .padding(.leading, 12)
         .padding(.trailing, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 16)
+        .padding(.vertical, 12)
     }
 
     private var location: String {
@@ -62,7 +66,7 @@ struct RightPanel: View {
     }
 
     private var sources: some View {
-        PanelCard(title: "panel.sources", floating: true) {
+        PanelSection(title: "panel.sources") {
             let entries = sourceEntries
             if entries.isEmpty {
                 Text("panel.sources.none").font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
@@ -82,7 +86,7 @@ struct RightPanel: View {
     // MARK: Workspace
 
     private var workspace: some View {
-        PanelCard(title: "panel.workspace", floating: true) {
+        PanelSection(title: "panel.workspace") {
             if !location.isEmpty {
                 Row(icon: thread.branch.isEmpty ? "folder" : "arrow.triangle.branch", text: location)
             }
@@ -157,7 +161,7 @@ struct ReportedChanges: View {
 
     var body: some View {
         ScrollView {
-            PanelCard(title: "panel.reported_changes") {
+            PanelSection(title: "panel.reported_changes") {
                 ForEach(files, id: \.path) { file in
                     Button { window.openTool(.files, for: thread.id, filePath: file.path) } label: {
                         HStack(spacing: 8) {
@@ -187,9 +191,8 @@ struct ReportedChanges: View {
     }
 }
 
-struct PanelCard<Content: View>: View {
+struct PanelSection<Content: View>: View {
     let title: LocalizedStringKey
-    var floating = false
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -198,42 +201,7 @@ struct PanelCard<Content: View>: View {
                 .accessibilityAddTraits(.isHeader)
             content
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if floating {
-                FloatingCardSurface()
-            } else {
-                RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous)
-                    .fill(VeilTheme.surface)
-            }
-        }
-    }
-}
-
-struct FloatingCardSurface: View {
-    var cornerRadius: CGFloat = VeilTheme.Metrics.cardRadius
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let dark = scheme == .dark
-        Group {
-            if reduceTransparency || contrast == .increased {
-                shape.fill(VeilTheme.surfaceRaised)
-            } else if #available(macOS 26, *) {
-                shape.fill(VeilTheme.surfaceRaised.opacity(0.65))
-                    .glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.regularMaterial)
-                    .overlay(shape.fill(VeilTheme.surfaceRaised.opacity(0.75)))
-            }
-        }
-        .shadow(color: .black.opacity(dark ? 0.24 : 0.09), radius: 12, y: 4)
-        .shadow(color: .black.opacity(dark ? 0.18 : 0.06), radius: 2, y: 1)
-        .contentShape(shape)
     }
 }
 

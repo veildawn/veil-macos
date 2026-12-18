@@ -203,10 +203,10 @@ struct MCPBuiltinGroupWorkspace: View {
                         .foregroundStyle(VeilTheme.secondaryText)
                         .padding(.vertical, 8)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 24)], spacing: 10) {
                         ForEach(compatibleProviders, id: \.0.id) { provider, env in
                             let included = !policy.excludedInstances.contains(env.instanceID)
-                            mcpAgentSwitchCard(
+                            mcpAgentSwitchRow(
                                 provider: provider,
                                 included: included,
                                 transportKey: env.http ? "mcp.transport.http_direct" : "mcp.transport.stdio_bridge",
@@ -220,7 +220,7 @@ struct MCPBuiltinGroupWorkspace: View {
                 if !incompatibleProviders.isEmpty {
                     Divider().padding(.top, 2)
                     DisclosureGroup("mcp.incompatible.title \(incompatibleProviders.count)", isExpanded: $showIncompatible) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 8) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 24)], spacing: 8) {
                             ForEach(incompatibleProviders, id: \.0.id) { provider, env in
                                 let reason = (!env.isolated && !env.reason.isEmpty)
                                     ? VeilLabels.error(VPVeilError(code: env.reason))
@@ -292,9 +292,9 @@ struct MCPBuiltinGroupWorkspace: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 18)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10, alignment: .top)], spacing: 10) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 24, alignment: .top)], spacing: 10) {
                     ForEach(filteredTools, id: \.self) { name in
-                        mcpToolCard(
+                        mcpToolButton(
                             name: name,
                             label: BuiltinToolLabel.byName[name],
                             copied: copiedTool == name,
@@ -355,8 +355,6 @@ struct MCPBuiltinGroupWorkspace: View {
                             .monospacedDigit()
                     }
                 }
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             }
             .padding(18)
             .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous))
@@ -512,7 +510,7 @@ func mcpCalloutBanner<Content: View>(
     }
 }
 
-@MainActor func mcpAgentSwitchCard(
+@MainActor func mcpAgentSwitchRow(
     provider: VPProviderInstance,
     included: Bool,
     transportKey: LocalizedStringKey,
@@ -544,10 +542,8 @@ func mcpCalloutBanner<Content: View>(
             .controlSize(.mini)
             .disabled(disabled)
     }
-    .padding(10)
+    .padding(.vertical, 6)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(included ? VeilTheme.accent.opacity(0.35) : VeilTheme.border))
     .opacity(disabled ? 0.6 : 1)
 }
 
@@ -564,13 +560,10 @@ func mcpCalloutBanner<Content: View>(
             .foregroundStyle(VeilTheme.secondaryText)
             .multilineTextAlignment(.trailing)
     }
-    .padding(.horizontal, 10)
     .padding(.vertical, 8)
-    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.border))
 }
 
-@MainActor func mcpToolCard(name: String, label: BuiltinToolLabel? = nil, copied: Bool, onCopy: @escaping () -> Void) -> some View {
+@MainActor func mcpToolButton(name: String, label: BuiltinToolLabel? = nil, copied: Bool, onCopy: @escaping () -> Void) -> some View {
     Button(action: onCopy) {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
@@ -598,10 +591,8 @@ func mcpCalloutBanner<Content: View>(
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(12)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -616,7 +607,6 @@ func mcpSpecRow<Content: View>(_ label: LocalizedStringKey, @ViewBuilder content
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .padding(.horizontal, 14)
     .padding(.vertical, 10)
 }
 

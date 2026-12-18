@@ -215,11 +215,16 @@ public struct ChatMessageFrame<Content: View, Actions: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var insideChatBubble = false
+}
+
 public extension View {
     func chatBubble(sent: Bool, grouping: ChatGrouping) -> some View {
         let joined: CGFloat = 6
         let round: CGFloat = 15
-        return padding(.horizontal, 14)
+        return environment(\.insideChatBubble, true)
+            .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(sent ? VeilTheme.chatSent : VeilTheme.chatReceived, in: UnevenRoundedRectangle(
                 topLeadingRadius: sent ? round : joined,

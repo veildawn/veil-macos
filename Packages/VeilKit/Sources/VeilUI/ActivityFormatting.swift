@@ -446,11 +446,8 @@ struct AssistantMessageFooter: View {
                             .foregroundStyle(VeilTheme.secondaryText)
                         ChangeCounts(additions: Int(stats.additions), deletions: Int(stats.deletions))
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(VeilTheme.surface.opacity(0.85), in: Capsule())
-                    .overlay(Capsule().strokeBorder(VeilTheme.border.opacity(0.5)))
-                    .contentShape(Capsule())
+                    .timelineRowHover()
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(Text("turn.fold.view_diff", bundle: .module))

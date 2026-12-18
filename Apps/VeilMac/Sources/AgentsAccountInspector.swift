@@ -229,16 +229,20 @@ struct AgentAccountInspector: View {
                 }
 
                 if provider.state != .notLoggedIn && provider.state != .loggingIn {
+                    if provider.usesModelProviders { Divider() }
                     defaultModelAndOptionsSection
-                    defaultRuntimeModeCard
+                    Divider()
+                    defaultRuntimeModeSection
                     if provider.capabilities.accountUsage || provider.hasAccount || liveUsage != nil {
-                        usageCard
+                        Divider()
+                        usageSection
                     }
                     if !provider.usesModelProviders && !setup.isRunning {
-                        if !provider.capabilities.accountLoginTargets.isEmpty { loginTargetsCard }
-                        if !provider.capabilities.apiKeyEnvVar.isEmpty { apiKeyAuthCard }
-                        if !provider.capabilities.cloudProviders.isEmpty { cloudAuthCard }
+                        if !provider.capabilities.accountLoginTargets.isEmpty { loginTargetsSection }
+                        if !provider.capabilities.apiKeyEnvVar.isEmpty { apiKeyAuthSection }
+                        if !provider.capabilities.cloudProviders.isEmpty { cloudAuthSection }
                     }
+                    Divider()
                     AgentsSwitchPolicyCard(provider: provider)
                 }
             }
@@ -340,7 +344,7 @@ struct AgentAccountInspector: View {
         .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private var apiKeyAuthCard: some View {
+    private var apiKeyAuthSection: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -367,12 +371,9 @@ struct AgentAccountInspector: View {
             .buttonStyle(SecondaryCapsuleStyle())
             .disabled(host.connection != .connected)
         }
-        .padding(14)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
-    private var cloudAuthCard: some View {
+    private var cloudAuthSection: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -399,12 +400,9 @@ struct AgentAccountInspector: View {
             .buttonStyle(SecondaryCapsuleStyle())
             .disabled(host.connection != .connected)
         }
-        .padding(14)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
-    private var loginTargetsCard: some View {
+    private var loginTargetsSection: some View {
         let hasPlanModels = provider.models.contains(where: \.nonInteractiveApprovals)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
@@ -428,9 +426,6 @@ struct AgentAccountInspector: View {
                     .foregroundStyle(VeilTheme.secondaryText)
             }
         }
-        .padding(14)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private var defaultModelAndOptionsSection: some View {
@@ -446,7 +441,7 @@ struct AgentAccountInspector: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             let hasOptions = !efforts.isEmpty || !tiers.isEmpty
-            let columns = hasOptions ? [GridItem(.adaptive(minimum: 320), spacing: 12, alignment: .top)]
+            let columns = hasOptions ? [GridItem(.adaptive(minimum: 320), spacing: 24, alignment: .top)]
                                      : [GridItem(.flexible())]
             LazyVGrid(columns: columns, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -503,10 +498,7 @@ struct AgentAccountInspector: View {
                         .labelsHidden()
                     }
                 }
-                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
 
                 if hasOptions {
                     VStack(alignment: .leading, spacing: 12) {
@@ -517,15 +509,12 @@ struct AgentAccountInspector: View {
                             serviceTierControl(tiers: tiers, model: activeModel)
                         }
                     }
-                    .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
                 }
             }
             if provider.capabilities.nativeCompactWindow {
+                Divider()
                 NativeCompactionSetting(provider: provider)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(VeilTheme.border))
             }
         }
     }
@@ -633,7 +622,7 @@ struct AgentAccountInspector: View {
         .buttonStyle(.plain)
     }
 
-    private var defaultRuntimeModeCard: some View {
+    private var defaultRuntimeModeSection: some View {
         let supportedModes = provider.capabilities.permissionModes
         let allModes: [VPRuntimeMode] = [.supervised, .autoAcceptEdits, .auto, .fullAccess]
         let saved = provider.preferences.defaultRuntimeMode
@@ -693,8 +682,8 @@ struct AgentAccountInspector: View {
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(selected ? VeilTheme.accent.opacity(0.12) : VeilTheme.surface,
-                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .strokeBorder(selected ? VeilTheme.accent : VeilTheme.border))
                         .opacity(supported ? 1 : 0.55)
                     }
@@ -709,12 +698,9 @@ struct AgentAccountInspector: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
-    private var usageCard: some View {
+    private var usageSection: some View {
         let account = liveUsage?.account ?? provider.account
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -770,9 +756,6 @@ struct AgentAccountInspector: View {
                 }
             }
         }
-        .padding(14)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     // MARK: Actions

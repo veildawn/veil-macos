@@ -8,11 +8,12 @@ extension EngineStore {
         try pool.read { db in
             func excerpt(_ kind: ItemKind, first: Bool) throws -> String {
                 try String.fetchOne(db, sql: """
-                    SELECT substr(text,1,1800) FROM item
+                    SELECT CASE WHEN ? OR length(text) <= 3200 THEN substr(text,1,3200)
+                                ELSE substr(text,1,1600) || '…' || substr(text,-1600) END FROM item
                     WHERE turn_id=? AND status='completed' AND text<>''
                       AND json_extract(CAST(data AS TEXT),'$.kind')=?
                     ORDER BY ordinal \(first ? "ASC" : "DESC") LIMIT 1
-                    """, arguments: [id.rawValue, kind.rawValue]) ?? ""
+                    """, arguments: [first, id.rawValue, kind.rawValue]) ?? ""
             }
             return (try excerpt(.userMessage, first: true), try excerpt(.assistantMessage, first: false))
         }

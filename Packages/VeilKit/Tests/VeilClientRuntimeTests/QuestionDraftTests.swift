@@ -1,8 +1,28 @@
+import Observation
 import Testing
 import VeilProtocol
 @testable import VeilClientRuntime
 
 @Suite struct QuestionDraftTests {
+    @MainActor
+    @Test func repeatedQueueReadsDoNotInvalidateObservation() {
+        let store = RequestDraftStore()
+        let request = VPRuntimeRequest.with {
+            $0.id = "review"
+            $0.kind = .question
+            $0.questions = [.with { $0.id = "q1"; $0.prefill = "Sample" }]
+        }
+        let draft = store.draft(for: request)
+        withObservationTracking {
+            _ = store.draft(for: request)
+            _ = draft.activeQuestionIndex
+            _ = draft.answers
+        } onChange: {
+            Issue.record("Reading the same request changed its draft")
+        }
+        _ = store.draft(for: request)
+    }
+
     @MainActor
     @Test func singleSelectPreservesOtherDraftWhenSwitchingBackToPreset() {
         let question = VPQuestion.with {

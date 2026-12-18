@@ -11326,13 +11326,47 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索任务标题…"
+            "value" : "搜索任务标题"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索任務標題…"
+            "value" : "搜尋任務標題"
+          }
+        }
+      }
+    },
+    "board.task.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tasks yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タスクはまだありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 작업이 없습니다"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫無任務"
           }
         }
       }
@@ -11462,13 +11496,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暂无需要你处理的任务"
+            "value" : "暂无待处理事项"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "目前沒有需要你處理的任務"
+            "value" : "暫無待處理事項"
           }
         }
       }
@@ -14062,6 +14096,41 @@
         }
       }
     },
+    "browser.install.removing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removing browser…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブラウザを削除中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저 제거 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在移除浏览器…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在移除瀏覽器…"
+          }
+        }
+      }
+    },
     "browser.install.verifying" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14093,6 +14162,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在驗證瀏覽器…"
+          }
+        }
+      }
+    },
+    "browser.install.version %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バージョン %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전 %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本 %@"
           }
         }
       }
@@ -19715,13 +19819,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置一个智能体"
+            "value" : "配置智能体"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配置一個智能體"
+            "value" : "設定智能體"
           }
         }
       }
@@ -21080,13 +21184,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "成员用智能体执行任务。先配置一个，或用回放练习。"
+            "value" : "配置智能体，或先用回放练习。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "成員用智能體執行任務。先配置一個，或用回放練習。"
+            "value" : "設定智能體，或先用回放練習。"
           }
         }
       }
@@ -21150,13 +21254,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "先配置智能体，再选择角色创建成员。"
+            "value" : "先配置智能体，再创建成员。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "先設定智能體，再選擇角色建立成員。"
+            "value" : "先設定智能體，再建立成員。"
           }
         }
       }
@@ -42084,31 +42188,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Click a card to copy the tool ID"
+            "value" : "Click a tool to copy its ID"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "カードをクリックしてツール ID をコピー"
+            "value" : "ツールをクリックして ID をコピー"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "카드를 클릭해 도구 ID 복사"
+            "value" : "도구를 클릭해 ID 복사"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击卡片复制工具标识"
+            "value" : "点击工具即可复制其标识"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "點擊卡片複製工具標識"
+            "value" : "點擊工具即可複製其標識"
           }
         }
       }
@@ -62571,31 +62675,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configure Bedrock, Vertex AI, Azure, Cloudflare, or custom models."
+            "value" : "Open the CLI in this instance’s isolated environment."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bedrock、Vertex AI、Azure、Cloudflare、またはカスタムモデルを設定します。"
+            "value" : "このインスタンスの分離された環境で CLI を開きます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bedrock, Vertex AI, Azure, Cloudflare 또는 사용자 지정 모델을 구성합니다."
+            "value" : "이 인스턴스의 격리된 환경에서 CLI를 엽니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用于配置 Bedrock、Vertex AI、Azure、Cloudflare 或自定义模型。"
+            "value" : "在当前实例的隔离环境中运行命令行工具。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用於配置 Bedrock、Vertex AI、Azure、Cloudflare 或自定義模型。"
+            "value" : "在目前實例的隔離環境中執行命令列工具。"
           }
         }
       }
@@ -62927,6 +63031,41 @@
         }
       }
     },
+    "providers.panel.empty_key_or_custom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add an API key below or connect an OpenAI-compatible provider."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下で API キーを追加するか、OpenAI 互換のプロバイダに接続してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아래에서 API 키를 추가하거나 OpenAI 호환 제공업체에 연결하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在下方添加 API 密钥，或添加兼容 OpenAI 接口的自定义提供商。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在下方新增 API 金鑰，或新增相容 OpenAI 介面的自訂供應商。"
+          }
+        }
+      }
+    },
     "providers.panel.google_key_note %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -62968,31 +63107,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Each %@ instance keeps isolated credentials. To use another account (such as another Google or ChatGPT account), add a new instance."
+            "value" : "Each %@ instance has its own credentials and model settings."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "各 %@ インスタンスの認証情報は分離して保持されます。別のアカウント（別の Google や ChatGPT アカウントなど）を使用するには、新しいインスタンスを追加してください。"
+            "value" : "%@ の認証情報とモデル設定はインスタンスごとに独立しています。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "각 %@ 인스턴스는 자격 증명을 분리하여 보관합니다. 다른 계정(예: 다른 Google 또는 ChatGPT 계정)을 사용하려면 새 인스턴스를 추가하세요."
+            "value" : "%@ 인스턴스마다 인증 정보와 모델 설정을 별도로 관리합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每个 %@ 实例的凭据彼此隔离。想使用另一个 Google 或 ChatGPT 账号，请添加新实例。"
+            "value" : "每个 %@ 实例单独保存凭据和模型配置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每個 %@ 實例的憑據彼此隔離。想使用另一個 Google 或 ChatGPT 賬號，請添加新實例。"
+            "value" : "每個 %@ 實例各自儲存憑證和模型設定。"
           }
         }
       }
@@ -84593,6 +84732,357 @@
         }
       }
     },
+    "summary.apple" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence"
+          }
+        }
+      }
+    },
+    "summary.auto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        }
+      }
+    },
+    "summary.cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel download"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードをキャンセル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 취소"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消下载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消下載"
+          }
+        }
+      }
+    },
+    "summary.download" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download (533 MB)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロード（533 MB）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드(533 MB)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载（533 MB）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載（533 MB）"
+          }
+        }
+      }
+    },
+    "summary.download.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Apple Intelligence first, then downloaded Qwen."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence が使えない場合は、ダウンロード済みの Qwen を使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence를 사용할 수 없으면 다운로드한 Qwen을 사용합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "优先使用 Apple Intelligence，不可用时使用已下载的 Qwen。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "優先使用 Apple Intelligence，無法使用時改用已下載的 Qwen。"
+          }
+        }
+      }
+    },
+
+    "summary.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model unavailable. Download again to retry."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルを利用できません。再度ダウンロードしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델을 사용할 수 없습니다. 다시 다운로드하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型不可用，请重新下载。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型無法使用，請重新下載。"
+          }
+        }
+      }
+    },
+    "summary.qwen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3.5 0.8B"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3.5 0.8B"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3.5 0.8B"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3.5 0.8B"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3.5 0.8B"
+          }
+        }
+      }
+    },
+    "summary.installed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloaded"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロード済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下載"
+          }
+        }
+      }
+    },
+    "summary.qwen.setup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Qwen to generate titles and summaries on this Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロード後、この Mac でタイトルと要約を生成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 후 이 Mac에서 제목과 요약을 생성합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载模型后，即可在本机生成标题和摘要。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載模型後，即可在本機產生標題和摘要。"
+          }
+        }
+      }
+    },
+    "summary.remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove model"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルを削除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 삭제"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除模型"
+          }
+        }
+      }
+    },
     "summary.cost" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -84634,35 +85124,36 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The on-device model runs locally. If generation is unavailable, use the first line and an excerpt of the answer."
+            "value" : "Runs locally. If unavailable, use the first line and an answer excerpt."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オンデバイスモデルはローカルで実行されます。生成できない場合は、1行目と回答の抜粋を使用します。"
+            "value" : "端末で生成できない場合は、先頭行と回答の抜粋を使います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "온디바이스 모델은 로컬에서 실행됩니다. 생성할 수 없는 경우 첫 줄과 답변 발췌 내용을 사용합니다."
+            "value" : "기기에서 생성할 수 없으면 첫 줄과 답변 발췌문을 사용합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设备端模型在本机运行。无法生成时，使用首行标题和回答摘录。"
+            "value" : "在本机生成。无法生成时，使用首行标题和回答摘录。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "設備端模型在本機運行。無法生成時，使用首行標題和回答摘錄。"
+            "value" : "在本機產生。無法產生時，使用首行標題和回答摘錄。"
           }
         }
       }
     },
+
     "summary.device" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -90716,13 +91207,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加成员后就能单聊或创建项目群，随时回来接着聊。"
+            "value" : "先添加成员，再单聊或建群。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新增成員後就能單聊或建立專案群組，隨時回來接著聊。"
+            "value" : "先新增成員，再單聊或建立群組。"
           }
         }
       }
@@ -90751,13 +91242,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选一位成员单聊，或围绕一个项目新建群聊。"
+            "value" : "选择成员单聊，或创建项目群。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選一位成員單聊，或圍繞一個項目新建群聊。"
+            "value" : "選擇成員單聊，或建立專案群組。"
           }
         }
       }
@@ -90821,13 +91312,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开始一段对话"
+            "value" : "开始聊天"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開始一段對話"
+            "value" : "開始聊天"
           }
         }
       }
@@ -92361,13 +92852,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择项目……"
+            "value" : "选择项目"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇項目……"
+            "value" : "選擇專案"
           }
         }
       }
@@ -92431,52 +92922,18 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第一条消息（可选）"
+            "value" : "首条消息（可选）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第一條消息（可選）"
+            "value" : "首則訊息（選填）"
           }
         }
       }
     },
-    "team.group.first_message_explain" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The lead answers unless the message names a member with @."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@ でメンバーを指名しない限り、リードが答えます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@로 멤버를 지명하지 않으면 리드가 답합니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "除非用 @ 点名成员，否则由负责人接话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "除非用 @ 點名成員，否則由負責人接話。"
-          }
-        }
-      }
-    },
+
     "team.group.lead" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -92512,41 +92969,7 @@
         }
       }
     },
-    "team.group.lead_explain" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A message that names nobody goes to the lead."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "誰も指名しないメッセージはリードが受け取ります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "아무도 지명하지 않은 메시지는 리드가 받습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有点名成员的消息由负责人接。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有點名成員的消息由負責人接。"
-          }
-        }
-      }
-    },
+
     "team.group.members" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -92746,13 +93169,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首条消息由 %@ 接话"
+            "value" : "由 %@ 回复"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首條消息由 %@ 接話"
+            "value" : "由 %@ 回覆"
           }
         }
       }
@@ -92781,13 +93204,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从选择中移除已失效的成员"
+            "value" : "移除失效成员"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "從選擇中移除已失效的成員"
+            "value" : "移除失效成員"
           }
         }
       }
@@ -92816,13 +93239,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一个群最多 16 位成员。"
+            "value" : "已达 16 人上限"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一個群最多 16 位成員。"
+            "value" : "已達 16 人上限"
           }
         }
       }
@@ -93201,13 +93624,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没加入群聊"
+            "value" : "尚未加入群聊"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "還沒加入群聊"
+            "value" : "尚未加入群組"
           }
         }
       }
@@ -93306,13 +93729,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前没有进行中的任务。"
+            "value" : "暂无进行中任务"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "當前沒有進行中的任務。"
+            "value" : "暫無進行中任務"
           }
         }
       }
@@ -93341,13 +93764,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暂无交付记录。"
+            "value" : "暂无交付"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暫無交付記錄。"
+            "value" : "暫無交付"
           }
         }
       }
@@ -93481,13 +93904,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "成员的下一回合会带上这些笔记。成员在对话里写的笔记也会出现在这里。"
+            "value" : "成员下次回复时会参考这些笔记，也能在对话中补充。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "成員的下一回合會帶上這些筆記。成員在對話里寫的筆記也會出現在這裡。"
+            "value" : "成員下次回覆時會參考這些筆記，也能在對話中補充。"
           }
         }
       }
@@ -93551,13 +93974,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这位成员要记住的：定下的事、踩过的坑、相关的人……"
+            "value" : "记录决策、注意事项或联系人…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這位成員要記住的：定下的事、踩過的坑、相關的人……"
+            "value" : "記錄決策、注意事項或聯絡人…"
           }
         }
       }
@@ -93691,13 +94114,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本项目的笔记"
+            "value" : "项目笔记"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本項目的筆記"
+            "value" : "專案筆記"
           }
         }
       }
@@ -93866,13 +94289,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可以在独立工作树里派活"
+            "value" : "可在独立工作树中分配任务"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可以在獨立工作樹里派活"
+            "value" : "可在獨立工作樹中分配任務"
           }
         }
       }
@@ -93901,13 +94324,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不派活"
+            "value" : "不分配任务"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不派活"
+            "value" : "不分配任務"
           }
         }
       }
@@ -94181,13 +94604,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有点名成员的消息由负责人接，用 @ 点名成员。"
+            "value" : "未 @ 成员时，由负责人回复。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有點名成員的消息由負責人接，用 @ 點名成員。"
+            "value" : "未 @ 成員時，由負責人回覆。"
           }
         }
       }
@@ -94356,13 +94779,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有手册，告诉这位成员该怎么工作。"
+            "value" : "编辑手册，说明工作要求。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "還沒有手冊，告訴這位成員該怎麼工作。"
+            "value" : "編輯手冊，說明工作要求。"
           }
         }
       }
@@ -94391,13 +94814,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这个群还没有负责人，发消息时请用 @ 点名成员。"
+            "value" : "暂无负责人，请 @ 成员。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這個群還沒有負責人，發消息時請用 @ 點名成員。"
+            "value" : "暫無負責人，請 @ 成員。"
           }
         }
       }
@@ -94566,13 +94989,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有任务。成员派活后会出现在这里。"
+            "value" : "成员尚未分配任务"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "還沒有任務。成員派活後會出現在這裡。"
+            "value" : "成員尚未分配任務"
           }
         }
       }
@@ -96421,13 +96844,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有规则。规则会按时让某位成员在这个对话里干活。"
+            "value" : "添加规则，让成员自动执行任务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "還沒有規則。規則會按時讓某位成員在這個對話里乾活。"
+            "value" : "新增規則，讓成員自動執行任務。"
           }
         }
       }
@@ -96491,13 +96914,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每 5 分钟用 GitHub CLI（gh）查一次，所以会有几分钟延迟。请先安装并登录：gh 缺失或未登录时，规则会自行暂停。"
+            "value" : "仓库事件每 5 分钟检查一次。未安装或未登录 GitHub CLI（gh）时，事件规则会暂停。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每 5 分鐘用 GitHub CLI（gh）查一次，所以會有幾分鐘延遲。請先安裝並登錄：gh 缺失或未登錄時，規則會自行暫停。"
+            "value" : "每 5 分鐘檢查一次儲存庫事件。若未安裝或未登入 GitHub CLI（gh），事件規則會暫停。"
           }
         }
       }
@@ -96526,13 +96949,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "成员可以在对话里提议规则，你确认后才生效。"
+            "value" : "成员提议的规则经你确认后生效。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "成員可以在對話里提議規則，你確認後才生效。"
+            "value" : "成員提議的規則經你確認後生效。"
           }
         }
       }
@@ -96666,13 +97089,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这些规则已暂停：一周没人查看这个对话，而它们一直在运行。"
+            "value" : "一周无人查看对话，相关规则已暂停。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這些規則已暫停：一周沒人查看這個對話，而它們一直在運行。"
+            "value" : "一週無人查看對話，相關規則已暫停。"
           }
         }
       }
@@ -96981,13 +97404,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在通过 gh 监听，每 5 分钟一次"
+            "value" : "gh 每 5 分钟检查一次"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在通過 gh 監聽，每 5 分鐘一次"
+            "value" : "gh 每 5 分鐘檢查一次"
           }
         }
       }
@@ -97751,13 +98174,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "为每位成员设定职责和工作手册。\n和他们讨论项目，或直接分派任务。"
+            "value" : "为成员设置职责和工作手册。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "為每位成員設定職責和工作手冊。\n和他們討論專案，或直接指派任務。"
+            "value" : "為成員設定職責和工作手冊。"
           }
         }
       }
@@ -97786,13 +98209,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建四位预设成员"
+            "value" : "创建 4 位预设成员"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "創建四位預設成員"
+            "value" : "建立 4 位預設成員"
           }
         }
       }

@@ -153,9 +153,7 @@ struct UsageResetCreditsStrip: View {
                     }
                 }
             }
-            .padding(10)
-            .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(accent.opacity(0.28)))
+            .padding(.vertical, 4)
         }
     }
 }
@@ -220,7 +218,7 @@ struct UsagePersonalizedBody: View {
     private var poolMatrixBody: some View {
         let pools = UsageMetrics.groupedPools(account.usage)
         return VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .top)], spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 20, alignment: .top)], spacing: 10) {
                 ForEach(Array(pools.enumerated()), id: \.offset) { _, pool in
                     VStack(alignment: .leading, spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -240,10 +238,8 @@ struct UsagePersonalizedBody: View {
                             compactPodWindow(window)
                         }
                     }
-                    .padding(10)
+                    .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.separator))
                 }
             }
         }
@@ -295,7 +291,7 @@ struct UsagePersonalizedBody: View {
         let extra = Array(account.usage.dropFirst(2))
         return VStack(alignment: .leading, spacing: 10) {
             if !primary.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 20)], spacing: 8) {
                     ForEach(Array(primary.enumerated()), id: \.offset) { _, window in
                         arcGaugePod(window)
                     }
@@ -363,9 +359,7 @@ struct UsagePersonalizedBody: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(10)
-        .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.separator))
+        .padding(.vertical, 4)
     }
 
     // MARK: - Credit Vault & Bonus Stack
@@ -385,9 +379,7 @@ struct UsagePersonalizedBody: View {
                     }
                     Spacer(minLength: 8)
                 }
-                .padding(11)
-                .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.separator))
+                .padding(.vertical, 4)
             }
 
             ForEach(Array(account.usage.enumerated()), id: \.offset) { _, window in
@@ -438,15 +430,7 @@ struct UsagePersonalizedBody: View {
                         }
                     }
                 }
-                .padding(9)
-                .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(
-                            VeilTheme.separator,
-                            style: window.isBonus ? StrokeStyle(lineWidth: 1, dash: [4, 3]) : StrokeStyle(lineWidth: 1)
-                        )
-                )
+                .padding(.vertical, 4)
             }
         }
     }
@@ -512,9 +496,7 @@ struct UsagePersonalizedBody: View {
                         }
                     }
                 }
-                .padding(11)
-                .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.separator))
+                .padding(.vertical, 4)
             }
 
             ForEach(Array(account.usage.dropFirst().enumerated()), id: \.offset) { _, window in
@@ -546,7 +528,7 @@ struct UsagePersonalizedBody: View {
 
         return VStack(alignment: .leading, spacing: 9) {
             if !primary.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 20)], spacing: 8) {
                     ForEach(Array(primary.enumerated()), id: \.offset) { _, window in
                         let remaining = UsageMetrics.remainingPercent(window)
                         let used = UsageMetrics.usedPercent(window)
@@ -588,9 +570,7 @@ struct UsagePersonalizedBody: View {
                                     .foregroundStyle(date <= now ? VeilTheme.warning : VeilTheme.secondaryText)
                             }
                         }
-                        .padding(10)
-                        .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.separator))
+                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -642,9 +622,7 @@ struct UsagePersonalizedBody: View {
                         }
                     }
                 }
-                .padding(10)
-                .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.separator))
+                .padding(.vertical, 4)
             }
         }
     }
@@ -701,9 +679,7 @@ struct UsagePersonalizedBody: View {
                             .foregroundStyle(date <= now ? VeilTheme.warning : VeilTheme.secondaryText)
                     }
                 }
-                .padding(9)
-                .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.separator))
+                .padding(.vertical, 4)
             }
         }
     }
@@ -715,12 +691,10 @@ struct UsagePersonalizedBody: View {
         let scoped = account.usage.filter { !$0.scope.isEmpty || $0.kind == .spending }
         return VStack(alignment: .leading, spacing: 9) {
             if !regular.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 20)], spacing: 8) {
                     ForEach(Array(regular.enumerated()), id: \.offset) { _, window in
                         compactPodWindow(window)
-                            .padding(9)
-                            .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.separator))
+                            .padding(.vertical, 4)
                     }
                 }
             }

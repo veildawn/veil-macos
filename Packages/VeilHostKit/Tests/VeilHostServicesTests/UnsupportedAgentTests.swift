@@ -78,7 +78,7 @@ import VeilTransport
 
     @Test func anAdapterReplacesItsPlaceholder() {
         let kinds = ManifestOnlyDriver.placeholders(for: ProviderManifest.builtIn, besides: [CodexDriver(), ZCodeDriver(), ReplayDriver()]).map(\.kind)
-        #expect(kinds == ["claude", "antigravity", "kiro", "grok", "kimi", "pi", "opencode", "devin"])
+        #expect(kinds == ["claude", "antigravity", "kiro", "grok", "kimi", "pi", "opencode", "dsh", "devin"])
     }
 
     @Test func onlyTheRealHostListsThem() {

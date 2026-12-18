@@ -142,21 +142,10 @@ private struct OperationGroupCard: View {
         return contrast == .increased ? VeilTheme.secondaryText.opacity(0.6) : VeilTheme.border
     }
 
-    private var headerTint: Color {
-        let base = group.hasFailure ? VeilTheme.danger : group.style.accent
-        return base.opacity(colorScheme == .dark ? 0.09 : 0.055)
-    }
-
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(group.hasFailure ? VeilTheme.danger : group.style.accent)
-                .frame(height: 2)
-                .accessibilityHidden(true)
-
             header
-                .background(headerTint)
 
             Rectangle()
                 .fill(VeilTheme.separator)
@@ -174,7 +163,6 @@ private struct OperationGroupCard: View {
                     }
                     OperationRow(
                         operation: operation,
-                        familyStyle: group.style,
                         isExpanded: expandedOperations.contains(operation.id),
                         isCopied: copiedOperationID == operation.id,
                         typeScale: typeScale,
@@ -223,10 +211,6 @@ private struct OperationGroupCard: View {
                 .font(.system(size: scaled(11), weight: .semibold))
                 .foregroundStyle(group.style.accent)
                 .frame(width: 22, height: 22)
-                .background(
-                    group.style.accent.opacity(colorScheme == .dark ? 0.2 : 0.13),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
                 .accessibilityHidden(true)
 
             Text(verbatim: group.title)
@@ -238,10 +222,6 @@ private struct OperationGroupCard: View {
             Text(verbatim: String(group.operations.count))
                 .font(.system(size: scaled(10.5), weight: .medium).monospacedDigit())
                 .foregroundStyle(VeilTheme.secondaryText)
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 1.5)
-                .background(VeilTheme.background.opacity(colorScheme == .dark ? 0.55 : 0.85), in: Capsule())
-                .overlay(Capsule().strokeBorder(VeilTheme.border.opacity(0.8), lineWidth: 0.75))
         }
     }
 
@@ -366,7 +346,6 @@ private struct OperationGroupCard: View {
 
 private struct OperationRow: View {
     let operation: OperationPreview
-    let familyStyle: OperationFamilyStyle
     let isExpanded: Bool
     let isCopied: Bool
     let typeScale: CGFloat
@@ -374,7 +353,6 @@ private struct OperationRow: View {
     let onCopyRevision: (String) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @State private var hoveringRow = false
     @State private var hoveringRevision = false
 
@@ -479,7 +457,7 @@ private struct OperationRow: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 8) {
                 statusSymbol
-                actionBadge.fixedSize()
+                actionLabel.fixedSize()
                 if !operation.headline.isEmpty {
                     headlineText(singleLine: true)
                 }
@@ -490,7 +468,7 @@ private struct OperationRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .center, spacing: 8) {
                     statusSymbol
-                    actionBadge
+                    actionLabel
                     Spacer(minLength: 4)
                     if hasDetails { disclosureChevron }
                 }
@@ -525,28 +503,12 @@ private struct OperationRow: View {
         }
     }
 
-    private var actionBadge: some View {
-        let tint = operation.failed ? VeilTheme.danger : familyStyle.accent
-        let textColor = operation.failed ? VeilTheme.danger : VeilTheme.primaryText
-        let fillColor = operation.failed
-            ? VeilTheme.danger.opacity(colorScheme == .dark ? 0.2 : 0.12)
-            : VeilTheme.inlineCode
-        let strokeColor = operation.failed
-            ? VeilTheme.danger.opacity(contrast == .increased ? 0.7 : 0.35)
-            : tint.opacity(contrast == .increased ? 0.55 : 0.24)
-
-        return Text(verbatim: operation.action)
+    private var actionLabel: some View {
+        Text(verbatim: operation.action)
             .font(.system(size: scaled(11.5), weight: .semibold, design: .monospaced))
-            .foregroundStyle(textColor)
+            .foregroundStyle(operation.failed ? VeilTheme.danger : VeilTheme.primaryText)
             .lineLimit(1)
             .truncationMode(.tail)
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2)
-            .background(fillColor, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(strokeColor, lineWidth: 0.75)
-            )
     }
 
     private func headlineText(singleLine: Bool) -> some View {
@@ -613,16 +575,7 @@ private struct OperationRow: View {
             }
         }
         .textSelection(.enabled)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-
-        let drawerShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        let drawerBg = operation.failed
-            ? VeilTheme.danger.opacity(colorScheme == .dark ? 0.1 : 0.06)
-            : VeilTheme.codeBackground
-        let drawerBorder = operation.failed
-            ? VeilTheme.danger.opacity(contrast == .increased ? 0.65 : 0.3)
-            : VeilTheme.border
+        .padding(.leading, 22)
 
         return ViewThatFits(in: .vertical) {
             linesContent.fixedSize(horizontal: false, vertical: true)
@@ -632,7 +585,5 @@ private struct OperationRow: View {
             .frame(height: 220)
         }
         .frame(maxHeight: 220)
-        .background(drawerBg, in: drawerShape)
-        .overlay(drawerShape.strokeBorder(drawerBorder, lineWidth: 0.85))
     }
 }

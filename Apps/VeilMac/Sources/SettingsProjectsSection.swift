@@ -30,8 +30,9 @@ struct SettingsProjectsSection: View {
                         SettingsEmptyState(icon: "folder.badge.gearshape", title: "settings.projects.empty")
                     } else {
                         VStack(spacing: 10) {
-                            ForEach(settings.projectConfigs, id: \.projectID) { overview in
-                                projectCard(overview, hostBrowser: settings.browserAccess)
+                            ForEach(Array(settings.projectConfigs.enumerated()), id: \.element.projectID) { index, overview in
+                                if index > 0 { Divider().overlay(VeilTheme.separator) }
+                                projectRow(overview, hostBrowser: settings.browserAccess)
                             }
                         }
                     }
@@ -45,7 +46,7 @@ struct SettingsProjectsSection: View {
     }
 
     @ViewBuilder
-    private func projectCard(_ overview: VPProjectConfigOverview, hostBrowser: VPSurfaceAccess) -> some View {
+    private func projectRow(_ overview: VPProjectConfigOverview, hostBrowser: VPSurfaceAccess) -> some View {
         let project = host.shell.projects[overview.projectID]
         let name = project?.displayName(in: host.shell.projects) ?? overview.projectID
         let rootPath = project?.rootPath ?? ""
@@ -137,9 +138,6 @@ struct SettingsProjectsSection: View {
                 }
             }
         }
-        .padding(12)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private func detailRow(_ title: LocalizedStringKey, value: String) -> some View {

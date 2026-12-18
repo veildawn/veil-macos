@@ -89,20 +89,32 @@ struct SettingsWorkflowSection: View {
             if host.isConnected {
                 SettingsCard(title: "orchestration.title", subtitle: "orchestration.description", scope: .host) {
                     if let settings, settings.hasSummaryMode {
-                        SettingsRow("summary.mode", description: "summary.detail") {
-                            Picker("summary.mode", selection: Binding(get: { settings.summaryMode }, set: { mode in
-                                var next = settings
-                                next.summaryMode = mode
-                                save(next)
-                            })) {
-                                Text("summary.device").tag("device")
-                                Text("summary.utility").tag("utility")
-                                Text("summary.off").tag("off")
-                            }.labelsHidden()
+                        VStack(alignment: .leading, spacing: 8) {
+                            SettingsRow("summary.mode", description: summaryDescription(settings)) {
+                                Picker("summary.mode", selection: Binding(get: { settings.summaryMode }, set: { mode in
+                                    var next = settings
+                                    next.summaryMode = mode
+                                    save(next)
+                                })) {
+                                    if settings.hasSummaryModelState {
+                                        Text("summary.auto").tag("device")
+                                        Text("summary.apple").tag("apple")
+                                        Text("summary.qwen").tag("qwen")
+                                    } else {
+                                        Text("summary.device").tag("device")
+                                    }
+                                    Text("summary.utility").tag("utility")
+                                    Text("summary.off").tag("off")
+                                }.labelsHidden()
+                            }
+                            if settings.hasSummaryModelState, ["device", "qwen"].contains(settings.summaryMode) {
+                                SummaryModelRow(settings: $settings)
+                            }
+                            if settings.summaryMode == "utility" {
+                                Text("summary.cost").font(.callout).foregroundStyle(.orange)
+                            }
                         }
-                        if settings.summaryMode == "utility" {
-                            Text("summary.cost").font(.callout).foregroundStyle(.orange)
-                        }
+                        Divider().overlay(VeilTheme.separator)
                     }
                     SettingsRow("orchestration.roles") {
                         Button("orchestration.configure") { showOrchestration = true }
@@ -150,6 +162,15 @@ struct SettingsWorkflowSection: View {
         }
     }
 
+    private func summaryDescription(_ value: VPHostSettings) -> LocalizedStringKey? {
+        switch value.summaryMode {
+        case "device" where value.hasSummaryModelState: "summary.download.detail"
+        case "apple", "device": "summary.detail"
+        case "qwen": value.summaryModelState == "ready" ? "summary.detail" : "summary.qwen.setup"
+        default: nil
+        }
+    }
+
     private func concurrencyBinding(_ field: WritableKeyPath<VPHostSettings, UInt32>) -> Binding<Int> {
         Binding(
             get: { Int(settings?[keyPath: field] ?? 1) },
@@ -173,5 +194,67 @@ struct SettingsWorkflowSection: View {
                 save(next)
             }
         )
+    }
+}
+
+private struct SummaryModelRow: View {
+    @Environment(HostStore.self) private var host
+    @Binding var settings: VPHostSettings?
+    @State private var updating = false
+
+    var body: some View {
+        let state = settings?.summaryModelState ?? ""
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.turn.down.right")
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            if settings?.summaryMode == "device" {
+                Text("summary.qwen").foregroundStyle(VeilTheme.secondaryText)
+            }
+            switch state {
+            case "ready":
+                Label("summary.installed", systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+                Button("summary.remove") { update(false) }
+            case "downloading":
+                let progress = Double(settings?.summaryModelPercent ?? 0) / 100
+                ProgressView(value: progress).frame(width: 100)
+                Text(progress, format: .percent).monospacedDigit()
+                Button("summary.cancel") { update(false) }
+            default:
+                Button { update(true) } label: {
+                    Label("summary.download", systemImage: "arrow.down.circle")
+                }
+                if state == "failed" {
+                    Text("summary.failed").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(.callout)
+        .controlSize(.small)
+        .buttonStyle(.link)
+        .disabled(updating)
+        .task(id: state) {
+            guard state == "downloading" else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                if let latest = await host.loadSettings(), !Task.isCancelled,
+                   settings?.summaryModelState == state {
+                    settings?.summaryModelState = latest.summaryModelState
+                    settings?.summaryModelPercent = latest.summaryModelPercent
+                }
+            }
+        }
+    }
+
+    private func update(_ install: Bool) {
+        updating = true
+        Task {
+            defer { updating = false }
+            if let latest = await host.call(.settingsPut, VPSettingsPutRequest.with({ $0.installSummaryModel = install })) {
+                settings?.summaryModelState = latest.summaryModelState
+                settings?.summaryModelPercent = latest.summaryModelPercent
+            }
+        }
     }
 }

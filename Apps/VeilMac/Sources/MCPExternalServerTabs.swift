@@ -32,13 +32,13 @@ extension MCPExternalServerWorkspace {
                         .foregroundStyle(VeilTheme.secondaryText)
                         .padding(.vertical, 8)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 24)], spacing: 10) {
                         ForEach(compatibleProviders, id: \.0.id) { provider, env in
                             let included = !server.excludedInstances.contains(env.instanceID)
                             let transportKey: LocalizedStringKey = server.isCompat
                                 ? (env.http ? "mcp.transport.http_direct" : "mcp.transport.stdio_bridge")
                                 : (server.isRemote ? "mcp.transport.http_direct" : "mcp.transport.stdio_direct")
-                            mcpAgentSwitchCard(
+                            mcpAgentSwitchRow(
                                 provider: provider,
                                 included: included,
                                 transportKey: transportKey,
@@ -52,7 +52,7 @@ extension MCPExternalServerWorkspace {
                 if !incompatibleProviders.isEmpty {
                     Divider().padding(.top, 2)
                     DisclosureGroup("mcp.incompatible.title \(incompatibleProviders.count)", isExpanded: $showIncompatible) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 8) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 24)], spacing: 8) {
                             ForEach(incompatibleProviders, id: \.0.id) { provider, env in
                                 mcpIncompatibleRow(provider: provider, reason: server.incompatibilityReason(for: env))
                             }
@@ -122,9 +122,9 @@ extension MCPExternalServerWorkspace {
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, 16)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10, alignment: .top)], spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 24, alignment: .top)], spacing: 10) {
                             ForEach(visible, id: \.self) { tool in
-                                mcpToolCard(
+                                mcpToolButton(
                                     name: tool,
                                     copied: copiedTool == tool,
                                     onCopy: {
@@ -149,8 +149,6 @@ extension MCPExternalServerWorkspace {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
                 .padding(.horizontal, 16)
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.danger.opacity(0.28), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             case nil:
                 VStack(spacing: 10) {
                     Text("mcp.tools.untested_title")
@@ -174,8 +172,6 @@ extension MCPExternalServerWorkspace {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
                 .padding(.horizontal, 16)
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             }
         }
         .padding(18)
@@ -267,8 +263,6 @@ extension MCPExternalServerWorkspace {
                         }
                     }
                 }
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             }
             .padding(18)
             .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous))
@@ -283,10 +277,7 @@ extension MCPExternalServerWorkspace {
                     Text("mcp.config.no_secrets")
                         .font(.system(size: 12))
                         .foregroundStyle(VeilTheme.secondaryText)
-                        .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(server.secretKeys.enumerated()), id: \.element) { idx, key in
@@ -302,12 +293,9 @@ extension MCPExternalServerWorkspace {
                                 Spacer(minLength: 8)
                                 mcpBadge("library.saved", tint: VeilTheme.added)
                             }
-                            .padding(.horizontal, 14)
                             .padding(.vertical, 9)
                         }
                     }
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
                 }
 
                 Text("library.secrets")

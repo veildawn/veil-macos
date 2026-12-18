@@ -684,6 +684,7 @@ struct MarkdownTableLayout: Layout {
 }
 
 struct TableBlockView: View {
+    @Environment(\.insideChatBubble) private var insideChatBubble
     @Environment(\.veilOpenFileLink) private var openFileLink
     @Environment(\.veilOpenWebURL) private var openWebURL
     let header: [String]
@@ -718,8 +719,12 @@ struct TableBlockView: View {
                 table.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
+        .clipShape(RoundedRectangle(cornerRadius: insideChatBubble ? 0 : 10, style: .continuous))
+        .overlay {
+            if !insideChatBubble {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border)
+            }
+        }
     }
 
     private func tableCell(_ text: String, weight: Font.Weight) -> some View {

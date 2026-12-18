@@ -246,8 +246,6 @@ struct ChatTimelineTaskCard: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
-                            .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -691,7 +689,7 @@ struct ChatTaskDeliveredRow: View {
     }
 
     private var metadataChipsRow: some View {
-        HandoffWrapLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+        HandoffWrapLayout(horizontalSpacing: 14, verticalSpacing: 6) {
             if let stats = changeStats {
                 HStack(spacing: 5) {
                     Image(systemName: "doc.text")
@@ -707,10 +705,6 @@ struct ChatTaskDeliveredRow: View {
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(VeilTheme.removed)
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(VeilTheme.surfaceRaised, in: Capsule())
-                .overlay(Capsule().strokeBorder(VeilTheme.border))
                 .fixedSize(horizontal: true, vertical: false)
             }
 
@@ -723,9 +717,6 @@ struct ChatTaskDeliveredRow: View {
                         .font(.system(size: 10.5, weight: .medium))
                 }
                 .foregroundStyle(tint)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(tint.opacity(0.12), in: Capsule())
                 .fixedSize(horizontal: true, vertical: false)
             }
 
@@ -737,9 +728,6 @@ struct ChatTaskDeliveredRow: View {
                         .font(.system(size: 10.5, weight: .semibold))
                 }
                 .foregroundStyle(statusChip.tint)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(statusChip.tint.opacity(0.12), in: Capsule())
                 .fixedSize(horizontal: true, vertical: false)
             }
 
@@ -747,9 +735,6 @@ struct ChatTaskDeliveredRow: View {
                 Text(integrationChip.label)
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(integrationChip.tint)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
                     .fixedSize(horizontal: true, vertical: false)
             }
 
@@ -757,9 +742,6 @@ struct ChatTaskDeliveredRow: View {
                 Text("task.fallback_from \(fallbackFrom)")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(VeilTheme.warning)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(VeilTheme.warning.opacity(0.12), in: Capsule())
                     .fixedSize(horizontal: true, vertical: false)
             }
         }

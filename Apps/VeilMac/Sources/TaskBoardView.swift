@@ -316,6 +316,28 @@ struct TaskBoardView: View {
 
     @ViewBuilder
     private func boardColumns(plan: TaskPlan, layout: TaskBoardLayout, width: CGFloat, height: CGFloat) -> some View {
+        if selectedTaskID == nil, plan.cancelled.isEmpty, plan.columns.values.allSatisfy(\.isEmpty) {
+            let filtered = !assigneeFilter.isEmpty || !searchQuery.isEmpty || !projectFilter.isEmpty
+            VStack(spacing: 14) {
+                if !filtered && height >= 200 {
+                    Image(.boardEmpty)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 180)
+                        .accessibilityHidden(true)
+                }
+                Text(filtered ? "team.search.empty" : "board.task.empty")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(VeilTheme.secondaryText)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            columns(plan: plan, layout: layout, width: width, height: height)
+        }
+    }
+
+    @ViewBuilder
+    private func columns(plan: TaskPlan, layout: TaskBoardLayout, width: CGFloat, height: CGFloat) -> some View {
         let content = HStack(alignment: .top, spacing: TaskBoardLayout.columnGap) {
             ForEach(TaskBoardColumn.allCases) { column in
                 let isCollapsed = layout.collapsedColumns.contains(column) && !manuallyExpanded.contains(column)
@@ -361,7 +383,7 @@ struct TaskBoardView: View {
             .padding(.vertical, 12)
             .frame(width: TaskBoardLayout.collapsedStripWidth)
             .frame(maxHeight: .infinity)
-            .background(VeilTheme.sidebar, in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous))
+            .background(VeilTheme.sidebar, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -453,7 +475,7 @@ struct TaskBoardView: View {
         }
         .padding(8)
         .frame(minWidth: TaskBoardLayout.minColumnWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(VeilTheme.sidebar, in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous))
+        .background(VeilTheme.sidebar, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     // MARK: Data Loading & Actions

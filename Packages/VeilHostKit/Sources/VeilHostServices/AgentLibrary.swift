@@ -400,7 +400,7 @@ actor AgentLibrary {
                 if drivers[record.driver]?.descriptor.supportsCustomModelProviders == true {
                     let providers = piProviders(for: record.id)
                     allowed.formUnion(providers.filter(\.usesKey).map(\.variable))
-                    try PiCustomProvider.inject(providers, into: &env)
+                    try PiCustomProvider.inject(providers, into: &env, driver: record.driver)
                 }
                 for name in try apiKeys.listNames() where name.hasPrefix(prefix) {
                     let varName = String(name.dropFirst(prefix.count))

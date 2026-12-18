@@ -384,45 +384,19 @@ struct SettingsView: View {
 
     private var detailPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WindowDragArea()
-                .frame(height: topBarHeight)
-
             if filteredCategories.isEmpty {
+                WindowDragArea()
+                    .frame(height: topBarHeight)
                 emptySearchState
             } else {
-                HStack(alignment: .center, spacing: 14) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(VeilTheme.link.opacity(0.12))
-                        .frame(width: 36, height: 36)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(VeilTheme.link.opacity(0.24))
-                        )
-                        .overlay(
-                            Image(systemName: selectedCategory.icon)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(VeilTheme.link)
-                        )
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(LocalizedStringKey(selectedCategory.titleKey))
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(VeilTheme.primaryText)
-                        Text(LocalizedStringKey(selectedCategory.subtitleKey))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 28)
-                .padding(.top, 4)
-                .padding(.bottom, 16)
-                .background(WindowDragArea())
-
-                Rectangle().fill(VeilTheme.separator.opacity(0.75)).frame(height: 1)
+                Text(LocalizedStringKey(selectedCategory.titleKey))
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(VeilTheme.primaryText)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 4)
+                    .frame(maxWidth: .infinity, minHeight: max(52, topBarHeight), alignment: .leading)
+                    .background(WindowDragArea())
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -484,7 +458,7 @@ struct SettingsView: View {
                         }
                     }
                     .padding(.horizontal, 28)
-                    .padding(.top, 18)
+                    .padding(.top, 4)
                     .padding(.bottom, 28)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -630,6 +604,7 @@ private struct SettingsSidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(LocalizedStringKey(category.subtitleKey))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .onHover { hovering = $0 }
     }
@@ -744,9 +719,7 @@ struct SettingsCard<Content: View>: View {
                                 .buttonStyle(SecondaryCapsuleStyle())
                         }
                     }
-                    .padding(10)
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+                    .padding(.vertical, 6)
                 } else if requiresHost && loading {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)

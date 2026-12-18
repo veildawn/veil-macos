@@ -204,12 +204,7 @@ struct ThreadPageContent: View, Equatable {
 
                     ConversationWithOverview(showsOverview: showsOverview) { size in
                         let inset = chat == nil ? WorkspaceColumns.conversationInset(for: size.width) : ChatLayout.inset
-                        let planLayout = FloatingPlanLayout(
-                            conversationWidth: size.width, conversationInset: inset,
-                            showsTurnScrubber: chat == nil && store.timeline.userMessages.count > 1
-                        )
                         let activePlan = store.failed == nil ? store.timeline.latestPlan : nil
-                        let dockedPlan = planLayout.placement == .aboveComposer ? activePlan : nil
                         ZStack(alignment: .bottom) {
                             if let failed = store.failed {
                                 ContentUnavailableView {
@@ -224,23 +219,9 @@ struct ThreadPageContent: View, Equatable {
                                 timeline(viewportSize: size, inset: inset)
                                     .animation(nil, value: size.width)
                             }
-                            bottomDock(availableHeight: size.height, inset: inset, draft: draft, dockedPlan: dockedPlan)
+                            bottomDock(availableHeight: size.height, inset: inset, draft: draft, dockedPlan: activePlan)
                                 .disabled(store.failed != nil)
                                 .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockHeight = $0 }
-                        }
-                        .overlay(alignment: .topLeading) {
-                            if let plan = activePlan, case let .leftGutter(leading, top, cardWidth) = planLayout.placement {
-                                PlanPanel(
-                                    item: plan,
-                                    threadStatus: planThreadStatus,
-                                    placement: .floating,
-                                    maxHeight: max(160, size.height - top - FloatingPlanLayout.bottomInset),
-                                    expandedPlanID: $expandedPlanID
-                                )
-                                .frame(width: cardWidth)
-                                .padding(.top, top)
-                                .padding(.leading, leading)
-                            }
                         }
                     } overview: {
                         if let thread {
@@ -893,7 +874,7 @@ struct ThreadPageContent: View, Equatable {
                 VStack(spacing: 0) {
                     if let dockedPlan {
                         let maxPlanHeight = max(120, min(320, availableHeight - composerHeight - (hasRequestArea ? 200 : 120)))
-                        PlanPanel(item: dockedPlan, threadStatus: planThreadStatus, placement: .docked,
+                        PlanPanel(item: dockedPlan, threadStatus: planThreadStatus,
                                   maxHeight: maxPlanHeight, expandedPlanID: $expandedPlanID)
                             .padding(.bottom, 10)
                             .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockedPlanHeight = $0 }

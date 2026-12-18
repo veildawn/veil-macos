@@ -286,7 +286,7 @@ struct DirectorySearch: View {
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 10)
-        .background(VeilTheme.chatReceived, in: Capsule())
+        .background(VeilTheme.chatReceived, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .onAppear { focused = true }
     }
 }

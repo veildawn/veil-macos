@@ -300,9 +300,7 @@ struct UsagePage: View {
                 }
             }
         }
-        .padding(12)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VeilTheme.border))
+        .padding(.vertical, 4)
     }
 
     private var segmentedPickers: some View {

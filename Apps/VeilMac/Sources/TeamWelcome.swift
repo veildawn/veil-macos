@@ -50,9 +50,9 @@ struct ChatWelcome: View {
             Image(.chatWelcome)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 270)
+                .frame(maxWidth: 228)
                 .accessibilityHidden(true)
-                .padding(.bottom, 30)
+                .padding(.bottom, 22)
 
             Text(needsMembers ? "team.chats.welcome" : "team.chats.choose")
                 .font(.system(size: 29 * scale, weight: .semibold))
@@ -112,70 +112,82 @@ struct MembersWelcome: View {
         let providers = host.shell.providers.values
         let hasAgent = providers.contains { $0.isReady && !$0.isSynthetic }
         let canEdit = hasAgent || providers.contains { $0.isReady }
-        let description: LocalizedStringKey = hasAgent ? "team.welcome.body"
-            : (canEdit ? "guide.team.no_agent" : "guide.team.setup")
-        HStack(spacing: 60) {
-            VStack(spacing: 0) {
-                Image(.membersWelcome)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 196)
-                    .accessibilityHidden(true)
-                    .padding(.bottom, 26)
-                Text("team.welcome.title")
-                    .font(.system(size: 29 * scale, weight: .semibold))
-                    .foregroundStyle(VeilTheme.primaryText)
-                    .accessibilityAddTraits(.isHeader)
-                Text(description)
-                    .font(.system(size: 15 * scale))
-                    .foregroundStyle(VeilTheme.chatInk)
-                    .lineSpacing(4)
-                    .frame(maxWidth: hasAgent ? nil : 270 * scale)
-                    .padding(.top, 10)
-                if hasAgent {
-                    Button { create(nil) } label: {
-                        Label("team.action.new_member", systemImage: "person.badge.plus")
-                    }
-                    .buttonStyle(WelcomeActionStyle())
-                    .accessibilityIdentifier("members.new")
-                    .padding(.top, 24)
-                } else {
-                    Button { window.go(.agents) } label: {
-                        Label("guide.agent", systemImage: "cpu")
-                    }
-                    .buttonStyle(WelcomeActionStyle())
-                    .padding(.top, 24)
-                    if canEdit {
-                        Button("guide.practice") { create(nil) }
-                            .buttonStyle(.link)
-                            .help(Text("guide.practice.help"))
-                            .padding(.top, 12)
-                    }
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 44) {
+                introduction(hasAgent: hasAgent, canEdit: canEdit, compact: false)
+                    .frame(minWidth: 250 * scale)
+                templates(canEdit: canEdit)
+                    .frame(minWidth: 300 * scale)
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 340)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("team.editor.templates")
-                    .font(.system(size: 16 * scale, weight: .semibold))
-                    .foregroundStyle(VeilTheme.primaryText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(TeamPresets.all) { preset in
-                    templateRow(preset, canEdit: canEdit)
-                }
-                CreatePresetTeamButton(creating: $creating, fullWidth: true)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 10)
+            VStack(spacing: 26) {
+                introduction(hasAgent: hasAgent, canEdit: canEdit, compact: true)
+                templates(canEdit: canEdit)
             }
-            .padding(12)
-            .frame(maxWidth: 410)
-            .background(VeilTheme.chatSidebar, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(VeilTheme.border))
         }
         .disabled(creating || !host.isConnected)
+    }
+
+    private func introduction(hasAgent: Bool, canEdit: Bool, compact: Bool) -> some View {
+        let description: LocalizedStringKey = hasAgent ? "team.welcome.body"
+            : (canEdit ? "guide.team.no_agent" : "guide.team.setup")
+        return VStack(spacing: 0) {
+            Image(.membersWelcome)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: compact ? 136 : 196)
+                .accessibilityHidden(true)
+                .padding(.bottom, compact ? 14 : 24)
+            Text("team.welcome.title")
+                .font(.system(size: (compact ? 24 : 29) * scale, weight: .semibold))
+                .foregroundStyle(VeilTheme.primaryText)
+                .accessibilityAddTraits(.isHeader)
+            Text(description)
+                .font(.system(size: 15 * scale))
+                .foregroundStyle(VeilTheme.chatInk)
+                .lineSpacing(4)
+                .frame(maxWidth: hasAgent ? nil : 270 * scale)
+                .padding(.top, 10)
+            if hasAgent {
+                Button { create(nil) } label: {
+                    Label("team.action.new_member", systemImage: "person.badge.plus")
+                }
+                .buttonStyle(WelcomeActionStyle())
+                .accessibilityIdentifier("members.new")
+                .padding(.top, compact ? 16 : 24)
+            } else {
+                Button { window.go(.agents) } label: {
+                    Label("guide.agent", systemImage: "cpu")
+                }
+                .buttonStyle(WelcomeActionStyle())
+                .padding(.top, compact ? 16 : 24)
+                if canEdit {
+                    Button("guide.practice") { create(nil) }
+                        .buttonStyle(.link)
+                        .help(Text("guide.practice.help"))
+                        .padding(.top, 12)
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 340)
+    }
+
+    private func templates(canEdit: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("team.editor.templates")
+                .font(.system(size: 16 * scale, weight: .semibold))
+                .foregroundStyle(VeilTheme.primaryText)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(TeamPresets.all) { preset in
+                templateRow(preset, canEdit: canEdit)
+            }
+            CreatePresetTeamButton(creating: $creating, fullWidth: true)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 10)
+        }
+        .frame(maxWidth: 410)
     }
 
     private func templateRow(_ preset: TeamPresets.Member, canEdit: Bool) -> some View {
@@ -202,7 +214,7 @@ struct MembersWelcome: View {
             .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(HoverHighlightStyle(cornerRadius: 10))
+        .buttonStyle(HoverHighlightStyle(cornerRadius: 6))
         .disabled(!canEdit)
         .accessibilityHint(Text("team.action.new_member"))
         .accessibilityIdentifier("members.template.\(preset.id)")

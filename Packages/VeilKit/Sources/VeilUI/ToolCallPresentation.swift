@@ -397,7 +397,7 @@ public enum ToolCallPresentation {
     }
 }
 
-/// Expandable detail box for a single `.toolCall` entry in `ActivityEntryView`.
+/// Expandable details for a single `.toolCall` entry in `ActivityEntryView`.
 struct ToolCallDetailView: View {
     let item: VPItem
 
@@ -417,26 +417,27 @@ struct ToolCallDetailView: View {
                     .foregroundStyle(VeilTheme.tertiaryText)
                     .textSelection(.enabled)
             }
-            if !argumentsText.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("item.tool.arguments", bundle: .module)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(VeilTheme.tertiaryText)
-                    payloadText(argumentsText, color: VeilTheme.secondaryText)
+            Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 6) {
+                if !argumentsText.isEmpty {
+                    GridRow {
+                        Text("item.tool.arguments", bundle: .module)
+                            .fixedSize()
+                            .foregroundStyle(VeilTheme.tertiaryText)
+                        payloadText(argumentsText, color: VeilTheme.secondaryText)
+                    }
+                }
+                if !resultText.isEmpty {
+                    GridRow {
+                        Text(item.isEffectivelyFailed ? "item.tool.error" : "item.tool.result", bundle: .module)
+                            .fixedSize()
+                            .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
+                        payloadText(resultText, color: item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.secondaryText)
+                    }
                 }
             }
-            if !resultText.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.isEffectivelyFailed ? "item.tool.error" : "item.tool.result", bundle: .module)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
-                    payloadText(resultText, color: item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.secondaryText)
-                }
-            }
+            .font(.system(size: 11, weight: .medium))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(VeilTheme.codeBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     @ViewBuilder

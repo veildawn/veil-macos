@@ -56,8 +56,9 @@ public struct QueuedTurnsStrip: View {
                         .foregroundStyle(VeilTheme.tertiaryText)
                 }
 
-                let rows = VStack(alignment: .leading, spacing: 6) {
+                let rows = VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                        if idx > 0 { Divider() }
                         QueuedTurnRowView(
                             index: idx + 1,
                             item: item,
@@ -183,16 +184,9 @@ private struct QueuedTurnRowView: View {
             .help(Text("queue.action.cancel", bundle: .module))
             .accessibilityLabel(Text("queue.action.cancel", bundle: .module))
         }
-        .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(
-            hovered ? VeilTheme.rowHover.opacity(0.45) : VeilTheme.background,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(VeilTheme.border)
-        )
+        .contentShape(Rectangle())
+        .background(hovered ? VeilTheme.rowHover.opacity(0.45) : Color.clear)
         .onHover { hovered = $0 }
     }
 }

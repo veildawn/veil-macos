@@ -9,7 +9,7 @@ struct WorkspaceOverlapCard: View {
     let thread: VPThreadSummary
 
     var body: some View {
-        PanelCard(title: "workspace.overlap.title", floating: true) {
+        PanelSection(title: "workspace.overlap.title") {
             ForEach(thread.workspaceOverlaps, id: \.peerID) { row in
                 Button { window.go(.thread(row.peerID)) } label: {
                     VStack(alignment: .leading, spacing: 4) {

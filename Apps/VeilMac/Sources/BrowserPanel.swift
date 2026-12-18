@@ -246,6 +246,7 @@ struct BrowserPanel: View {
     @AppStorage(BrowserPreferences.showEdgeGlowKey) private var showEdgeGlow = true
     @AppStorage(BrowserPreferences.showAgentCursorKey) private var showAgentCursor = true
     @AppStorage(BrowserPreferences.selectedProfileKey) private var selectedProfile = "default"
+    @State private var installation = BrowserInstallation()
     @State private var address = ""
     @FocusState private var addressFocused: Bool
     @State private var annotating = false
@@ -696,7 +697,7 @@ struct BrowserPanel: View {
                 Text("browser.unavailable.message")
             } actions: {
                 if surfaceID != nil {
-                    BrowserComponentSettings(allowRemoval: false, refresh: onRefresh).frame(maxWidth: 320)
+                    BrowserComponentSettings(model: installation, allowRemoval: false, refresh: onRefresh).frame(maxWidth: 320)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

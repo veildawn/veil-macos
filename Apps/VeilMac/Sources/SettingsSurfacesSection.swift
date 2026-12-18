@@ -63,8 +63,6 @@ struct SettingsSurfacesSection: View {
                                     grantRow(grant)
                                 }
                             }
-                            .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
                         }
                     }
                 }
@@ -113,7 +111,6 @@ struct SettingsSurfacesSection: View {
             }
             .buttonStyle(SecondaryCapsuleStyle())
         }
-        .padding(.horizontal, 12)
         .padding(.vertical, 9)
     }
 

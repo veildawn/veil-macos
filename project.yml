@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.8"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     ONLY_ACTIVE_ARCH: YES
     CODE_SIGN_STYLE: Manual
@@ -39,6 +39,12 @@ targets:
         buildPhase:
           copyFiles:
             destination: executables
+      - path: Apps/VeilMac/Resources/llama-LICENSE.txt
+        type: file
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: Licenses
       - path: .build/update-tools/LICENSE
         type: file
         buildPhase:
@@ -58,6 +64,12 @@ targets:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
     dependencies:
+      # SwiftPM links the framework into veild. The enclosing app embeds it.
+      - framework: llama.framework
+        implicit: true
+        link: false
+        embed: true
+        codeSign: true
       - framework: .build/update-tools/Sparkle.framework
         embed: true
         codeSign: true
@@ -138,6 +150,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: veild
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path"
         PRODUCT_BUNDLE_IDENTIFIER: com.veildawn.veil.veild
         INFOPLIST_FILE: Apps/VeilHost/Info.plist
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES

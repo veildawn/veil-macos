@@ -70,6 +70,12 @@ enum ACPMapping {
                         accountDefault: String? = nil) -> [ModelInfo] {
         let modelOption = configOption(configOptions, category: "model")
         let entries = choices(modelOption?["options"])
+        var groups: [String: JSONValue] = [:]
+        if profile?.loginTargetKind == .modelProvider {
+            for group in modelOption?["options"]?.array ?? [] {
+                for id in values(group["options"]) { groups[id] = group }
+            }
+        }
         let current = modelOption?["currentValue"]?.string ?? models?["currentModelId"]?.string
         let thought = thinking(configOptions)
         let levels = values(thought?["options"])
@@ -81,6 +87,10 @@ enum ACPMapping {
         return (entries.isEmpty ? available : entries).compactMap { entry in
             guard let id = entry[entries.isEmpty ? "modelId" : "value"]?.string, !id.isEmpty, seen.insert(id).inserted else { return nil }
             var model = ModelInfo(id: id, displayName: entry["name"]?.string, isDefault: id == current)
+            if let group = groups[id] {
+                model.providerID = group["group"]?.string
+                model.providerName = group["name"]?.string
+            }
             if let deferred = profile?.deferredSelection {
                 model.isDefault = id == (accountDefault ?? deferred.fallbackDefault)
                 guard !model.isDefault, id != deferred.fallbackDefault else {

@@ -104,7 +104,6 @@ struct TeamRightPanel: View {
             panelHeader
             tabStrip
                 .padding(.horizontal, 12)
-                .padding(.bottom, 12)
             Divider()
             GeometryReader { bounds in
                 ScrollView {
@@ -192,8 +191,6 @@ struct TeamRightPanel: View {
             options(size: 11.5, padding: 4)
             ScrollView(.horizontal, showsIndicators: false) { options(size: 11.5, padding: 4) }
         }
-        .padding(2)
-        .background(VeilTheme.chatReceived, in: Capsule())
     }
 
     private func options(size: CGFloat, padding: CGFloat) -> some View {
@@ -206,18 +203,18 @@ struct TeamRightPanel: View {
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.horizontal, padding)
-                        .frame(minHeight: 28)
+                        .frame(minHeight: 34)
                         .frame(maxWidth: .infinity)
-                        .background {
+                        .overlay(alignment: .bottom) {
                             if tab == candidate {
-                                Capsule().fill(VeilTheme.surfaceRaised)
-                                    .overlay(Capsule(style: .circular).stroke(VeilTheme.border, lineWidth: 0.75))
-                                    .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+                                Rectangle()
+                                    .fill(VeilTheme.chatAccent)
+                                    .frame(width: 24, height: 2)
                             }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(HoverHighlightStyle(cornerRadius: 14))
+                .buttonStyle(HoverHighlightStyle(cornerRadius: 4))
                 .accessibilityAddTraits(tab == candidate ? .isSelected : [])
                 .accessibilityIdentifier("team.panel.\(candidate.rawValue)")
             }
@@ -230,7 +227,7 @@ struct TeamRightPanel: View {
         let groups = chatTaskGroups
         let legacy = legacyTaskGroups
         if groups.isEmpty && legacy.isEmpty {
-            TeamPanelEmpty(symbol: "checklist", message: "team.panel.tasks_empty")
+            TeamPanelEmpty(artwork: .homeTask, message: "team.panel.tasks_empty")
         } else {
             VStack(spacing: 10) {
                 if !groups.isEmpty {
@@ -255,9 +252,6 @@ struct TeamRightPanel: View {
                             }
                         }
                     }
-                    .background(VeilTheme.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 11))
-                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(VeilTheme.border))
                 }
                 if !legacy.isEmpty {
                     VStack(spacing: 0) {
@@ -281,9 +275,6 @@ struct TeamRightPanel: View {
                             }
                         }
                     }
-                    .background(VeilTheme.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 11))
-                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(VeilTheme.border))
                 }
             }
         }
@@ -408,16 +399,10 @@ struct TeamRightPanel: View {
     private var membersList: some View {
         let presence = TeamPlan.activeMemberPresence(in: host.shell.threads.values)
         return VStack(alignment: .leading, spacing: 10) {
-            Text("team.panel.lead_hint")
+            Text(chat.leadMemberID.isEmpty ? "team.panel.no_lead" : "team.panel.lead_hint")
                 .font(.system(size: 12))
-                .foregroundStyle(VeilTheme.secondaryText)
+                .foregroundStyle(chat.leadMemberID.isEmpty ? VeilTheme.warning : VeilTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            if chat.leadMemberID.isEmpty {
-                Text("team.panel.no_lead")
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             ForEach(members, id: \.id) { member in
                 memberRow(member, presence: presence[member.id] ?? .idle)
             }
@@ -446,9 +431,6 @@ struct TeamRightPanel: View {
                                 Text("team.panel.lead")
                                     .font(.system(size: 10.5, weight: .medium))
                                     .foregroundStyle(VeilTheme.accent)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(VeilTheme.accent.opacity(0.12), in: Capsule())
                             }
                         }
                         Text(verbatim: member.duty.isEmpty ? agentLine(member) : member.duty)
@@ -467,7 +449,7 @@ struct TeamRightPanel: View {
             .buttonStyle(.plain)
             Spacer(minLength: 0)
             Button("team.panel.edit") { editMember(member) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderless)
                 .controlSize(.small)
                 .disabled(host.connection != .connected)
         }
@@ -552,12 +534,16 @@ struct TeamRightPanel: View {
 }
 
 struct TeamPanelEmpty: View {
-    let symbol: String
+    let artwork: ImageResource
     let message: LocalizedStringKey
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 25)).accessibilityHidden(true)
+            Image(artwork)
+                .resizable()
+                .scaledToFit()
+                .frame(height: 76)
+                .accessibilityHidden(true)
             Text(message)
                 .font(.system(size: 13))
                 .lineSpacing(3)
@@ -567,6 +553,7 @@ struct TeamPanelEmpty: View {
         }
         .foregroundStyle(VeilTheme.chatInk)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 28)
+        .padding(.top, 20)
+        .padding(.bottom, 8)
     }
 }

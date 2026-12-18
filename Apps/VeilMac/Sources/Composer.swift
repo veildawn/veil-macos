@@ -157,7 +157,9 @@ struct ComposerCard<Accessory: View>: View {
                     HStack(spacing: 6) {
                         ForEach(attachments) { item in
                             let previewURL = previewableURL(for: item)
-                            HStack(spacing: 4) {
+                            ComposerReference(name: item.name, removeLabel: "composer.attachment.remove", remove: {
+                                attachments.removeAll { $0.id == item.id }
+                            }) {
                                 if let data = item.thumbnailPNG, let image = NSImage(data: data) {
                                     Button {
                                         if let previewURL { quickLookURL = previewURL }
@@ -174,7 +176,8 @@ struct ComposerCard<Accessory: View>: View {
                                     .help(item.name)
                                     .accessibilityLabel(Text(verbatim: item.name))
                                 } else {
-                                    AttachmentChip(name: item.name, isImage: item.isImage, reference: item.attachment?.blobID.isEmpty ?? false)
+                                    AttachmentLabel(name: item.name, isImage: item.isImage, reference: item.attachment?.blobID.isEmpty ?? false)
+                                        .frame(maxWidth: 220)
                                         .opacity(item.isReady ? 1 : 0.5)
                                 }
                                 if let previewURL {
@@ -192,76 +195,39 @@ struct ComposerCard<Accessory: View>: View {
                                 } else if !item.isReady {
                                     ProgressView().controlSize(.mini)
                                 }
-                                Button {
-                                    attachments.removeAll { $0.id == item.id }
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(VeilTheme.tertiaryText)
-                                }
-                                .buttonStyle(.plain)
-                                .help(Text("composer.attachment.remove"))
                             }
                         }
                         ForEach(threadRefs) { ref in
-                            HStack(spacing: 4) {
-                                RefChip(text: ref.title, icon: "bubble.left.and.bubble.right")
-                                Button { threadRefs.removeAll { $0.id == ref.id } } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(VeilTheme.tertiaryText)
-                                }
-                                .buttonStyle(.plain)
-                                .help(Text("composer.chip.remove"))
+                            RefChip(text: ref.title, icon: "bubble.left.and.bubble.right") {
+                                threadRefs.removeAll { $0.id == ref.id }
                             }
                         }
                         if !roleID.isEmpty {
-                            HStack(spacing: 4) {
-                                RefChip(text: roles.first(where: { $0.id == roleID && !$0.name.isEmpty })?.name ?? roleID, icon: "person.2")
-                                Button { roleID = "" } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(VeilTheme.tertiaryText)
-                                }
-                                .buttonStyle(.plain)
-                                .help(Text("composer.chip.remove"))
+                            RefChip(text: roles.first(where: { $0.id == roleID && !$0.name.isEmpty })?.name ?? roleID, icon: "person.2") {
+                                roleID = ""
                             }
                         }
                         if let route {
-                            HStack(spacing: 4) {
-                                RefChip(text: routeLabel(route), icon: "cpu")
-                                Button { self.route = nil } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(VeilTheme.tertiaryText)
-                                }
-                                .buttonStyle(.plain)
-                                .help(Text("composer.chip.remove"))
+                            RefChip(text: routeLabel(route), icon: "cpu") {
+                                self.route = nil
                             }
                             .help(Text("composer.chip.route"))
                         }
                         ForEach(reviewComments) { comment in
-                            HStack(spacing: 4) {
-                                RefChip(text: comment.chipLabel, icon: "text.bubble")
-                                Button { reviewComments.removeAll { $0.id == comment.id } } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(VeilTheme.tertiaryText)
-                                }
-                                .buttonStyle(.plain)
-                                .help(Text("composer.chip.remove"))
+                            RefChip(text: comment.chipLabel, icon: "text.bubble") {
+                                reviewComments.removeAll { $0.id == comment.id }
                             }
                             .help(Text(verbatim: comment.body))
                         }
                         ForEach(browserPageRefs) { pageRef in
-                            HStack(spacing: 4) {
-                                RefChip(text: pageRef.chipLabel, icon: "globe")
-                                Button { browserPageRefs.removeAll { $0.id == pageRef.id } } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(VeilTheme.tertiaryText)
-                                }
-                                .buttonStyle(.plain)
-                                .help(Text("composer.chip.remove"))
+                            RefChip(text: pageRef.chipLabel, icon: "globe") {
+                                browserPageRefs.removeAll { $0.id == pageRef.id }
                             }
                             .help(Text(verbatim: pageRef.url))
                         }
                         ForEach(browserAnnotations) { note in
-                            HStack(spacing: 4) {
-                                RefChip(text: note.chipLabel, icon: "viewfinder")
-                                Button { browserAnnotations.removeAll { $0.id == note.id } } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(VeilTheme.tertiaryText)
-                                }
-                                .buttonStyle(.plain)
-                                .help(Text("composer.chip.remove"))
+                            RefChip(text: note.chipLabel, icon: "viewfinder") {
+                                browserAnnotations.removeAll { $0.id == note.id }
                             }
                             .help(Text(verbatim: note.note))
                         }
@@ -935,25 +901,49 @@ private struct ComposerSurface: View {
     }
 }
 
-/// A referenced thread or a one-shot model route on the next message (THR-04),
-/// styled like the attachment chips.
+private struct ComposerReference<Content: View>: View {
+    let name: String
+    var removeLabel: LocalizedStringKey = "composer.chip.remove"
+    let remove: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 4) {
+            content
+            Button(action: remove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(HoverHighlightStyle(cornerRadius: 4))
+            .help(Text(removeLabel))
+            .accessibilityLabel(Text(removeLabel))
+            .accessibilityValue(Text(verbatim: name))
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 2)
+        .padding(.vertical, 2)
+        .background(VeilTheme.primaryText.opacity(0.055), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 private struct RefChip: View {
     let text: String
     let icon: String
+    let remove: () -> Void
 
     var body: some View {
-        Label {
-            Text(verbatim: text).lineLimit(1).truncationMode(.middle)
-        } icon: {
-            Image(systemName: icon)
+        ComposerReference(name: text, remove: remove) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).foregroundStyle(VeilTheme.secondaryText)
+                Text(verbatim: text).lineLimit(1).truncationMode(.middle)
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(VeilTheme.primaryText)
+            .frame(maxWidth: 220, alignment: .leading)
         }
-        .font(.system(size: 12))
-        .foregroundStyle(VeilTheme.primaryText)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(VeilTheme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(VeilTheme.border.opacity(0.6)))
-        .frame(maxWidth: 220)
     }
 }
 

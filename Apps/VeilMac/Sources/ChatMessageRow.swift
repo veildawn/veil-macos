@@ -113,8 +113,10 @@ struct ChatMessageRow<Details: View>: View {
                             .font(.system(size: 12.5))
                             .lineLimit(expanded ? nil : 3)
                             .textSelection(.enabled)
-                            .padding(8)
-                            .background(.black.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                            .padding(.leading, 9)
+                            .overlay(alignment: .leading) {
+                                Rectangle().fill(.white.opacity(0.55)).frame(width: 2)
+                            }
                     }
                     MessageFileText(parts.body)
                         .font(.system(size: ChatLayout.bodySize * fontScale * VeilDynamicType.multiplier(for: typeSize)))
@@ -146,8 +148,11 @@ struct ChatMessageRow<Details: View>: View {
                     }
                     .font(.system(size: 12.5))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(9)
-                    .background(VeilTheme.primaryText.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .padding(.leading, 9)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(VeilTheme.secondaryText.opacity(0.45)).frame(width: 2)
+                    }
                 }
                 MarkdownView(item.text, fontSize: ChatLayout.bodySize).equatable()
                 loadMore

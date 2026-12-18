@@ -230,9 +230,10 @@ private struct NewChatPicker: View {
             .buttonStyle(.plain)
             .foregroundStyle(VeilTheme.chatAccent)
             Divider()
+            let matches = host.team.members.filter { $0.matches(query) }
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    ForEach(host.team.members.filter { $0.matches(query) }, id: \.id) { member in
+                    ForEach(matches, id: \.id) { member in
                         Button {
                             opening = true
                             Task {
@@ -240,11 +241,15 @@ private struct NewChatPicker: View {
                                 dismiss()
                             }
                         } label: {
-                            MemberLine(member: member)
+                            MemberLine(member: member, status: host.memberStatus(member))
                         }
-                        .buttonStyle(HoverHighlightStyle(cornerRadius: 10))
+                        .buttonStyle(HoverHighlightStyle(cornerRadius: 6))
                     }
-                    if !host.team.members.contains(where: { $0.matches(query) }) { Text("team.search.empty") }
+                }
+            }
+            .overlay {
+                if matches.isEmpty {
+                    TeamPanelEmpty(artwork: .memberSearchEmpty, message: "team.search.empty")
                 }
             }
         }

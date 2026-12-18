@@ -132,8 +132,6 @@ struct CommandOutputView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(VeilTheme.codeBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .task(id: item.id) {
             guard let subscribe else {
                 done = item.status != .inProgress

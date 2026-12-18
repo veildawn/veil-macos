@@ -75,10 +75,14 @@ extension HostContext {
             }
         }
         let policy = await power.policy
+        let modelState = await summaryModel.state
+        let modelPercent = await summaryModel.percent
         let cleanup = (try? store.setting("workspace.cleanup_merged", as: Bool.self)) ?? false
         return .with {
             $0.sleepPolicy = policy
             $0.summaryMode = summaryMode()
+            $0.summaryModelState = modelState
+            $0.summaryModelPercent = modelPercent
             $0.cleanupMergedWorktrees = cleanup
             $0.globalConcurrency = UInt32(config.globalConcurrency)
             $0.perProjectConcurrency = UInt32(config.perProjectConcurrency)

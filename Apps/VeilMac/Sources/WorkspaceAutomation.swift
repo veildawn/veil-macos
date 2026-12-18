@@ -90,7 +90,7 @@ struct WorkspaceAutomationCard: View {
     @State private var refresh = 0
 
     var body: some View {
-        PanelCard(title: "project.tools", floating: true) {
+        PanelSection(title: "project.tools") {
             ForEach(actions, id: \.id) { action in
                 Button {
                     pending = action

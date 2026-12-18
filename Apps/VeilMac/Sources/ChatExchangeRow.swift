@@ -67,8 +67,6 @@ struct ChatExchangeRow: View {
                 .background(VeilTheme.background)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(VeilTheme.border))
-                .padding(12)
-                .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 14))
             }
         }
         .frame(maxWidth: .infinity)

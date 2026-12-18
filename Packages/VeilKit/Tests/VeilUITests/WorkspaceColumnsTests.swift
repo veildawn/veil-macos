@@ -100,37 +100,12 @@ import Testing
         }
     }
 
-    @Test func floatingPlanAnchorsTopLeftInWideLeftGutterAndClearsTurnScrubber() {
-        let wideNoScrubber = FloatingPlanLayout(conversationWidth: 1272, conversationInset: 32, showsTurnScrubber: false)
-        #expect(wideNoScrubber.leftBlankWidth == 256)
-        #expect(wideNoScrubber.placement == .leftGutter(leading: 16, top: 12, cardWidth: 228))
-
-        let wideWithScrubber = FloatingPlanLayout(conversationWidth: 1272, conversationInset: 32, showsTurnScrubber: true)
-        // Scrubber clearance: max(16, (32 - 22) + 24) = 34; usable = 256 - 34 - 12 = 210
-        #expect(wideWithScrubber.placement == .leftGutter(leading: 34, top: 12, cardWidth: 210))
-
-        // Ultra-wide clamps cardWidth at 260 while staying anchored at top-left
-        let ultraWide = FloatingPlanLayout(conversationWidth: 1600, conversationInset: 32, showsTurnScrubber: true)
-        #expect(ultraWide.leftBlankWidth == 420)
-        #expect(ultraWide.placement == .leftGutter(leading: 34, top: 12, cardWidth: 260))
-    }
-
-    @Test func floatingPlanDocksAboveComposerWhenLeftGutterIsTooNarrow() {
-        let narrow = FloatingPlanLayout(conversationWidth: 960, conversationInset: 32, showsTurnScrubber: true)
-        // leftBlank = (960 - 760) / 2 = 100; usable = 100 - 34 - 12 = 54 < 160
-        #expect(narrow.leftBlankWidth == 100)
-        #expect(narrow.placement == .aboveComposer)
-
-        let veryNarrow = FloatingPlanLayout(conversationWidth: 240, conversationInset: 16, showsTurnScrubber: false)
-        #expect(veryNarrow.placement == .aboveComposer)
-    }
-
     @MainActor
-    @Test func cappedHeightLayoutShrinksToIntrinsicContentAndCapsOverflow() {
+    @Test(arguments: [CGFloat(900), CGFloat(1600)])
+    func cappedHeightLayoutShrinksToIntrinsicContentAndCapsOverflow(width: CGFloat) {
         final class Box {
             var panelHeight: CGFloat = 0
             var firstItemMinY: CGFloat = 0
-            var topLeftFrame: CGRect = .zero
         }
 
         func measureDocked(stepCount: Int) -> (height: CGFloat, firstItemMinY: CGFloat) {
@@ -175,7 +150,7 @@ import Testing
             }
 
             let host = NSHostingView(rootView: root)
-            host.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+            host.frame = NSRect(x: 0, y: 0, width: width, height: 700)
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             host.layoutSubtreeIfNeeded()
@@ -189,40 +164,6 @@ import Testing
 
         let longPlan = measureDocked(stepCount: 30)
         #expect(abs(longPlan.height - 320) <= 1)
-
-        // Verify top-left overlay placement in wide pane (not vertically or horizontally centered)
-        let box = Box()
-        let overlayRoot = GeometryReader { geo in
-            Color.clear
-                .frame(width: geo.size.width, height: geo.size.height)
-                .overlay(alignment: .topLeading) {
-                    CappedHeightLayout(maxHeight: max(160, geo.size.height - 28)) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(verbatim: "Plan 4/4")
-                            ForEach(0..<4, id: \.self) { idx in
-                                Text(verbatim: "Step \(idx + 1)")
-                            }
-                        }
-                        .padding(12)
-                        .frame(width: 260, alignment: .leading)
-                    }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pane")) } action: { box.topLeftFrame = $0 }
-                    .padding(.top, 12)
-                    .padding(.leading, 34)
-                }
-        }
-        .coordinateSpace(name: "pane")
-
-        let overlayHost = NSHostingView(rootView: overlayRoot)
-        overlayHost.frame = NSRect(x: 0, y: 0, width: 1600, height: 800)
-        overlayHost.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
-        overlayHost.layoutSubtreeIfNeeded()
-
-        #expect(abs(box.topLeftFrame.minX - 34) <= 1)
-        #expect(abs(box.topLeftFrame.minY - 12) <= 1)
-        #expect(abs(box.topLeftFrame.width - 260) <= 1)
-        #expect(box.topLeftFrame.height < 220)
     }
 
     @Test func fullWidthInspectorHidesConversationAndFillsRemainingSpace() {

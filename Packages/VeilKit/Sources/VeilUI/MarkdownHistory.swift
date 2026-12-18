@@ -82,6 +82,7 @@ struct MarkdownCallout {
 }
 
 struct MarkdownCalloutView: View {
+    @Environment(\.insideChatBubble) private var insideChatBubble
     let callout: MarkdownCallout
     let size: CGFloat
     let muted: Bool
@@ -91,7 +92,7 @@ struct MarkdownCalloutView: View {
     var body: some View {
         let (title, symbol, tint) = callout.kind.style
         let folding = callout.kind == .steps || callout.kind == .plan
-        let question = callout.kind == .question
+        let framed = !insideChatBubble && callout.kind != .question
         let progress = callout.progress
         let header = HStack(spacing: 8) {
             Image(systemName: symbol).foregroundStyle(tint)
@@ -124,7 +125,7 @@ struct MarkdownCalloutView: View {
         }
         .font(.system(size: size - 1, weight: .semibold))
 
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: insideChatBubble ? 4 : 7) {
             if folding {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -144,11 +145,11 @@ struct MarkdownCalloutView: View {
                 contents(isChecklist: false)
             }
         }
-        .padding(.horizontal, question ? 0 : 13)
-        .padding(.vertical, question ? 0 : 10)
+        .padding(.horizontal, framed ? 13 : 0)
+        .padding(.vertical, framed ? 10 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            if !question {
+            if framed {
                 let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
                 shape.fill(folding ? VeilTheme.surface.opacity(0.65) : tint.opacity(0.055))
                     .overlay(shape.strokeBorder(folding ? VeilTheme.border : tint.opacity(0.18)))

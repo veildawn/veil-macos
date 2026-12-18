@@ -509,8 +509,7 @@ public struct ThreadRefChip: View {
         .foregroundStyle(VeilTheme.primaryText)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(VeilTheme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(VeilTheme.border.opacity(0.6)))
+        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .frame(maxWidth: 220)
     }
 }
@@ -534,6 +533,27 @@ public struct AttachmentChip: View {
     }
 
     public var body: some View {
+        AttachmentLabel(name: name, isImage: isImage, reference: reference)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .frame(maxWidth: 220)
+    }
+}
+
+/// File identity without a container, shared by history and the composer.
+public struct AttachmentLabel: View {
+    let name: String
+    let isImage: Bool
+    let reference: Bool
+
+    public init(name: String, isImage: Bool, reference: Bool) {
+        self.name = name
+        self.isImage = isImage
+        self.reference = reference
+    }
+
+    public var body: some View {
         Label {
             Text(verbatim: name).lineLimit(1).truncationMode(.middle)
         } icon: {
@@ -548,11 +568,6 @@ public struct AttachmentChip: View {
         }
         .font(.system(size: 12))
         .foregroundStyle(VeilTheme.primaryText)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(VeilTheme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(VeilTheme.border.opacity(0.6)))
-        .frame(maxWidth: 220)
     }
 }
 

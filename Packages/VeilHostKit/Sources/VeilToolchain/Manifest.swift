@@ -150,6 +150,14 @@ public enum ProviderManifest {
                           "poe": "opencode auth login -p poe",
                           "gitlab": "opencode auth login -p gitlab",
                       ]),
+        ManifestEntry(driver: "dsh", executable: "dsh",
+                      defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin",
+                                           "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin",
+                                           "~/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin"],
+                      minimumVersion: "0.3.0-rc.2", recommendedVersion: "0.3.0-rc.3", knownBadVersions: [],
+                      installCommand: "npm install -g @deepseek-ai/dsh@latest", installDomains: ["registry.npmjs.org"],
+                      updateCommand: "npm install -g @deepseek-ai/dsh@latest", updateDomains: ["registry.npmjs.org"],
+                      npmPackage: "@deepseek-ai/dsh", loginCommand: nil, documentID: "agents.dsh"),
         ManifestEntry(driver: "devin", executable: "devin",
                       defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin"],
                       minimumVersion: "3000.16.16", recommendedVersion: "3000.17.16", knownBadVersions: [],
@@ -252,6 +260,7 @@ public struct ReleaseSource: Hashable, Sendable {
             endpoint: "https://zcode.z.ai/api/v1/releases/electron/manifest?platform=\(macPlatform)&channel=1",
             format: .appBundleYAML(bundleID: "dev.zcode.app", fallbackCask: "https://formulae.brew.sh/api/cask/zcode.json")),
         "grok": ReleaseSource(endpoint: "https://x.ai/cli/stable", format: .text),
+        "dsh": ReleaseSource(endpoint: "https://registry.npmjs.org/@deepseek-ai/dsh/latest", format: .json),
         "kimi": ReleaseSource(endpoint: "https://cdn.kimi.com/kimi-code/latest", format: .text),
     ]
 

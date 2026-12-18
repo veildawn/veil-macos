@@ -72,8 +72,6 @@ extension AgentAccountInspector {
                         modelCatalogRow(model)
                     }
                 }
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
     }
@@ -119,7 +117,6 @@ extension AgentAccountInspector {
                 .buttonStyle(SecondaryCapsuleStyle())
             }
         }
-        .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
 
@@ -158,9 +155,6 @@ extension AgentAccountInspector {
                         Button("agents.copy_path") { copy(row.home) }
                             .buttonStyle(SecondaryCapsuleStyle())
                     }
-                    .padding(14)
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
 
                     VStack(alignment: .leading, spacing: 0) {
                         grantRow("library.git", row: row, key: \.gitConfig)
@@ -169,8 +163,6 @@ extension AgentAccountInspector {
                         Divider()
                         grantRow("library.npm", row: row, key: \.npmConfig)
                     }
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
                     .disabled(library.saving)
 
                     Text("library.grants.hint")
@@ -196,7 +188,6 @@ extension AgentAccountInspector {
             changed[keyPath: key] = value
             Task { await host.agentLibrary.save(host, .environmentPut, .with { $0.environment = changed }) }
         }))
-        .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
 
@@ -241,7 +232,7 @@ extension AgentAccountInspector {
                         .font(.system(size: 11.5))
                         .foregroundStyle(VeilTheme.secondaryText)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .padding(.vertical, 10)
                 ForEach(MCPListItem.items(in: catalog)) { item in
                     if case .builtin(let group, let policy) = item {
                         Divider()
@@ -249,8 +240,6 @@ extension AgentAccountInspector {
                     }
                 }
             }
-            .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
         }
 
         mcpBox(servers: catalog.servers.filter(\.enabled), supportsHttp: supportsHttp, supportsStdio: supportsStdio)
@@ -276,7 +265,7 @@ extension AgentAccountInspector {
             }
         }
         .font(.system(size: 12.5))
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.vertical, 8)
     }
 
     private func skillsBox(skills: [VPSkill], supported: Bool) -> some View {
@@ -287,13 +276,13 @@ extension AgentAccountInspector {
                 Button("agents.resources.manage") { window.go(.library(.skills)) }
                     .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(VeilTheme.link)
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.vertical, 10)
             Divider()
             if !supported || skills.isEmpty {
                 Text(supported ? "library.skills.empty" : "library.no.compatible")
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.secondaryText)
-                    .padding(14)
+                    .padding(.vertical, 14)
             } else {
                 ForEach(Array(skills.enumerated()), id: \.element.id) { idx, skill in
                     if idx > 0 { Divider() }
@@ -308,13 +297,11 @@ extension AgentAccountInspector {
                             }
                         }
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .padding(.vertical, 8)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
         .disabled(host.agentLibrary.saving)
     }
 
@@ -326,13 +313,13 @@ extension AgentAccountInspector {
                 Button("agents.resources.manage") { window.go(.library(.mcp)) }
                     .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(VeilTheme.link)
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.vertical, 10)
             Divider()
             if servers.isEmpty {
                 Text("library.mcp.empty")
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.secondaryText)
-                    .padding(14)
+                    .padding(.vertical, 14)
             } else {
                 ForEach(Array(servers.enumerated()), id: \.element.id) { idx, server in
                     if idx > 0 { Divider() }
@@ -361,13 +348,11 @@ extension AgentAccountInspector {
                     }
                     .disabled(!compatible)
                     .opacity(compatible ? 1 : 0.55)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .padding(.vertical, 8)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
         .disabled(host.agentLibrary.saving)
     }
 }

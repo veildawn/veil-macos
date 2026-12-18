@@ -33,7 +33,7 @@ struct AgentsSwitchPolicyCard: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 240)
+                .frame(maxWidth: 240, alignment: .trailing)
             }
 
             if !provider.preferences.fallbackInstanceID.isEmpty {
@@ -53,7 +53,7 @@ struct AgentsSwitchPolicyCard: View {
                         Text("agents.failover.failures_5").tag(UInt32(5))
                     }
                     .labelsHidden()
-                    .frame(maxWidth: 160)
+                    .frame(maxWidth: 160, alignment: .trailing)
                 }
             }
 
@@ -79,7 +79,7 @@ struct AgentsSwitchPolicyCard: View {
                         Text("agents.idle_compaction.never").tag("never")
                     }
                     .labelsHidden()
-                    .frame(maxWidth: 160)
+                    .frame(maxWidth: 160, alignment: .trailing)
                 }
             }
 
@@ -90,9 +90,6 @@ struct AgentsSwitchPolicyCard: View {
                     .foregroundStyle(VeilTheme.secondaryText)
             }
         }
-        .padding(14)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private func candidateLabel(_ candidate: VPProviderInstance) -> String {

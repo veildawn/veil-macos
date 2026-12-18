@@ -55,14 +55,18 @@ struct ModelProvidersPanel: View {
         options.filter { connectedCounts[$0.id, default: 0] == 0 && $0.accountLogin }
     }
 
+    private var availableKeys: [VPModelProviderOption] {
+        options.filter { !$0.hasCustom && connectedCounts[$0.id, default: 0] == 0 && !$0.apiKeyEnvVar.isEmpty }
+    }
+
     private var apiKeyOptions: [VPModelProviderOption] {
-        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return options.filter { option in
-            guard !option.hasCustom, connectedCounts[option.id, default: 0] == 0, !option.apiKeyEnvVar.isEmpty else { return false }
-            if trimmed.isEmpty { return true }
-            return option.displayName.localizedLowercase.contains(trimmed)
-                || option.id.localizedLowercase.contains(trimmed)
-                || option.apiKeyEnvVar.localizedLowercase.contains(trimmed)
+        let keys = availableKeys
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard keys.count > 1, !trimmed.isEmpty else { return keys }
+        return keys.filter { option in
+            option.displayName.localizedCaseInsensitiveContains(trimmed)
+                || option.id.localizedCaseInsensitiveContains(trimmed)
+                || option.apiKeyEnvVar.localizedCaseInsensitiveContains(trimmed)
         }
     }
 
@@ -90,15 +94,21 @@ struct ModelProvidersPanel: View {
                 .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10))
             }
 
+            Divider()
             connectedSection
 
             if !subscriptionOptions.isEmpty {
+                Divider()
                 subscriptionSection
             }
 
-            apiKeySection
+            if !availableKeys.isEmpty {
+                Divider()
+                apiKeySection
+            }
 
             if environment?.isolated == true, !live.executablePath.isEmpty {
+                Divider()
                 advancedFooter
             }
         }
@@ -150,15 +160,12 @@ struct ModelProvidersPanel: View {
                     .disabled(host.connection != .connected)
             }
         }
-        .padding(12)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private var connectedSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("providers.panel.connected")
+                Text(connectedOptions.isEmpty ? "providers.panel.title" : "providers.panel.connected")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(VeilTheme.primaryText)
                 Spacer()
@@ -175,13 +182,12 @@ struct ModelProvidersPanel: View {
             }
 
             if connectedOptions.isEmpty {
-                Text("providers.panel.empty_connected_hint")
+                Text(subscriptionOptions.isEmpty && live.capabilities.supportsCustomModelProviders
+                     ? "providers.panel.empty_key_or_custom" : "providers.panel.empty_connected_hint")
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.secondaryText)
-                    .padding(12)
+                    .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(connectedOptions.enumerated()), id: \.element.id) { index, option in
@@ -189,8 +195,6 @@ struct ModelProvidersPanel: View {
                         connectedRow(option, modelCount: connectedCounts[option.id, default: 0])
                     }
                 }
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
     }
@@ -239,7 +243,6 @@ struct ModelProvidersPanel: View {
                 .disabled(busy)
             }
         }
-        .padding(.horizontal, 12)
         .padding(.vertical, 10)
     }
 
@@ -271,12 +274,9 @@ struct ModelProvidersPanel: View {
                         .buttonStyle(SecondaryCapsuleStyle())
                         .disabled(busy)
                     }
-                    .padding(.horizontal, 12)
                     .padding(.vertical, 9)
                 }
             }
-            .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
         }
     }
 
@@ -287,29 +287,29 @@ struct ModelProvidersPanel: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(VeilTheme.primaryText)
                 Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(VeilTheme.tertiaryText)
-                    TextField("providers.panel.apikey_search", text: $searchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
+                if availableKeys.count > 1 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(VeilTheme.tertiaryText)
+                        TextField("providers.panel.apikey_search", text: $searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(width: 210)
+                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(VeilTheme.border))
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .frame(width: 210)
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(VeilTheme.border))
             }
 
             if apiKeyOptions.isEmpty {
                 Text("providers.panel.no_matches")
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.secondaryText)
-                    .padding(12)
+                    .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(apiKeyOptions.enumerated()), id: \.element.id) { index, option in
@@ -317,8 +317,6 @@ struct ModelProvidersPanel: View {
                         apiKeyRow(option)
                     }
                 }
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
     }
@@ -351,7 +349,6 @@ struct ModelProvidersPanel: View {
             .buttonStyle(SecondaryCapsuleStyle())
             .disabled(busy)
         }
-        .padding(.horizontal, 12)
         .padding(.vertical, 9)
     }
 
@@ -382,9 +379,6 @@ struct ModelProvidersPanel: View {
             .buttonStyle(SecondaryCapsuleStyle())
             .disabled(busy)
         }
-        .padding(12)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private func methodTitle(for option: VPModelProviderOption) -> LocalizedStringKey {

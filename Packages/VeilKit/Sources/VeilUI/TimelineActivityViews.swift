@@ -141,10 +141,8 @@ public struct TurnFoldRowView: View, Equatable {
                                     .foregroundStyle(VeilTheme.tertiaryText)
                                 ChangeCounts(additions: Int(stats.additions), deletions: Int(stats.deletions))
                             }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(VeilTheme.surface.opacity(0.8), in: Capsule())
-                            .contentShape(Capsule())
+                            .timelineRowHover()
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(Text("turn.fold.view_diff", bundle: .module))
@@ -354,11 +352,8 @@ public struct ActivityGroupView: View {
                     .lineLimit(1)
             }
             .foregroundStyle(VeilTheme.secondaryText)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(VeilTheme.surface.opacity(0.85), in: Capsule())
-            .overlay(Capsule().strokeBorder(VeilTheme.border.opacity(0.45)))
-            .contentShape(Capsule())
+            .timelineRowHover()
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -572,17 +567,16 @@ struct ActivityEntryView: View {
                     .disabled(!expandable)
                 }
                 if showOutput, expandable {
-                    if !rawCommand.isEmpty, displayed != rawCommand {
-                        Text(verbatim: rawCommand)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(VeilTheme.tertiaryText)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(VeilTheme.codeBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !rawCommand.isEmpty, displayed != rawCommand {
+                            Text(verbatim: rawCommand)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(VeilTheme.tertiaryText)
+                                .textSelection(.enabled)
+                        }
+                        CommandOutputView(item: item, subscribe: watchCommandOutput)
                     }
-                    CommandOutputView(item: item, subscribe: watchCommandOutput)
+                    .activityDetailInsets()
                 }
             }
         case .fileChange:
@@ -654,6 +648,7 @@ struct ActivityEntryView: View {
                 }
                 if showOutput, expandable {
                     ToolCallDetailView(item: item)
+                        .activityDetailInsets()
                 }
             }
         case .webSearch:
@@ -966,4 +961,13 @@ public struct TimelineRowView: View {
 
 extension EnvironmentValues {
     @Entry public var veilChatActivity = false
+}
+
+private extension View {
+    func activityDetailInsets() -> some View {
+        // Align with the title after the hover inset, icon and spacing.
+        padding(.leading, 4 + 15 + 7)
+            .padding(.trailing, 4)
+            .padding(.bottom, 6)
+    }
 }

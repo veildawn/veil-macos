@@ -31,15 +31,19 @@
 
 导入 Antigravity 会话需要本地 JSONL 日志。导入内容包括只读的计划、问答、活动摘要、错误和本地产物链接。HTML 预览默认禁用脚本，受支持的本地可视化文件可手动开启隔离交互。若旧版纯文本导入显示「原会话已改写」，可选「保留两份」，在新会话中恢复完整记录。
 
+在「设置 → 线程与并行 → 任务编排」中，自动模式优先使用 Apple Intelligence，不可用时使用已下载的 Qwen3.5 0.8B。可按需在宿主下载约 533 MB 的模型，离线生成标题与摘要。没有可用的本地模型时，Veil 使用首行标题和回答摘录。只有选择全局小任务角色才会将摘录交给配置的服务商。构建宿主时，SwiftPM 会下载锁定版本的 llama.cpp XCFramework。
+
 <details>
 <summary><strong>支持的智能体与命令</strong></summary>
 
 | 接入方式 | 智能体与可执行文件 |
 | --- | --- |
 | 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`）、OpenCode（`opencode`） |
-| Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`） |
+| Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek Harness（`dsh`） |
 
-使用 Pi 时，打开「模型提供商 → 添加自定义提供商」，输入提供商 ID、OpenAI 兼容接口地址和 API 密钥（本机回环地址可留空），选择 Chat Completions 或 Responses。保存时自动请求 `GET <接口地址>/models`，只填域名时默认使用 `/v1`。通过「编辑与刷新」更新列表；接口不支持模型列表时，可关闭自动获取并手填模型 ID。密钥存入钥匙串，配置仅对当前 Veil 实例生效。获取到模型不代表已验证对话权限。
+DeepSeek Harness 需要 `dsh` 0.3.0-rc.2 或更高版本。Veil 可检测「应用程序」中的桌面版或通过 `npm install -g @deepseek-ai/dsh@latest` 安装的 CLI。在「模型提供商」中添加 DeepSeek API 密钥或自定义提供商。每个实例使用独立的 `DSH_HOME` 和 ACP 配置，不导入桌面版的凭据和插件。
+
+使用 Pi 或 DeepSeek Harness 时，打开「模型提供商 → 添加自定义提供商」，输入提供商 ID、OpenAI 兼容接口地址和 API 密钥（本机回环地址可留空），选择 Chat Completions 或 Responses。保存时自动请求 `GET <接口地址>/models`，只填域名时默认使用 `/v1`。通过「编辑与刷新」更新列表；接口不支持模型列表时，可关闭自动获取并手填模型 ID。密钥存入钥匙串，配置仅对当前 Veil 实例生效。获取到模型不代表已验证对话权限。
 
 模型选项、权限和工具取决于各自的 CLI。在线程内切换智能体时，Veil 会交接上下文，保留原工作树。离线演示和测试可以使用内置的 Replay 驱动。
 
@@ -108,5 +112,7 @@ eval "$(make cli-dev)"
 构建应用时会扫描 `veild` 所需的 Swift 兼容库，并将其放入 `Contents/Frameworks`。打包和发布前会检查 `Veil` 和 `veild` 的包内依赖是否齐全并支持目标架构。
 
 CI 产物采用临时签名。正式发布时，在具备 Developer ID 权限的 Mac 上设置 `VEIL_TEAM_ID`，用相同参数运行 [distribute.sh](./Scripts/distribute.sh)。两个应用都通过公证后，将版本号传给 [prepare-release.sh](./Scripts/prepare-release.sh)。上传全部产物后再发布。维护自己的分支发行版时，请配置独立的 Sparkle 密钥对、`SUPublicEDKey` 和 `GITHUB_REPOSITORY`。
+
+要在正式版中提供手机访问，运行 `Scripts/distribute.sh` 时将 `VEIL_LINK_EXECUTABLE` 设为对应架构的可信 `veil-link` 可执行文件绝对路径。脚本会在签名和公证前将其打包。
 
 </details>

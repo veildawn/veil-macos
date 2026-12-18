@@ -31,15 +31,19 @@ Preview local conversations from Codex, Claude Code, Devin, or Antigravity and s
 
 Antigravity requires local JSONL transcripts. Antigravity imports include read-only plans, questions, activity summaries, errors, and links to local artifacts. HTML previews start with scripts disabled. You can enable isolated interaction for supported local visualizations. If a previous text-only import shows **Original history changed**, choose **Keep both** to restore the expanded history in a new thread.
 
+Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries Apple Intelligence first and then a downloaded Qwen3.5 0.8B model. Download the optional 533 MB model on the host to generate titles and summaries offline. Without a working local model, Veil uses the first line and an answer excerpt. Only the global utility role sends excerpts to your configured provider. The host build fetches a pinned llama.cpp XCFramework through SwiftPM.
+
 <details>
 <summary><strong>Supported agents and CLI commands</strong></summary>
 
 | Integration | Agent and executable |
 | --- | --- |
 | Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`), OpenCode (`opencode`) |
-| Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`) |
+| Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek Harness (`dsh`) |
 
-For Pi, open **Model Providers → Add custom provider**. Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain and the configuration applies only to this Veil instance. Listing a model does not verify chat access.
+DeepSeek Harness requires `dsh` 0.3.0-rc.2 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
+
+For Pi and DeepSeek Harness, open **Model Providers → Add custom provider**. Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain and the configuration applies only to this Veil instance. Listing a model does not verify chat access.
 
 Model options, permissions and tools vary by CLI. Switch agents within a thread to hand off context while keeping the same worktree. For offline demos and tests, use the built-in Replay driver.
 
@@ -108,5 +112,7 @@ Run [package-dmg.sh](./Scripts/package-dmg.sh) once per architecture, passing `a
 The app build scans `veild` for Swift compatibility libraries and embeds them in `Contents/Frameworks`. Packaging and release checks verify that bundled dependencies for both `Veil` and `veild` support the target architecture.
 
 CI produces ad-hoc builds. For distribution, set `VEIL_TEAM_ID` and run [distribute.sh](./Scripts/distribute.sh) with the same arguments on a Mac with Developer ID access. Once both apps are notarized, run [prepare-release.sh](./Scripts/prepare-release.sh) with the version. Upload all generated assets before publishing the release. Forks need their own Sparkle key pair, `SUPublicEDKey` and `GITHUB_REPOSITORY`.
+
+For phone access in a release, set `VEIL_LINK_EXECUTABLE` to the absolute path of a trusted `veil-link` build for the target architecture when running `Scripts/distribute.sh`. The helper is included before signing and notarization.
 
 </details>

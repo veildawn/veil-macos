@@ -8,8 +8,10 @@ extension ScheduledTaskSheet {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 scheduleSection
+                Divider()
                 executionContextSection
-                upcomingRunsCard
+                Divider()
+                upcomingRunsSection
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -80,9 +82,6 @@ extension ScheduledTaskSheet {
                     }
                 }
             }
-            .padding(12)
-            .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(VeilTheme.border))
         }
     }
 
@@ -416,9 +415,6 @@ extension ScheduledTaskSheet {
                             .controlSize(.small)
                     }
                 }
-                .padding(12)
-                .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(VeilTheme.border))
             }
 
             if linkedThreadID.isEmpty || !keepLinkedToThread {
@@ -461,9 +457,6 @@ extension ScheduledTaskSheet {
                         runtimeModeSegmentedControl
                     }
                 }
-                .padding(12)
-                .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
     }
@@ -614,10 +607,10 @@ extension ScheduledTaskSheet {
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    // MARK: - Upcoming Runs Preview Card
+    // MARK: - Upcoming Runs Preview
 
     @ViewBuilder
-    private var upcomingRunsCard: some View {
+    private var upcomingRunsSection: some View {
         if onceIsInPast {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -679,9 +672,6 @@ extension ScheduledTaskSheet {
                     }
                 }
             }
-            .padding(12)
-            .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(VeilTheme.border))
         }
     }
 

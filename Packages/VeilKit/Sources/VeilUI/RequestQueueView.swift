@@ -107,11 +107,13 @@ public struct RequestDockView: View {
                                     .font(.system(size: 10.5, design: .monospaced))
                                     .foregroundStyle(VeilTheme.tertiaryText)
                             }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .foregroundStyle(VeilTheme.primaryText)
-                            .background(isSelected ? VeilTheme.accent.opacity(0.14) : VeilTheme.surface, in: Capsule())
-                            .overlay(Capsule().strokeBorder(isSelected ? VeilTheme.accent.opacity(0.6) : VeilTheme.border))
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 28)
+                            .foregroundStyle(isSelected ? VeilTheme.primaryText : VeilTheme.secondaryText)
+                            .overlay(alignment: .bottom) {
+                                if isSelected { Rectangle().fill(VeilTheme.accent).frame(height: 2) }
+                            }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .id(req.id)

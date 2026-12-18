@@ -73,7 +73,6 @@ struct NativeCompactionSetting: View {
             }
             Text("agents.compact_detail").font(.caption).foregroundStyle(value == nil ? Color.orange : Color.secondary)
         }
-        .padding(14).background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10))
         .onChange(of: provider.preferences.compactWindow, initial: true) { _, next in
             input = next == 0 ? "" : String(next)
         }

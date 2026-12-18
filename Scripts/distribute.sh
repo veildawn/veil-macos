@@ -20,6 +20,12 @@ if [[ ${3:-} != export ]]; then
   mkdir -p "$work"
   if [[ -e $archive ]]; then mv "$archive" "$work/Veil-$(date +%s).xcarchive"; fi
   ditto "$product" "$app"
+  if [[ -n ${VEIL_LINK_EXECUTABLE:-} ]]; then
+    lipo "$VEIL_LINK_EXECUTABLE" -verify_arch "$arch"
+    link="$app/Contents/MacOS/veil-link"
+    install -m 755 "$VEIL_LINK_EXECUTABLE" "$link"
+    codesign --force --sign - --options runtime --timestamp=none "$link"
+  fi
   test -x "$app/Contents/MacOS/BinaryDelta"
   cmp .build/update-tools/LICENSE "$app/Contents/Resources/Licenses/LICENSE"
   # Drop the ad-hoc main executable's library-validation exception before export.

@@ -5,7 +5,10 @@ import VeilUI
 
 extension VPProviderInstance {
     var installSourceLabel: String? {
-        installedAppVersion.isEmpty ? VeilLabels.installSource(installSource) : String(localized: "agents.macos_app")
+        if !installedAppVersion.isEmpty || executablePath.contains(".app/Contents/") {
+            return String(localized: "agents.macos_app")
+        }
+        return VeilLabels.installSource(installSource)
     }
 
     var manualUpdateHint: Bool {

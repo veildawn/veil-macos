@@ -66,6 +66,8 @@ let package = Package(
                 resources: [.process("Localizable.xcstrings"), .process("Assets.xcassets"), .copy("Renderers")]),
 
         // MARK: VeilHostKit
+        .binaryTarget(name: "llama", url: "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-xcframework.zip",
+                      checksum: "40214ecb637b019a29fb546d20417989f5a239b3fdfdb4c670238024acffdcd0"),
         // forkpty and window size for the visible terminal; the only C in the host.
         .target(name: "CVeilPTY", path: "\(hostKit)/Sources/CVeilPTY"),
         .target(name: "VeilSystem", dependencies: ["CVeilPTY"], path: "\(hostKit)/Sources/VeilSystem"),
@@ -78,7 +80,7 @@ let package = Package(
         .target(name: "VeilSurfaces", dependencies: ["CVeilFile", "VeilEngine", "VeilSystem", "VeilProtocol"], path: "\(hostKit)/Sources/VeilSurfaces"),
         .target(
             name: "VeilHostServices",
-            dependencies: [.product(name: "libzstd", package: "zstd"), "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain", "VeilSystem", "VeilSurfaces",
+            dependencies: ["llama", .product(name: "libzstd", package: "zstd"), "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain", "VeilSystem", "VeilSurfaces",
                            "VeilProtocol", "VeilTransport", protobuf, grdb],
             path: "\(hostKit)/Sources/VeilHostServices"
         ),

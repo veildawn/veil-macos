@@ -107,7 +107,7 @@ struct AgentLibraryTests {
             record.version = "not-a-version"
             await #expect(throws: DomainError.self) { try await t.library.launch(record) }
         }
-        #expect(roots.count == 10)
+        #expect(roots.count == 11)
     }
 
     @Test func linkedHomesNeverCreateExternalFiles() async throws {

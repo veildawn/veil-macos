@@ -47,7 +47,7 @@ public enum PlanStepVisualState: Equatable, Sendable {
     }
 }
 
-/// Shared presentation model for floating, docked, and inline timeline plan cards.
+/// Shared presentation model for docked and inline timeline plan cards.
 public struct PlanPresentation: Equatable, Sendable {
     public let steps: [VPPlanStep]
     public let completedCount: Int

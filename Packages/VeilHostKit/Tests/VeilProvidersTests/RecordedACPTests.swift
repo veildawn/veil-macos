@@ -410,7 +410,7 @@ import VeilProtocol
     }
 
     @Test func mcpTransportBeforeHandshakeUsesVerifiedProfilesOnly() {
-        for profile in [ACPProfile.kimi, .antigravity, .grok, .devin] {
+        for profile in [ACPProfile.kimi, .antigravity, .grok, .devin, .dsh] {
             #expect(profile.capabilities.mcp == .http)
         }
         #expect(ACPProfile.kiro.capabilities.mcp == .stdio)
@@ -418,7 +418,7 @@ import VeilProtocol
 
     @Test func resumedAndLoadedACPSessionsReceiveTheirOwnBuiltin() async throws {
         for (profile, method, http) in [(ACPProfile.antigravity, "session/resume", true),
-                                        (.kimi, "session/load", true), (.grok, "session/new", true),
+                                        (.dsh, "session/resume", true), (.kimi, "session/load", true), (.grok, "session/new", true),
                                         (.kimi, "session/load", false)] {
             let capabilities: JSONValue = ["mcpCapabilities": ["http": .bool(http)], "loadSession": true,
                                            "sessionCapabilities": method == "session/resume" ? ["resume": [:]] : [:]]

@@ -6,11 +6,15 @@ import VeilSystem
 @Suite struct ManifestTests {
     @Test func everyLaunchAgentHasAnOfficialEntry() {
         let drivers = Set(ProviderManifest.builtIn.map(\.driver))
-        #expect(drivers == ["claude", "codex", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "devin"])
+        #expect(drivers == ["claude", "codex", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "dsh", "devin"])
         for entry in ProviderManifest.builtIn {
             #expect(SemanticVersion(entry.minimumVersion) != nil, "\(entry.driver)")
             #expect(!entry.installCommand.contains("sudo"), "\(entry.driver)")
-            if entry.installCommand.hasPrefix("brew install --cask ") {
+            if entry.driver == "dsh" {
+                #expect(entry.installCommand == "npm install -g @deepseek-ai/dsh@latest")
+                #expect(entry.installDomains == ["registry.npmjs.org"])
+                #expect(entry.loginCommand == nil)
+            } else if entry.installCommand.hasPrefix("brew install --cask ") {
                 // Homebrew casks are the vendor's own distribution channel when one
                 // exists (ZCode ships no curl installer); the domains are the cask's
                 // download host plus Homebrew's infrastructure.
@@ -160,7 +164,7 @@ extension InstallOwnership {
         let install = try #require(SetupPlanner.plan(entry: entry, need: .notInstalled, executablePath: nil))
         #expect(install.commands == [entry.installCommand] + [entry.loginCommand].compactMap { $0 })
         #expect(install.domains == entry.installDomains)
-        #expect((install.steps.count == 1) == ["pi", "opencode"].contains(entry.driver))
+        #expect((install.steps.count == 1) == (entry.loginCommand == nil))
         for (target, command) in entry.loginVariants ?? [:] {
             let selected = try #require(SetupPlanner.login(entry, target: target, installFirst: true))
             #expect(selected.commands == [entry.installCommand, command])
@@ -171,8 +175,8 @@ extension InstallOwnership {
         #expect(manual.manual && manual.commands == [entry.updateCommand])
         let path = entry.driver == "zcode" ? "/Applications/ZCode.app" : "/opt/homebrew/Cellar/fixture/bin/\(entry.executable)"
         let brew = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: path))
-        #expect(brew.manual == (entry.driver == "zcode"))
-        #expect(brew.commands.first == entry.homebrewUpdateCommand)
+        #expect(brew.manual == (entry.driver == "zcode" || entry.homebrewUpdateCommand == nil))
+        #expect(brew.commands.first == (entry.homebrewUpdateCommand ?? entry.updateCommand))
         if !brew.manual { #expect(brew.domains.contains("ghcr.io")) }
 
         let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".veil-fixture-\(UUID())")

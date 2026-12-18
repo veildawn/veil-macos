@@ -2731,6 +2731,21 @@ public nonisolated struct VPHostSettings: @unchecked Sendable {
   /// Clears the value of `summaryMode`. Subsequent reads from it will return its default value.
   public mutating func clearSummaryMode() {_uniqueStorage()._summaryMode = nil}
 
+  /// Read only. absent on older hosts, otherwise missing/downloading/ready/failed.
+  public var summaryModelState: String {
+    get {_storage._summaryModelState ?? String()}
+    set {_uniqueStorage()._summaryModelState = newValue}
+  }
+  /// Returns true if `summaryModelState` has been explicitly set.
+  public var hasSummaryModelState: Bool {_storage._summaryModelState != nil}
+  /// Clears the value of `summaryModelState`. Subsequent reads from it will return its default value.
+  public mutating func clearSummaryModelState() {_uniqueStorage()._summaryModelState = nil}
+
+  public var summaryModelPercent: UInt32 {
+    get {_storage._summaryModelPercent}
+    set {_uniqueStorage()._summaryModelPercent = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2755,11 +2770,22 @@ public nonisolated struct VPSettingsPutRequest: Sendable {
   /// Surface grants to revoke by (kind, scope).
   public var revokeGrants: [VPSurfaceAccessGrant] = []
 
+  /// Explicit user action, independent of summary mode.
+  public var installSummaryModel: Bool {
+    get {_installSummaryModel ?? false}
+    set {_installSummaryModel = newValue}
+  }
+  /// Returns true if `installSummaryModel` has been explicitly set.
+  public var hasInstallSummaryModel: Bool {self._installSummaryModel != nil}
+  /// Clears the value of `installSummaryModel`. Subsequent reads from it will return its default value.
+  public mutating func clearInstallSummaryModel() {self._installSummaryModel = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _settings: VPHostSettings? = nil
+  fileprivate var _installSummaryModel: Bool? = nil
 }
 
 public nonisolated struct VPSetupPlan: Sendable {
@@ -8537,7 +8563,7 @@ nonisolated extension VPBrowserHostSettings: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HostSettings"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}global_concurrency\0\u{3}per_project_concurrency\0\u{3}browser_access\0\u{3}device_access\0\u{3}reply_language\0\u{3}surface_grants\0\u{3}project_configs\0\u{3}browser_settings\0\u{3}sleep_policy\0\u{3}cleanup_merged_worktrees\0\u{3}summary_mode\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}global_concurrency\0\u{3}per_project_concurrency\0\u{3}browser_access\0\u{3}device_access\0\u{3}reply_language\0\u{3}surface_grants\0\u{3}project_configs\0\u{3}browser_settings\0\u{3}sleep_policy\0\u{3}cleanup_merged_worktrees\0\u{3}summary_mode\0\u{3}summary_model_state\0\u{3}summary_model_percent\0")
 
   fileprivate class _StorageClass {
     var _globalConcurrency: UInt32 = 0
@@ -8551,6 +8577,8 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
     var _sleepPolicy: VPSleepPolicy = .unspecified
     var _cleanupMergedWorktrees: Bool? = nil
     var _summaryMode: String? = nil
+    var _summaryModelState: String? = nil
+    var _summaryModelPercent: UInt32 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -8572,6 +8600,8 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
       _sleepPolicy = source._sleepPolicy
       _cleanupMergedWorktrees = source._cleanupMergedWorktrees
       _summaryMode = source._summaryMode
+      _summaryModelState = source._summaryModelState
+      _summaryModelPercent = source._summaryModelPercent
     }
   }
 
@@ -8601,6 +8631,8 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
         case 9: try { try decoder.decodeSingularEnumField(value: &_storage._sleepPolicy) }()
         case 10: try { try decoder.decodeSingularBoolField(value: &_storage._cleanupMergedWorktrees) }()
         case 11: try { try decoder.decodeSingularStringField(value: &_storage._summaryMode) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._summaryModelState) }()
+        case 13: try { try decoder.decodeSingularUInt32Field(value: &_storage._summaryModelPercent) }()
         default: break
         }
       }
@@ -8646,6 +8678,12 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
       try { if let v = _storage._summaryMode {
         try visitor.visitSingularStringField(value: v, fieldNumber: 11)
       } }()
+      try { if let v = _storage._summaryModelState {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 12)
+      } }()
+      if _storage._summaryModelPercent != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._summaryModelPercent, fieldNumber: 13)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8666,6 +8704,8 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
         if _storage._sleepPolicy != rhs_storage._sleepPolicy {return false}
         if _storage._cleanupMergedWorktrees != rhs_storage._cleanupMergedWorktrees {return false}
         if _storage._summaryMode != rhs_storage._summaryMode {return false}
+        if _storage._summaryModelState != rhs_storage._summaryModelState {return false}
+        if _storage._summaryModelPercent != rhs_storage._summaryModelPercent {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -8677,7 +8717,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 nonisolated extension VPSettingsPutRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SettingsPutRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}revoke_grants\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}revoke_grants\0\u{3}install_summary_model\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8687,6 +8727,7 @@ nonisolated extension VPSettingsPutRequest: SwiftProtobuf.Message, SwiftProtobuf
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
       case 2: try { try decoder.decodeRepeatedMessageField(value: &self.revokeGrants) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self._installSummaryModel) }()
       default: break
       }
     }
@@ -8703,12 +8744,16 @@ nonisolated extension VPSettingsPutRequest: SwiftProtobuf.Message, SwiftProtobuf
     if !self.revokeGrants.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.revokeGrants, fieldNumber: 2)
     }
+    try { if let v = self._installSummaryModel {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPSettingsPutRequest, rhs: VPSettingsPutRequest) -> Bool {
     if lhs._settings != rhs._settings {return false}
     if lhs.revokeGrants != rhs.revokeGrants {return false}
+    if lhs._installSummaryModel != rhs._installSummaryModel {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

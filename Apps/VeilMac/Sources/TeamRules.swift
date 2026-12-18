@@ -32,7 +32,7 @@ struct TeamRulesTab: View {
                 pausedBanner
             }
             if timed.isEmpty && events.isEmpty {
-                TeamPanelEmpty(symbol: "calendar.badge.clock", message: "team.rules.empty")
+                TeamPanelEmpty(artwork: .teamRulesEmpty, message: "team.rules.empty")
                 addMenu.frame(maxWidth: .infinity)
                 Divider().padding(.vertical, 6)
             }
@@ -91,10 +91,10 @@ struct TeamRulesTab: View {
         HStack(spacing: 6) {
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(VeilTheme.tertiaryText)
+                .foregroundStyle(VeilTheme.secondaryText)
             Text(verbatim: count.formatted())
                 .font(.system(size: 11))
-                .foregroundStyle(VeilTheme.tertiaryText)
+                .foregroundStyle(VeilTheme.secondaryText)
         }
         .padding(.top, 2)
     }
@@ -111,7 +111,6 @@ struct TeamRulesTab: View {
                 .font(.system(size: 12))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .foregroundStyle(VeilTheme.primaryText)
                 .contentShape(Rectangle())
         }
@@ -181,7 +180,7 @@ struct TeamRulesTab: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: state)
                     .font(.system(size: 11))
-                    .foregroundStyle(paused ? VeilTheme.warning : VeilTheme.tertiaryText)
+                    .foregroundStyle(paused ? VeilTheme.warning : VeilTheme.secondaryText)
                     .lineLimit(1)
             }
             // The text takes what the row has left, so it wraps only when it must.
@@ -200,9 +199,7 @@ struct TeamRulesTab: View {
             .fixedSize()
             .accessibilityIdentifier("team.rule.menu.\(id)")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.vertical, 3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("team.rule.\(id)")
     }

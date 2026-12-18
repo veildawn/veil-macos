@@ -221,10 +221,7 @@ struct UsageAccountCard: View {
             Spacer(minLength: 8)
             UsageBalanceView(account: account)
         }
-        .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(VeilTheme.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.separator))
     }
 
     @ViewBuilder

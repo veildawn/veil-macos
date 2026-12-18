@@ -1,7 +1,7 @@
 import SwiftUI
-import VeilUI
 import VeilClientRuntime
 import VeilProtocol
+import VeilUI
 
 @MainActor @Observable
 final class BrowserInstallation {
@@ -57,93 +57,175 @@ struct BrowserInstallProgress: View {
     var cancel: () -> Void
     var retry: () -> Void
 
-    var body: some View {
-        VStack(spacing: 10) {
-            if model.failed {
-                switch model.status.failure {
-                case "busy": Text("browser.install.busy")
-                case "signature", "checksum", "archive", "stale", "expired": Text("browser.install.invalid")
-                case "incompatible": Text("browser.update.incompatible")
-                case "startup", "rollback": Text("browser.update.startup")
-                case "download" where model.status.installed: Text("browser.update.failure")
-                default: Text("browser.install.failed")
-                }
-                Button("usage.action.retry", action: retry)
-            } else if model.status.state == "checking" {
-                ProgressView("browser.update.checking").controlSize(.small)
-            } else {
-                if model.status.state == "verifying" { Text("browser.install.verifying") }
-                else if model.status.transfer == "delta" { Text("browser.update.delta") }
-                else if model.status.transfer == "fallback" { Text("browser.update.fallback") }
-                else { Text("browser.install.downloading") }
-                ProgressView(value: Double(model.status.received), total: Double(max(1, model.status.total)))
-                    .frame(maxWidth: 260)
-                if model.status.total > 0 {
-                    let received = ByteCountFormatter.string(fromByteCount: model.status.received, countStyle: .file)
-                    let total = ByteCountFormatter.string(fromByteCount: model.status.total, countStyle: .file)
-                    Text(verbatim: "\(received) / \(total)").font(.caption.monospacedDigit())
-                }
+    var inline = false
+
+    private var message: Text {
+        if model.failed {
+            switch model.status.failure {
+            case "busy": return Text("browser.install.busy")
+            case "signature", "checksum", "archive", "stale", "expired": return Text("browser.install.invalid")
+            case "incompatible": return Text("browser.update.incompatible")
+            case "startup", "rollback": return Text("browser.update.startup")
+            case "download" where model.status.installed: return Text("browser.update.failure")
+            default: return Text("browser.install.failed")
             }
-            if model.cancellable || model.failed { Button("action.cancel", action: cancel) }
         }
-        .padding()
+        switch model.status.state {
+        case "checking": return Text("browser.update.checking")
+        case "verifying": return Text("browser.install.verifying")
+        case "removing": return Text("browser.install.removing")
+        default:
+            if model.status.transfer == "delta" { return Text("browser.update.delta") }
+            if model.status.transfer == "fallback" { return Text("browser.update.fallback") }
+            return Text("browser.install.downloading")
+        }
+    }
+
+    private var downloading: Bool { model.status.state == "downloading" }
+
+    @ViewBuilder private var sizeLabel: some View {
+        if downloading, model.status.total > 0 {
+            let received = ByteCountFormatter.string(fromByteCount: model.status.received, countStyle: .file)
+            let total = ByteCountFormatter.string(fromByteCount: model.status.total, countStyle: .file)
+            Text(verbatim: "\(received) / \(total)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if model.failed { Button("usage.action.retry", action: retry) }
+        if model.cancellable || model.failed { Button("action.cancel", action: cancel) }
+    }
+
+    private var bar: some View {
+        let total = Double(model.status.total)
+        let fraction = total > 0 ? min(1, max(0, Double(model.status.received) / total)) : nil
+        return ProgressView(value: fraction)
+            .progressViewStyle(.linear)
+            .accessibilityLabel(message)
+    }
+
+    var body: some View {
+        if inline {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    if !model.failed && !downloading { ProgressView() }
+                    message.fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    sizeLabel
+                    actions
+                }
+                .font(.callout)
+                .controlSize(.small)
+                if downloading { bar }
+            }
+        } else {
+            VStack(spacing: 10) {
+                message
+                if downloading {
+                    bar.frame(maxWidth: 260)
+                    sizeLabel
+                } else if !model.failed {
+                    ProgressView().controlSize(.small)
+                }
+                actions
+            }
+            .padding()
+        }
     }
 }
 
 struct BrowserComponentSettings: View {
     @Environment(HostStore.self) private var host
-    @State private var model = BrowserInstallation()
+    let model: BrowserInstallation
     @State private var confirming: VPSurfaceComponentRequest.Action?
     @State private var lastAction: VPSurfaceComponentRequest.Action = .status
     var allowRemoval = true
     let refresh: () async -> Void
 
-    var body: some View {
-        VStack {
-            if model.busy || model.failed {
-                BrowserInstallProgress(model: model, cancel: {
-                    if model.failed { model.status.state = model.status.installed ? "ready" : "missing" }
-                    else { model.cancel() }
-                }, retry: { run(lastAction == .status ? (model.status.installed ? .check : .install) : lastAction) })
-            } else if !model.status.version.isEmpty {
-                HStack {
-                    Text(verbatim: model.status.version)
-                    Text(verbatim: ByteCountFormatter.string(fromByteCount: model.status.total, countStyle: .file))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if model.ready {
-                        if allowRemoval {
-                            Button("browser.update.check") { run(.check) }
-                            Menu {
-                                if !model.status.previousVersion.isEmpty {
-                                    Button("browser.update.rollback") { confirming = .rollback }
-                                }
-                                Button("browser.update.cleanup") { confirming = .cleanup }
-                                Divider()
-                                Button("action.remove", role: .destructive) { confirming = .remove }
-                            } label: { Image(systemName: "ellipsis.circle") }
-                            .menuStyle(.borderlessButton).fixedSize()
-                            .accessibilityLabel(Text("browser.update.manage"))
-                        }
-                    } else {
-                        Button("browser.install.button") { run(.install) }.buttonStyle(PrimaryCapsuleStyle())
+    private var hasUpdate: Bool {
+        model.ready && allowRemoval && !model.status.availableVersion.isEmpty
+    }
+
+    private var versionRow: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("browser.install.version \(model.status.version)")
+                        .font(.system(size: 12, weight: .medium))
+                    if model.status.total > 0 {
+                        Text(verbatim: ByteCountFormatter.string(fromByteCount: model.status.total, countStyle: .file))
+                            .font(.system(size: 12))
+                            .foregroundStyle(VeilTheme.secondaryText)
                     }
                 }
-                if model.ready && allowRemoval {
-                    if !model.status.availableVersion.isEmpty {
-                        HStack {
-                            Text(verbatim: "→ " + model.status.availableVersion)
-                            Text(verbatim: ByteCountFormatter.string(fromByteCount: model.status.updateBytes, countStyle: .file))
-                            Spacer()
-                            Button("browser.update.now") { run(.update) }
-                        }
-                    } else if model.status.lastChecked > 0 {
-                        Text("browser.update.current").font(.caption).foregroundStyle(.secondary)
+                if hasUpdate {
+                    let size = ByteCountFormatter.string(fromByteCount: model.status.updateBytes, countStyle: .file)
+                    Text(verbatim: "→ \(model.status.availableVersion) · \(size)")
+                        .font(.caption)
+                        .foregroundStyle(VeilTheme.accent)
+                } else if model.ready && allowRemoval && model.status.lastChecked > 0 {
+                    Text("browser.update.current")
+                        .font(.caption)
+                        .foregroundStyle(VeilTheme.secondaryText)
+                }
+            }
+            Spacer(minLength: 0)
+            if !model.ready {
+                Button("browser.install.button") { run(.install) }.buttonStyle(PrimaryCapsuleStyle())
+            } else if allowRemoval {
+                if hasUpdate {
+                    Button("browser.update.now") { run(.update) }
+                } else {
+                    Button("browser.update.check") { run(.check) }
+                }
+                Menu {
+                    if hasUpdate {
+                        Button("browser.update.check") { run(.check) }
+                        Divider()
                     }
+                    if !model.status.previousVersion.isEmpty {
+                        Button("browser.update.rollback") { confirming = .rollback }
+                    }
+                    Button("browser.update.cleanup") { confirming = .cleanup }
+                    Divider()
+                    Button("action.remove", role: .destructive) { confirming = .remove }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel(Text("browser.update.manage"))
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Group {
+                if model.busy || model.failed {
+                    BrowserInstallProgress(model: model, cancel: {
+                        if model.failed { model.status.state = model.status.installed ? "ready" : "missing" }
+                        else { model.cancel() }
+                    }, retry: {
+                        run(lastAction == .status ? (model.status.installed ? .check : .install) : lastAction)
+                    }, inline: allowRemoval)
+                } else if !model.status.version.isEmpty {
+                    versionRow
+                }
+            }
+
+            if allowRemoval && model.status.installed && !model.status.version.isEmpty {
+                Divider().overlay(VeilTheme.separator)
+                SettingsRow("browser.update.auto") {
                     Toggle("browser.update.auto", isOn: Binding(
                         get: { model.status.automatic },
                         set: { run($0 ? .enableUpdates : .disableUpdates) }
                     ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .disabled(model.busy || model.failed)
                 }
             }
         }

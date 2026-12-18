@@ -89,7 +89,10 @@ public final class RequestDraftState {
     }
 
     public func seedPrefills(from request: VPRuntimeRequest) {
-        for question in request.questions where seededQuestionIDs.insert(question.id).inserted {
+        // SwiftUI reads drafts while rendering the request queue. Repeated reads
+        // must not trigger observation by mutating an already seeded set.
+        for question in request.questions where !seededQuestionIDs.contains(question.id) {
+            seededQuestionIDs.insert(question.id)
             if !question.prefill.isEmpty {
                 var current = answers[question.id] ?? QuestionAnswerDraft()
                 if current.freeText.isEmpty {
@@ -99,7 +102,8 @@ public final class RequestDraftState {
             }
         }
         if !request.questions.isEmpty {
-            activeQuestionIndex = max(0, min(activeQuestionIndex, request.questions.count - 1))
+            let index = max(0, min(activeQuestionIndex, request.questions.count - 1))
+            if index != activeQuestionIndex { activeQuestionIndex = index }
         }
     }
 

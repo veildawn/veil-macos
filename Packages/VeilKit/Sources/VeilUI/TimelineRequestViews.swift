@@ -135,6 +135,7 @@ struct RequestQueuePager: View {
         HStack(spacing: 4) {
             Button { onQueueMove(queueIndex - 1) } label: {
                 Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("request.queue.previous", bundle: .module))
@@ -144,14 +145,12 @@ struct RequestQueuePager: View {
                 .foregroundStyle(VeilTheme.secondaryText)
             Button { onQueueMove(queueIndex + 1) } label: {
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("request.queue.next", bundle: .module))
             .disabled(queueIndex >= queueCount - 1)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(VeilTheme.rowSelected, in: Capsule())
     }
 }
 
@@ -181,13 +180,26 @@ struct RequestDeliveryErrorBanner: View {
     }
 }
 
+struct RequestOptionBackground: ViewModifier {
+    var selected = false
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        let fill = selected ? VeilTheme.accent.opacity(0.12) : (enabled && hovered ? VeilTheme.rowHover : Color.clear)
+        content
+            .background(fill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { hovered = $0 }
+    }
+}
+
 struct RequestShortcutKeycap: View {
     let text: String
 
     var body: some View {
         Text(verbatim: text)
             .font(.system(size: 11, design: .monospaced))
-            .foregroundStyle(VeilTheme.tertiaryText)
+            .foregroundStyle(VeilTheme.secondaryText)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(VeilTheme.rowSelected, in: RoundedRectangle(cornerRadius: 4, style: .continuous))

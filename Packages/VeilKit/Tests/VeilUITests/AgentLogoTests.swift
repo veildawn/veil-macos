@@ -4,7 +4,7 @@ import Testing
 @MainActor
 @Suite struct AgentLogoTests {
     @Test func everySupportedAgentHasAMark() {
-        for driver in ["claude", "codex", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "devin"] {
+        for driver in ["claude", "codex", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "dsh", "devin"] {
             #expect(AgentLogo.hasMark(driver), "missing asset agent.\(driver)")
         }
     }

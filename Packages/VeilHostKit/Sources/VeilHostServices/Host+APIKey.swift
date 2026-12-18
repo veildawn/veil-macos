@@ -112,6 +112,8 @@ extension HostContext {
             if let envVar = environmentVariables[modelProvider] {
                 try await library.removeAPIKey(for: id, environmentVariable: envVar)
             }
+            // Environment-only providers have no vendor account to sign out.
+            guard !logoutArguments.isEmpty else { break }
             let env = try await library.variables(record)
             let result = try? await CommandRunner.run(executable, logoutArguments + [modelProvider],
                                                      environment: env, directory: env["HOME"], timeout: .seconds(15))
@@ -124,7 +126,7 @@ extension HostContext {
     }
 
     /// Fetch only on an explicit connect/refresh. Verify a candidate overlay
-    /// through Pi's real offline probe and RPC before changing the saved setup.
+    /// through the selected driver's probe and catalog before changing the saved setup.
     private func savePiProvider(_ request: VPProviderAPIKeyPutRequest, record: InstanceRecord, driver: any ProviderDriver,
                                 target: String, key: String) async throws -> VPProviderUpdateResponse {
         let id = record.id
@@ -144,10 +146,10 @@ extension HostContext {
             }
             secret = saved
         }
-        let custom = try await PiCustomProvider.prepare(id: target, config: config, key: secret, manualOnly: request.custom.manualOnly)
+        let custom = try await PiCustomProvider.prepare(id: target, config: config, key: secret, manualOnly: request.custom.manualOnly, driver: record.driver)
         if let index = providers.firstIndex(where: { $0.id == target }) { providers[index] = custom }
         else { providers.append(custom) }
-        try PiCustomProvider.inject(providers, into: &env)
+        try PiCustomProvider.inject(providers, into: &env, driver: record.driver)
         if custom.usesKey { env[custom.variable] = secret }
         let result = await driver.probe(ProbeContext(instanceID: id, environment: env, processObserver: observer))
         if let error = result.error, !result.state.isRunnable { throw error }

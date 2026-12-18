@@ -45,6 +45,7 @@ final class HostContext: Sendable {
     let appVersion: String
     let startedAt: Date
     let dataDirectory: String
+    let summaryModel: SummaryModel
     let setup: SetupFlows
     let library: AgentLibrary
     let observer: any ProcessObserver
@@ -157,6 +158,7 @@ final class HostContext: Sendable {
         self.hostID = hostID
         self.appVersion = appVersion
         self.dataDirectory = dataDirectory
+        self.summaryModel = SummaryModel(directory: dataDirectory)
         let releases = self.releases
         let manifestBox = OSAllocatedUnfairLock(initialState: manifest)
         self.manifestLock = manifestBox

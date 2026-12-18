@@ -74,11 +74,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         DomainError(VPErrorCode.invalidArgument, ["field": field])
     }
 
-    public static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool) async throws -> Self {
-        try await prepare(id: id, config: config, key: key, manualOnly: manualOnly, fetch: PiCatalogHTTP.fetch)
+    public static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool, driver: String = "pi") async throws -> Self {
+        try await prepare(id: id, config: config, key: key, manualOnly: manualOnly, driver: driver, fetch: PiCatalogHTTP.fetch)
     }
 
-    static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool,
+    static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool, driver: String = "pi",
                         fetch: UsageHTTPFetch) async throws -> Self {
         var config = try validated(id: id, config: config)
         config.manualOnly = manualOnly
@@ -92,10 +92,10 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
             let response: (statusCode: Int, data: Data)
             do { response = try await fetch(request) }
-            catch { throw unavailable("network") }
-            guard response.statusCode != 401 && response.statusCode != 403 else { throw unavailable("auth") }
+            catch { throw unavailable("network", driver: driver) }
+            guard response.statusCode != 401 && response.statusCode != 403 else { throw unavailable("auth", driver: driver) }
             guard response.statusCode == 200, response.data.count <= PiCatalogHTTP.maxBytes,
-                  let rows = try? JSONValue.parse(response.data)["data"]?.array else { throw unavailable("catalog") }
+                  let rows = try? JSONValue.parse(response.data)["data"]?.array else { throw unavailable("catalog", driver: driver) }
             // Never accept API keys, headers, endpoints or capabilities from a catalog.
             let found = unique(rows.compactMap { row -> String? in
                 guard let model = row["id"]?.string, validModelID(model),
@@ -103,16 +103,16 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
                       row["type"]?.string.map({ $0 == "chat" }) ?? true else { return nil }
                 return model
             })
-            guard !found.isEmpty else { throw unavailable("empty") }
+            guard !found.isEmpty else { throw unavailable("empty", driver: driver) }
             ids = unique(ids + found)
         }
         guard !ids.isEmpty else { throw invalid("manual_models") }
-        guard ids.count <= 4096 else { throw unavailable("catalog") }
+        guard ids.count <= 4096 else { throw unavailable("catalog", driver: driver) }
         return Self(id: id, config: config, modelIDs: ids, usesKey: !key.isEmpty)
     }
 
-    static func unavailable(_ reason: String) -> DomainError {
-        DomainError(VPErrorCode.providerModelUnavailable, ["driver": "pi", "reason": reason])
+    static func unavailable(_ reason: String, driver: String) -> DomainError {
+        DomainError(VPErrorCode.providerModelUnavailable, ["driver": driver, "reason": reason])
     }
 
     var entry: JSONValue {
@@ -124,12 +124,12 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
     // driver. Remove this value before spawning Pi, including during probes.
     static let catalogVariable = "VEIL_PI_CUSTOM_CATALOG"
 
-    public static func inject(_ providers: [Self], into env: inout [String: String]) throws {
+    public static func inject(_ providers: [Self], into env: inout [String: String], driver: String = "pi") throws {
         env[catalogVariable] = nil
         guard !providers.isEmpty else { return }
         guard env["VEIL_AGENT_INSTANCE"] != nil else { throw DomainError(VPErrorCode.isolationFailed) }
         let data = try JSONEncoder().encode(providers)
-        guard data.count <= 96 << 10 else { throw unavailable("catalog") }
+        guard data.count <= 96 << 10 else { throw unavailable("catalog", driver: driver) }
         env[catalogVariable] = String(decoding: data, as: UTF8.self)
         for provider in providers where !provider.usesKey {
             // Pi needs a nonempty key even for unauthenticated local servers.

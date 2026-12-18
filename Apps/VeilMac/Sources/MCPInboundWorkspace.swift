@@ -342,16 +342,13 @@ struct MCPInboundWorkspace: View {
                     .foregroundStyle(VeilTheme.primaryText)
                 mcpBadge("library.tools \(status.tools.count)", tint: VeilTheme.added)
             }
-            FlowWrap(spacing: 8) {
+            FlowWrap(spacing: 18) {
                 ForEach(status.tools, id: \.self) { name in
                     Text(verbatim: name)
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(VeilTheme.primaryText)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
                 }
             }
         }

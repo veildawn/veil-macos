@@ -363,6 +363,7 @@ public struct ApprovalCardView: View {
             if draft.isSubmitting && submittingIndex == nil { ProgressView().controlSize(.small) }
 
             payloadSection
+            Divider()
             decisionRows
 
             if draft.writingNote {
@@ -449,9 +450,6 @@ public struct ApprovalCardView: View {
                     .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
         } else if request.kind == .browserPermission {
             browserPermissionBlock
         } else if !request.paths.isEmpty {
@@ -508,8 +506,6 @@ public struct ApprovalCardView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func commandText(_ rendered: String) -> some View {
@@ -631,9 +627,6 @@ public struct ApprovalCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(10)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private func pathsBlock(workspaceRoot: String?) -> some View {
@@ -661,9 +654,6 @@ public struct ApprovalCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private var guidanceStrip: some View {
@@ -677,13 +667,11 @@ public struct ApprovalCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(VeilTheme.codeBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var decisionRows: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 2) {
             ForEach(Array(ApprovalCardPresentation.choices(for: request).enumerated()), id: \.offset) { idx, choice in
                 ApprovalOptionRow(
                     iconName: optionIconName(for: choice.option.kind),
@@ -829,8 +817,6 @@ private struct ApprovalOptionRow: View {
     var secondaryLabel: Bool = false
     let action: () -> Void
 
-    @State private var hovered = false
-
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
@@ -854,19 +840,11 @@ private struct ApprovalOptionRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                hovered && !isDisabled ? VeilTheme.rowHover : VeilTheme.background,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(hovered && !isDisabled ? VeilTheme.secondaryText.opacity(0.45) : VeilTheme.border)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+            .modifier(RequestOptionBackground())
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
         .opacity(isDisabled && !isSubmittingThisRow ? 0.6 : 1)
-        .onHover { hovered = $0 }
     }
 }

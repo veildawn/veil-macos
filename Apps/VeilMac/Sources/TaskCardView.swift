@@ -22,6 +22,8 @@ struct TaskCardView: View {
     private var project: VPProject? { host.shell.projects[task.projectID] }
     private var member: VPTeamMember? { TaskStageStyle.assigneeMember(for: task, host: host) }
 
+    private var unassigned: Bool { !task.hasAssignee || task.substate == .unassigned }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             // Header + body clickable to open task detail.
@@ -57,9 +59,9 @@ struct TaskCardView: View {
                         } else if task.hasAssignee, !task.assignee.driver.isEmpty {
                             AgentLogo(task.assignee.driver, size: 12).foregroundStyle(VeilTheme.secondaryText)
                         }
-                        Text(verbatim: TaskStageStyle.assigneeName(for: task, host: host))
+                        Text(verbatim: unassigned ? String(localized: "task.substate.unassigned") : TaskStageStyle.assigneeName(for: task, host: host))
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(VeilTheme.secondaryText)
+                            .foregroundStyle(unassigned ? VeilTheme.warning : VeilTheme.secondaryText)
                             .lineLimit(1)
                         if task.hasAssignee, task.assignee.usedFallback, !task.assignee.fallbackFrom.isEmpty {
                             Text("task.fallback_from \(task.assignee.fallbackFrom)")
@@ -88,7 +90,7 @@ struct TaskCardView: View {
 
                     // Substate + timing row.
                     HStack(spacing: 6) {
-                        Text(verbatim: TaskStageStyle.statusLabel(for: task))
+                        Text(verbatim: task.substate == .unassigned ? TaskStageStyle.localizedTitle(for: task.stage) : TaskStageStyle.statusLabel(for: task))
                             .font(.system(size: 11))
                             .foregroundStyle(task.stage == .needsYou ? VeilTheme.warning : VeilTheme.secondaryText)
                             .lineLimit(1)
@@ -127,9 +129,6 @@ struct TaskCardView: View {
                                 Text(TaskStageStyle.evidenceLabel(del.evidenceLevel))
                                     .font(.system(size: 10.5, weight: .medium))
                                     .foregroundStyle(TaskStageStyle.evidenceTint(del.evidenceLevel))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(TaskStageStyle.evidenceTint(del.evidenceLevel).opacity(0.12), in: Capsule())
                             }
                         }
                     }
@@ -156,13 +155,18 @@ struct TaskCardView: View {
             // Single primary action per stage (§4.5, MA-82).
             primaryActionRow
         }
-        .padding(compact ? 10 : 12)
-        .background(selected ? VeilTheme.rowSelected : (hovering ? VeilTheme.surface : VeilTheme.background),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(selected ? VeilTheme.accent : VeilTheme.border, lineWidth: selected ? 1.2 : 1)
-        )
+        .padding(compact ? 8 : 12)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+            if selected {
+                shape.fill(VeilTheme.rowSelected)
+                    .overlay(shape.strokeBorder(VeilTheme.accent))
+            } else if hovering {
+                shape.fill(VeilTheme.surface)
+            } else if !compact {
+                shape.fill(VeilTheme.background)
+            }
+        }
         .onHover { hovering = $0 }
         .contextMenu { cardContextMenu }
         .sheet(isPresented: $showWorktreeManager) {
@@ -178,13 +182,7 @@ struct TaskCardView: View {
     private var primaryActionRow: some View {
         switch task.stage {
         case .todo:
-            let unassigned = !task.hasAssignee || task.substate == .unassigned
             HStack {
-                if unassigned {
-                    Text("task.substate.unassigned")
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeilTheme.warning)
-                }
                 Spacer()
                 Button(unassigned ? "task.action.details" : "task.action.start") {
                     if unassigned {
@@ -197,7 +195,8 @@ struct TaskCardView: View {
                         }
                     }
                 }
-                .buttonStyle(PrimaryCapsuleStyle())
+                .buttonStyle(.link)
+                .controlSize(.regular)
                 .disabled(!unassigned && (busy || !host.isConnected))
             }
 
@@ -211,7 +210,8 @@ struct TaskCardView: View {
                     if let onSelect { onSelect() }
                     else { window.presentedTaskID = task.id }
                 }
-                .buttonStyle(PrimaryCapsuleStyle())
+                .buttonStyle(.link)
+                .controlSize(.regular)
             }
 
         case .done:
@@ -220,9 +220,6 @@ struct TaskCardView: View {
                     Text(TaskStageStyle.integrationLabel(task.integration))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(task.integration == .merged || task.integration == .applied ? VeilTheme.added : VeilTheme.secondaryText)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
                     Spacer()
                     if task.integration == .unmerged {
                         if task.isDelegatedSubtask, !task.threadID.isEmpty {

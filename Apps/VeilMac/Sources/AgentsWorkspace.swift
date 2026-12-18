@@ -308,7 +308,7 @@ struct AgentEngineWorkspace: View {
                     onRefresh: { onRefreshInstance(group.primary.id) },
                     onDiagnostics: { showDiagnostics = true },
                     onPrimarySetup: {
-                        if group.primary.state == .notLoggedIn && !group.primary.availableVersion.isEmpty {
+                        if group.primary.state == .notLoggedIn && !group.primary.usesModelProviders && !group.primary.availableVersion.isEmpty {
                             onUpdate(group.primary)
                         } else { onOpenSetupPlan(group.primary) }
                     },

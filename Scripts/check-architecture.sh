@@ -48,7 +48,7 @@ for p in swift_files(["Apps/VeilMac", "Apps/VeilCLI", "Packages/VeilKit"], exclu
 
 # The declared dependency graph (root Package.swift and project.yml) must agree:
 # no client target may reach a host module, directly or transitively.
-HOST_TARGETS = {"CVeilFile", "CVeilPTY", "VeilSystem", "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain",
+HOST_TARGETS = {"llama", "CVeilFile", "CVeilPTY", "VeilSystem", "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain",
                 "VeilSurfaces", "VeilHostServices", "VeilAccountUsage", "veild"}
 CLIENT_TARGETS = {"VeilProtocol", "VeilTransport", "VeilClientRuntime", "VeilMedia", "VeilUI", "veil",
                   "VeilProtocolTests", "VeilTransportTests", "VeilClientRuntimeTests", "VeilUITests", "VeilCLITests"}
@@ -124,7 +124,7 @@ for p in swift_files(["Packages", "Apps"], exclude_generated=False):
             errors.append(f"{p.relative_to(ROOT)}:{i}: never kill processes by name; only recorded process stamps")
 
 # 4. Hardcoded driver-name branching is forbidden outside VeilProviders and VeilToolchain/Manifest.swift.
-DRIVERS = r"(?:codex|claude|antigravity|kiro|grok|kimi|zcode|pi|opencode|devin|replay)"
+DRIVERS = r"(?:codex|claude|antigravity|kiro|grok|kimi|dsh|zcode|pi|opencode|devin|replay)"
 IDENT = r"(?:driver|kind)"
 driver_patterns = [
     re.compile(rf'\b{IDENT}\s*(?:==|!=)\s*"{DRIVERS}"'),
@@ -181,6 +181,7 @@ NETWORK_ALLOW = {
     "Packages/VeilHostKit/Sources/VeilSystem/LoopbackHTTP.swift": "the host's loopback HTTP server",
     "Packages/VeilHostKit/Sources/VeilHostServices/Host+Manifest.swift": "fetches the signed agent manifest",
     "Packages/VeilHostKit/Sources/VeilHostServices/BrowserComponent.swift": "downloads the pinned GitHub browser release",
+    "Packages/VeilHostKit/Sources/VeilHostServices/SummaryModel.swift": "downloads pinned Qwen weights only after explicit installation, never sends prompts",
     "Packages/VeilHostKit/Sources/VeilHostServices/AgentReleases.swift": "latest version numbers from each agent's official release feed (ONB-05)",
     "Packages/VeilHostKit/Sources/VeilHostServices/HostDoctor.swift": "reachability of the manifest's install domains",
     "Packages/VeilHostKit/Sources/VeilHostServices/MCPCompatFigma.swift": "the user's Figma MCP integration",

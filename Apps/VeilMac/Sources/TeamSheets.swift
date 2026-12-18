@@ -97,6 +97,7 @@ struct GroupEditor: View {
                                 }
                             }
                         }
+                        .toggleStyle(.checkbox)
                         .disabled(!memberIDs.contains(member.id) && rosterFull)
                         .accessibilityIdentifier("team.group.member.\(member.id)")
                     }
@@ -117,11 +118,12 @@ struct GroupEditor: View {
                     .disabled(chosen.isEmpty)
                     .accessibilityIdentifier("team.group.lead")
                 } footer: {
-                    Text("team.group.lead_explain")
+                    Text("team.panel.lead_hint")
                 }
                 if isNew {
                     Section {
                         TextEditor(text: $firstMessage)
+                            .scrollContentBackground(.hidden)
                             .font(.body)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, minHeight: 126, alignment: .topLeading)
@@ -134,12 +136,11 @@ struct GroupEditor: View {
                         }
                     } header: {
                         Text("team.group.first_message")
-                    } footer: {
-                        Text("team.group.first_message_explain")
                     }
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             .disabled(saving)
             if chosen.count != memberIDs.count {
                 Button("team.group.remove_missing") { memberIDs = chosen.map(\.id) }.disabled(saving)

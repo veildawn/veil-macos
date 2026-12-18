@@ -138,7 +138,7 @@ struct AgentEngineHeaderCard: View {
             }
             .buttonStyle(SecondaryCapsuleStyle())
             .disabled(host.connection != .connected)
-        } else if primary.state == .notLoggedIn && primary.usesModelProviders && primary.availableVersion.isEmpty {
+        } else if primary.state == .notLoggedIn && primary.usesModelProviders {
             Button("setup.action.configure_providers", action: onPrimarySetup)
                 .buttonStyle(PrimaryCapsuleStyle())
                 .disabled(host.connection != .connected)

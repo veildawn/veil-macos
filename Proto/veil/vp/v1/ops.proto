@@ -783,12 +783,17 @@ message HostSettings {
   SleepPolicy sleep_policy = 9;
   optional bool cleanup_merged_worktrees = 10;
   optional string summary_mode = 11;
+  // Read only. absent on older hosts, otherwise missing/downloading/ready/failed.
+  optional string summary_model_state = 12;
+  uint32 summary_model_percent = 13;
 }
 
 message SettingsPutRequest {
   HostSettings settings = 1;
   // Surface grants to revoke by (kind, scope).
   repeated SurfaceAccessGrant revoke_grants = 2;
+  // Explicit user action, independent of summary mode.
+  optional bool install_summary_model = 3;
 }
 
 // Agent setup (ONB-02 ~ ONB-04, §7.8): the official installer, login and

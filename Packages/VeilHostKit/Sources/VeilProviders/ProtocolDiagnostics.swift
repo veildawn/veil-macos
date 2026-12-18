@@ -82,7 +82,7 @@ public final class ProtocolDiagnostics: Sendable {
             guard current.start == start else { return } // cleared during parsing
             if current.streams[stream] == nil {
                 if current.recent.count >= Self.streamLimit { current.streams[current.recent.removeFirst()] = nil }
-                let known = ["codex", "claude", "kiro", "agy", "antigravity", "grok", "kimi", "zcode", "devin", "pi", "opencode"]
+                let known = ["codex", "claude", "kiro", "agy", "antigravity", "grok", "kimi", "dsh", "zcode", "devin", "pi", "opencode"]
                 current.streams[stream] = Stream(ordinal: current.next, driver: known.contains(driver) ? driver : "other")
                 current.next &+= 1
             }

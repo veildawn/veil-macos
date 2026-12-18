@@ -58,7 +58,7 @@ extension HostContext {
 
     func handleSettingsPut(_ request: VPSettingsPutRequest, _ call: CallContext) async throws -> VPHostSettings {
         if request.hasSettings {
-            if request.settings.hasSummaryMode, !["device", "utility", "off"].contains(request.settings.summaryMode) {
+            if request.settings.hasSummaryMode, !["device", "apple", "qwen", "utility", "off"].contains(request.settings.summaryMode) {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "summary_mode"])
             }
             let sleep = request.settings.sleepPolicy
@@ -102,6 +102,9 @@ extension HostContext {
             if request.settings.hasBrowserSettings {
                 try await applyBrowserSettings(request.settings.browserSettings)
             }
+        }
+        if request.hasInstallSummaryModel {
+            try await summaryModel.setInstalled(request.installSummaryModel)
         }
         if !request.revokeGrants.isEmpty, let accessStore = browser?.accessStore {
             for grant in request.revokeGrants {

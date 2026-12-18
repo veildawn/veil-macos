@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VeilClientRuntime
 import VeilProtocol
@@ -23,6 +24,12 @@ public struct AskCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealedSecrets: Set<String> = []
     @FocusState private var textInputFocused: Bool
+    @FocusState private var replyFocused: Bool
+    @State private var showDictationHint = false
+
+    private var inlineReply: Bool {
+        !compact && !menuBar && questions.count == 1 && activeQuestion?.secret == false
+    }
 
     public init(
         request: VPRuntimeRequest,
@@ -139,26 +146,31 @@ public struct AskCardView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(VeilTheme.secondaryText)
             }
-            if draft.writingNote { declineNoteBar }
-            footerBar
-            if !compact && !menuBar {
-                Text("request.keyboard.hint", bundle: .module)
-                    .font(.system(size: 11))
-                    .foregroundStyle(VeilTheme.tertiaryText)
+            if draft.writingNote {
+                declineNoteBar
+            } else if inlineReply, let question = activeQuestion {
+                replyBar(question)
+                    .padding(.top, 4)
+            } else {
+                footerBar
             }
         }
-        .padding(compact ? 12 : 14)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous).strokeBorder(VeilTheme.border))
+        .padding(compact ? 12 : 16)
+        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(VeilTheme.border))
         .onKeyPress { press in handleKeyPress(press) }
     }
 
     private var headerBar: some View {
         HStack(spacing: 7) {
-            RequestIconBadge(systemName: "questionmark.bubble.fill", tint: VeilTheme.warning)
-            Text(verbatim: VeilLabels.requestKind(request.kind))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(VeilTheme.primaryText)
+            Label {
+                Text("request.ask.title", bundle: .module)
+            } icon: {
+                Image(systemName: "questionmark.bubble")
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(VeilTheme.secondaryText)
+            .help(Text("request.keyboard.hint", bundle: .module))
             if !request.sourceLabel.isEmpty {
                 RequestSourcePill(label: request.sourceLabel)
             }
@@ -172,11 +184,15 @@ public struct AskCardView: View {
                         draft.isCollapsed = true
                     }
                 } label: {
-                    Text("request.action.collapse", bundle: .module)
-                        .font(.system(size: 11.5))
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11))
                         .foregroundStyle(VeilTheme.secondaryText)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text("request.action.collapse", bundle: .module))
+                .help(Text("request.action.collapse", bundle: .module))
             }
         }
     }
@@ -339,15 +355,14 @@ public struct AskCardView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.vertical, 10)
             } else {
                 ForEach(filtered, id: \.offset) { idx, option in
                     optionRow(option, index: idx, question: question, qDraft: qDraft)
                 }
             }
 
-            if question.allowOther {
+            if question.allowOther && !inlineReply {
                 otherOptionRow(question: question, shortcutNumber: question.options.count + 1, qDraft: qDraft)
             }
         }
@@ -359,8 +374,22 @@ public struct AskCardView: View {
             selectOptionAndMaybeAdvance(option.label, for: question)
         } label: {
             HStack(alignment: .top, spacing: 9) {
-                selectionIndicator(selected: selected, multi: question.multiSelect)
-                    .padding(.top, 2)
+                if compact || question.multiSelect {
+                    selectionIndicator(selected: selected, multi: question.multiSelect)
+                        .padding(.top, 2)
+                } else {
+                    Text(verbatim: "\(index + 1)")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(selected ? Color.white : VeilTheme.secondaryText)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(selected ? VeilTheme.accent : VeilTheme.surface, in: RoundedRectangle(cornerRadius: 4))
+                        .overlay {
+                            if !selected {
+                                RoundedRectangle(cornerRadius: 4).strokeBorder(VeilTheme.border)
+                            }
+                        }
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(verbatim: option.label)
@@ -386,25 +415,18 @@ public struct AskCardView: View {
                     }
                 }
                 Spacer(minLength: 4)
-                if !compact && index < 9 {
-                    Text(verbatim: "\(index + 1)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(VeilTheme.tertiaryText)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(VeilTheme.rowSelected, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                if !compact && question.multiSelect && index < 9 {
+                    RequestShortcutKeycap(text: "\(index + 1)")
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, compact ? 7 : 8)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? VeilTheme.accent.opacity(0.12) : VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(selected ? VeilTheme.accent.opacity(0.6) : VeilTheme.border)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+            .modifier(RequestOptionBackground(selected: selected))
         }
+        .padding(.horizontal, -6)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .buttonStyle(.plain)
         .disabled(draft.isSubmitting)
     }
@@ -423,12 +445,7 @@ public struct AskCardView: View {
                         .foregroundStyle(VeilTheme.primaryText)
                     Spacer(minLength: 4)
                     if !compact && shortcutNumber <= 9 {
-                        Text(verbatim: "\(shortcutNumber)")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(VeilTheme.tertiaryText)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(VeilTheme.rowSelected, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        RequestShortcutKeycap(text: "\(shortcutNumber)")
                     }
                 }
                 .contentShape(Rectangle())
@@ -460,11 +477,7 @@ public struct AskCardView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(active ? VeilTheme.accent.opacity(0.12) : VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(active ? VeilTheme.accent.opacity(0.6) : VeilTheme.border)
-        )
+        .modifier(RequestOptionBackground(selected: active))
     }
 
     @ViewBuilder
@@ -616,6 +629,90 @@ public struct AskCardView: View {
         }
     }
 
+    private func replyBar(_ question: VPQuestion) -> some View {
+        let custom = question.allowOther && !question.options.isEmpty
+        let answered = draft.draft(for: question.id).isAnswered(for: question)
+        return HStack(spacing: 8) {
+            if custom {
+                Image(systemName: "pencil")
+                    .frame(width: 20)
+                    .foregroundStyle(VeilTheme.secondaryText)
+                TextField("", text: Binding(
+                    get: {
+                        let answer = draft.draft(for: question.id)
+                        return answer.otherActive ? answer.otherText : ""
+                    },
+                    set: { value in
+                        if !draft.draft(for: question.id).otherActive { draft.toggleOther(for: question) }
+                        draft.setOtherText(value, for: question.id)
+                    }
+                ), prompt: Text("request.ask.reply", bundle: .module).foregroundStyle(VeilTheme.tertiaryText), axis: .vertical)
+                .accessibilityLabel(Text("request.ask.reply", bundle: .module))
+                .lineLimit(1...4)
+                .textFieldStyle(.plain)
+                .focused($replyFocused)
+                .onChange(of: replyFocused) { _, focused in
+                    let answer = draft.draft(for: question.id)
+                    if focused && !answer.otherActive && !answer.otherText.isEmpty {
+                        draft.toggleOther(for: question)
+                    }
+                }
+                .onSubmit {
+                    if draft.draft(for: question.id).isAnswered(for: question) { attemptSubmitAnswers() }
+                }
+                Button {
+                    replyFocused = true
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard replyFocused else { return }
+                        // Let the system handle dictation without recording audio in Veil.
+                        if !(NSApp.keyWindow?.firstResponder is NSTextView)
+                            || !NSApp.sendAction(NSSelectorFromString("startDictation:"), to: nil, from: nil) {
+                            showDictationHint = true
+                        }
+                    }
+                } label: {
+                    Image(systemName: "mic").frame(width: 28, height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("request.ask.dictate", bundle: .module))
+                .help(Text("request.ask.dictate", bundle: .module))
+                .popover(isPresented: $showDictationHint) {
+                    Text("request.ask.dictation_hint", bundle: .module).frame(width: 220).padding()
+                }
+            } else {
+                Spacer(minLength: 0)
+            }
+            Button { submitDecision(.with { $0.kind = .cancel }) } label: {
+                Text("request.ask.skip", bundle: .module)
+                    .padding(.horizontal, 10).frame(height: 28)
+                    .background(VeilTheme.surface, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button {
+                    draft.writingNote = true
+                    textInputFocused = true
+                } label: { Text("request.decline_with_note", bundle: .module) }
+            }
+            Button { attemptSubmitAnswers() } label: {
+                Group {
+                    if draft.isSubmitting { ProgressView().controlSize(.mini) }
+                    else { Text("request.ask.send", bundle: .module) }
+                }
+                .padding(.horizontal, 10).frame(height: 28)
+                .foregroundStyle(VeilTheme.background)
+                .background(VeilTheme.primaryText, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!answered)
+            .keyboardShortcut(.return, modifiers: .command)
+        }
+        .font(.system(size: 13, weight: .medium))
+        .disabled(draft.isSubmitting)
+    }
+
     private var footerBar: some View {
         let answered = draft.answeredCount(in: request)
         return RequestButtonLayout(spacing: 8) {
@@ -684,6 +781,7 @@ public struct AskCardView: View {
     // MARK: - Actions & Keyboard
 
     private func selectOptionAndMaybeAdvance(_ label: String, for question: VPQuestion) {
+        replyFocused = false
         draft.selectPreset(label, for: question)
         guard !question.multiSelect, draft.autoAdvance, questions.count > 1,
               activeIndex < questions.count - 1 else { return }
@@ -734,7 +832,7 @@ public struct AskCardView: View {
             return .ignored
         }
 
-        guard !textInputFocused, !draft.isSubmitting else { return .ignored }
+        guard !textInputFocused, !replyFocused, !draft.isSubmitting else { return .ignored }
 
         if press.key == .leftArrow, questions.count > 1 {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
@@ -756,8 +854,12 @@ public struct AskCardView: View {
                 selectOptionAndMaybeAdvance(question.options[idx].label, for: question)
                 return .handled
             } else if idx == question.options.count && question.allowOther {
-                draft.toggleOther(for: question)
-                textInputFocused = true
+                if inlineReply {
+                    replyFocused = true
+                } else {
+                    draft.toggleOther(for: question)
+                    textInputFocused = true
+                }
                 return .handled
             }
         }
