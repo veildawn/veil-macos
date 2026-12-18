@@ -42,7 +42,7 @@ struct SettingsHostSection: View {
                     subtitle: "settings.startup.explain",
                     scope: .device
                 ) {
-                    SettingsRow("settings.startup.route") {
+                    SettingsRow("settings.startup.route", icon: "macwindow") {
                         Picker("settings.startup.route", selection: $startupRoute) {
                             Text("settings.startup.home").tag("home")
                             Text("settings.startup.last").tag("last")

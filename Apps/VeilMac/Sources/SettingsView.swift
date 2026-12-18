@@ -108,15 +108,52 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         "settings.nav.\(rawValue).keywords"
     }
 
+    /// Reuse the localized control labels so settings search follows the UI language.
+    private var controlKeys: [String] {
+        switch self {
+        case .appearance:
+            ["settings.appearance.font_size", "settings.appearance.neutral_icons", "settings.timeline.density",
+             "settings.diff.layout", "guide.title", "guide.tips", "guide.steps"]
+        case .notifications:
+            ["settings.notifications.results", "settings.notifications.tasks", "settings.notifications.sound",
+             "settings.notifications.dock_badge", "settings.notifications.status"]
+        case .shortcuts:
+            ["quick.title", "quick.shortcut", "settings.menubar.show_usage", "menu.home", "palette.title",
+             "menu.new_thread", "menu.new_window", "menu.find", "menu.toggle_sidebar", "menu.toggle_panel",
+             "menu.toggle_terminal", "menu.board", "menu.scheduled", "menu.toggle_split"]
+        case .updates:
+            ["settings.login_item", "settings.startup.route", "settings.startup.last", "release.check"]
+        case .workflow:
+            ["settings.thread_defaults", "settings.thread_defaults.workspace", "settings.thread_defaults.mode",
+             "settings.parallel.global", "settings.parallel.project", "settings.reply_language", "orchestration.title",
+             "orchestration.roles", "summary.mode"]
+        case .projects:
+            ["settings.projects", "settings.projects.explain"]
+        case .browser:
+            ["settings.browser.web_links", "settings.browser.local_links", "surface.window.preference",
+             "settings.browser.show_full_url", "settings.browser.annotation_screenshot", "settings.browser.edge_glow",
+             "settings.browser.agent_cursor", "settings.browser.profiles.title", "settings.browser.data.clear_row",
+             "settings.browser.history_row", "settings.browser.site_settings", "settings.browser.downloads.title"]
+        case .surfaces:
+            ["settings.surface_access.browser", "settings.surface_access.device"]
+        case .host:
+            ["settings.host.name", "settings.host.version", "settings.manifest.title", "host.power"]
+        case .phoneAccess:
+            ["phone_access.server", "phone_access.custom", "phone_access.enroll", "phone_access.invite",
+             "phone_access.devices", "phone_access.allow_sending"]
+        case .audit:
+            ["audit.title", "audit.privacy"]
+        case .diagnostics:
+            ["diagnostic.trace", "settings.diagnostics.explain"]
+        }
+    }
+
     func matches(_ query: String) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
-        let title = String(localized: String.LocalizationValue(titleKey))
-        let subtitle = String(localized: String.LocalizationValue(subtitleKey))
-        let keywords = String(localized: String.LocalizationValue(searchKeywordsKey))
-        return title.localizedCaseInsensitiveContains(trimmed)
-            || subtitle.localizedCaseInsensitiveContains(trimmed)
-            || keywords.localizedCaseInsensitiveContains(trimmed)
+        return ([titleKey, subtitleKey, searchKeywordsKey] + controlKeys).contains { key in
+            String(localized: String.LocalizationValue(key)).localizedCaseInsensitiveContains(trimmed)
+        }
     }
 }
 
@@ -734,21 +771,32 @@ struct SettingsCard<Content: View>: View {
 
 struct SettingsRow<Control: View>: View {
     let title: LocalizedStringKey
+    let icon: String?
     let description: LocalizedStringKey?
     @ViewBuilder let control: () -> Control
 
     init(
         _ title: LocalizedStringKey,
+        icon: String? = nil,
         description: LocalizedStringKey? = nil,
         @ViewBuilder control: @escaping () -> Control
     ) {
         self.title = title
+        self.icon = icon
         self.description = description
         self.control = control
     }
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 32, height: 32)
+                    .foregroundStyle(VeilTheme.link)
+                    .background(VeilTheme.badge.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))

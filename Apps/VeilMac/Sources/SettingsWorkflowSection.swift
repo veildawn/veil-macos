@@ -25,6 +25,40 @@ struct SettingsWorkflowSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SettingsCard(
+                title: "settings.thread_defaults",
+                subtitle: "settings.thread_defaults.explain",
+                scope: .device
+            ) {
+                SettingsRow(
+                    "settings.thread_defaults.mode",
+                    description: "settings.thread_defaults.mode.desc"
+                ) {
+                    Picker("settings.thread_defaults.mode", selection: $defaultModeRaw) {
+                        ForEach(Self.selectableModes, id: \.rawValue) { mode in
+                            Text(verbatim: VeilLabels.mode(mode)).tag(mode.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 170)
+                }
+
+                Divider().overlay(VeilTheme.separator)
+
+                SettingsRow(
+                    "settings.thread_defaults.workspace",
+                    description: "settings.thread_defaults.workspace.desc"
+                ) {
+                    Picker("settings.thread_defaults.workspace", selection: $defaultWorktree) {
+                        Text("new.workspace.main").tag(false)
+                        Text("new.workspace.worktree").tag(true)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+            }
+
+            SettingsCard(
                 title: "settings.parallel",
                 subtitle: "settings.parallel.explain",
                 scope: .host,
@@ -98,40 +132,6 @@ struct SettingsWorkflowSection: View {
                         .pickerStyle(.segmented)
                         .fixedSize()
                     }
-                }
-            }
-
-            SettingsCard(
-                title: "settings.thread_defaults",
-                subtitle: "settings.thread_defaults.explain",
-                scope: .device
-            ) {
-                SettingsRow(
-                    "settings.thread_defaults.mode",
-                    description: "settings.thread_defaults.mode.desc"
-                ) {
-                    Picker("settings.thread_defaults.mode", selection: $defaultModeRaw) {
-                        ForEach(Self.selectableModes, id: \.rawValue) { mode in
-                            Text(verbatim: VeilLabels.mode(mode)).tag(mode.rawValue)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 170)
-                }
-
-                Divider().overlay(VeilTheme.separator)
-
-                SettingsRow(
-                    "settings.thread_defaults.workspace",
-                    description: "settings.thread_defaults.workspace.desc"
-                ) {
-                    Picker("settings.thread_defaults.workspace", selection: $defaultWorktree) {
-                        Text("new.workspace.main").tag(false)
-                        Text("new.workspace.worktree").tag(true)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .fixedSize()
                 }
             }
         }

@@ -20,6 +20,12 @@ struct SettingsNotificationsSection: View {
                 scope: .device
             ) {
                 HStack(spacing: 12) {
+                    Image(systemName: "bell.badge.fill")
+                        .font(.system(size: 19))
+                        .foregroundStyle(statusTint)
+                        .frame(width: 36, height: 36)
+                        .background(statusTint.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("settings.notifications.status")
                             .font(.system(size: 13, weight: .medium))
@@ -51,12 +57,11 @@ struct SettingsNotificationsSection: View {
                         EmptyView()
                     }
                 }
-                .padding(10)
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+                Divider().overlay(VeilTheme.separator)
 
                 SettingsRow(
                     "settings.notifications.results",
+                    icon: "checkmark.bubble",
                     description: "settings.notifications.results.desc"
                 ) {
                     Toggle("settings.notifications.results", isOn: $notifyResults)
@@ -68,6 +73,7 @@ struct SettingsNotificationsSection: View {
 
                 SettingsRow(
                     "settings.notifications.tasks",
+                    icon: "calendar.badge.clock",
                     description: "settings.notifications.tasks.desc"
                 ) {
                     HStack(spacing: 10) {
@@ -86,6 +92,7 @@ struct SettingsNotificationsSection: View {
 
                 SettingsRow(
                     "settings.notifications.sound",
+                    icon: "speaker.wave.2",
                     description: "settings.notifications.sound.desc"
                 ) {
                     Toggle("settings.notifications.sound", isOn: $notifySound)
@@ -97,6 +104,7 @@ struct SettingsNotificationsSection: View {
 
                 SettingsRow(
                     "settings.notifications.dock_badge",
+                    icon: "app.badge",
                     description: "settings.notifications.dock_badge.desc"
                 ) {
                     Toggle("settings.notifications.dock_badge", isOn: $dockBadge)

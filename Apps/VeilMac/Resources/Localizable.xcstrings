@@ -70152,31 +70152,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Display Veil neutral robot icons instead of third-party vendor marks (C6)."
+            "value" : "Display Veil neutral robot icons instead of third-party vendor marks."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サードパーティ製のベンダーロゴの代わりに、Veilのニュートラルなロボットアイコンを表示します（C6）。"
+            "value" : "サードパーティ製のベンダーロゴの代わりに、Veilのニュートラルなロボットアイコンを表示します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "타사 공급업체 마크 대신 Veil의 중립 로봇 아이콘을 표시합니다(C6)."
+            "value" : "타사 공급업체 마크 대신 Veil의 중립 로봇 아이콘을 표시합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用 Veil 中性图标替代第三方厂商标志（C6）。"
+            "value" : "使用 Veil 中性图标替代第三方厂商标志。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用 Veil 中性圖標替代第三方廠商標誌（C6）。"
+            "value" : "使用 Veil 中性圖標替代第三方廠商標誌。"
           }
         }
       }
@@ -75135,31 +75135,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "appearance theme light dark density timeline diff layout"
+            "value" : "appearance theme light dark density timeline diff layout font size text size icons guide"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "外観 テーマ ライト ダーク 密度 タイムライン diff レイアウト"
+            "value" : "外観 テーマ ライト ダーク 密度 タイムライン diff レイアウト 文字サイズ フォント アイコン ガイド"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "화면 외관 테마 라이트 다크 밀도 타임라인 diff 레이아웃"
+            "value" : "화면 외관 테마 라이트 다크 밀도 타임라인 diff 레이아웃 글자 크기 글꼴 아이콘 가이드"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "外观 主题 浅色 深色 密度 时间线 diff 排版"
+            "value" : "外观 主题 浅色 深色 密度 时间线 diff 排版 字体大小 字号 图标 引导"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "外觀 主題 淺色 深色 密度 時間線 diff 排版"
+            "value" : "外觀 主題 淺色 深色 密度 時間線 diff 排版 字體大小 字級 圖示 引導"
           }
         }
       }
@@ -76238,31 +76238,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "concurrency parallel thread language reply mode worktree"
+            "value" : "concurrency parallel thread language reply mode worktree summary title model orchestration"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同時実行 並列 スレッド 言語 応答 モード worktree"
+            "value" : "同時実行 並列 スレッド 言語 応答 モード worktree 要約 タイトル モデル"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "동시성 병렬 스레드 언어 응답 모드 worktree"
+            "value" : "동시성 병렬 스레드 언어 응답 모드 worktree 요약 제목 모델"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "并发 并行 线程 语言 回复 运行模式 worktree"
+            "value" : "并发 并行 线程 语言 回复 运行模式 worktree 摘要 标题 模型 编排"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "併發 並行 線程 語言 回復 運行模式 worktree"
+            "value" : "併發 並行 線程 語言 回復 運行模式 worktree 摘要 標題 模型 編排"
           }
         }
       }

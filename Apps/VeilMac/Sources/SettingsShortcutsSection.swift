@@ -10,24 +10,31 @@ struct SettingsShortcutsSection: View {
     private struct ShortcutItem: Identifiable {
         let id: String
         let titleKey: LocalizedStringKey
-        let groupKey: LocalizedStringKey
-        let keys: [String]
     }
 
-    private static let shortcuts: [ShortcutItem] = [
-        ShortcutItem(id: "home", titleKey: "menu.home", groupKey: "settings.shortcuts.group.navigation", keys: ["⇧", "⌘", "H"]),
-        ShortcutItem(id: "title", titleKey: "palette.title", groupKey: "settings.shortcuts.group.navigation", keys: ["⌘", "K"]),
-        ShortcutItem(id: "new_thread", titleKey: "menu.new_thread", groupKey: "settings.shortcuts.group.window", keys: ["⌘", "N"]),
-        ShortcutItem(id: "new_window", titleKey: "menu.new_window", groupKey: "settings.shortcuts.group.window", keys: ["⇧", "⌘", "N"]),
-        ShortcutItem(id: "find", titleKey: "menu.find", groupKey: "settings.shortcuts.group.conversation", keys: ["⌘", "F"]),
-        ShortcutItem(id: "toggle_sidebar", titleKey: "menu.toggle_sidebar", groupKey: "settings.shortcuts.group.layout", keys: ["⌃", "⌘", "S"]),
-        ShortcutItem(id: "toggle_panel", titleKey: "menu.toggle_panel", groupKey: "settings.shortcuts.group.layout", keys: ["⌥", "⌘", "I"]),
-        ShortcutItem(id: "toggle_terminal", titleKey: "menu.toggle_terminal", groupKey: "settings.shortcuts.group.layout", keys: ["⌃", "`"]),
-        ShortcutItem(id: "board", titleKey: "menu.board", groupKey: "settings.shortcuts.group.navigation", keys: ["⇧", "⌘", "B"]),
-        ShortcutItem(id: "scheduled", titleKey: "menu.scheduled", groupKey: "settings.shortcuts.group.navigation", keys: ["⇧", "⌘", "T"]),
-        ShortcutItem(id: "toggle_split", titleKey: "menu.toggle_split", groupKey: "settings.shortcuts.group.layout", keys: ["⌘", "\\"]),
-        ShortcutItem(id: "settings", titleKey: "rail.settings", groupKey: "settings.shortcuts.group.app", keys: ["⌘", ","]),
-    ]
+    private func group(_ title: LocalizedStringKey, icon: String, _ items: [ShortcutItem]) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(VeilTheme.link)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(items) { item in
+                HStack(spacing: 8) {
+                    Text(item.titleKey)
+                        .font(.system(size: 13, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    if item.id == "settings" {
+                        Text(verbatim: "⌘,").shortcutKeyStyle()
+                    } else {
+                        ShortcutPicker(id: item.id)
+                            .accessibilityLabel(Text(item.titleKey))
+                    }
+                }
+                .frame(minHeight: 27)
+            }
+        }
+    }
 
     private var previewOverview: AccountUsageOverview {
         AccountUsageOverview.build(
@@ -43,38 +50,36 @@ struct SettingsShortcutsSection: View {
                 subtitle: "shortcut.customize",
                 scope: .device
             ) {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 10),
-                        GridItem(.flexible(), spacing: 10),
-                    ],
-                    spacing: 8
-                ) {
-                    ForEach(Self.shortcuts) { item in
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(item.titleKey)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(VeilTheme.primaryText)
-                                    .lineLimit(1)
-                                Text(item.groupKey)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(VeilTheme.secondaryText)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 6)
-                            if item.id == "settings" {
-                                Text(verbatim: item.keys.joined()).monospaced()
-                            } else {
-                                ShortcutPicker(id: item.id)
-                            }
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+                HStack(alignment: .top, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        group("settings.shortcuts.group.navigation", icon: "location", [
+                            .init(id: "home", titleKey: "menu.home"),
+                            .init(id: "title", titleKey: "palette.title"),
+                            .init(id: "board", titleKey: "menu.board"),
+                            .init(id: "scheduled", titleKey: "menu.scheduled"),
+                        ])
+                        group("settings.shortcuts.group.window", icon: "macwindow", [
+                            .init(id: "new_thread", titleKey: "menu.new_thread"),
+                            .init(id: "new_window", titleKey: "menu.new_window"),
+                        ])
                     }
+                    .frame(maxWidth: .infinity)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 18) {
+                        group("settings.shortcuts.group.layout", icon: "rectangle.split.3x1", [
+                            .init(id: "toggle_sidebar", titleKey: "menu.toggle_sidebar"),
+                            .init(id: "toggle_panel", titleKey: "menu.toggle_panel"),
+                            .init(id: "toggle_terminal", titleKey: "menu.toggle_terminal"),
+                            .init(id: "toggle_split", titleKey: "menu.toggle_split"),
+                        ])
+                        group("settings.shortcuts.group.app", icon: "app", [
+                            .init(id: "find", titleKey: "menu.find"),
+                            .init(id: "settings", titleKey: "rail.settings"),
+                        ])
+                    }
+                    .frame(maxWidth: .infinity)
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             QuickEntrySettings()

@@ -30,6 +30,16 @@ enum MacShortcut {
     }
 }
 
+extension View {
+    func shortcutKeyStyle() -> some View {
+        font(.system(size: 12.5, weight: .medium, design: .monospaced))
+            .padding(.horizontal, 7)
+            .frame(minWidth: 58, minHeight: 24)
+            .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(VeilTheme.border).allowsHitTesting(false))
+    }
+}
+
 struct ShortcutPicker: View {
     @AppStorage(MacShortcut.key) private var encoded = ""
     let id: String
@@ -54,7 +64,9 @@ struct ShortcutPicker: View {
         } label: {
             if current.isEmpty { Text("shortcut.off") } else { Text(verbatim: current).monospaced() }
         }
-        .menuStyle(.borderlessButton).fixedSize()
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .shortcutKeyStyle()
         .accessibilityLabel(Text("shortcut.change"))
     }
 

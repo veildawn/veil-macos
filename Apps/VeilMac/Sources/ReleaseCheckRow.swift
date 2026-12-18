@@ -2,6 +2,7 @@ import Combine
 import Sparkle
 import SwiftUI
 import VeilClientRuntime
+import VeilUI
 
 /// Share one update session across the menu, settings and welcome sheet.
 @MainActor
@@ -42,19 +43,36 @@ struct ReleaseCheckRow: View {
     @ObservedObject private var updates = AppUpdates.shared
 
     var body: some View {
-        if let source = updates.source {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Button("release.check") { updates.check() }.disabled(!updates.canCheck)
-                    Text(verbatim: source.version).foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .frame(width: 54, height: 54)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Veil")
+                        .font(.headline)
+                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                        Text(verbatim: version).monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
-                HStack {
-                    Text("release.public")
-                    Text(verbatim: source.repository)
-                }.font(.caption).foregroundStyle(.secondary)
+                if let source = updates.source {
+                    HStack(spacing: 5) {
+                        Text("release.public")
+                        Text(verbatim: source.repository)
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text("release.unconfigured").font(.callout).foregroundStyle(.secondary)
+                }
             }
-        } else {
-            Text("release.unconfigured").font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            if updates.source != nil {
+                Button("release.check") { updates.check() }
+                    .buttonStyle(PrimaryCapsuleStyle())
+                    .disabled(!updates.canCheck)
+            }
         }
     }
 }

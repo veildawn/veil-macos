@@ -14,13 +14,16 @@ struct SettingsAppearanceSection: View {
         AppAppearance(rawValue: appearanceRaw) ?? .system
     }
 
+    private var previewScale: CGFloat {
+        (VeilFontScale(rawValue: fontScaleRaw) ?? .standard).scale
+    }
+
     private var selectedDensity: TimelineToolDensity {
         TimelineToolDensity(rawValue: densityRaw) ?? .standard
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            GuideSettings()
             SettingsCard(
                 title: "settings.appearance",
                 subtitle: "settings.appearance.explain",
@@ -60,7 +63,7 @@ struct SettingsAppearanceSection: View {
                     "settings.appearance.neutral_icons",
                     description: "settings.appearance.neutral_icons.desc"
                 ) {
-                    Toggle("", isOn: $neutralIcons)
+                    Toggle("settings.appearance.neutral_icons", isOn: $neutralIcons)
                         .labelsHidden()
                         .toggleStyle(.switch)
                 }
@@ -99,6 +102,8 @@ struct SettingsAppearanceSection: View {
                     .fixedSize()
                 }
             }
+
+            GuideSettings()
         }
     }
 
@@ -109,10 +114,10 @@ struct SettingsAppearanceSection: View {
             case .minimal:
                 HStack {
                     Image(systemName: "doc.text")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11.5 * previewScale))
                         .foregroundStyle(VeilTheme.secondaryText)
                     Text("settings.timeline.preview.minimal")
-                        .font(.system(size: 12))
+                        .font(.system(size: 12 * previewScale))
                         .foregroundStyle(VeilTheme.primaryText)
                     Spacer(minLength: 0)
                 }
@@ -120,34 +125,34 @@ struct SettingsAppearanceSection: View {
                 HStack(spacing: 7) {
                     Circle().fill(VeilTheme.added).frame(width: 6, height: 6)
                     Text("settings.timeline.preview.standard_edit")
-                        .font(.system(size: 12))
+                        .font(.system(size: 12 * previewScale))
                         .foregroundStyle(VeilTheme.primaryText)
                 }
                 HStack(spacing: 7) {
                     Circle().fill(VeilTheme.added).frame(width: 6, height: 6)
                     Text("settings.timeline.preview.standard_test")
-                        .font(.system(size: 12))
+                        .font(.system(size: 12 * previewScale))
                         .foregroundStyle(VeilTheme.secondaryText)
                 }
             case .detailed:
                 Text("settings.timeline.preview.detailed_thought")
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 11.5 * previewScale))
                     .italic()
                     .foregroundStyle(VeilTheme.secondaryText)
                 HStack(spacing: 7) {
                     Circle().fill(VeilTheme.link).frame(width: 6, height: 6)
                     Text("settings.timeline.preview.detailed_read")
-                        .font(.system(size: 12))
+                        .font(.system(size: 12 * previewScale))
                         .foregroundStyle(VeilTheme.primaryText)
                 }
                 HStack(spacing: 7) {
                     Circle().fill(VeilTheme.added).frame(width: 6, height: 6)
                     Text("settings.timeline.preview.standard_edit")
-                        .font(.system(size: 12))
+                        .font(.system(size: 12 * previewScale))
                         .foregroundStyle(VeilTheme.primaryText)
                 }
                 Text("settings.timeline.preview.detailed_output")
-                    .font(.system(size: 11.5).monospaced())
+                    .font(.system(size: 11.5 * previewScale).monospaced())
                     .foregroundStyle(VeilTheme.secondaryText)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -173,7 +178,7 @@ private struct AppearanceOptionTile: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 9) {
-                AppearanceThumbnail(option: option)
+                AppearanceThumbnail(option: option).accessibilityHidden(true)
 
                 HStack(spacing: 6) {
                     Text(option.title)
@@ -191,14 +196,6 @@ private struct AppearanceOptionTile: View {
                     }
                 }
                 .frame(height: 18)
-
-                Text(option.description)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(VeilTheme.secondaryText)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: 0)
             }
             .padding(11)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -222,6 +219,9 @@ private struct AppearanceOptionTile: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .help(Text(option.description))
+        .accessibilityHint(Text(option.description))
+        .accessibilityAddTraits(active ? .isSelected : [])
         .onHover { hovering = $0 }
     }
 }
@@ -254,7 +254,7 @@ struct AppearanceThumbnail: View {
                 appearancePreviewWindow(dark: true)
             }
         }
-        .frame(height: compact ? 46 : 58)
+        .frame(height: compact ? 46 : 84)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border.opacity(0.85)))
     }
@@ -285,11 +285,24 @@ struct AppearanceThumbnail: View {
                 .fill(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08))
                 .frame(width: 1)
 
-            VStack(alignment: .leading, spacing: compact ? 4 : 5.5) {
-                RoundedRectangle(cornerRadius: 2).fill(bar).frame(width: compact ? 30 : 60, height: 4)
-                RoundedRectangle(cornerRadius: 2).fill(bar.opacity(0.72)).frame(width: compact ? 38 : 82, height: 3.5)
-                RoundedRectangle(cornerRadius: 2).fill(bar.opacity(0.55)).frame(width: compact ? 22 : 50, height: 3.5)
+            VStack(alignment: .leading, spacing: compact ? 4 : 6) {
+                if !compact {
+                    Capsule().fill(accentBar).frame(width: 44, height: 9)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                Capsule().fill(bar).frame(maxWidth: compact ? 30 : 70).frame(height: 4)
+                Capsule().fill(bar.opacity(0.72)).frame(maxWidth: compact ? 38 : 88).frame(height: 3.5)
+                Capsule().fill(bar.opacity(0.55)).frame(maxWidth: compact ? 22 : 50).frame(height: 3.5)
                 Spacer(minLength: 0)
+                if !compact {
+                    HStack {
+                        Circle().fill(bar).frame(width: 6, height: 6)
+                        Spacer()
+                        Circle().fill(accentBar).frame(width: 9, height: 9)
+                    }
+                    .padding(4)
+                    .background(sidebar, in: Capsule())
+                }
             }
             .padding(compact ? 6 : 8)
             .frame(maxWidth: .infinity, alignment: .leading)
