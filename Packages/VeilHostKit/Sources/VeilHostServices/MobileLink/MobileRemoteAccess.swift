@@ -66,11 +66,14 @@ actor MobileRemoteAccess {
                         pending: state.pending)
     }
 
-    func begin(host: HostContext, threadID: ThreadID, allowSending: Bool) async throws -> String {
+    func begin(host: HostContext, grant: MobilePairingWire.Grant) async throws -> String {
         guard !windowInProgress, !deciding else { throw MobilePairingWire.Failure.unavailable }
         windowInProgress = true
         defer { windowInProgress = false }
-        guard try host.store.thread(threadID) != nil else { throw MobilePairingWire.Failure.unauthorized }
+        if !grant.coversAllThreads {
+            guard let threadID = ThreadID(validating: grant.threadID), try host.store.thread(threadID) != nil
+            else { throw MobilePairingWire.Failure.unauthorized }
+        }
         try load()
         guard state.pending == nil else { throw MobilePairingWire.Failure.unavailable }
 
@@ -93,7 +96,7 @@ actor MobileRemoteAccess {
             }
             guard self.link === link else { throw MobilePairingWire.Failure.unavailable }
             let invite = try state.begin(hostID: ready.hostID, hostName: hostName, addresses: ready.addresses,
-                                         relay: relay, grant: .init(threadID: threadID.rawValue, canSend: allowSending))
+                                         relay: relay, grant: grant)
             return try MobilePairingWire.encodeInvite(invite)
         } catch {
             state.cancel()

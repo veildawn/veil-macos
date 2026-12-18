@@ -34,7 +34,7 @@ struct MobilePairingState: Sendable {
         var indexed: [String: Device] = [:]
         for device in devices {
             guard MobilePairingWire.endpointID(device.endpointID), MobilePairingWire.label(device.name),
-                  !device.grant.threadID.isEmpty, indexed.updateValue(device, forKey: device.endpointID) == nil
+                  device.grant.isValid, indexed.updateValue(device, forKey: device.endpointID) == nil
             else { throw MobilePairingWire.Failure.malformed }
         }
         self.devices = indexed
@@ -46,7 +46,7 @@ struct MobilePairingState: Sendable {
                         relay: MobilePairingWire.Relay? = nil, grant: MobilePairingWire.Grant,
                         now: ContinuousClock.Instant = .now,
                         lifetime: Duration = Self.lifetime) throws -> MobilePairingWire.Invite {
-        guard !grant.threadID.isEmpty, lifetime > .zero, lifetime <= Self.lifetime,
+        guard grant.isValid, lifetime > .zero, lifetime <= Self.lifetime,
               pending == nil
         else { throw MobilePairingWire.Failure.unavailable }
         let secret = try Self.randomKey()

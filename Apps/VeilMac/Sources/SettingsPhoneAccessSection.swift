@@ -7,8 +7,6 @@ import VeilUI
 struct SettingsPhoneAccessSection: View {
     @Environment(HostStore.self) private var host
     @State private var status: VPMobileRemoteStatusResponse?
-    @State private var threads: [VPThreadSummary] = []
-    @State private var selected = ""
     @State private var canSend = false
     @State private var invite: String?
     @State private var qrImage: NSImage?
@@ -58,19 +56,11 @@ struct SettingsPhoneAccessSection: View {
                         }
                         .buttonStyle(SecondaryCapsuleStyle())
                     } else if !status.hasPending {
-                        Picker("phone_access.thread", selection: $selected) {
-                            Text("phone_access.choose_thread").tag("")
-                            ForEach(threads, id: \.id) { row in
-                                Text(row.title.isEmpty ? String(localized: "phone_access.untitled") : row.title).tag(row.id)
-                            }
-                        }
-                        .onChange(of: selected) { _, _ in canSend = false }
                         Toggle("phone_access.allow_sending", isOn: $canSend)
                             .toggleStyle(.switch)
-                            .disabled(!selectedAllowsSending)
                         Button("phone_access.invite") { Task { await begin() } }
                             .buttonStyle(PrimaryCapsuleStyle())
-                            .disabled(selected.isEmpty || runningAction)
+                            .disabled(runningAction)
                     }
                     if status.hasPending {
                         VStack(alignment: .leading, spacing: 6) {
@@ -80,7 +70,7 @@ struct SettingsPhoneAccessSection: View {
                             Text(verbatim: String(status.pending.device.endpointID.prefix(10)))
                                 .font(.system(.body, design: .monospaced))
                                 .textSelection(.enabled)
-                            Text(status.pending.device.canSend ? "phone_access.grant_send" : "phone_access.grant_read")
+                            Text(scopeLabel(status.pending.device))
                                 .font(.caption)
                             HStack {
                                 Button("phone_access.deny") { Task { await decide(false) } }
@@ -96,6 +86,7 @@ struct SettingsPhoneAccessSection: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(verbatim: device.deviceName)
+                                    Text(scopeLabel(device)).font(.caption)
                                     Text(verbatim: String(device.endpointID.prefix(10)))
                                         .font(.caption.monospaced())
                                         .foregroundStyle(VeilTheme.secondaryText)
@@ -131,7 +122,6 @@ struct SettingsPhoneAccessSection: View {
             status = nil
             clearInvite()
             guard host.isConnected else { return }
-            await loadThreads()
             while !Task.isCancelled {
                 await refresh()
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
@@ -139,8 +129,11 @@ struct SettingsPhoneAccessSection: View {
         }
     }
 
-    private var selectedAllowsSending: Bool {
-        threads.contains { $0.id == selected && $0.lifecycle == .active && $0.chatKind == .unspecified }
+    private func scopeLabel(_ device: VPMobileRemoteDevice) -> LocalizedStringKey {
+        if device.threadID == MobilePairingWire.Grant.allThreads {
+            return device.canSend ? "phone_access.all_send" : "phone_access.all_read"
+        }
+        return device.canSend ? "phone_access.grant_send" : "phone_access.grant_read"
     }
 
     private func clearInvite() {
@@ -151,12 +144,6 @@ struct SettingsPhoneAccessSection: View {
         }
         copiedGeneration = nil
         inviteDeadline = nil
-    }
-
-    private func loadThreads() async {
-        if let list = try? await host.request(.threadList, VPThreadListRequest.with { $0.limit = 80 }) {
-            threads = list.threads.filter { $0.lifecycle == .active || $0.lifecycle == .later }
-        }
     }
 
     private func refresh() async {
@@ -173,8 +160,8 @@ struct SettingsPhoneAccessSection: View {
     private func begin() async {
         await action {
             let response = try await host.request(.mobileRemoteBegin, VPMobileRemoteBeginRequest.with {
-                $0.threadID = selected
-                $0.allowSending = canSend && selectedAllowsSending
+                $0.threadID = MobilePairingWire.Grant.allThreads
+                $0.allowSending = canSend
             })
             qrImage = PhoneInviteQR.render(response.invite)
             invite = response.invite

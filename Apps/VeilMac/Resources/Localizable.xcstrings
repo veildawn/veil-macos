@@ -69,40 +69,6 @@
         }
       }
     },
-    "phone_access.choose_thread" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a conversation"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择会话"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会話を選択"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대화 선택"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇對話"
-          }
-        }
-      }
-    },
     "phone_access.code" : {
       "localizations" : {
         "en" : {
@@ -312,31 +278,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pair one device with one conversation. Approve each new device on this Mac."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每台设备只访问获准的会话。新设备必须在这台 Mac 上确认。"
+            "value" : "Approve a phone on this Mac to share all current and future conversations. Sending text is off by default."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスごとに会話を1つ選び、この Mac で承認します。"
+            "value" : "この Mac で承認したスマートフォンは、既存と今後のすべての会話を閲覧できます。テキスト送信は初期設定でオフです。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "기기마다 대화 하나를 선택하고 이 Mac에서 승인하세요."
+            "value" : "이 Mac에서 승인한 휴대폰은 현재 및 앞으로의 모든 대화를 볼 수 있습니다. 텍스트 전송은 기본적으로 꺼져 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台 Mac 上批准配对后，手机可查看所有现有和新增会话。默认只读。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每台裝置可配對一個對話。請在這台 Mac 上逐一核准新裝置。"
+            "value" : "在這台 Mac 上核准配對後，手機可檢視所有現有和新增對話。預設為唯讀。"
           }
         }
       }
@@ -681,40 +647,6 @@
         }
       }
     },
-    "phone_access.thread" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conversation"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会话"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会話"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대화"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "對話"
-          }
-        }
-      }
-    },
     "phone_access.title" : {
       "localizations" : {
         "en" : {
@@ -745,40 +677,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手機存取"
-          }
-        }
-      }
-    },
-    "phone_access.untitled" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Untitled conversation"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未命名会话"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無題の会話"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "제목 없는 대화"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未命名對話"
           }
         }
       }
@@ -822,31 +720,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pair Veil Mobile and choose which conversation a phone can access."
+            "value" : "Pair Veil Mobile to access all conversations and manage paired devices."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil Mobileをペアリングして、スマートフォンがアクセスできる会話を選びます。"
+            "value" : "Veil Mobile とペアリングしてすべての会話にアクセスし、デバイスを管理します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil Mobile을 페어링하고 휴대폰에서 접근할 수 있는 대화를 선택합니다."
+            "value" : "Veil Mobile을 페어링하여 모든 대화에 접근하고 기기를 관리합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配对 Veil Mobile，选择手机可访问的会话。"
+            "value" : "配对 Veil Mobile，访问全部会话并管理已配对设备。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "配對 Veil Mobile，選擇手機可存取的對話。"
+            "value" : "配對 Veil Mobile，存取所有對話並管理已配對裝置。"
           }
         }
       }
@@ -881,6 +779,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手機 行動裝置 配對 掃碼 QR 碼 指紋 撤銷 遠端控制 手機配對 掃碼"
+          }
+        }
+      }
+    },
+    "phone_access.all_read" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All conversations · Read only"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての会話・閲覧のみ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 대화 · 읽기 전용"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部会话 · 只读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有對話 · 唯讀"
+          }
+        }
+      }
+    },
+    "phone_access.all_send" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All conversations · Text sending allowed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての会話・テキスト送信可"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 대화 · 텍스트 전송 허용"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部会话 · 允许发送文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有對話 · 允許傳送文字"
           }
         }
       }

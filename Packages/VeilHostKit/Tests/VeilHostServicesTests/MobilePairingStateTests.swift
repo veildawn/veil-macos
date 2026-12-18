@@ -1,4 +1,6 @@
 import Foundation
+import VeilClientRuntime
+import VeilTransport
 import Testing
 import VeilProtocol
 @testable import VeilHostServices
@@ -7,7 +9,21 @@ struct MobilePairingStateTests {
     private static let host = String(repeating: "a", count: 64)
     private static let phone = String(repeating: "b", count: 64)
     private static let other = String(repeating: "c", count: 64)
-    private static let grant = MobilePairingWire.Grant(threadID: "fixture-thread", canSend: false)
+    private static let grant = MobilePairingWire.Grant(threadID: TypeID.make("thr"), canSend: false)
+
+    @Test func allThreadsIncludesNewConversationsWithoutExpandingExistingGrants() throws {
+        let grant = MobilePairingWire.Grant(threadID: MobilePairingWire.Grant.allThreads, canSend: false)
+        let restored = try JSONDecoder().decode(MobilePairingWire.Grant.self, from: JSONEncoder().encode(grant))
+        let next = TypeID.make("thr")
+        #expect(restored.permits(Self.grant.threadID))
+        #expect(restored.permits(next))
+        #expect(!restored.canSend)
+        #expect(!restored.permits("*"))
+        #expect(!restored.permits(TypeID.make("cmd")))
+        #expect(Self.grant.permits(Self.grant.threadID))
+        #expect(!Self.grant.permits(next))
+        #expect(!MobilePairingWire.Grant(threadID: "", canSend: true).isValid)
+    }
 
     @Test func inviteRequiresAuthenticatedIDAndLocalApprovalAndCannotBeReused() throws {
         var state = try MobilePairingState()
@@ -96,5 +112,61 @@ struct MobilePairingStateTests {
             try MobilePairingWire.Relay(url: "http://relay.example/", credential: .ticket, token: "test")
         }
         #expect(!MobilePairingWire.label("Spoof\u{202E}name"))
+    }
+}
+
+extension MobilePairingStateTests {
+    @Test func phoneCanPageAcrossThreadsWhileLegacyDeviceRemainsScoped() async throws {
+        let fixture = Fixture()
+        defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
+        let host = try await VeilHost.start(fixture.configuration())
+        defer { Task { await host.shutdown() } }
+        try await host.probeProviders()
+        let local = try await fixture.client()
+        defer { local.close() }
+        let providers: VPProviderListResponse = try await local.call(.providerList)
+        let replay = try #require(providers.providers.first { $0.driver == "replay" }).id
+        func create(_ name: String) async throws -> String {
+            let result: VPThreadCreateResponse = try await local.call(.threadCreate, VPThreadCreateRequest.with {
+                $0.selection = .with { $0.instanceID = replay }
+                $0.title = name
+            })
+            return result.threadID
+        }
+        func connect(_ scope: String) async throws -> VPClient {
+            let (a, b) = InMemoryTransport.pair()
+            let gateway = MobileRemoteGateway(transport: a, host: host.context, deviceID: Self.phone,
+                                              grant: .init(threadID: scope, canSend: false), permitted: { true })
+            Task { await gateway.run() }
+            let client = VPClient(transport: b)
+            _ = try await client.handshake(kind: .macApp, appVersion: "test")
+            return client
+        }
+        let first = try await create("First")
+        let phone = try await connect(MobilePairingWire.Grant.allThreads)
+        defer { phone.close() }
+        let second = try await create("Second")
+        let page: VPThreadListResponse = try await phone.call(.threadList, VPThreadListRequest.with { $0.limit = 1 })
+        #expect(!page.nextPageToken.isEmpty)
+        let next: VPThreadListResponse = try await phone.call(.threadList, VPThreadListRequest.with {
+            $0.pageToken = page.nextPageToken
+        })
+        #expect(Set((page.threads + next.threads).map(\.id)) == [first, second])
+        for id in [first, second] {
+            let _: VPThreadPageResponse = try await phone.call(.threadPage, VPThreadPageRequest.with { $0.threadID = id })
+        }
+        await #expect(throws: (any Error).self) {
+            let _: VPTurnSendResponse = try await phone.call(.turnSend, VPTurnSendRequest.with {
+                $0.threadID = second
+                $0.message.text = "Read-only device"
+            })
+        }
+        let legacy = try await connect(first)
+        defer { legacy.close() }
+        let list: VPThreadListResponse = try await legacy.call(.threadList, VPThreadListRequest())
+        #expect(list.threads.map(\.id) == [first])
+        await #expect(throws: (any Error).self) {
+            let _: VPThreadPageResponse = try await legacy.call(.threadPage, VPThreadPageRequest.with { $0.threadID = second })
+        }
     }
 }

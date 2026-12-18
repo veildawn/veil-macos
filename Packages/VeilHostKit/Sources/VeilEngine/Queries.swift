@@ -336,6 +336,21 @@ extension EngineStore {
         }
     }
 
+    /// A stable scan for clients collecting the entire list across requests.
+    /// Unlike updated_at, the ID cannot change while a workspace starts or a turn runs.
+    public func threadsByID(after cursor: ThreadID?, limit: Int) throws -> [ThreadRecord] {
+        try pool.read { db in
+            let rows: [Data]
+            if let cursor {
+                rows = try Data.fetchAll(db, sql: "SELECT data FROM thread WHERE id < ? ORDER BY id DESC LIMIT ?",
+                                         arguments: [cursor.rawValue, limit])
+            } else {
+                rows = try Data.fetchAll(db, sql: "SELECT data FROM thread ORDER BY id DESC LIMIT ?", arguments: [limit])
+            }
+            return try rows.map { try Self.decode(ThreadRecord.self, $0) }
+        }
+    }
+
     public func thread(_ threadID: ThreadID) throws -> ThreadRecord? {
         try pool.read { db in
             try Data.fetchOne(db, sql: "SELECT data FROM thread WHERE id = ?", arguments: [threadID.rawValue]).map { try Self.decode(ThreadRecord.self, $0) }

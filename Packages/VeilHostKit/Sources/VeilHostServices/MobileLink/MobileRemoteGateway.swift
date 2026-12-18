@@ -7,7 +7,7 @@ import VeilProtocol
 import VeilTransport
 
 /// Deliberately not the local Gateway: a verified remote device can access
-/// one approved thread, never local admin, filesystem, terminal, agent
+/// approved conversations, never local admin, filesystem, terminal, agent
 /// configuration, or approval routes, even if it lies in VP Hello.
 struct MobileRemoteGateway: Sendable {
     let transport: any FrameTransport
@@ -42,8 +42,8 @@ struct MobileRemoteGateway: Sendable {
                 case let .streamOpen(open) where greeted:
                     guard subscription == nil, open.sid != 0, open.op == VPOperation.threadSubscribe.rawValue,
                           let request = try? VPThreadSubscribeRequest(serializedBytes: open.payload),
-                          request.threadID == grant.threadID,
-                          let id = ThreadID(validating: grant.threadID)
+                          grant.permits(request.threadID),
+                          let id = ThreadID(validating: request.threadID)
                     else {
                         end(open.sid, error: VPErrorCode.notAuthorized)
                         continue
@@ -91,7 +91,7 @@ struct MobileRemoteGateway: Sendable {
 
     private func dispatch(_ request: VPRequest) async throws -> Data {
         guard permitted(), let op = VPOperation(rawValue: request.op),
-              let threadID = ThreadID(validating: grant.threadID)
+              grant.isValid
         else { throw MobilePairingWire.Failure.unauthorized }
         switch op {
         case .hostInfo:
@@ -103,17 +103,32 @@ struct MobileRemoteGateway: Sendable {
             }.serializedData()
         case .threadList:
             let input = try VPThreadListRequest(serializedBytes: request.payload)
-            guard input.pageToken.isEmpty, input.projectID.isEmpty, input.group == .unspecified else {
+            guard input.projectID.isEmpty, input.group == .unspecified, input.pageToken.utf8.count <= 512 else {
                 throw MobilePairingWire.Failure.unauthorized
             }
-            let rows: [VPThreadSummary]
-            if let thread = try host.store.thread(threadID) {
-                rows = [.with { $0.id = threadID.rawValue; $0.title = thread.title ?? "" }]
-            } else { rows = [] }
-            return try VPThreadListResponse.with { $0.threads = rows }.serializedData()
+            if grant.coversAllThreads {
+                let cursor = ThreadID(validating: input.pageToken)
+                guard input.pageToken.isEmpty || cursor != nil else { throw MobilePairingWire.Failure.malformed }
+                let limit = Int(input.limit == 0 ? 50 : min(input.limit, 200))
+                let rows = try host.store.threadsByID(after: cursor, limit: limit + 1)
+                return try VPThreadListResponse.with { response in
+                    response.threads = rows.prefix(limit).map { row in
+                        .with { $0.id = row.id.rawValue; $0.title = row.title ?? "" }
+                    }
+                    if rows.count > limit { response.nextPageToken = rows[limit - 1].id.rawValue }
+                }.serializedData()
+            }
+            guard input.pageToken.isEmpty, let id = ThreadID(validating: grant.threadID) else {
+                throw MobilePairingWire.Failure.unauthorized
+            }
+            return try VPThreadListResponse.with { response in
+                if let thread = try host.store.thread(id) {
+                    response.threads = [.with { $0.id = id.rawValue; $0.title = thread.title ?? "" }]
+                }
+            }.serializedData()
         case .threadPage:
             let input = try VPThreadPageRequest(serializedBytes: request.payload)
-            guard input.threadID == grant.threadID else { throw MobilePairingWire.Failure.unauthorized }
+            guard grant.permits(input.threadID) else { throw MobilePairingWire.Failure.unauthorized }
             let page = try await host.handleThreadPage(.with {
                 $0.threadID = input.threadID
                 $0.beforeOrdinal = input.beforeOrdinal
@@ -124,11 +139,11 @@ struct MobileRemoteGateway: Sendable {
                 $0.hasMoreBefore_p = page.hasMoreBefore_p
             }.serializedData()
         case .turnSend:
-            guard grant.canSend, permitted(), let target = try host.store.thread(threadID),
-                  target.lifecycle == .active, target.chat == nil
-            else { throw MobilePairingWire.Failure.unauthorized }
             let input = try VPTurnSendRequest(serializedBytes: request.payload)
-            guard input.threadID == grant.threadID, !input.hasRoute, input.memberID.isEmpty,
+            guard grant.canSend, permitted(), grant.permits(input.threadID),
+                  let threadID = ThreadID(validating: input.threadID),
+                  let target = try host.store.thread(threadID), target.lifecycle == .active, target.chat == nil,
+                  !input.hasRoute, input.memberID.isEmpty,
                   input.roleID.isEmpty, input.delivery != .steer, input.message.attachments.isEmpty,
                   input.message.threadRefs.isEmpty, (1...16_384).contains(input.message.text.utf8.count),
                   input.message.clientMessageID.utf8.count <= 128,
@@ -144,7 +159,7 @@ struct MobileRemoteGateway: Sendable {
             }
             // An external peer must not collide with local command keys or
             // another device's replay journal entry.
-            let bytes = Array(SHA256.hash(data: Data("veil-mobile:1:\(deviceID):\(grant.threadID):\(command.rawValue)".utf8)))
+            let bytes = Array(SHA256.hash(data: Data("veil-mobile:1:\(deviceID):\(input.threadID):\(command.rawValue)".utf8)))
             let time = bytes.prefix(6).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
             let counter = (UInt16(bytes[6]) << 8 | UInt16(bytes[7])) & 0x0FFF
             let scoped = TypeID.make("cmd", millis: time, counter: counter, entropy: bytes.dropFirst(8))

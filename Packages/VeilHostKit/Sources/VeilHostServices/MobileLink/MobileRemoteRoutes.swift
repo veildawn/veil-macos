@@ -21,10 +21,11 @@ enum MobileRemoteRoutes {
             }
         }
         routes.on(.mobileRemoteBegin) { host, request, _ in
-            guard let thread = ThreadID(validating: request.threadID) else {
+            let grant = MobilePairingWire.Grant(threadID: request.threadID, canSend: request.allowSending)
+            guard grant.isValid else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "thread_id"])
             }
-            let code = try await host.mobileAccess.begin(host: host, threadID: thread, allowSending: request.allowSending)
+            let code = try await host.mobileAccess.begin(host: host, grant: grant)
             return VPMobileRemoteBeginResponse.with { $0.invite = code }
         }
         routes.on(.mobileRemoteDecide) { host, request, _ in

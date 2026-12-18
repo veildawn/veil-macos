@@ -90,6 +90,16 @@ public enum MobilePairingWire {
     }
 
     public struct Grant: Codable, Equatable, Sendable {
+        /// Only an explicit wildcard grants access to current and future threads.
+        /// Existing single-thread grants retain their original scope.
+        public static let allThreads = "*"
+        public var coversAllThreads: Bool { threadID == Self.allThreads }
+        public var isValid: Bool { coversAllThreads || TypeID.isValid(threadID, prefix: "thr") }
+
+        public func permits(_ id: String) -> Bool {
+            TypeID.isValid(id, prefix: "thr") && (coversAllThreads || id == threadID)
+        }
+
         public let threadID: String
         public let canSend: Bool
 
