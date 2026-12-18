@@ -2,9 +2,75 @@ import Foundation
 import Testing
 @testable import VeilClientRuntime
 import VeilProtocol
+import VeilTransport
 
 @MainActor
 @Suite struct ThreadDraftsTests {
+    @Test(arguments: [true, false], ["written offline", ""])
+    func draftWriteCommitsBetweenReconnectReadAndSave(ownWrite: Bool, offlineText: String) async throws {
+        let registry = ThreadDraftRegistry()
+        let draft = registry.draft(for: "thr_a")
+        draft.text = "first"
+        let send = try #require(draft.beginSend(threadID: "thr_a", delivery: .queue))
+        let (endpoint, peer) = InMemoryTransport.pair()
+        let client = VPClient(transport: endpoint)
+        registry.attach(client)
+        // Disconnect with the first save still in flight.
+        var delayed: VPThreadDraftPutRequest?
+        for try await frame in peer.inbound {
+            guard case let .request(request) = frame.kind else { continue }
+            if request.op == VPOperation.threadDraftPut.rawValue {
+                delayed = try VPThreadDraftPutRequest(serializedBytes: request.payload)
+                break
+            }
+            peer.send(.with { $0.response = .with { $0.id = request.id; $0.ok = Data() } })
+        }
+        registry.attach(nil)
+        client.close()
+        let original = try #require(delayed)
+        #expect(original.draft.saved.map(\.text) == ["first"])
+        draft.finish(send.id, accepted: false)
+        draft.text = offlineText
+
+        let (newEndpoint, newPeer) = InMemoryTransport.pair()
+        let reconnected = VPClient(transport: newEndpoint)
+        let server = Task {
+            var writes: [VPThreadDraftPutRequest] = []
+            for try await frame in newPeer.inbound {
+                guard case let .request(request) = frame.kind else { continue }
+                var response = VPThreadDraftResponse()
+                if request.op == VPOperation.threadDraftPut.rawValue {
+                    writes.append(try VPThreadDraftPutRequest(serializedBytes: request.payload))
+                    response.revision = UInt64(writes.count)
+                    if writes.count == 1 {
+                        // The reconnect read returned revision zero, then a write won.
+                        response.conflict = true
+                        response.draft = ownWrite ? original.draft : .with { $0.text = "other window" }
+                    }
+                }
+                let bytes = try response.serializedData()
+                newPeer.send(.with { $0.response = .with { $0.id = request.id; $0.ok = bytes } })
+            }
+            return writes
+        }
+        registry.attach(reconnected)
+        draft.finish(send.id, accepted: true)
+        await registry.flush()
+        reconnected.close()
+        let writes = try await server.value
+        #expect(draft.text == offlineText)
+        if ownWrite {
+            #expect(!draft.saveFailed && draft.saved.isEmpty)
+            #expect(writes.map(\.expectedRevision) == [0, 1])
+            #expect(writes.last?.hasDraft == !offlineText.isEmpty)
+            #expect(writes.last?.draft.text == offlineText)
+            #expect(writes.last?.draft.saved.isEmpty == true)
+        } else {
+            #expect(draft.saveFailed && draft.saved.map(\.text) == ["other window"])
+            #expect(writes.count == 1)
+        }
+    }
+
     @Test func previewSourcesSurviveFailedSendAndStayLocal() throws {
         let draft = ThreadDraftModel()
         let uploaded = VPAttachment.with { $0.blobID = "blob_example" }

@@ -118,22 +118,32 @@ private final class ThreadDraftSession {
                 if revision == nil {
                     let read: VPThreadDraftResponse = try await client.call(.threadDraftGet, VPThreadDraftGetRequest.with { $0.threadID = id })
                     try Task.checkCancellation()
-                    reconcile(read)
+                    reconcile(read, previous: outstanding)
+                    // A read at the old revision can race a disconnected writer.
+                    // Save even a cleared draft to prevent a late write reviving it.
+                    if outstanding?.expectedRevision == read.revision {
+                        dirty = true
+                    } else {
+                        outstanding = nil
+                    }
                 }
                 while dirty, let revision {
                     let value = model.persisted
-                    if value == lastSaved { dirty = false; break }
+                    if value == lastSaved && outstanding == nil { dirty = false; break }
                     let request = VPThreadDraftPutRequest.with {
                         $0.threadID = id
                         $0.expectedRevision = revision
                         if let value { $0.draft = value }
                     }
+                    let previous = outstanding
                     outstanding = request
                     let result: VPThreadDraftResponse = try await client.call(.threadDraftPut, request)
                     try Task.checkCancellation()
                     outstanding = nil
                     if result.conflict {
-                        reconcile(result)
+                        // If our earlier save won after the read, retry with its
+                        // revision. Only the first attempt has a previous write.
+                        if reconcile(result, previous: previous) { continue }
                         // Avoid contending indefinitely with another writer.
                         model.saveFailed = dirty
                         return
@@ -149,13 +159,13 @@ private final class ThreadDraftSession {
         }
     }
 
-    private func reconcile(_ read: VPThreadDraftResponse) {
+    @discardableResult
+    private func reconcile(_ read: VPThreadDraftResponse, previous: VPThreadDraftPutRequest?) -> Bool {
         revision = read.revision
         let remote = read.hasDraft ? read.draft : nil
-        let ownWrite = outstanding.map {
+        let ownWrite = previous.map {
             $0.expectedRevision &+ 1 == read.revision && $0.hasDraft == read.hasDraft && $0.draft == read.draft
         } ?? false
-        outstanding = nil
         if !ownWrite && (remote != lastSaved || !dirty && model.isEmpty) {
             restoring = true
             model.restore(remote, keepingEdits: dirty || !model.browserAnnotations.isEmpty || !model.browserPageRefs.isEmpty)
@@ -163,6 +173,7 @@ private final class ThreadDraftSession {
         }
         lastSaved = remote
         dirty = model.persisted != remote
+        return ownWrite
     }
 
     func flush() async {
