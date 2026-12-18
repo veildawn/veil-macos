@@ -231,6 +231,7 @@ struct ThreadSubscription: SnapshotSubscription {
     let host: HostContext
     let threadID: ThreadID
     let window: Int
+    var mapThread: @Sendable (ThreadRecord, [InstanceID: InstanceRecord]) -> VPThreadSummary = VPMap.thread
     let send: StreamSender
 
     func snapshot() async throws -> (seq: UInt64, message: any Message) {
@@ -239,7 +240,7 @@ struct ThreadSubscription: SnapshotSubscription {
             throw DomainError(VPErrorCode.threadNotFound, ["thread": threadID.rawValue])
         }
 
-        let mappedThread = VPMap.thread(snapshot.thread, instances: instances)
+        let mappedThread = mapThread(snapshot.thread, instances)
         let mappedTurns = snapshot.turns.map { VPMap.turn($0, instances: instances) }
         // Budget probes share the mapped metadata. Only a shorter preview
         // needs its own copy of the protobuf item.
@@ -431,7 +432,7 @@ struct ThreadSubscription: SnapshotSubscription {
             default: break
             }
         }
-        if let thread { delta.thread = VPMap.thread(thread, instances: instances) }
+        if let thread { delta.thread = mapThread(thread, instances) }
         if browserChanged, let space = await currentBrowserSpace() {
             delta.browserSpace = space
         }

@@ -3,6 +3,7 @@ import VeilClientRuntime
 import VeilTransport
 import Testing
 import VeilProtocol
+import VeilProviders
 @testable import VeilHostServices
 
 struct MobilePairingStateTests {
@@ -240,6 +241,86 @@ struct MobilePairingStateTests {
 }
 
 extension MobilePairingStateTests {
+    private func connectPhone(to host: VeilHost, scope: String, send: Bool = false) async throws -> VPClient {
+        let (a, b) = InMemoryTransport.pair()
+        let gateway = MobileRemoteGateway(transport: a, host: host.context, deviceID: Self.phone,
+                                          grant: .init(threadID: scope, canSend: send), permitted: { true })
+        Task { await gateway.run() }
+        let client = VPClient(transport: b)
+        _ = try await client.handshake(kind: .macApp, appVersion: "test")
+        return client
+    }
+
+    @Test func phoneCanSwitchAgentsForOneTurnOrTheConversation() async throws {
+        let fixture = Fixture()
+        defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
+        let host = try await fixture.start(others: [ReplayDriver(pace: .milliseconds(1), kind: "replay2")])
+        defer { Task { await host.shutdown() } }
+        let local = try await fixture.client()
+        defer { local.close() }
+        let providers: VPProviderListResponse = try await local.call(.providerList)
+        let first = try #require(providers.providers.first { $0.driver == "replay" }).id
+        let other = try #require(providers.providers.first { $0.driver == "replay2" }).id
+        let created: VPThreadCreateResponse = try await local.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = first
+            $0.runtimeMode = .fullAccess
+        })
+        let phone = try await connectPhone(to: host, scope: MobilePairingWire.Grant.allThreads, send: true)
+        let reader = try await connectPhone(to: host, scope: MobilePairingWire.Grant.allThreads, send: false)
+        let scoped = try await connectPhone(to: host, scope: created.threadID, send: true)
+        defer { phone.close(); reader.close(); scoped.close() }
+        let catalog: VPProviderListResponse = try await phone.call(.providerList)
+        #expect(catalog.providers.contains { $0.id == other && $0.capabilities.permissionModes.contains(.fullAccess) })
+        let change = VPThreadSetSelectionRequest.with {
+            $0.threadID = created.threadID
+            $0.selection = .with { $0.instanceID = other; $0.model = "replay" }
+        }
+        let once = VPTurnSendRequest.with {
+            $0.threadID = created.threadID
+            $0.route = change.selection
+            $0.message.text = "Use the other agent once"
+        }
+        for limited in [reader, scoped] {
+            let list: VPProviderListResponse = try await limited.call(.providerList)
+            #expect(!list.providers.contains { $0.id == other })
+            await #expect(throws: (any Error).self) { try await limited.call(.threadSetSelection, change) }
+            await #expect(throws: (any Error).self) { try await limited.call(.turnSend, once) }
+        }
+        for alter in [{ $0.runtimeMode = .supervised }, { $0.workMode = .orchestrated },
+                      { $0.selection.options["effort"] = "high" }, { $0.selection.model = "unknown" },
+                      { $0.selection.model = "" }] as [(inout VPThreadSetSelectionRequest) -> Void] {
+            var request = change
+            alter(&request)
+            await #expect(throws: (any Error).self) { try await phone.call(.threadSetSelection, request) }
+        }
+        let stream = phone.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = created.threadID })
+        let apply: @Sendable (inout ThreadModel, VPClient.StreamItem) throws -> Void = { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }
+        var model = try await follow(stream.items, into: ThreadModel(), apply: apply, until: { $0.thread != nil })
+        #expect(model.thread?.runtimeMode == .fullAccess)
+        var invalidRoute = once
+        invalidRoute.route.model = "unknown"
+        await #expect(throws: (any Error).self) { try await phone.call(.turnSend, invalidRoute) }
+        let sent: VPTurnSendResponse = try await phone.call(.turnSend, once)
+        let desktop = local.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = created.threadID })
+        let result = try await follow(desktop.items, into: ThreadModel(), apply: apply, until: {
+            $0.turns[sent.turnID]?.status == .completed
+        })
+        #expect(result.turns[sent.turnID]?.driver == "replay2")
+        #expect(result.thread?.selection.instanceID == first)
+        model = try await follow(stream.items, into: model, apply: apply, until: {
+            $0.timeline.contains { $0.turnID == sent.turnID && $0.kind == .assistantMessage }
+        })
+        #expect(model.thread?.driver == "replay")
+        let _: VPEmpty = try await phone.call(.threadSetSelection, change)
+        model = try await follow(stream.items, into: model, apply: apply, until: { $0.thread?.selection == change.selection })
+        #expect(model.thread?.driver == "replay2")
+        let updated = try await follow(desktop.items, into: result, apply: apply, until: { $0.thread?.selection == change.selection })
+        #expect(updated.thread?.runtimeMode == .fullAccess)
+    }
+
     @Test func phoneCanPageAcrossThreadsWhileLegacyDeviceRemainsScoped() async throws {
         let fixture = Fixture()
         defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
@@ -265,17 +346,8 @@ extension MobilePairingStateTests {
             })
             return result.threadID
         }
-        func connect(_ scope: String) async throws -> VPClient {
-            let (a, b) = InMemoryTransport.pair()
-            let gateway = MobileRemoteGateway(transport: a, host: host.context, deviceID: Self.phone,
-                                              grant: .init(threadID: scope, canSend: false), permitted: { true })
-            Task { await gateway.run() }
-            let client = VPClient(transport: b)
-            _ = try await client.handshake(kind: .macApp, appVersion: "test")
-            return client
-        }
         let first = try await create("First")
-        let phone = try await connect(MobilePairingWire.Grant.allThreads)
+        let phone = try await connectPhone(to: host, scope: MobilePairingWire.Grant.allThreads)
         defer { phone.close() }
         let _: VPEmpty = try await local.call(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest.with {
             $0.relayURL = "https://relay.example.com"
@@ -316,7 +388,7 @@ extension MobilePairingStateTests {
                 $0.message.text = "Read-only device"
             })
         }
-        let legacy = try await connect(first)
+        let legacy = try await connectPhone(to: host, scope: first)
         defer { legacy.close() }
         await #expect(throws: (any Error).self) {
             let _: VPProjectListResponse = try await legacy.call(.projectList)

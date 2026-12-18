@@ -118,7 +118,9 @@ struct MobileRemoteGateway: Sendable {
             guard request.payload.isEmpty else { throw MobilePairingWire.Failure.unauthorized }
             let providers = await host.processor.read { state in
                 let used = Set(state.threads.values.filter { grant.permits($0.id.rawValue) }.map { $0.selection.instance })
-                return state.instances.values.filter { used.contains($0.id) || (grant.canCreate && Self.available($0)) }
+                return state.instances.values.filter {
+                    used.contains($0.id) || (grant.canSend && grant.coversAllThreads && $0.state.isRunnable)
+                }
             }
             return try VPProviderListResponse.with {
                 $0.providers = providers.map(Self.mobileProvider).sorted { $0.id < $1.id }
@@ -211,6 +213,22 @@ struct MobileRemoteGateway: Sendable {
                 $0.items = page.items.map(Self.mobileItem)
                 $0.hasMoreBefore_p = page.hasMoreBefore_p
             }.serializedData()
+        case .threadSetSelection:
+            let input = try VPThreadSetSelectionRequest(serializedBytes: request.payload)
+            guard grant.canSend, grant.coversAllThreads, grant.permits(input.threadID),
+                  input.runtimeMode == .unspecified, input.workMode == .unspecified,
+                  let threadID = ThreadID(validating: input.threadID),
+                  let target = try host.store.thread(threadID),
+                  let command = CommandID(validating: request.commandID)
+            else { throw MobilePairingWire.Failure.unauthorized }
+            let selection = try await checkedSelection(input.selection, for: target)
+            let narrowed = VPThreadSetSelectionRequest.with {
+                $0.threadID = input.threadID
+                $0.selection = selection
+            }
+            guard permitted() else { throw MobilePairingWire.Failure.unauthorized }
+            return try await Data(host.call(.threadSetSelection, payload: narrowed.serializedData(),
+                                            commandID: scopedCommand(command, operation: "select")))
         case .turnSend:
             let input = try VPTurnSendRequest(serializedBytes: request.payload)
             guard grant.canSend, permitted(), grant.permits(input.threadID),
@@ -222,17 +240,10 @@ struct MobileRemoteGateway: Sendable {
                   input.message.clientMessageID.utf8.count <= 128,
                   let command = CommandID(validating: request.commandID)
             else { throw MobilePairingWire.Failure.unauthorized }
-            if input.hasRoute {
-                guard target.workMode == .direct, !input.route.model.isEmpty,
-                      let provider = await host.instanceMap()[target.selection.instance],
-                      Self.allows(input.route, provider: provider)
-                else { throw MobilePairingWire.Failure.unauthorized }
-            }
+            let route = input.hasRoute ? try await checkedSelection(input.route, for: target) : nil
             let narrowed = VPTurnSendRequest.with {
                 $0.threadID = input.threadID
-                if input.hasRoute {
-                    $0.route = .with { $0.instanceID = input.route.instanceID; $0.model = input.route.model }
-                }
+                if let route { $0.route = route }
                 $0.delivery = .queue
                 $0.message = .with {
                     $0.text = input.message.text
@@ -246,7 +257,27 @@ struct MobileRemoteGateway: Sendable {
         }
     }
 
-    // Keep the old send namespace stable across upgrades and isolate creates.
+    private static func canSelect(in thread: ThreadRecord) -> Bool {
+        thread.lifecycle == .active && thread.workMode == .direct && thread.chat == nil &&
+            thread.delegation == nil && thread.pipeline == nil
+    }
+
+    private func checkedSelection(_ selection: VPModelSelection, for thread: ThreadRecord) async throws -> VPModelSelection {
+        let instances = await host.instanceMap()
+        guard Self.canSelect(in: thread), let id = InstanceID(validating: selection.instanceID),
+              let provider = instances[id], provider.state.isRunnable, Self.allows(selection, provider: provider)
+        else { throw MobilePairingWire.Failure.unauthorized }
+        if id != thread.selection.instance {
+            // Never let a switch reactivate a higher saved mode that the current agent fell back from.
+            let current = instances[thread.selection.instance]
+            guard grant.coversAllThreads, provider.capabilities.permissionModes.contains(thread.runtimeMode),
+                  current?.capabilities.effectiveMode(thread.runtimeMode) == thread.runtimeMode
+            else { throw MobilePairingWire.Failure.unauthorized }
+        }
+        return .with { $0.instanceID = id.rawValue; $0.model = selection.model }
+    }
+
+    // Keep the old send namespace stable across upgrades and isolate other commands.
     private func scopedCommand(_ command: CommandID, operation: String = "1") -> String {
         let bytes = Array(SHA256.hash(data: Data("veil-mobile:\(operation):\(deviceID):\(command.rawValue)".utf8)))
         let time = bytes.prefix(6).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
@@ -273,7 +304,9 @@ struct MobileRemoteGateway: Sendable {
             $0.id = provider.id.rawValue
             $0.driver = provider.driver
             $0.capabilities.accountUsage = provider.capabilities.accountUsage
-            if available(provider) { $0.capabilities.permissionModes = [.supervised] }
+            if provider.state.isRunnable {
+                $0.capabilities.permissionModes = RuntimeMode.allCases.filter(provider.capabilities.permissionModes.contains).map(VPMap.mode)
+            }
             $0.models = provider.models.filter(selectable).map { model in
                 .with { $0.id = model.id; $0.displayName = model.displayName ?? ""; $0.isDefault = model.isDefault }
             }
@@ -307,6 +340,19 @@ struct MobileRemoteGateway: Sendable {
         }
     }
 
+    private func composerSummary(_ thread: ThreadRecord, _ instances: [InstanceID: InstanceRecord]) -> VPThreadSummary {
+        var summary = VPMap.thread(thread, instances: instances)
+        // The composer follows the selected agent even before its first turn.
+        let agent = instances[thread.selection.instance]
+        summary.driver = agent?.driver ?? summary.driver
+        if !Self.canSelect(in: thread) { summary.workMode = .unspecified }
+        if !grant.coversAllThreads || !grant.canSend ||
+            agent?.capabilities.effectiveMode(thread.runtimeMode) != thread.runtimeMode {
+            summary.runtimeMode = .unspecified
+        }
+        return summary
+    }
+
     private func watch(threadID: ThreadID, open: VPStreamOpen, window: UInt32) async {
         do {
             let visibleItems = OSAllocatedUnfairLock(initialState: Set<String>())
@@ -319,7 +365,8 @@ struct MobileRemoteGateway: Sendable {
                 })
             }
             try await ThreadSubscription(host: host, threadID: threadID,
-                                         window: Int(window == 0 ? 60 : min(100, window)), send: sender)
+                                         window: Int(window == 0 ? 60 : min(100, window)),
+                                         mapThread: composerSummary, send: sender)
                 .runThread(resume: open.resumeCursor)
             if permitted() { end(open.sid, error: nil) }
         } catch is CancellationError {
@@ -428,6 +475,7 @@ struct MobileRemoteGateway: Sendable {
             $0.id = thread.id
             $0.title = thread.title
             $0.workMode = thread.workMode
+            $0.runtimeMode = thread.runtimeMode
             $0.driver = thread.driver
             $0.selection = .with { $0.instanceID = thread.selection.instanceID; $0.model = thread.selection.model }
             $0.lifecycle = thread.lifecycle
