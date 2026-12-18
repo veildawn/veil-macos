@@ -2,10 +2,12 @@
   <img src="./Apps/VeilMac/Resources/Team.xcassets/HomeThread.imageset/HomeThread@2x.png" width="180" alt="">
   <h1>Veil</h1>
   <p><strong>A native Mac workspace for coding agents.</strong><br>
-  Run agents in parallel, step in when they need you, and review their work side by side.</p>
+  Run agents in parallel, hand off work mid-thread, and review changes side by side.</p>
   <p><a href="https://github.com/veildawn/veil-macos/releases/latest"><strong>Download for macOS</strong></a> &nbsp; · &nbsp; <a href="#build-from-source">Build from source</a> &nbsp; · &nbsp; <a href="./README.zh-CN.md">简体中文</a></p>
   <sub>macOS 14+ &nbsp; / &nbsp; Apple Silicon &amp; Intel &nbsp; / &nbsp; <a href="./LICENSE">Apache 2.0</a></sub>
 </div>
+
+![Two Veil threads side by side in the Atlas project. Codex preserves search filters and Claude Code adds a regression test.](./Docs/screenshots/threads-en.webp)
 
 ## One repository, two threads
 
@@ -17,9 +19,25 @@ Say a search page drops its filters when you reload. Ask **Codex** to fix the UR
 | The fix is ready to try | Reload the page in the thread’s Chromium browser. Choose **Take Over** to sign in privately, then **Hand Back** to resume agent access. |
 | Both threads are ready for review | Open the conversations side by side, inspect each diff, then run the new test against the combined changes in the terminal. |
 
+## Hand off work in the same thread
+
+Once **Codex** fixes the filters, stay in the fix thread. Click the agent name at the bottom right of the message box, switch to **Claude Code**, and ask “What happens if someone edits the page number in the URL?”
+
+Claude Code continues in the same Git worktree. Between the two replies, Veil shows what it passed along, including the original request, recent messages, command results, and a list of changed files. Click **Show Handoff** to read the context Claude Code received.
+
+![The handoff from Codex to Claude Code appears between the filter fix and a review finding that search.ts still accepts negative page numbers.](./Docs/screenshots/handoff-en.webp)
+
+## Track tasks and review changes
+
 Track either conversation as a task on the **Board**. Its history and workspace stay with it, so you can ask for a revision right where the work happened.
 
-Click a workspace file in a conversation, terminal or file list to open it in **Files**. Unsupported formats stay in the panel. Choose **More → Reveal in Finder** to locate the file. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff. Markdown previews render common README markup, including centered headings, collapsible sections, section links and workspace images. Embedded remote images are not downloaded. YAML, TOML, INI and XML open as highlighted source. JSONC and Apple property lists have a data tree; binary plists open read-only. GitHub commit and release download links can show a short hash or filename. Hover to see the source and click to open the original link.
+![The Atlas board shows both search tasks awaiting review and a separate task waiting for approval.](./Docs/screenshots/board-en.webp)
+
+Click a workspace file in a conversation, terminal or file list to open it in **Files**. Unsupported formats stay in the panel. Choose **More → Reveal in Finder** to locate the file. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff.
+
+![Veil in dark mode with the Codex conversation beside the changes to search.ts that preserve tags and page numbers.](./Docs/screenshots/changes-en.webp)
+
+Markdown previews render common README markup, including centered headings, collapsible sections, section links and workspace images. Embedded remote images are not downloaded. YAML, TOML, INI and XML open as highlighted source. JSONC and Apple property lists have a data tree; binary plists open read-only. GitHub commit and release download links can show a short hash or filename. Hover to see the source and click to open the original link.
 
 ## Get started
 
@@ -45,7 +63,7 @@ DeepSeek Harness requires `dsh` 0.3.0-rc.2 or later. Veil detects the Mac app in
 
 For Pi and DeepSeek Harness, open **Model Providers → Add custom provider**. Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain and the configuration applies only to this Veil instance. Listing a model does not verify chat access.
 
-Model options, permissions and tools vary by CLI. Switch agents within a thread to hand off context while keeping the same worktree. For offline demos and tests, use the built-in Replay driver.
+Model options, permissions and tools vary by CLI. For offline demos and tests, use the built-in Replay driver.
 
 **Full access** skips Veil’s built-in command guardrails. Recursive deletion, force pushes, and hard resets may run without confirmation. Explicit global and project rules still apply, and Codex managed network requests still require approval.
 

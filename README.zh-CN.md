@@ -2,10 +2,12 @@
   <img src="./Apps/VeilMac/Resources/Team.xcassets/HomeThread.imageset/HomeThread@2x.png" width="180" alt="">
   <h1>Veil</h1>
   <p><strong>为编程智能体打造的原生 Mac 工作台</strong><br>
-  让多个智能体并行开发，需要时接手，完成后并排审阅。</p>
+  让多个智能体并行开发，在同一条线程里交接工作，完成后并排审阅。</p>
   <p><a href="https://github.com/veildawn/veil-macos/releases/latest"><strong>下载 macOS 版</strong></a> &nbsp; · &nbsp; <a href="#从源码构建">从源码构建</a> &nbsp; · &nbsp; <a href="./README.md">English</a></p>
   <sub>macOS 14+ &nbsp; / &nbsp; Apple Silicon 与 Intel &nbsp; / &nbsp; <a href="./LICENSE">Apache 2.0</a></sub>
 </div>
+
+![Veil 并排显示 Atlas 项目的两条线程，Codex 修复刷新后筛选条件丢失的问题，Claude Code 补上回归测试。](./Docs/screenshots/threads-zh-CN.webp)
 
 ## 一个仓库，两条线程
 
@@ -17,9 +19,25 @@
 | 修复完成，等待验证 | 在该线程的 Chromium 浏览器里刷新页面。遇到登录步骤，点「接管」暂停智能体访问，登录后再点「交还」。 |
 | 两边都可以审阅了 | 并排打开两段对话，分别查看代码差异。合并改动后，在内置终端运行新测试。 |
 
+## 在同一条线程里交接工作
+
+**Codex** 修好筛选逻辑后，留在修复线程里，点击输入框右下角的智能体名称，切换到 **Claude Code**，接着问「如果有人手动改了网址里的页码，会发生什么？」
+
+Claude Code 会沿用原来的 Git 工作树。Veil 在两次回复之间标出交接，列出带过去的原始需求、近期消息、命令结果和改动文件。点击「查看交接内容」就能看到 Claude Code 收到的上下文。
+
+![Codex 将筛选修复交给 Claude Code。交接记录下方，Claude Code 指出 search.ts 仍会接受负数页码。](./Docs/screenshots/handoff-zh-CN.webp)
+
+## 跟踪任务和审阅变更
+
 任何一段对话都能转为任务，在**看板**上跟踪。原有记录和工作区会一起保留，需要返工时，在原对话里提出修改就好。
 
-点击会话、终端或文件列表中的工作区文件，统一在「文件」面板打开。不支持的格式会在面板内提示。如需定位文件，选择「更多 → 在访达中显示」。像 `Route.swift:10` 这样的引用会定位到指定行。Markdown、CSV/TSV、JSON/JSONL、图表、公式和静态 HTML 支持切换预览与源码。面板也能查看图片、PDF、系统支持的音视频和 Office 文档、ZIP 目录及 SQLite 只读数据样本。通过「变更」查看差异。Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作区图片，不会自动下载远程图片。YAML、TOML、INI 和 XML 支持源码高亮；JSONC 和 Apple 属性列表支持树状预览，二进制 plist 只读。会话里的 GitHub 提交链接可显示短提交号，Release 下载链接可显示文件名。悬停查看来源，点击打开原链接。
+![Atlas 看板中，筛选修复和回归测试都在「待验收」列，分享搜索结果的任务正在等待批准。](./Docs/screenshots/board-zh-CN.webp)
+
+点击会话、终端或文件列表中的工作区文件，统一在「文件」面板打开。不支持的格式会在面板内提示。如需定位文件，选择「更多 → 在访达中显示」。像 `Route.swift:10` 这样的引用会定位到指定行。Markdown、CSV/TSV、JSON/JSONL、图表、公式和静态 HTML 支持切换预览与源码。面板也能查看图片、PDF、系统支持的音视频和 Office 文档、ZIP 目录及 SQLite 只读数据样本。通过「变更」查看差异。
+
+![深色模式下，Veil 在 Codex 对话旁显示 search.ts 的代码差异，标出保留标签和页码的改动。](./Docs/screenshots/changes-zh-CN.webp)
+
+Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作区图片，不会自动下载远程图片。YAML、TOML、INI 和 XML 支持源码高亮；JSONC 和 Apple 属性列表支持树状预览，二进制 plist 只读。会话里的 GitHub 提交链接可显示短提交号，Release 下载链接可显示文件名。悬停查看来源，点击打开原链接。
 
 ## 开始使用
 
@@ -45,7 +63,7 @@ DeepSeek Harness 需要 `dsh` 0.3.0-rc.2 或更高版本。Veil 可检测「应�
 
 使用 Pi 或 DeepSeek Harness 时，打开「模型提供商 → 添加自定义提供商」，输入提供商 ID、OpenAI 兼容接口地址和 API 密钥（本机回环地址可留空），选择 Chat Completions 或 Responses。保存时自动请求 `GET <接口地址>/models`，只填域名时默认使用 `/v1`。通过「编辑与刷新」更新列表；接口不支持模型列表时，可关闭自动获取并手填模型 ID。密钥存入钥匙串，配置仅对当前 Veil 实例生效。获取到模型不代表已验证对话权限。
 
-模型选项、权限和工具取决于各自的 CLI。在线程内切换智能体时，Veil 会交接上下文，保留原工作树。离线演示和测试可以使用内置的 Replay 驱动。
+模型选项、权限和工具取决于各自的 CLI。离线演示和测试可以使用内置的 Replay 驱动。
 
 **完全访问**会跳过 Veil 的内置命令护栏，递归删除、强制推送和硬重置等操作可能无需确认就会执行。显式配置的全局规则和项目规则仍然生效，Codex 的受管网络请求仍需审批。
 
