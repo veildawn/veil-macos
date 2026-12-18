@@ -46,7 +46,31 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case notifications
     case shortcuts
     case projects
+    case updates
     case host
+    case audit
+    case diagnostics
+
+    enum SidebarGroup {
+        case device
+        case host
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .device: "settings.nav.group.device"
+            case .host: "settings.nav.group.host"
+            }
+        }
+    }
+
+    var sidebarGroup: SidebarGroup {
+        switch self {
+        case .appearance, .workflow, .browser, .surfaces, .notifications, .shortcuts, .projects, .updates:
+            .device
+        case .host, .audit, .diagnostics:
+            .host
+        }
+    }
 
     var id: String { rawValue }
 
@@ -59,7 +83,10 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: "bell.badge"
         case .shortcuts: "keyboard"
         case .projects: "folder.badge.gearshape"
+        case .updates: "arrow.down.circle"
         case .host: "server.rack"
+        case .audit: "checkmark.shield"
+        case .diagnostics: "stethoscope"
         }
     }
 
@@ -230,16 +257,18 @@ struct SettingsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border.opacity(0.85)))
 
                 ScrollView {
-                    VStack(spacing: 3) {
-                        ForEach(filteredCategories) { category in
-                            SettingsSidebarRow(
-                                category: category,
-                                selected: selectedCategory == category
-                            ) {
-                                selectedCategory = category
-                            }
+                    VStack(alignment: .leading, spacing: 10) {
+                        let device = filteredCategories.filter { $0.sidebarGroup == .device }
+                        let remote = filteredCategories.filter { $0.sidebarGroup == .host }
+                        if !device.isEmpty { sidebarGroup(.device, categories: device) }
+                        if !device.isEmpty && !remote.isEmpty {
+                            Divider().overlay(VeilTheme.separator)
+                                .padding(.horizontal, 8)
+                                .accessibilityHidden(true)
                         }
+                        if !remote.isEmpty { sidebarGroup(.host, categories: remote) }
                     }
+                    .padding(.vertical, 2)
                 }
                 .modifier(SettingsScrollEdgeCleanup())
 
@@ -284,6 +313,30 @@ struct SettingsView: View {
         .frame(width: 232)
         .frame(maxHeight: .infinity)
         .background(VeilTheme.sidebar)
+    }
+
+    private func sidebarGroup(
+        _ group: SettingsCategory.SidebarGroup,
+        categories: [SettingsCategory]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(group.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .padding(.horizontal, 9)
+                .padding(.bottom, 2)
+                .accessibilityAddTraits(.isHeader)
+
+            ForEach(categories) { category in
+                SettingsSidebarRow(
+                    category: category,
+                    selected: selectedCategory == category
+                ) {
+                    selectedCategory = category
+                }
+                .accessibilityIdentifier("settings.sidebar.\(category.rawValue)")
+            }
+        }
     }
 
     private var detailPane: some View {
@@ -374,8 +427,14 @@ struct SettingsView: View {
                                 loading: loadingHostSettings,
                                 retry: { host.retryNow() }
                             )
+                        case .updates:
+                            SettingsHostSection(page: .updates, settings: hostSettings, save: saveHostSettings)
                         case .host:
-                            SettingsHostSection(settings: hostSettings, save: saveHostSettings)
+                            SettingsHostSection(page: .connection, settings: hostSettings, save: saveHostSettings)
+                        case .audit:
+                            if hostConnected { AuditSettings() }
+                        case .diagnostics:
+                            SettingsHostSection(page: .diagnostics, settings: hostSettings, save: saveHostSettings)
                         }
                     }
                     .padding(.horizontal, 28)

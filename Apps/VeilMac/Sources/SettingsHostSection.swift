@@ -5,8 +5,11 @@ import UserNotifications
 import VeilProtocol
 import VeilUI
 
-/// Host daemon status, login-item registration (HOST-01), and sanitized diagnostics (OPS-02).
+/// Shared state for the connection, local maintenance, and diagnostic panes.
 struct SettingsHostSection: View {
+    enum Page { case connection, updates, diagnostics }
+
+    let page: Page
     @Environment(HostStore.self) private var host
     @Environment(\.openURL) private var openURL
     let settings: VPHostSettings?
@@ -26,245 +29,245 @@ struct SettingsHostSection: View {
     private static let doctorCommand = "veil doctor"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SettingsCard(
-                title: "settings.host",
-                subtitle: "settings.host.explain",
-                scope: .host
-            ) {
-                HStack(spacing: 10) {
-                    hostMetadataTile(title: "settings.host.status") {
-                        HStack(spacing: 6) {
-                            Circle().fill(host.connection.statusColor).frame(width: 7, height: 7)
-                            Text(host.connection.statusKey)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(VeilTheme.primaryText)
-                                .lineLimit(1)
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 16) {
+            switch page {
+            case .connection:
+                connectionCard
+                if host.isConnected, let settings { PowerSettings(settings: settings, save: save) }
+                manifestCard
+            case .updates:
+                if HostLauncher.isBundled { loginCard }
+                SettingsCard(title: "settings.updates", subtitle: "settings.updates.explain", scope: .device) {
+                    ReleaseCheckRow()
+                }
+            case .diagnostics:
+                diagnosticsCard
+            }
+        }
+    }
 
-                    hostMetadataTile(title: "settings.host.name") {
-                        Text(verbatim: host.hostName.isEmpty ? "—" : host.hostName)
+    private var connectionCard: some View {
+        SettingsCard(
+            title: "settings.host",
+            subtitle: "settings.host.explain",
+            scope: .host
+        ) {
+            HStack(spacing: 10) {
+                hostMetadataTile(title: "settings.host.status") {
+                    HStack(spacing: 6) {
+                        Circle().fill(host.connection.statusColor).frame(width: 7, height: 7)
+                        Text(host.connection.statusKey)
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(VeilTheme.primaryText)
                             .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-
-                    hostMetadataTile(title: "settings.host.version") {
-                        Text(verbatim: host.hostVersion.isEmpty ? "—" : host.hostVersion)
-                            .font(.system(size: 12.5, weight: .medium).monospaced())
-                            .foregroundStyle(VeilTheme.primaryText)
-                            .lineLimit(1)
                     }
                 }
 
-                Divider().overlay(VeilTheme.separator)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("settings.host.socket")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(VeilTheme.primaryText)
-                        Spacer(minLength: 8)
-                        Button(copiedSocket ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.copy_path")) {
-                            copyToPasteboard(host.socketPath)
-                            copiedSocket = true
-                            resetFlagAfterDelay { copiedSocket = false }
-                        }
-                        .buttonStyle(SecondaryCapsuleStyle())
-                    }
-                    Text(verbatim: host.socketPath)
-                        .font(.system(size: 11.5).monospaced())
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .textSelection(.enabled)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
+                hostMetadataTile(title: "settings.host.name") {
+                    Text(verbatim: host.hostName.isEmpty ? "—" : host.hostName)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(VeilTheme.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
 
-                if host.connection != .connected {
-                    Divider().overlay(VeilTheme.separator)
-                    HStack {
-                        Spacer(minLength: 0)
-                        Button("host.retry") { host.retryNow() }
-                            .buttonStyle(PrimaryCapsuleStyle())
-                    }
+                hostMetadataTile(title: "settings.host.version") {
+                    Text(verbatim: host.hostVersion.isEmpty ? "—" : host.hostVersion)
+                        .font(.system(size: 12.5, weight: .medium).monospaced())
+                        .foregroundStyle(VeilTheme.primaryText)
+                        .lineLimit(1)
                 }
             }
 
-            if host.isConnected, let settings { PowerSettings(settings: settings, save: save) }
-            if HostLauncher.isBundled {
-                SettingsCard(
-                    title: "settings.login_item",
-                    subtitle: "settings.login_item.explain",
-                    scope: .device
-                ) {
-                    HStack(spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text("settings.login_item.status")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(VeilTheme.primaryText)
-                            Text(loginStatusKey)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(loginStatusColor)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(loginStatusColor.opacity(0.12), in: Capsule())
-                        }
+            Divider().overlay(VeilTheme.separator)
 
-                        Spacer(minLength: 8)
-
-                        HStack(spacing: 8) {
-                            Button("host.start_at_login") {
-                                guard !registeringLoginItem else { return }
-                                registeringLoginItem = true
-                                loginError = false
-                                Task { @MainActor in
-                                    defer { registeringLoginItem = false }
-                                    do {
-                                        try await HostLauncher.register()
-                                        if HostLauncher.status == .requiresApproval {
-                                            HostLauncher.openLoginItemsSettings()
-                                        }
-                                        host.retryNow()
-                                    } catch {
-                                        loginError = true
-                                    }
-                                }
-                            }
-                            .buttonStyle(SecondaryCapsuleStyle())
-                            .disabled(registeringLoginItem)
-
-                            Button("settings.open_login_items") {
-                                HostLauncher.openLoginItemsSettings()
-                            }
-                            .buttonStyle(SecondaryCapsuleStyle())
-                        }
-                    }
-
-                    if loginError {
-                        Text("host.start_failed")
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.danger)
-                    }
-                }
-            }
-
-            if host.isConnected { AuditSettings() }
-
-            SettingsCard(
-                title: "settings.updates",
-                subtitle: "settings.updates.explain",
-                scope: .device
-            ) {
-                ReleaseCheckRow()
-
-                Divider().overlay(VeilTheme.separator)
-
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("settings.manifest.title")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(VeilTheme.primaryText)
-                        if let manifestStatus {
-                            Text("settings.manifest.status \(Int(manifestStatus.entryCount))")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(VeilTheme.secondaryText)
-                        } else {
-                            Text("settings.manifest.desc")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(VeilTheme.secondaryText)
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("settings.host.socket")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(VeilTheme.primaryText)
                     Spacer(minLength: 8)
-                    Button {
-                        Task { await refreshManifest() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if refreshingManifest {
-                                ProgressView().controlSize(.mini)
+                    Button(copiedSocket ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.copy_path")) {
+                        copyToPasteboard(host.socketPath)
+                        copiedSocket = true
+                        resetFlagAfterDelay { copiedSocket = false }
+                    }
+                    .buttonStyle(SecondaryCapsuleStyle())
+                }
+                Text(verbatim: host.socketPath)
+                    .font(.system(size: 11.5).monospaced())
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .textSelection(.enabled)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
+
+            if host.connection != .connected {
+                Divider().overlay(VeilTheme.separator)
+                HStack {
+                    Spacer(minLength: 0)
+                    Button("host.retry") { host.retryNow() }
+                        .buttonStyle(PrimaryCapsuleStyle())
+                }
+            }
+        }
+    }
+
+    private var loginCard: some View {
+        SettingsCard(
+            title: "settings.login_item",
+            subtitle: "settings.login_item.explain",
+            scope: .device
+        ) {
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("settings.login_item.status")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(VeilTheme.primaryText)
+                    Text(loginStatusKey)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(loginStatusColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(loginStatusColor.opacity(0.12), in: Capsule())
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 8) {
+                    Button("host.start_at_login") {
+                        guard !registeringLoginItem else { return }
+                        registeringLoginItem = true
+                        loginError = false
+                        Task { @MainActor in
+                            defer { registeringLoginItem = false }
+                            do {
+                                try await HostLauncher.register()
+                                if HostLauncher.status == .requiresApproval {
+                                    HostLauncher.openLoginItemsSettings()
+                                }
+                                host.retryNow()
+                            } catch {
+                                loginError = true
                             }
-                            Text("settings.manifest.refresh")
                         }
                     }
                     .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(refreshingManifest || host.connection != .connected)
+                    .disabled(registeringLoginItem)
+
+                    Button("settings.open_login_items") {
+                        HostLauncher.openLoginItemsSettings()
+                    }
+                    .buttonStyle(SecondaryCapsuleStyle())
                 }
             }
 
-            SettingsCard(
-                title: "settings.diagnostics",
-                subtitle: "settings.diagnostics.explain",
-                scope: .host
-            ) {
-                HStack(spacing: 8) {
-                    Button {
-                        Task { await runDoctor() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if runningDoctor {
-                                ProgressView().controlSize(.mini)
-                            }
-                            Text("settings.diagnostics.run")
-                        }
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(runningDoctor || host.connection != .connected)
+            if loginError {
+                Text("host.start_failed")
+                    .font(.system(size: 12))
+                    .foregroundStyle(VeilTheme.danger)
+            }
+        }
+    }
 
-                    Button(copiedDoctor ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.diagnostics.copy_cli")) {
-                        copyToPasteboard(Self.doctorCommand)
-                        copiedDoctor = true
-                        resetFlagAfterDelay { copiedDoctor = false }
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
-
-                    Button(copiedSummary ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.diagnostics.copy_summary")) {
-                        copyToPasteboard(buildSanitizedSummary())
-                        copiedSummary = true
-                        resetFlagAfterDelay { copiedSummary = false }
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
+    private var manifestCard: some View {
+        SettingsCard(title: "settings.manifest.title", subtitle: "settings.manifest.desc", scope: .host) {
+            HStack(spacing: 10) {
+                if let manifestStatus {
+                    Text("settings.manifest.status \(Int(manifestStatus.entryCount))")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(VeilTheme.secondaryText)
                 }
-
-                DiagnosticExport(collect: { await runDoctor(); return buildSanitizedSummary() })
-                    .disabled(runningDoctor)
-
-                if let doctorError {
-                    Text(verbatim: ErrorText.describe(doctorError))
-                        .font(.system(size: 12))
-                        .foregroundStyle(VeilTheme.danger)
-                } else if let doctorChecks {
-                    VStack(spacing: 0) {
-                        ForEach(Array(doctorChecks.enumerated()), id: \.offset) { index, check in
-                            if index > 0 {
-                                Divider().overlay(VeilTheme.separator)
-                            }
-                            HStack(spacing: 8) {
-                                Image(systemName: checkIcon(check.status))
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(checkColor(check.status))
-                                Text(verbatim: checkTitle(check))
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(VeilTheme.primaryText)
-                                Spacer(minLength: 8)
-                                if check.hasProblem {
-                                    Text(verbatim: ErrorText.describe(check.problem))
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(VeilTheme.secondaryText)
-                                        .lineLimit(2)
-                                        .truncationMode(.tail)
-                                }
-                                if check.status != .ok, check.status != .skipped {
-                                    doctorFixButton(for: check)
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
+                Spacer(minLength: 8)
+                Button {
+                    Task { await refreshManifest() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if refreshingManifest {
+                            ProgressView().controlSize(.mini)
                         }
+                        Text("settings.manifest.refresh")
                     }
-                    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
                 }
+                .buttonStyle(SecondaryCapsuleStyle())
+                .disabled(refreshingManifest || host.connection != .connected)
+            }
+        }
+    }
+
+    private var diagnosticsCard: some View {
+        SettingsCard(
+            title: "settings.diagnostics",
+            subtitle: "settings.diagnostics.explain",
+            scope: .host
+        ) {
+            HStack(spacing: 8) {
+                Button {
+                    Task { await runDoctor() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if runningDoctor {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text("settings.diagnostics.run")
+                    }
+                }
+                .buttonStyle(SecondaryCapsuleStyle())
+                .disabled(runningDoctor || host.connection != .connected)
+
+                Button(copiedDoctor ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.diagnostics.copy_cli")) {
+                    copyToPasteboard(Self.doctorCommand)
+                    copiedDoctor = true
+                    resetFlagAfterDelay { copiedDoctor = false }
+                }
+                .buttonStyle(SecondaryCapsuleStyle())
+
+                Button(copiedSummary ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.diagnostics.copy_summary")) {
+                    copyToPasteboard(buildSanitizedSummary())
+                    copiedSummary = true
+                    resetFlagAfterDelay { copiedSummary = false }
+                }
+                .buttonStyle(SecondaryCapsuleStyle())
+            }
+
+            DiagnosticExport(collect: { await runDoctor(); return buildSanitizedSummary() })
+                .disabled(runningDoctor)
+
+            if let doctorError {
+                Text(verbatim: ErrorText.describe(doctorError))
+                    .font(.system(size: 12))
+                    .foregroundStyle(VeilTheme.danger)
+            } else if let doctorChecks {
+                VStack(spacing: 0) {
+                    ForEach(Array(doctorChecks.enumerated()), id: \.offset) { index, check in
+                        if index > 0 {
+                            Divider().overlay(VeilTheme.separator)
+                        }
+                        HStack(spacing: 8) {
+                            Image(systemName: checkIcon(check.status))
+                                .font(.system(size: 12))
+                                .foregroundStyle(checkColor(check.status))
+                            Text(verbatim: checkTitle(check))
+                                .font(.system(size: 12))
+                                .foregroundStyle(VeilTheme.primaryText)
+                            Spacer(minLength: 8)
+                            if check.hasProblem {
+                                Text(verbatim: ErrorText.describe(check.problem))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(VeilTheme.secondaryText)
+                                    .lineLimit(2)
+                                    .truncationMode(.tail)
+                            }
+                            if check.status != .ok, check.status != .skipped {
+                                doctorFixButton(for: check)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                    }
+                }
+                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
     }
