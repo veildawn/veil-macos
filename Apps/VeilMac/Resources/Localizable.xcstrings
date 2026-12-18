@@ -73294,6 +73294,108 @@
         }
       }
     },
+    "settings.nav.audit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval History"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認履歴"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 기록"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "审批记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "審批記錄"
+          }
+        }
+      }
+    },
+    "settings.nav.audit.desc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review approvals and browser control handoffs recorded by the host."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストに記録された承認とブラウザの操作権移譲を確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트에 기록된 승인 및 브라우저 제어권 인계를 확인합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看宿主记录的审批与浏览器控制权交接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看宿主記錄的審批與瀏覽器控制權交接。"
+          }
+        }
+      }
+    },
+    "settings.nav.audit.keywords" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "audit approvals history browser control take over export JSON"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "監査 承認 履歴 操作権 引き継ぎ エクスポート JSON"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "감사 승인 기록 제어권 인계 내보내기 JSON"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "审批 审计 历史 控制权 接管 导出 JSON"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "審批 稽核 歷史 控制權 接管 匯出 JSON"
+          }
+        }
+      }
+    },
     "settings.nav.browser" : {
       "localizations" : {
         "en" : {
@@ -73396,107 +73498,274 @@
         }
       }
     },
-    "settings.nav.host" : {
-      "extractionState" : "manual",
+    "settings.nav.diagnostics" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Host & Diagnostics"
+            "value" : "Diagnostics"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ホストと診断"
+            "value" : "診断"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "호스트 및 진단"
+            "value" : "진단"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "宿主与诊断"
+            "value" : "诊断与排查"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "宿主與診斷"
+            "value" : "診斷與排查"
+          }
+        }
+      }
+    },
+    "settings.nav.diagnostics.desc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run host checks, trace the protocol, or export a sanitized report."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストのチェック、プロトコルのトレース、機密情報を除いたレポートの書き出しを行います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트를 점검하거나 프로토콜을 추적하고 민감 정보가 제거된 보고서를 내보냅니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行宿主自检、追踪协议或导出脱敏报告。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行宿主自我檢查、追蹤協定或匯出去識別化報告。"
+          }
+        }
+      }
+    },
+    "settings.nav.diagnostics.keywords" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "diagnostics doctor host check trace protocol report debug troubleshooting"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診断 doctor チェック トレース プロトコル レポート トラブルシューティング"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "진단 doctor 점검 추적 프로토콜 보고서 문제 해결"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "诊断 排查 自检 doctor 协议追踪 脱敏 报告 宿主与诊断"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診斷 排查 自我檢查 doctor 協定追蹤 去識別化 報告 宿主與診斷"
+          }
+        }
+      }
+    },
+    "settings.nav.group.device" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMac"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機設定"
+          }
+        }
+      }
+    },
+    "settings.nav.group.host" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宿主功能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宿主功能"
+          }
+        }
+      }
+    },
+    "settings.nav.host" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host Connection"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト接続"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트 연결"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宿主连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宿主連線"
           }
         }
       }
     },
     "settings.nav.host.desc" : {
-      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "veild daemon connection, launch at login, and sanitized host checks."
+            "value" : "Connection status, daemon version, power policy, and agent manifest."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "veild デーモン接続、ログイン時起動、機密情報を除いたホストチェック。"
+            "value" : "接続状態、デーモンのバージョン、電源ポリシー、エージェントマニフェスト。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "veild 데몬 연결, 로그인 시 실행 및 민감 정보가 제거된 호스트 점검입니다."
+            "value" : "연결 상태, 데몬 버전, 전원 정책 및 에이전트 매니페스트입니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "veild 守护进程连接、开机自启与脱敏自检诊断。"
+            "value" : "查看连接状态与宿主版本，管理电源策略和智能体清单。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "veild 守護進程連接、開機自啓與脫敏自檢診斷。"
+            "value" : "查看連線狀態與宿主版本，管理電源策略和智慧體清單。"
           }
         }
       }
     },
     "settings.nav.host.keywords" : {
-      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "host daemon veild login socket doctor diagnostics"
+            "value" : "host daemon veild socket power manifest connection"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ホスト デーモン veild ログイン ソケット doctor 診断"
+            "value" : "ホスト デーモン veild ソケット 電源 マニフェスト 接続"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "호스트 데몬 veild 로그인 소켓 doctor 진단"
+            "value" : "호스트 데몬 veild 소켓 전원 매니페스트 연결"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "宿主 守护进程 登录项 socket 诊断 自检"
+            "value" : "宿主 守护进程 veild socket 套接字 电源 休眠 清单 连接"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "宿主 守護進程 登錄項 socket 診斷 自檢"
+            "value" : "宿主 守護程序 veild socket 通訊端 電源 休眠 清單 連線"
           }
         }
       }
@@ -73917,6 +74186,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "瀏覽器 設備 模擬器 實時畫面 權限 授權 撤銷"
+          }
+        }
+      }
+    },
+    "settings.nav.updates" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Startup & Updates"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起動とアップデート"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작 및 업데이트"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动与更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動與更新"
+          }
+        }
+      }
+    },
+    "settings.nav.updates.desc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage launch at login and check for Veil updates on this Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMacのログイン時起動とVeilのアップデートを管理します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 로그인 시 실행과 Veil 업데이트를 관리합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理这台 Mac 上的登录自启与 Veil 更新。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理這台 Mac 上的登入時啟動與 Veil 更新。"
+          }
+        }
+      }
+    },
+    "settings.nav.updates.keywords" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "updates startup release app login item login launch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデート 起動 ログイン項目 自動起動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 시작 로그인 항목 자동 실행"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 更新 检查更新 版本 登录项 自启"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動 更新 檢查更新 版本 登入項目 自動啟動"
           }
         }
       }
