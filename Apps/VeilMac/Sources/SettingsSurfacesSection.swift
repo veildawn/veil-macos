@@ -24,7 +24,7 @@ struct SettingsSurfacesSection: View {
             ) {
                 if let settings {
                     SettingsRow(
-                        "settings.surface_access.browser",
+                        "settings.surface_access.browser", icon: "globe",
                         description: "settings.surface_access.browser.desc"
                     ) {
                         accessPicker("settings.surface_access.browser", selection: accessBinding(\.browserAccess))
@@ -33,7 +33,7 @@ struct SettingsSurfacesSection: View {
                     Divider().overlay(VeilTheme.separator)
 
                     SettingsRow(
-                        "settings.surface_access.device",
+                        "settings.surface_access.device", icon: "iphone",
                         description: "settings.surface_access.device.desc"
                     ) {
                         accessPicker("settings.surface_access.device", selection: accessBinding(\.deviceAccess))
@@ -53,13 +53,7 @@ struct SettingsSurfacesSection: View {
                         }
 
                         if settings.surfaceGrants.isEmpty {
-                            Text("settings.surface_grants.empty")
-                                .font(.system(size: 12))
-                                .foregroundStyle(VeilTheme.secondaryText)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+                            SettingsEmptyState(icon: "lock.shield", title: "settings.surface_grants.empty")
                         } else {
                             VStack(spacing: 0) {
                                 ForEach(Array(settings.surfaceGrants.enumerated()), id: \.offset) { index, grant in

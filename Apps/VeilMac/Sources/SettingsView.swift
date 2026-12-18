@@ -130,10 +130,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .projects:
             ["settings.projects", "settings.projects.explain"]
         case .browser:
-            ["settings.browser.web_links", "settings.browser.local_links", "surface.window.preference",
-             "settings.browser.show_full_url", "settings.browser.annotation_screenshot", "settings.browser.edge_glow",
-             "settings.browser.agent_cursor", "settings.browser.profiles.title", "settings.browser.data.clear_row",
-             "settings.browser.history_row", "settings.browser.site_settings", "settings.browser.downloads.title"]
+            BrowserSettingsPage.allCases.flatMap { [$0.titleKey] + $0.searchKeys }
         case .surfaces:
             ["settings.surface_access.browser", "settings.surface_access.device"]
         case .host:
@@ -451,7 +448,8 @@ struct SettingsView: View {
                                 loading: loadingHostSettings,
                                 save: saveHostSettings,
                                 revokeGrant: revokeSurfaceGrant,
-                                retry: { host.retryNow() }
+                                retry: { host.retryNow() },
+                                searchQuery: trimmedSearchQuery
                             )
                         case .surfaces:
                             SettingsSurfacesSection(

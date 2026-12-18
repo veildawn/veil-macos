@@ -10,18 +10,25 @@ struct PowerSettings: View {
 
     var body: some View {
         SettingsCard(title: "host.power", subtitle: "host.power.detail", scope: .host) {
-            Picker("host.power.prevent", selection: Binding(get: { settings.sleepPolicy }, set: { mode in
-                var next = settings
-                next.sleepPolicy = mode
-                save(next)
-            })) {
-                if settings.sleepPolicy == .unspecified { Text("host.power.unknown").tag(VPSleepPolicy.unspecified) }
-                Text("host.power.active").tag(VPSleepPolicy.active)
-                Text("host.power.plugged").tag(VPSleepPolicy.pluggedIn)
-                Text("host.power.off").tag(VPSleepPolicy.never)
-            }.disabled(settings.sleepPolicy == .unspecified)
+            SettingsRow("host.power.prevent", icon: "moon.zzz") {
+                Picker("host.power.prevent", selection: Binding(get: { settings.sleepPolicy }, set: { mode in
+                    var next = settings
+                    next.sleepPolicy = mode
+                    save(next)
+                })) {
+                    if settings.sleepPolicy == .unspecified { Text("host.power.unknown").tag(VPSleepPolicy.unspecified) }
+                    Text("host.power.active").tag(VPSleepPolicy.active)
+                    Text("host.power.plugged").tag(VPSleepPolicy.pluggedIn)
+                    Text("host.power.off").tag(VPSleepPolicy.never)
+                }
+                .labelsHidden()
+                .disabled(settings.sleepPolicy == .unspecified)
+                .fixedSize()
+            }
             HStack {
                 if power.hasExternalPower {
+                    Image(systemName: power.externalPower ? "powerplug" : "battery.75")
+                        .accessibilityHidden(true)
                     Text(power.externalPower ? "host.power.external" : "host.power.battery")
                 }
                 if power.hasBatteryPercent {

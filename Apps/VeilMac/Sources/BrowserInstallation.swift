@@ -1,4 +1,5 @@
 import SwiftUI
+import VeilUI
 import VeilClientRuntime
 import VeilProtocol
 
@@ -125,7 +126,7 @@ struct BrowserComponentSettings: View {
                             .accessibilityLabel(Text("browser.update.manage"))
                         }
                     } else {
-                        Button("browser.install.button") { run(.install) }
+                        Button("browser.install.button") { run(.install) }.buttonStyle(PrimaryCapsuleStyle())
                     }
                 }
                 if model.ready && allowRemoval {

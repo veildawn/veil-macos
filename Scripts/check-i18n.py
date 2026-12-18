@@ -183,7 +183,7 @@ for catalog, folders in CATALOGS.items():
                     if re.search(r"\.code\s*(?:==|!=)\s*$", source_line[:column]):
                         continue
                     # Only the icon is an SF Symbol. Check the help key on the same line.
-                    if re.search(r"\bRoundToolbarButton\(\s*icon:\s*$", source_line[:column]):
+                    if re.search(r"(?:\bRoundToolbarButton\(|^)\s*icon:\s*$", source_line[:column]):
                         continue
                     if KEY_SCAN_IGNORE_CONTEXT.search(source_line) or key in KEY_SCAN_DYNAMIC_TEMPLATES:
                         continue

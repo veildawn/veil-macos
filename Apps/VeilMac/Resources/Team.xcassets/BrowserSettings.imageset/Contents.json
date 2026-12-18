@@ -1,0 +1,18 @@
+{
+  "images": [
+    {
+      "filename": "BrowserSettings.png",
+      "idiom": "mac",
+      "scale": "1x"
+    },
+    {
+      "filename": "BrowserSettings@2x.png",
+      "idiom": "mac",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

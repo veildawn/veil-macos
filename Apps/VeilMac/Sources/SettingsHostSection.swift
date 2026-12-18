@@ -59,72 +59,68 @@ struct SettingsHostSection: View {
                 }
             case .diagnostics:
                 diagnosticsCard
+                DiagnosticExport(collect: { await runDoctor(); return buildSanitizedSummary() })
+                    .disabled(runningDoctor)
             }
         }
     }
 
     private var connectionCard: some View {
-        SettingsCard(
-            title: "settings.host",
-            subtitle: "settings.host.explain",
-            scope: .host
-        ) {
-            HStack(spacing: 10) {
-                hostMetadataTile(title: "settings.host.status") {
-                    HStack(spacing: 6) {
-                        Circle().fill(host.connection.statusColor).frame(width: 7, height: 7)
-                        Text(host.connection.statusKey)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(VeilTheme.primaryText)
-                            .lineLimit(1)
-                    }
-                }
-
-                hostMetadataTile(title: "settings.host.name") {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 22) {
+                Image("HostSettings")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 134, height: 92)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("settings.host.local")
+                        .font(.callout)
+                        .foregroundStyle(VeilTheme.composerSecondaryText)
                     Text(verbatim: host.hostName.isEmpty ? "—" : host.hostName)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(VeilTheme.primaryText)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-
-                hostMetadataTile(title: "settings.host.version") {
-                    Text(verbatim: host.hostVersion.isEmpty ? "—" : host.hostVersion)
-                        .font(.system(size: 12.5, weight: .medium).monospaced())
-                        .foregroundStyle(VeilTheme.primaryText)
-                        .lineLimit(1)
-                }
-            }
-
-            Divider().overlay(VeilTheme.separator)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("settings.host.socket")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(VeilTheme.primaryText)
-                    Spacer(minLength: 8)
-                    Button(copiedSocket ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.copy_path")) {
-                        copyToPasteboard(host.socketPath)
-                        copiedSocket = true
-                        resetFlagAfterDelay { copiedSocket = false }
+                        .font(.system(size: 19, weight: .semibold))
+                        .lineLimit(2)
+                        .textSelection(.enabled)
+                    HStack(spacing: 7) {
+                        Circle().fill(host.connection.statusColor).frame(width: 8, height: 8)
+                        Text(host.connection.statusKey)
+                            .font(.callout.weight(.medium))
+                        if !host.hostVersion.isEmpty {
+                            Divider().frame(height: 12)
+                            HStack(spacing: 4) {
+                                Text("settings.host.version")
+                                Text(verbatim: host.hostVersion)
+                            }
+                            .monospacedDigit()
+                            .foregroundStyle(VeilTheme.composerSecondaryText)
+                        }
                     }
-                    .buttonStyle(SecondaryCapsuleStyle())
                 }
-                Text(verbatim: host.socketPath)
-                    .font(.system(size: 11.5).monospaced())
-                    .foregroundStyle(VeilTheme.secondaryText)
-                    .textSelection(.enabled)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
+                Spacer(minLength: 0)
             }
+            .padding(22)
+            .settingsFeatureBackground()
 
-            if host.connection != .connected {
-                Divider().overlay(VeilTheme.separator)
-                HStack {
-                    Spacer(minLength: 0)
-                    Button("host.retry") { host.retryNow() }
-                        .buttonStyle(PrimaryCapsuleStyle())
+            SettingsCard(title: "settings.host.details", scope: .host) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("settings.host.socket")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(VeilTheme.primaryText)
+                        Spacer(minLength: 8)
+                        Button(copiedSocket ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.copy_path")) {
+                            copyToPasteboard(host.socketPath)
+                            copiedSocket = true
+                            resetFlagAfterDelay { copiedSocket = false }
+                        }
+                        .buttonStyle(SecondaryCapsuleStyle())
+                    }
+                    Text(verbatim: host.socketPath)
+                        .font(.system(size: 11.5).monospaced())
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
                 }
             }
         }
@@ -188,12 +184,19 @@ struct SettingsHostSection: View {
     }
 
     private var manifestCard: some View {
-        SettingsCard(title: "settings.manifest.title", subtitle: "settings.manifest.desc", scope: .host) {
+        SettingsCard(title: "settings.manifest.title", scope: .host) {
             HStack(spacing: 10) {
+                Image(systemName: "checkmark.seal")
+                    .foregroundStyle(VeilTheme.link)
+                    .accessibilityHidden(true)
                 if let manifestStatus {
                     Text("settings.manifest.status \(Int(manifestStatus.entryCount))")
                         .font(.system(size: 11.5))
                         .foregroundStyle(VeilTheme.secondaryText)
+                } else {
+                    Text("settings.manifest.desc")
+                        .font(.callout)
+                        .foregroundStyle(VeilTheme.composerSecondaryText)
                 }
                 Spacer(minLength: 8)
                 Button {
@@ -214,11 +217,11 @@ struct SettingsHostSection: View {
 
     private var diagnosticsCard: some View {
         SettingsCard(
-            title: "settings.diagnostics",
+            title: "settings.host.health",
             subtitle: "settings.diagnostics.explain",
             scope: .host
         ) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Button {
                     Task { await runDoctor() }
                 } label: {
@@ -226,10 +229,11 @@ struct SettingsHostSection: View {
                         if runningDoctor {
                             ProgressView().controlSize(.mini)
                         }
-                        Text("settings.diagnostics.run")
+                        Label("settings.diagnostics.run", systemImage: "stethoscope")
+                            .padding(.vertical, 3)
                     }
                 }
-                .buttonStyle(SecondaryCapsuleStyle())
+                .buttonStyle(PrimaryCapsuleStyle())
                 .disabled(runningDoctor || host.connection != .connected)
 
                 Button(copiedDoctor ? LocalizedStringKey("settings.copied") : LocalizedStringKey("settings.diagnostics.copy_cli")) {
@@ -246,9 +250,6 @@ struct SettingsHostSection: View {
                 }
                 .buttonStyle(SecondaryCapsuleStyle())
             }
-
-            DiagnosticExport(collect: { await runDoctor(); return buildSanitizedSummary() })
-                .disabled(runningDoctor)
 
             if let doctorError {
                 Text(verbatim: ErrorText.describe(doctorError))
@@ -287,23 +288,6 @@ struct SettingsHostSection: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
-    }
-
-    private func hostMetadataTile<Value: View>(
-        title: LocalizedStringKey,
-        @ViewBuilder value: () -> Value
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 11))
-                .foregroundStyle(VeilTheme.secondaryText)
-            value()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
     }
 
     private var loginStatusKey: LocalizedStringKey {

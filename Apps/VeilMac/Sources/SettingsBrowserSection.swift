@@ -34,6 +34,8 @@ struct SettingsBrowserSection: View {
     @AppStorage(BrowserPreferences.showAgentCursorKey) private var showAgentCursor = true
     @AppStorage(BrowserPreferences.selectedProfileKey) private var selectedProfile = "default"
 
+    let searchQuery: String
+    @State private var page: BrowserSettingsPage = .control
     @State private var lastEnabledAccess: VPSurfaceAccess = .ask
     @State private var dataSnapshot: VPSurfaceDataListResponse?
     @State private var availableProfiles: [String] = ["default"]
@@ -41,12 +43,28 @@ struct SettingsBrowserSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            browserControlCard
-            generalPreferencesCard
-            profilesCard
-            browsingDataCard
-            downloadsCard
-            permissionsCard
+            if hostConnected { componentHeader }
+            Picker("settings.nav.browser", selection: $page) {
+                ForEach(BrowserSettingsPage.allCases, id: \.self) { tab in
+                    Text(LocalizedStringKey(tab.titleKey)).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.large)
+
+            switch page {
+            case .control: browserControlCard
+            case .general: generalPreferencesCard
+            case .storage:
+                profilesCard
+                browsingDataCard
+            case .downloads: downloadsCard
+            case .sites: permissionsCard
+            }
+        }
+        .onChange(of: searchQuery, initial: true) { _, query in
+            if let match = BrowserSettingsPage.match(query) { page = match }
         }
         .task(id: hostConnected) {
             await refreshData()
@@ -58,10 +76,38 @@ struct SettingsBrowserSection: View {
 
     // MARK: - Cards
 
+    private var componentHeader: some View {
+        HStack(spacing: 20) {
+            Image("BrowserSettings")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 124, height: 94)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Text("settings.browser.component")
+                        .font(.system(size: 18, weight: .semibold))
+                    if let available = dataSnapshot?.kernelAvailable {
+                        let color = available ? VeilTheme.added : VeilTheme.warning
+                        Text(available ? "settings.browser.kernel.ready" : "settings.browser.kernel.missing")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(color)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(color.opacity(0.11), in: Capsule())
+                    }
+                }
+                BrowserComponentSettings(refresh: refreshData)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(20)
+        .settingsFeatureBackground()
+    }
+
     private var browserControlCard: some View {
         SettingsCard(
             title: "settings.browser.control.title",
-            subtitle: "settings.browser.control.subtitle",
             scope: .host,
             requiresHost: true,
             hostConnected: hostConnected,
@@ -69,44 +115,10 @@ struct SettingsBrowserSection: View {
             retry: retry
         ) {
             if let settings {
-                BrowserComponentSettings(refresh: refreshData)
                 let enabled = settings.browserAccess != .deny
-                HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(VeilTheme.background)
-                        .frame(width: 34, height: 34)
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
-                        .overlay(
-                            Image(systemName: "globe")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(enabled ? VeilTheme.accent : VeilTheme.secondaryText)
-                        )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("settings.browser.hero.title")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(VeilTheme.primaryText)
-                        Text("settings.browser.hero.desc")
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    if let dataSnapshot {
-                        Text(dataSnapshot.kernelAvailable ? LocalizedStringKey("settings.browser.kernel.ready") : LocalizedStringKey("settings.browser.kernel.missing"))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(dataSnapshot.kernelAvailable ? VeilTheme.added : VeilTheme.warning)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(
-                                (dataSnapshot.kernelAvailable ? VeilTheme.added : VeilTheme.warning).opacity(0.12),
-                                in: Capsule()
-                            )
-                    }
-
-                    Toggle("", isOn: Binding(
+                SettingsRow("settings.browser.agent", icon: "cursorarrow.rays",
+                            description: "settings.browser.hero.desc") {
+                    Toggle("settings.browser.agent", isOn: Binding(
                         get: { settings.browserAccess != .deny },
                         set: { newValue in
                             var next = settings
@@ -129,7 +141,7 @@ struct SettingsBrowserSection: View {
                     Divider().overlay(VeilTheme.separator)
 
                     SettingsRow(
-                        "settings.browser.access_mode",
+                        "settings.browser.access_mode", icon: "hand.raised",
                         description: "settings.browser.access_mode.desc"
                     ) {
                         Picker("settings.browser.access_mode", selection: Binding(
@@ -200,7 +212,7 @@ struct SettingsBrowserSection: View {
             scope: .device
         ) {
             SettingsRow(
-                "settings.browser.web_links",
+                "settings.browser.web_links", icon: "link",
                 description: "settings.browser.web_links.desc"
             ) {
                 Picker("settings.browser.web_links", selection: $webLinkTargetRaw) {
@@ -216,7 +228,7 @@ struct SettingsBrowserSection: View {
             Divider().overlay(VeilTheme.separator)
 
             SettingsRow(
-                "settings.browser.local_links",
+                "settings.browser.local_links", icon: "network",
                 description: "settings.browser.local_links.desc"
             ) {
                 Picker("settings.browser.local_links", selection: $localLinkTargetRaw) {
@@ -231,14 +243,14 @@ struct SettingsBrowserSection: View {
 
             Divider().overlay(VeilTheme.separator)
 
-            SettingsRow("surface.window.preference", description: "surface.window.explain") {
+            SettingsRow("surface.window.preference", icon: "macwindow", description: "surface.window.explain") {
                 Toggle("", isOn: $floatAgentPages).labelsHidden().toggleStyle(.switch)
             }
 
             Divider().overlay(VeilTheme.separator)
 
             SettingsRow(
-                "settings.browser.show_full_url",
+                "settings.browser.show_full_url", icon: "textformat",
                 description: "settings.browser.show_full_url.desc"
             ) {
                 Toggle("", isOn: $showFullURL)
@@ -249,7 +261,7 @@ struct SettingsBrowserSection: View {
             Divider().overlay(VeilTheme.separator)
 
             SettingsRow(
-                "settings.browser.annotation_screenshot",
+                "settings.browser.annotation_screenshot", icon: "camera.viewfinder",
                 description: "settings.browser.annotation_screenshot.desc"
             ) {
                 Picker("settings.browser.annotation_screenshot", selection: $annotationModeRaw) {
@@ -265,7 +277,7 @@ struct SettingsBrowserSection: View {
             Divider().overlay(VeilTheme.separator)
 
             SettingsRow(
-                "settings.browser.edge_glow",
+                "settings.browser.edge_glow", icon: "rectangle.inset.filled",
                 description: "settings.browser.edge_glow.desc"
             ) {
                 Toggle("", isOn: $showEdgeGlow)
@@ -276,7 +288,7 @@ struct SettingsBrowserSection: View {
             Divider().overlay(VeilTheme.separator)
 
             SettingsRow(
-                "settings.browser.agent_cursor",
+                "settings.browser.agent_cursor", icon: "cursorarrow",
                 description: "settings.browser.agent_cursor.desc"
             ) {
                 Toggle("", isOn: $showAgentCursor)
@@ -305,7 +317,7 @@ struct SettingsBrowserSection: View {
             }()
 
             SettingsRow(
-                "settings.browser.profiles.default_row",
+                "settings.browser.profiles.default_row", icon: "person.crop.circle",
                 description: "settings.browser.profiles.default_row.desc"
             ) {
                 HStack(spacing: 8) {
@@ -372,7 +384,7 @@ struct SettingsBrowserSection: View {
             retry: retry
         ) {
             SettingsRow(
-                "settings.browser.data.clear_row",
+                "settings.browser.data.clear_row", icon: "trash",
                 description: "settings.browser.data.clear_row.desc"
             ) {
                 Button("settings.browser.data.clear_btn") {
@@ -384,7 +396,7 @@ struct SettingsBrowserSection: View {
             Divider().overlay(VeilTheme.separator)
 
             SettingsRow(
-                "settings.browser.history_row",
+                "settings.browser.history_row", icon: "clock.arrow.circlepath",
                 description: "settings.browser.history_row.desc"
             ) {
                 HStack(spacing: 8) {
@@ -458,7 +470,7 @@ struct SettingsBrowserSection: View {
                 Divider().overlay(VeilTheme.separator)
 
                 SettingsRow(
-                    "settings.browser.downloads.history_row",
+                    "settings.browser.downloads.history_row", icon: "arrow.down.circle",
                     description: "settings.browser.downloads.history_row.desc"
                 ) {
                     HStack(spacing: 8) {
@@ -492,7 +504,7 @@ struct SettingsBrowserSection: View {
                 let webmcpEnabled = browser.hasWebmcpEnabled ? browser.webmcpEnabled : true
 
                 SettingsRow(
-                    "settings.browser.site_settings",
+                    "settings.browser.site_settings", icon: "gearshape",
                     description: "settings.browser.site_settings.desc"
                 ) {
                     Button("settings.browser.manage") {
@@ -504,7 +516,7 @@ struct SettingsBrowserSection: View {
                 Divider().overlay(VeilTheme.separator)
 
                 SettingsRow(
-                    "settings.browser.webmcp",
+                    "settings.browser.webmcp", icon: "wrench.and.screwdriver",
                     description: "settings.browser.webmcp.desc"
                 ) {
                     Toggle("", isOn: Binding(

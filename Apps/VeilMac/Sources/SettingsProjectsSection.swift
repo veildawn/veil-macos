@@ -16,7 +16,6 @@ struct SettingsProjectsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if host.isConnected, let settings { CleanupPolicyCard(settings: settings, save: save) }
             SettingsCard(
                 title: "settings.projects",
                 subtitle: "settings.projects.explain",
@@ -28,13 +27,7 @@ struct SettingsProjectsSection: View {
             ) {
                 if let settings {
                     if settings.projectConfigs.isEmpty {
-                        Text("settings.projects.empty")
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+                        SettingsEmptyState(icon: "folder.badge.gearshape", title: "settings.projects.empty")
                     } else {
                         VStack(spacing: 10) {
                             ForEach(settings.projectConfigs, id: \.projectID) { overview in
@@ -44,6 +37,7 @@ struct SettingsProjectsSection: View {
                     }
                 }
             }
+            if host.isConnected, let settings { CleanupPolicyCard(settings: settings, save: save) }
         }
         .sheet(item: $renamingProject) { item in
             RenameProjectSheet(project: item.project).environment(host)

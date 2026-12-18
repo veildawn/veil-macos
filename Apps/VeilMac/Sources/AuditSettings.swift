@@ -28,40 +28,48 @@ struct DiagnosticExport: View {
     private var supported: Bool { (host.surfaceClient != nil) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 16) {
             if supported {
-                Divider()
-                Text("diagnostic.trace").font(.headline)
-                Text("diagnostic.tracePrivacy").font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Button(report.enabled ? LocalizedStringKey("diagnostic.stop") : LocalizedStringKey("diagnostic.start")) {
-                        configure(enabled: !report.enabled)
-                    }
-                    if report.enabled {
-                        let remaining = Duration.seconds(Int64(report.secondsRemaining))
-                        Text(remaining.formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated)))
-                            .monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    if !report.streams.isEmpty {
-                        Button("diagnostic.clear") { configure(enabled: false, clear: true) }
-                    }
-                }.buttonStyle(SecondaryCapsuleStyle())
-                if !report.streams.isEmpty {
-                    Picker("diagnostic.include", selection: $selected) {
-                        Text("diagnostic.all").tag(UInt32(0))
-                        ForEach(report.streams, id: \.ordinal) { stream in
-                            Text(verbatim: "#\(stream.ordinal) · \(VeilLabels.driver(stream.driver)) · \(stream.total.formatted())")
-                                .tag(stream.ordinal)
+                SettingsCard(title: "diagnostic.trace", subtitle: "diagnostic.tracePrivacy", scope: .host) {
+                    HStack {
+                        Button(report.enabled ? LocalizedStringKey("diagnostic.stop") : LocalizedStringKey("diagnostic.start")) {
+                            configure(enabled: !report.enabled)
                         }
-                    }.fixedSize()
+                        if report.enabled {
+                            let remaining = Duration.seconds(Int64(report.secondsRemaining))
+                            Text(remaining.formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated)))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        if !report.streams.isEmpty {
+                            Button("diagnostic.clear") { configure(enabled: false, clear: true) }
+                        }
+                    }.buttonStyle(SecondaryCapsuleStyle())
+                    if !report.streams.isEmpty {
+                        Picker("diagnostic.include", selection: $selected) {
+                            Text("diagnostic.all").tag(UInt32(0))
+                            ForEach(report.streams, id: \.ordinal) { stream in
+                                Text(verbatim: "#\(stream.ordinal) · \(VeilLabels.driver(stream.driver)) · \(stream.total.formatted())")
+                                    .tag(stream.ordinal)
+                            }
+                        }.fixedSize()
+                    }
                 }
             }
-            HStack {
-                Button("diagnostic.export") { export() }.buttonStyle(SecondaryCapsuleStyle())
-                if busy { ProgressView().controlSize(.small) }
-                Text("diagnostic.privacy").font(.caption).foregroundStyle(.secondary)
+            SettingsCard(title: "settings.host.report", scope: .host) {
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.title2)
+                        .foregroundStyle(VeilTheme.link)
+                        .accessibilityHidden(true)
+                    Text("diagnostic.privacy")
+                        .font(.callout)
+                        .foregroundStyle(VeilTheme.composerSecondaryText)
+                    Spacer(minLength: 4)
+                    if busy { ProgressView().controlSize(.small) }
+                    Button("diagnostic.export") { export() }.buttonStyle(SecondaryCapsuleStyle())
+                }
+                if failed { Text("audit.failed").foregroundStyle(.orange) }
             }
-            if failed { Text("audit.failed").foregroundStyle(.orange) }
         }
         .disabled(busy)
         .task(id: supported) {
@@ -123,6 +131,7 @@ struct DiagnosticExport: View {
 struct AuditSettings: View {
     @Environment(HostStore.self) private var host
     @State private var entries = [VPAuditEntry]()
+    @State private var highRiskOnly = false
     @State private var cursor: UInt64 = 0
     @State private var loading = false
     @State private var failed = false
@@ -133,13 +142,27 @@ struct AuditSettings: View {
         SettingsCard(title: "audit.title", subtitle: "audit.privacy", scope: .host) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Button("audit.refresh") { Task { await load(from: 0) } }
+                    Picker("audit.title", selection: $highRiskOnly) {
+                        Text("settings.audit.all").tag(false)
+                        Text("settings.audit.risk").tag(true)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    Spacer()
+                    Button { Task { await load(from: 0) } } label: {
+                        Label("audit.refresh", systemImage: "arrow.clockwise")
+                    }
                     Button("audit.export") { Task { await export() } }.disabled(entries.isEmpty)
                     if loading { ProgressView().controlSize(.small) }
                 }.buttonStyle(SecondaryCapsuleStyle()).disabled(loading)
                 if failed { Text("audit.failed").foregroundStyle(.orange) }
-                if entries.isEmpty && !loading && !failed { Text("audit.empty").foregroundStyle(.secondary) }
-                ForEach(entries, id: \.seq) { entry in
+                let visible = highRiskOnly ? entries.filter { $0.risk == "high" } : entries
+                if visible.isEmpty && !loading && !failed {
+                    SettingsEmptyState(icon: "checkmark.shield",
+                                       title: entries.isEmpty ? "audit.empty" : "settings.audit.no_risk")
+                }
+                ForEach(visible, id: \.seq) { entry in
                     Divider()
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
