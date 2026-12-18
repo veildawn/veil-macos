@@ -1,0 +1,58 @@
+import Foundation
+import VeilEngine
+import VeilProtocol
+
+/// Only registered in the same-user local Gateway. Remote VP does not use
+/// this router and has its own fixed, narrow operation switch.
+enum MobileRemoteRoutes {
+    static func register(_ routes: inout HostRouter.Builder) {
+        routes.on(.mobileRemoteStatus) { host, _, _ in
+            let status = try await host.mobileAccess.snapshot()
+            return VPMobileRemoteStatusResponse.with {
+                $0.sidecarAvailable = status.available
+                $0.running = status.running
+                $0.devices = status.devices.map(wire)
+                if let pending = status.pending {
+                    $0.pending = .with {
+                        $0.approvalID = pending.id.uuidString
+                        $0.device = wire(pending.device)
+                    }
+                }
+            }
+        }
+        routes.on(.mobileRemoteBegin) { host, request, _ in
+            guard let thread = ThreadID(validating: request.threadID) else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "thread_id"])
+            }
+            let code = try await host.mobileAccess.begin(host: host, threadID: thread, allowSending: request.allowSending)
+            return VPMobileRemoteBeginResponse.with { $0.invite = code }
+        }
+        routes.on(.mobileRemoteDecide) { host, request, _ in
+            guard let id = UUID(uuidString: request.approvalID) else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "approval_id"])
+            }
+            try await host.mobileAccess.approve(id, allow: request.allow)
+            return VPEmpty()
+        }
+        routes.on(.mobileRemoteRevoke) { host, request, _ in
+            guard MobilePairingWire.endpointID(request.endpointID) else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "endpoint_id"])
+            }
+            try await host.mobileAccess.revoke(request.endpointID)
+            return VPEmpty()
+        }
+        routes.on(.mobileRemoteStop) { host, _, _ in
+            await host.mobileAccess.stop()
+            return VPEmpty()
+        }
+    }
+
+    private static func wire(_ device: MobilePairingState.Device) -> VPMobileRemoteDevice {
+        VPMobileRemoteDevice.with {
+            $0.endpointID = device.endpointID
+            $0.deviceName = device.name
+            $0.threadID = device.grant.threadID
+            $0.canSend = device.grant.canSend
+        }
+    }
+}

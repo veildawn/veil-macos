@@ -57,6 +57,12 @@ Veil downloads its signed Chromium component from GitHub on first use. You can i
 
 Installed browsers check for updates daily while idle. In **Settings → Browser**, you can turn automatic updates off, check now, update, restore the previous compatible version or remove old versions. The equivalent commands are `veil browser auto-off`, `auto-on`, `check`, `update`, `rollback` and `cleanup`, each under `veil browser`. Veil uses a signed [browser release](https://github.com/veildawn/veil-browser/releases) and tries a matching patch first. If the patch fails or the bundled patch tool is unavailable, it downloads the full ZIP. Rollback keeps your profiles and pauses automatic installation of that version. Cleanup removes the rollback copy.
 
+## Phone access
+
+Open **Settings → Host → Phone Access** and choose one conversation. Scan the single-use code in Veil Mobile and compare the device fingerprint before approving on the Mac. Text sending requires separate permission. Revoke a device on the same page.
+
+For a Debug build with phone access, run `make app VEIL_LINK_EXECUTABLE=/absolute/path/to/veil-link` with a trusted, compatible executable from the Veil relay project. The default build omits this component. Pairing requires a reachable network path.
+
 ## Build from source
 
 Use Xcode with Swift 6 and Homebrew. From the repository root, run these commands to build the Swift targets, run tests and assemble the Mac app.

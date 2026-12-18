@@ -19,13 +19,18 @@ public final class FramedConnection: FrameTransport, @unchecked Sendable {
     private let maxPendingBytes: Int
     private let maxFrameBytes: Int
 
-    init(fd: Int32, peer: PeerIdentity, maxFrameBytes: Int = FrameCodec.defaultMaxFrameBytes, maxPendingBytes: Int = 64 << 20) {
+    /// Adopts a checked stream after a caller has read its transport preface.
+    /// The frame transport owns and closes the descriptor from this point.
+    public init(fd: Int32, peer: PeerIdentity, maxFrameBytes: Int = FrameCodec.defaultMaxFrameBytes,
+                maxPendingBytes: Int = 64 << 20, maxInboundFrames: Int? = nil) {
         self.peer = peer
         self.maxPendingBytes = maxPendingBytes
         self.maxFrameBytes = maxFrameBytes
         decoder = FrameDecoder(maxFrameBytes: maxFrameBytes)
         queue = DispatchQueue(label: "com.veildawn.veil.transport.fd\(fd)")
-        (inbound, continuation) = AsyncThrowingStream<VPFrame, any Error>.makeStream()
+        let buffer: AsyncThrowingStream<VPFrame, any Error>.Continuation.BufferingPolicy =
+            maxInboundFrames.map { .bufferingOldest($0) } ?? .unbounded
+        (inbound, continuation) = AsyncThrowingStream<VPFrame, any Error>.makeStream(bufferingPolicy: buffer)
         io = DispatchIO(type: .stream, fileDescriptor: fd, queue: queue) { _ in Darwin.close(fd) }
         io.setLimit(lowWater: 1)
         continuation.onTermination = { [weak self] _ in self?.close() }
@@ -42,7 +47,14 @@ public final class FramedConnection: FrameTransport, @unchecked Sendable {
             if let data, !data.isEmpty {
                 self.decoder.append(Data(data))
                 do {
-                    while let frame = try self.decoder.next() { self.continuation.yield(frame) }
+                    while let frame = try self.decoder.next() {
+                        switch self.continuation.yield(frame) {
+                        case .enqueued: break
+                        case .dropped: self.finish(TransportError.sendBufferOverflow); return
+                        case .terminated: self.finish(nil); return
+                        @unknown default: self.finish(nil); return
+                        }
+                    }
                 } catch {
                     self.finish(error)
                     return
@@ -154,8 +166,13 @@ public final class UnixSocketListener: @unchecked Sendable {
     private let closed = OSAllocatedUnfairLock(initialState: false)
     private let log = Logger(subsystem: "com.veildawn.veil", category: "transport")
 
-    public init(path: String) throws {
+    private let rawHandler: (@Sendable (Int32, PeerIdentity) -> Void)?
+
+    /// A raw handler takes ownership of the accepted descriptor. It receives
+    /// kernel-verified peer credentials before a byte is read.
+    public init(path: String, rawHandler: (@Sendable (Int32, PeerIdentity) -> Void)? = nil) throws {
         self.path = path
+        self.rawHandler = rawHandler
         let directory = (path as NSString).deletingLastPathComponent
         var dirStat = stat()
         if lstat(directory, &dirStat) != 0 {
@@ -237,7 +254,9 @@ public final class UnixSocketListener: @unchecked Sendable {
             let pidKnown = getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0
             var noSigPipe: Int32 = 1
             setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
-            continuation.yield(FramedConnection(fd: client, peer: PeerIdentity(.localUser(uid: uid, pid: pidKnown ? pid : nil))))
+            let peer = PeerIdentity(.localUser(uid: uid, pid: pidKnown ? pid : nil))
+            if let rawHandler { rawHandler(client, peer) }
+            else { continuation.yield(FramedConnection(fd: client, peer: peer)) }
         }
     }
 

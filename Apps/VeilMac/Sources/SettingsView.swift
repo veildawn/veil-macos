@@ -40,24 +40,27 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
     case appearance
-    case workflow
-    case browser
-    case surfaces
     case notifications
     case shortcuts
-    case projects
     case updates
+    case workflow
+    case projects
+    case browser
+    case surfaces
     case host
+    case phoneAccess
     case audit
     case diagnostics
 
-    enum SidebarGroup {
+    enum SidebarGroup: CaseIterable {
         case device
+        case work
         case host
 
         var title: LocalizedStringKey {
             switch self {
             case .device: "settings.nav.group.device"
+            case .work: "settings.nav.group.work"
             case .host: "settings.nav.group.host"
             }
         }
@@ -65,9 +68,11 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var sidebarGroup: SidebarGroup {
         switch self {
-        case .appearance, .workflow, .browser, .surfaces, .notifications, .shortcuts, .projects, .updates:
+        case .appearance, .notifications, .shortcuts, .updates:
             .device
-        case .host, .audit, .diagnostics:
+        case .workflow, .projects, .browser, .surfaces:
+            .work
+        case .host, .phoneAccess, .audit, .diagnostics:
             .host
         }
     }
@@ -85,6 +90,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .projects: "folder.badge.gearshape"
         case .updates: "arrow.down.circle"
         case .host: "server.rack"
+        case .phoneAccess: "iphone"
         case .audit: "checkmark.shield"
         case .diagnostics: "stethoscope"
         }
@@ -258,15 +264,18 @@ struct SettingsView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        let device = filteredCategories.filter { $0.sidebarGroup == .device }
-                        let remote = filteredCategories.filter { $0.sidebarGroup == .host }
-                        if !device.isEmpty { sidebarGroup(.device, categories: device) }
-                        if !device.isEmpty && !remote.isEmpty {
-                            Divider().overlay(VeilTheme.separator)
-                                .padding(.horizontal, 8)
-                                .accessibilityHidden(true)
+                        let categories = filteredCategories
+                        let groups = SettingsCategory.SidebarGroup.allCases.filter { group in
+                            categories.contains { $0.sidebarGroup == group }
                         }
-                        if !remote.isEmpty { sidebarGroup(.host, categories: remote) }
+                        ForEach(groups, id: \.self) { group in
+                            if group != groups.first {
+                                Divider().overlay(VeilTheme.separator)
+                                    .padding(.horizontal, 8)
+                                    .accessibilityHidden(true)
+                            }
+                            sidebarGroup(group, categories: categories.filter { $0.sidebarGroup == group })
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -383,7 +392,7 @@ struct SettingsView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        if !hostConnected {
+                        if !hostConnected && selectedCategory.sidebarGroup != .device {
                             hostOfflineBanner
                         }
 
@@ -431,6 +440,8 @@ struct SettingsView: View {
                             SettingsHostSection(page: .updates, settings: hostSettings, save: saveHostSettings)
                         case .host:
                             SettingsHostSection(page: .connection, settings: hostSettings, save: saveHostSettings)
+                        case .phoneAccess:
+                            SettingsPhoneAccessSection()
                         case .audit:
                             if hostConnected { AuditSettings() }
                         case .diagnostics:

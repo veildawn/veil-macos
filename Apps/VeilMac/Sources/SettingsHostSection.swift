@@ -14,6 +14,7 @@ struct SettingsHostSection: View {
     @Environment(\.openURL) private var openURL
     let settings: VPHostSettings?
     let save: (VPHostSettings) -> Void
+    @AppStorage("startup.route") private var startupRoute = "home"
     @State private var loginError = false
     @State private var registeringLoginItem = false
     @State private var copiedSocket = false
@@ -36,6 +37,22 @@ struct SettingsHostSection: View {
                 if host.isConnected, let settings { PowerSettings(settings: settings, save: save) }
                 manifestCard
             case .updates:
+                SettingsCard(
+                    title: "settings.startup",
+                    subtitle: "settings.startup.explain",
+                    scope: .device
+                ) {
+                    SettingsRow("settings.startup.route") {
+                        Picker("settings.startup.route", selection: $startupRoute) {
+                            Text("settings.startup.home").tag("home")
+                            Text("settings.startup.last").tag("last")
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
+                }
+
                 if HostLauncher.isBundled { loginCard }
                 SettingsCard(title: "settings.updates", subtitle: "settings.updates.explain", scope: .device) {
                     ReleaseCheckRow()

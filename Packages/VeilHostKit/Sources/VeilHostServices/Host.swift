@@ -64,6 +64,7 @@ final class HostContext: Sendable {
     let workBoard: WorkBoard
     let shareInbox: ShareInbox
     let mobiles: MobileDevices
+    let mobileAccess: MobileRemoteAccess
     let power: HostPower
     let executionWindows: ExecutionWindowCoordinator
     let waitManager: WaitManager
@@ -123,7 +124,8 @@ final class HostContext: Sendable {
          inboundMCP: InboundMCPService? = nil, mcpBridgeExecutable: String? = nil,
          workBoard: WorkBoard, shareInbox: ShareInbox, executionWindows: ExecutionWindowCoordinator,
          waitManager: WaitManager, secretService: OneShotSecretService, scheduledTasks: ScheduledTaskService, team: TeamService,
-         eventRules: EventRuleWatcher, keepAwake: KeepAwakeController, mobiles: MobileDevices) {
+         eventRules: EventRuleWatcher, keepAwake: KeepAwakeController, mobiles: MobileDevices,
+         mobileLinkExecutable: URL? = nil, mobileLinkVault: (any SecretVault)? = nil, mobileRelayURL: String? = nil) {
         self.library = library
         self.observer = observer
         self.processor = processor
@@ -142,6 +144,12 @@ final class HostContext: Sendable {
         self.eventRules = eventRules
         self.webhook = WebhookServerManager(dataDirectory: dataDirectory, store: store)
         self.mobiles = mobiles
+        self.mobileAccess = MobileRemoteAccess(
+            executable: mobileLinkExecutable, dataDirectory: dataDirectory,
+            hostName: Host.current().localizedName ?? "Veil Mac",
+            vault: mobileLinkVault ?? KeychainSecretVault(service: "com.veildawn.veil.mobile-access"),
+            relayURL: mobileRelayURL
+        )
         self.power = HostPower(controller: keepAwake)
         self.store = store
         self.drivers = drivers
@@ -398,6 +406,12 @@ public final class VeilHost: Sendable {
         public var browserApp: String?
         /// Optional override for the `veild --mcp-bridge` executable path (used in tests).
         public var mcpBridgeExecutable: String? = nil
+        /// An opt-in development sidecar; normal app builds discover the
+        /// executable only as a sibling of the bundled veild.
+        public var mobileLinkExecutable: URL? = nil
+        public var mobileLinkVault: (any SecretVault)? = nil
+        /// Optional registry-mode relay. Only the vault may supply its one-time enrollment code.
+        public var mobileRelayURL: String? = nil
         /// Lists manifest agents without an adapter as `unsupported`, so every
         /// first-release agent has a card (ONB-02). On for the real host.
         public var listsUnsupportedAgents = false
@@ -720,7 +734,12 @@ public final class VeilHost: Sendable {
                                   workBoard: workBoard, shareInbox: shareInbox, executionWindows: executionWindows,
                                   waitManager: waitManager, secretService: secretService, scheduledTasks: scheduledTasks, team: team,
                                   eventRules: eventRules,
-                                  keepAwake: keepAwake, mobiles: mobiles)
+                                  keepAwake: keepAwake, mobiles: mobiles,
+                                  mobileLinkExecutable: configuration.mobileLinkExecutable
+                                      ?? (executable?.lastPathComponent == "veild"
+                                          ? executable?.deletingLastPathComponent().appendingPathComponent("veil-link") : nil),
+                                  mobileLinkVault: configuration.mobileLinkVault,
+                                  mobileRelayURL: configuration.mobileRelayURL)
         await context.webhook.setFireHandler { req in
             try await context.fireTrigger(req, commandID: CommandID.make().rawValue, origin: .local)
         }
@@ -945,6 +964,7 @@ public final class VeilHost: Sendable {
         await context.waitManager.stop()
         await context.power.stop()
         await context.mobiles.reap(stop: true)
+        await context.mobileAccess.stop()
         await context.executionWindows.stop()
         await context.shareInbox.stop()
         await worker.stop()

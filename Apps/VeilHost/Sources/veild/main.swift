@@ -49,6 +49,7 @@ var trace = false
 var sessionParent: pid_t?
 #if DEBUG
 var development = false
+var mobileIntegrationFixture = false
 #endif
 var replayScript: ReplayScript?
 var replayPace: Duration = .milliseconds(25)
@@ -73,6 +74,7 @@ while let argument = arguments.popFirst() {
     case "--session": sessionParent = getppid()
     #if DEBUG
     case "--development": development = true
+    case "--mobile-integration-fixture": mobileIntegrationFixture = true
     #endif
     // Development: the browser kernel built by `make browser` instead of the installed component.
     case "--browser":
@@ -124,6 +126,26 @@ if let dataDirectory {
     configuration.scratchRoot = root.appendingPathComponent("scratch")
 }
 if let socketOverride { configuration.socketPath = (socketOverride as NSString).expandingTildeInPath }
+#if DEBUG
+if mobileIntegrationFixture {
+    guard !development, !resolveLoginShell, let dataDirectory, dataDirectory.hasPrefix("/tmp/veil-interop-"),
+          let socketOverride, socketOverride == dataDirectory + "/local.sock" else { exit(64) }
+    let directory = URL(fileURLWithPath: dataDirectory, isDirectory: true)
+    func field(_ name: String) -> String {
+        guard let value = try? String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8) else { exit(64) }
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    let origin = field("origin")
+    guard origin.hasPrefix("https://127.0.0.1:"), URL(string: origin)?.host == "127.0.0.1" else { exit(64) }
+    configuration.drivers = [ReplayDriver(script: ReplayScript(turns: [[.message(id: "m1", text: "Replay-only reply to the paired phone.")]]))]
+    configuration.secretVault = InMemorySecretVault()
+    configuration.apiKeyVault = InMemorySecretVault()
+    configuration.inboundMCPSecretVault = InMemorySecretVault()
+    configuration.mobileLinkVault = InMemorySecretVault(["relay-invite": field("enroll")])
+    configuration.mobileLinkExecutable = directory.appendingPathComponent("veil-link")
+    configuration.mobileRelayURL = origin
+}
+#endif
 configuration.resolveLoginShell = resolveLoginShell
 configuration.traceProtocol = trace
 if let browserApp {

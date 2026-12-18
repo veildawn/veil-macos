@@ -24,6 +24,7 @@ import "veil/vp/v1/library.proto";
 import "veil/vp/v1/model.proto";
 import "veil/vp/v1/ops.proto";
 import "veil/vp/v1/orchestration.proto";
+import "veil/vp/v1/remote_access.proto";
 import "veil/vp/v1/schedule.proto";
 import "veil/vp/v1/surface.proto";
 import "veil/vp/v1/task.proto";
@@ -40,6 +41,16 @@ service Host {
   rpc TraceReport(TraceQuery) returns (veil.vp.v1.TraceReport);
   // @op audit.list
   rpc AuditList(AuditQuery) returns (AuditPage);
+  // @op phoneLink.status
+  rpc MobileRemoteStatus(Empty) returns (MobileRemoteStatusResponse);
+  // @op phoneLink.begin ordered
+  rpc MobileRemoteBegin(MobileRemoteBeginRequest) returns (MobileRemoteBeginResponse);
+  // @op phoneLink.decide ordered
+  rpc MobileRemoteDecide(MobileRemoteDecideRequest) returns (Empty);
+  // @op phoneLink.revoke ordered
+  rpc MobileRemoteRevoke(MobileRemoteRevokeRequest) returns (Empty);
+  // @op phoneLink.stop ordered
+  rpc MobileRemoteStop(Empty) returns (Empty);
   // @op mobile.list
   rpc MobileList(Empty) returns (MobileInventory);
   // @op mobile.preview

@@ -8,7 +8,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KIT="$ROOT/Packages/VeilKit"
 # `--out DIR` writes elsewhere (used by check-proto.sh to compare).
 OUT="$KIT/Sources/VeilProtocol/Generated"
-if [[ "${1:-}" == "--out" ]]; then OUT="$2"; fi
+LINK_OUT="$ROOT/Packages/VeilHostKit/Sources/VeilHostServices/MobileLink/Generated"
+if [[ "${1:-}" == "--out" ]]; then
+  OUT="$2"
+  LINK_OUT="${3:-$2/MobileLink}"
+fi
 
 command -v protoc >/dev/null || { echo "protoc not found (brew install protobuf)" >&2; exit 1; }
 
@@ -30,6 +34,9 @@ protoc \
   --swift_opt=Visibility=Public \
   --swift_opt=FileNaming=DropPath \
   "$ROOT"/Proto/veil/vp/v1/*.proto
+mkdir -p "$LINK_OUT"
+protoc --plugin=protoc-gen-swift="$PLUGIN" --proto_path="$ROOT/Proto" \
+  --swift_out="$LINK_OUT" --swift_opt=FileNaming=DropPath "$ROOT/Proto/veil/link/v1/link.proto"
 # The operation table and schema fingerprint, from service.proto.
 "$ROOT/Scripts/gen-ops.py" "$OUT"
 echo "Generated: $(ls "$OUT")"

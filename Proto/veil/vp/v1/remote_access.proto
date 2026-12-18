@@ -1,0 +1,35 @@
+// These operations are local Mac controls, not authorized for a paired phone.
+syntax = "proto3";
+package veil.vp.v1;
+option swift_prefix = "VP";
+
+message MobileRemoteDevice {
+  string endpoint_id = 1;
+  string device_name = 2;
+  string thread_id = 3;
+  bool can_send = 4;
+}
+message MobileRemotePending {
+  string approval_id = 1;
+  MobileRemoteDevice device = 2;
+}
+message MobileRemoteStatusResponse {
+  bool sidecar_available = 1;
+  bool running = 2;
+  repeated MobileRemoteDevice devices = 3;
+  MobileRemotePending pending = 4;
+}
+message MobileRemoteBeginRequest {
+  string thread_id = 1;
+  bool allow_sending = 2;
+}
+message MobileRemoteBeginResponse {
+  string invite = 1;
+}
+message MobileRemoteDecideRequest {
+  string approval_id = 1;
+  bool allow = 2;
+}
+message MobileRemoteRevokeRequest {
+  string endpoint_id = 1;
+}

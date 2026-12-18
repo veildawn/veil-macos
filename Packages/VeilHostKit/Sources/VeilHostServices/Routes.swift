@@ -53,6 +53,7 @@ struct HostRouter: Sendable {
         CollaborationRoutes.register(&routes)
         TaskRoutes.register(&routes)
         MobileRoutes.register(&routes)
+        MobileRemoteRoutes.register(&routes)
         SurfaceRoutes.register(&routes)
         SurfaceDataRoutes.register(&routes)
         TerminalRoutes.register(&routes)

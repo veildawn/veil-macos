@@ -11,9 +11,18 @@ if [[ "${CONFIGURATION:-}" != Debug ]]; then
   exit 0
 fi
 cd "$SRCROOT"
+link="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/veil-link"
+if [[ -n "${VEIL_LINK_EXECUTABLE:-}" ]]; then
+  [[ -x "$VEIL_LINK_EXECUTABLE" ]] || { echo "error: VEIL_LINK_EXECUTABLE must be executable" >&2; exit 1; }
+  install -m 755 "$VEIL_LINK_EXECUTABLE" "$link"
+  codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$link"
+else
+  rm -f "$link"
+fi
 fingerprint=$(
   {
     printf '%s\n' "$XCODE_VERSION_ACTUAL" "$SDK_NAME" "$MACOSX_DEPLOYMENT_TARGET" "$MARKETING_VERSION"
+    if [[ -f "$link" ]]; then shasum -a 256 < "$link"; fi
     find Apps/VeilHost/Sources Apps/VeilHost/Info.plist Packages/VeilHostKit/Sources \
       Packages/VeilKit/Sources/VeilProtocol Packages/VeilKit/Sources/VeilTransport \
       Package.swift Package.resolved -type f ! -name .DS_Store -print0 |

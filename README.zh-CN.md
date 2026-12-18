@@ -57,6 +57,12 @@ Veil 直接调用服务商的 CLI。这些工具可能根据账号设置，将�
 
 安装后，Veil 默认每天在浏览器空闲时检查更新。在「设置 → 浏览器」中可以关闭自动更新、立即检查、更新、回滚到上一个兼容版本或清理旧版本。命令行在 `veil browser` 后加 `auto-off`、`auto-on`、`check`、`update`、`rollback` 或 `cleanup`。Veil 验证[浏览器发布清单](https://github.com/veildawn/veil-browser/releases)的签名后优先下载匹配的增量补丁，补丁失败或缺少随应用分发的补丁工具时改用完整 ZIP。回滚保留用户资料，并暂停自动安装刚回退的版本。清理会删除回滚副本。
 
+## 手机访问
+
+在「设置 → 宿主功能 → 手机访问」中选择一个会话，用 Veil Mobile 扫描一次性配对码。核对设备指纹后在 Mac 上批准。发送文本需要另行授权，可在同一页面撤销设备访问权。
+
+开发构建需使用 Veil 中继项目提供的可信兼容组件，运行 `make app VEIL_LINK_EXECUTABLE=/absolute/path/to/veil-link`。默认构建不包含该组件，配对需要设备间网络可达。
+
 ## 从源码构建
 
 准备好支持 Swift 6 的 Xcode 和 Homebrew。在仓库根目录依次运行以下命令，构建 Swift 目标、运行测试与检查，最后打包 Mac 应用。
