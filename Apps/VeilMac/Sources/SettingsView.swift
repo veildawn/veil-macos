@@ -137,7 +137,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
             ["settings.host.name", "settings.host.version", "settings.manifest.title", "host.power"]
         case .phoneAccess:
             ["phone_access.server", "phone_access.custom", "phone_access.enroll", "phone_access.invite",
-             "phone_access.devices", "phone_access.allow_sending"]
+             "phone_access.devices", "phone_access.permission", "phone_access.allow_sending"]
         case .audit:
             ["audit.title", "audit.privacy"]
         case .diagnostics:

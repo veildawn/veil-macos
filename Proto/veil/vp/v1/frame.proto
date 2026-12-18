@@ -8,6 +8,8 @@ syntax = "proto3";
 
 package veil.vp.v1;
 
+import "veil/vp/v1/remote_access.proto";
+
 option swift_prefix = "VP";
 
 message Frame {
@@ -56,6 +58,8 @@ message Hello {
   string client_instance_id = 10;
   // `VPProtocol.schemaFingerprint`: both sides must send the same value.
   string schema_fingerprint = 11;
+  // Only the remote gateway sets this, after verifying the paired endpoint.
+  MobileAccess mobile_access = 12;
 }
 
 // One-shot call. Mutating ops carry `command_id`, the idempotency key; a retry

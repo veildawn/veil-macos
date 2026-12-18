@@ -8,7 +8,8 @@
 // For information on using the generated types, please see the documentation:
 //   https://github.com/apple/swift-protobuf/
 
-/// These operations are local Mac controls, not authorized for a paired phone.
+/// Only the local Mac controls a device's access. A paired phone receives
+/// its own effective access in the authenticated host's Hello.
 
 import SwiftProtobuf
 
@@ -20,6 +21,48 @@ import SwiftProtobuf
 fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobuf.ProtobufAPIVersionCheck {
   struct _2: SwiftProtobuf.ProtobufAPIVersion_2 {}
   typealias Version = _2
+}
+
+public nonisolated enum VPMobileAccess: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case readOnly // = 1
+  case send // = 2
+  case sendAndCreate // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .readOnly
+    case 2: self = .send
+    case 3: self = .sendAndCreate
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .readOnly: return 1
+    case .send: return 2
+    case .sendAndCreate: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [VPMobileAccess] = [
+    .unspecified,
+    .readOnly,
+    .send,
+    .sendAndCreate,
+  ]
+
 }
 
 public nonisolated struct VPMobileRemoteDevice: Sendable {
@@ -34,6 +77,8 @@ public nonisolated struct VPMobileRemoteDevice: Sendable {
   public var threadID: String = String()
 
   public var canSend: Bool = false
+
+  public var canCreate: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -200,6 +245,20 @@ public nonisolated struct VPMobileRemoteRevokeRequest: Sendable {
   public init() {}
 }
 
+public nonisolated struct VPMobileRemoteSetAccessRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var endpointID: String = String()
+
+  public var access: VPMobileAccess = .unspecified
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// Local-only. An empty URL selects direct connections. Never return the enrollment code.
 public nonisolated struct VPMobileRemoteConfigureRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -219,9 +278,13 @@ public nonisolated struct VPMobileRemoteConfigureRequest: Sendable {
 
 fileprivate nonisolated let _protobuf_package = "veil.vp.v1"
 
+nonisolated extension VPMobileAccess: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MOBILE_ACCESS_UNSPECIFIED\0\u{1}MOBILE_ACCESS_READ_ONLY\0\u{1}MOBILE_ACCESS_SEND\0\u{1}MOBILE_ACCESS_SEND_AND_CREATE\0")
+}
+
 nonisolated extension VPMobileRemoteDevice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileRemoteDevice"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}endpoint_id\0\u{3}device_name\0\u{3}thread_id\0\u{3}can_send\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}endpoint_id\0\u{3}device_name\0\u{3}thread_id\0\u{3}can_send\0\u{3}can_create\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -233,6 +296,7 @@ nonisolated extension VPMobileRemoteDevice: SwiftProtobuf.Message, SwiftProtobuf
       case 2: try { try decoder.decodeSingularStringField(value: &self.deviceName) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.canSend) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.canCreate) }()
       default: break
       }
     }
@@ -251,6 +315,9 @@ nonisolated extension VPMobileRemoteDevice: SwiftProtobuf.Message, SwiftProtobuf
     if self.canSend != false {
       try visitor.visitSingularBoolField(value: self.canSend, fieldNumber: 4)
     }
+    if self.canCreate != false {
+      try visitor.visitSingularBoolField(value: self.canCreate, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -259,6 +326,7 @@ nonisolated extension VPMobileRemoteDevice: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.deviceName != rhs.deviceName {return false}
     if lhs.threadID != rhs.threadID {return false}
     if lhs.canSend != rhs.canSend {return false}
+    if lhs.canCreate != rhs.canCreate {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -506,6 +574,41 @@ nonisolated extension VPMobileRemoteRevokeRequest: SwiftProtobuf.Message, SwiftP
 
   public static func ==(lhs: VPMobileRemoteRevokeRequest, rhs: VPMobileRemoteRevokeRequest) -> Bool {
     if lhs.endpointID != rhs.endpointID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPMobileRemoteSetAccessRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MobileRemoteSetAccessRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}endpoint_id\0\u{1}access\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.endpointID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.access) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.endpointID.isEmpty {
+      try visitor.visitSingularStringField(value: self.endpointID, fieldNumber: 1)
+    }
+    if self.access != .unspecified {
+      try visitor.visitSingularEnumField(value: self.access, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPMobileRemoteSetAccessRequest, rhs: VPMobileRemoteSetAccessRequest) -> Bool {
+    if lhs.endpointID != rhs.endpointID {return false}
+    if lhs.access != rhs.access {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

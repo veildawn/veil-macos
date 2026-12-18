@@ -49,6 +49,8 @@ service Host {
   rpc MobileRemoteBegin(MobileRemoteBeginRequest) returns (MobileRemoteBeginResponse);
   // @op phoneLink.decide ordered
   rpc MobileRemoteDecide(MobileRemoteDecideRequest) returns (Empty);
+  // @op phoneLink.setAccess ordered
+  rpc MobileRemoteSetAccess(MobileRemoteSetAccessRequest) returns (Empty);
   // @op phoneLink.revoke ordered
   rpc MobileRemoteRevoke(MobileRemoteRevokeRequest) returns (Empty);
   // @op phoneLink.stop ordered

@@ -11,6 +11,53 @@ struct MobilePairingStateTests {
     private static let other = String(repeating: "c", count: 64)
     private static let grant = MobilePairingWire.Grant(threadID: TypeID.make("thr"), canSend: false)
 
+    @Test func editingPermissionsPreservesIdentityScopeAndOtherDevices() async throws {
+        let first = MobilePairingState.Device(endpointID: Self.phone, name: "Example phone",
+            grant: .init(threadID: MobilePairingWire.Grant.allThreads, canSend: false), directOnly: true)
+        let second = MobilePairingState.Device(endpointID: Self.other, name: "Example tablet",
+            grant: Self.grant, directOnly: false)
+        let data = try JSONEncoder().encode([first, second])
+        let vault = InMemorySecretVault(["device-grants": String(decoding: data, as: UTF8.self)])
+        let fixture = Fixture()
+        defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
+        var config = fixture.configuration()
+        config.mobileLinkVault = vault
+        let host = try await VeilHost.start(config)
+        defer { Task { await host.shutdown() } }
+        let local = try await fixture.client()
+        defer { local.close() }
+        func change(_ id: String, _ access: VPMobileAccess) async throws {
+            let _: VPEmpty = try await local.call(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
+                $0.endpointID = id
+                $0.access = access
+            })
+        }
+        for level: VPMobileAccess in [.send, .sendAndCreate, .sendAndCreate, .readOnly] {
+            try await change(first.endpointID, level)
+            let status = try await local.call(.mobileRemoteStatus)
+            let row = try #require(status.devices.first { $0.endpointID == first.endpointID })
+            #expect(row.canSend == (level != .readOnly))
+            #expect(row.canCreate == (level == .sendAndCreate))
+            #expect(!status.running && !status.hasPending)
+            let saved = try #require(try vault.get("device-grants"))
+            let decoded = try JSONDecoder().decode([MobilePairingState.Device].self, from: Data(saved.utf8))
+            let restored = try MobilePairingState(devices: decoded)
+            #expect(restored.devices[second.endpointID] == second)
+            let device = try #require(restored.devices[first.endpointID])
+            #expect(device.name == first.name && device.directOnly == true)
+            #expect(device.grant.coversAllThreads && device.grant.access == level)
+        }
+        try await change(second.endpointID, .send)
+        let saved = try vault.get("device-grants")
+        await #expect(throws: (any Error).self) { try await change(second.endpointID, .sendAndCreate) }
+        await #expect(throws: (any Error).self) { try await change(first.endpointID, .unspecified) }
+        await #expect(throws: (any Error).self) { try await change(Self.host, .send) }
+        #expect(try vault.get("device-grants") == saved)
+        let status = try await local.call(.mobileRemoteStatus)
+        let legacy = try #require(status.devices.first { $0.endpointID == Self.other })
+        #expect(legacy.threadID == Self.grant.threadID && legacy.canSend && !legacy.canCreate)
+    }
+
     @Test func timelineProjectsAllItemKindsAndFiltersPrivateFieldsAndAppends() throws {
         let kinds: [VPItemKind] = [.userMessage, .assistantMessage, .reasoning, .command, .fileChange,
                                   .toolCall, .plan, .webSearch, .notice, .error, .agentSwitch]
@@ -235,6 +282,12 @@ extension MobilePairingStateTests {
         })
         await #expect(throws: (any Error).self) {
             let _: VPEmpty = try await phone.call(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest())
+        }
+        await #expect(throws: (any Error).self) {
+            let _: VPEmpty = try await phone.call(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
+                $0.endpointID = Self.phone
+                $0.access = .sendAndCreate
+            })
         }
         let settings: VPMobileRemoteStatusResponse = try await local.call(.mobileRemoteStatus, VPEmpty())
         #expect(settings.relayURL == "https://relay.example.com/")

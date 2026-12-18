@@ -298,6 +298,9 @@ public nonisolated struct VPHello: Sendable {
   /// `VPProtocol.schemaFingerprint`: both sides must send the same value.
   public var schemaFingerprint: String = String()
 
+  /// Only the remote gateway sets this, after verifying the paired endpoint.
+  public var mobileAccess: VPMobileAccess = .unspecified
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -978,7 +981,7 @@ nonisolated extension VPProtocolVersion: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension VPHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Hello"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}version\0\u{1}kind\0\u{3}app_version\0\u{4}\u{2}host_id\0\u{2}\u{4}error\0\u{3}client_instance_id\0\u{3}schema_fingerprint\0\u{c}\u{4}\u{1}\u{c}\u{6}\u{1}\u{c}\u{7}\u{1}\u{c}\u{8}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}version\0\u{1}kind\0\u{3}app_version\0\u{4}\u{2}host_id\0\u{2}\u{4}error\0\u{3}client_instance_id\0\u{3}schema_fingerprint\0\u{3}mobile_access\0\u{c}\u{4}\u{1}\u{c}\u{6}\u{1}\u{c}\u{7}\u{1}\u{c}\u{8}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -993,6 +996,7 @@ nonisolated extension VPHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
       case 9: try { try decoder.decodeSingularMessageField(value: &self._error) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self.clientInstanceID) }()
       case 11: try { try decoder.decodeSingularStringField(value: &self.schemaFingerprint) }()
+      case 12: try { try decoder.decodeSingularEnumField(value: &self.mobileAccess) }()
       default: break
       }
     }
@@ -1024,6 +1028,9 @@ nonisolated extension VPHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
     if !self.schemaFingerprint.isEmpty {
       try visitor.visitSingularStringField(value: self.schemaFingerprint, fieldNumber: 11)
     }
+    if self.mobileAccess != .unspecified {
+      try visitor.visitSingularEnumField(value: self.mobileAccess, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1035,6 +1042,7 @@ nonisolated extension VPHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
     if lhs._error != rhs._error {return false}
     if lhs.clientInstanceID != rhs.clientInstanceID {return false}
     if lhs.schemaFingerprint != rhs.schemaFingerprint {return false}
+    if lhs.mobileAccess != rhs.mobileAccess {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

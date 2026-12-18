@@ -32,6 +32,7 @@ struct MobileRemoteGateway: Sendable {
                         $0.hostID = host.hostID
                         $0.appVersion = host.appVersion
                         $0.schemaFingerprint = VPProtocol.schemaFingerprint
+                        if matching { $0.mobileAccess = grant.access }
                         if !matching { $0.error = VPVeilError(code: VPErrorCode.protocolUnsupportedVersion) }
                     }
                     transport.send(.with { $0.hello = reply })
@@ -150,6 +151,7 @@ struct MobileRemoteGateway: Sendable {
                 $0.runtimeMode = .supervised
                 $0.selection = .with { $0.instanceID = instance.rawValue; $0.model = input.selection.model }
             }
+            guard permitted() else { throw MobilePairingWire.Failure.unauthorized }
             return try await Data(host.call(.threadCreate, payload: creation.serializedData(),
                                             commandID: scopedCommand(command, operation: "create")))
         case .threadList:
@@ -237,6 +239,7 @@ struct MobileRemoteGateway: Sendable {
                     $0.clientMessageID = input.message.clientMessageID
                 }
             }
+            guard permitted() else { throw MobilePairingWire.Failure.unauthorized }
             return try await Data(host.call(.turnSend, payload: narrowed.serializedData(), commandID: scopedCommand(command)))
         default:
             throw MobilePairingWire.Failure.unauthorized

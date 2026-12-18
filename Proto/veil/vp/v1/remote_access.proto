@@ -1,13 +1,22 @@
-// These operations are local Mac controls, not authorized for a paired phone.
+// Only the local Mac controls a device's access. A paired phone receives
+// its own effective access in the authenticated host's Hello.
 syntax = "proto3";
 package veil.vp.v1;
 option swift_prefix = "VP";
+
+enum MobileAccess {
+  MOBILE_ACCESS_UNSPECIFIED = 0;
+  MOBILE_ACCESS_READ_ONLY = 1;
+  MOBILE_ACCESS_SEND = 2;
+  MOBILE_ACCESS_SEND_AND_CREATE = 3;
+}
 
 message MobileRemoteDevice {
   string endpoint_id = 1;
   string device_name = 2;
   string thread_id = 3;
   bool can_send = 4;
+  bool can_create = 5;
 }
 message MobileRemotePending {
   string approval_id = 1;
@@ -45,6 +54,10 @@ message MobileRemoteDecideRequest {
 }
 message MobileRemoteRevokeRequest {
   string endpoint_id = 1;
+}
+message MobileRemoteSetAccessRequest {
+  string endpoint_id = 1;
+  MobileAccess access = 2;
 }
 
 // Local-only. An empty URL selects direct connections. Never return the enrollment code.

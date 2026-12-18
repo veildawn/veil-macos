@@ -114,6 +114,21 @@ public enum MobilePairingWire {
         private let createProjectThreads: Bool?
         public var canCreate: Bool { coversAllThreads && canSend && createProjectThreads == true }
 
+        public var access: VPMobileAccess {
+            canCreate ? .sendAndCreate : canSend ? .send : .readOnly
+        }
+
+        /// Changing actions never changes which conversations the phone may see.
+        public func changingAccess(to access: VPMobileAccess) throws -> Self {
+            switch access {
+            case .readOnly: return Self(threadID: threadID, canSend: false)
+            case .send: return Self(threadID: threadID, canSend: true)
+            case .sendAndCreate where coversAllThreads:
+                return Self(threadID: threadID, canSend: true, allowCreation: true)
+            default: throw Failure.unauthorized
+            }
+        }
+
         public init(threadID: String, canSend: Bool, allowCreation: Bool = false) {
             self.createProjectThreads = allowCreation && canSend && threadID == Self.allThreads ? true : nil
             self.threadID = threadID

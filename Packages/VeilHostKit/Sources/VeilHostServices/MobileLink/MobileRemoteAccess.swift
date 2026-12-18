@@ -23,9 +23,11 @@ actor MobileRemoteAccess {
     }
 
     private final class GrantGate: Sendable {
-        private let rules = OSAllocatedUnfairLock(initialState: [String: MobilePairingWire.Grant]())
-        func assign(_ id: String, _ grant: MobilePairingWire.Grant?) { rules.withLock { $0[id] = grant } }
-        func permits(_ id: String, _ grant: MobilePairingWire.Grant) -> Bool { rules.withLock { $0[id] == grant } }
+        // Even if the same access is restored, an old stream must stay invalid.
+        private let rules = OSAllocatedUnfairLock(initialState: [String: UUID]())
+        func renew(_ id: String) { rules.withLock { $0[id] = UUID() } }
+        func remove(_ id: String) { rules.withLock { $0[id] = nil } }
+        func generation(_ id: String) -> UUID? { rules.withLock { $0[id] } }
         func clear() { rules.withLock { $0.removeAll() } }
     }
 
@@ -223,7 +225,7 @@ actor MobileRemoteAccess {
                 throw MobilePairingWire.Failure.expired
             }
             state = updated
-            gate.assign(device.endpointID, device.grant)
+            gate.renew(device.endpointID)
             // A re-pair may change scope; close existing streams with the previous grant.
             closeSessions(for: device.endpointID)
             finish(id, .init(result: .approved, grant: device.grant))
@@ -242,6 +244,21 @@ actor MobileRemoteAccess {
         }
     }
 
+    func setAccess(_ access: VPMobileAccess, for endpointID: String) throws {
+        guard !deciding, !configuring, !windowInProgress else { throw MobilePairingWire.Failure.unavailable }
+        try load()
+        var updated = state
+        try updated.setAccess(access, for: endpointID)
+        guard updated.devices[endpointID] != state.devices[endpointID] else { return }
+        // No suspension between durable commit and invalidating this phone's
+        // sessions. The sidecar and relay still trust the same paired identity.
+        try save(updated)
+        state = updated
+        grantsNeedPersisting = false
+        if ready != nil { gate.renew(endpointID) }
+        closeSessions(for: endpointID)
+    }
+
     func revoke(_ endpointID: String) async throws {
         guard !deciding, !configuring, !windowInProgress else { throw MobilePairingWire.Failure.unavailable }
         try load()
@@ -250,7 +267,7 @@ actor MobileRemoteAccess {
         var updated = state
         _ = updated.revoke(endpointID)
         // Fail closed for the live connection even if Keychain cannot write.
-        gate.assign(endpointID, nil)
+        gate.remove(endpointID)
         closeSessions(for: endpointID)
         state = updated
         grantsNeedPersisting = true
@@ -352,7 +369,7 @@ actor MobileRemoteAccess {
                 relayRegistered = true
             }
             ready = info
-            for (id, device) in state.devices { gate.assign(id, device.grant) }
+            for id in state.devices.keys { gate.renew(id) }
             return info
         } catch {
             await stop()
@@ -386,13 +403,13 @@ actor MobileRemoteAccess {
             _ = try? await Task.detached { try socket.reply(reply) }.value
         case MobilePairingWire.messagingALPN:
             let id = header.endpointID
-            guard let grant = state.devices[id]?.grant, gate.permits(id, grant),
+            guard let grant = state.devices[id]?.grant, let generation = gate.generation(id),
                   let transport = try? socket.adopt(peerID: id) else { return }
             let session = UUID()
             connections[session] = (id, transport)
             let gate = self.gate
             let connection = MobileRemoteGateway(transport: transport, host: host, deviceID: id, grant: grant,
-                                                 permitted: { gate.permits(id, grant) })
+                                                 permitted: { gate.generation(id) == generation })
             await connection.run()
             connections.removeValue(forKey: session)
         default: break

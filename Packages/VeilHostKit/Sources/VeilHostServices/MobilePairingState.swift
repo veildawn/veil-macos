@@ -100,6 +100,14 @@ struct MobilePairingState: Sendable {
 
     mutating func record(_ device: Device) { devices[device.endpointID] = device }
 
+    mutating func setAccess(_ access: VPMobileAccess, for id: String) throws {
+        guard let device = devices[id], pending?.device.endpointID != id else {
+            throw MobilePairingWire.Failure.unavailable
+        }
+        let grant = try device.grant.changingAccess(to: access)
+        devices[id] = Device(endpointID: id, name: device.name, grant: grant, directOnly: device.directOnly)
+    }
+
     @discardableResult
     mutating func revoke(_ endpointID: String) -> Device? {
         if pending?.device.endpointID == endpointID { pending = nil }

@@ -21,6 +21,7 @@ struct SettingsPhoneAccessSection: View {
     @State private var statusFailed = false
     @State private var actionFailure: LocalizedStringKey?
     @State private var revokeTarget: VPMobileRemoteDevice?
+    @State private var updatingDevice: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -254,7 +255,7 @@ struct SettingsPhoneAccessSection: View {
                     Label(label, systemImage: "network").font(.callout)
                 }
                 if let inviteDeadline { countdown(to: inviteDeadline) }
-                Label(inviteAllowsSending ? "phone_access.all_send" : "phone_access.all_read", systemImage: "lock")
+                Label(inviteAllowsSending ? "phone_access.all_create" : "phone_access.all_read", systemImage: "lock")
                     .font(.callout)
                 Button { copyInvite(code) } label: {
                     Label(copiedGeneration == nil ? "phone_access.copy" : "phone_access.copied",
@@ -343,14 +344,25 @@ struct SettingsPhoneAccessSection: View {
                     HStack(spacing: 14) {
                         Image(systemName: "iphone").font(.title).foregroundStyle(VeilTheme.link)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: device.deviceName).font(.headline)
-                            Text(scopeLabel(device)).font(.callout).foregroundStyle(VeilTheme.composerSecondaryText)
+                            HStack(spacing: 6) {
+                                Text(verbatim: device.deviceName).font(.headline).lineLimit(1)
+                                Text(device.threadID == MobilePairingWire.Grant.allThreads
+                                     ? "phone_access.scope_all" : "phone_access.scope_one")
+                                    .font(.caption)
+                                    .foregroundStyle(VeilTheme.secondaryText)
+                                    .fixedSize()
+                            }
+                            Text(verbatim: String(device.endpointID.prefix(10)))
+                                .font(.callout.monospaced())
+                                .foregroundStyle(VeilTheme.secondaryText)
+                                .help("phone_access.fingerprint")
                         }
                         Spacer()
-                        Text(verbatim: String(device.endpointID.prefix(10)))
-                            .font(.callout.monospaced())
-                            .foregroundStyle(VeilTheme.secondaryText)
-                            .help("phone_access.fingerprint")
+                        if updatingDevice == device.endpointID {
+                            ProgressView().controlSize(.small)
+                        }
+                        accessPicker(device)
+                            .disabled(runningAction || status.pending.device.endpointID == device.endpointID)
                         Button("phone_access.revoke") { revokeTarget = device }
                             .buttonStyle(SecondaryCapsuleStyle())
                             .disabled(runningAction)
@@ -360,11 +372,49 @@ struct SettingsPhoneAccessSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            if !status.devices.isEmpty {
+                Text("phone_access.edit_hint")
+                    .font(.callout).foregroundStyle(VeilTheme.composerSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func accessPicker(_ device: VPMobileRemoteDevice) -> some View {
+        let all = device.threadID == MobilePairingWire.Grant.allThreads
+        let current: VPMobileAccess = device.canCreate ? .sendAndCreate : device.canSend ? .send : .readOnly
+        return Picker("phone_access.permission", selection: Binding(
+            get: { current },
+            set: { access in
+                guard access != current else { return }
+                Task { await changeAccess(device.endpointID, to: access) }
+            }
+        )) {
+            Text("phone_access.level_read").tag(VPMobileAccess.readOnly)
+            Text("phone_access.level_send").tag(VPMobileAccess.send)
+            if all { Text("phone_access.level_create").tag(VPMobileAccess.sendAndCreate) }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+        .help(Text(scopeLabel(device)))
+    }
+
+    private func changeAccess(_ endpoint: String, to access: VPMobileAccess) async {
+        guard !runningAction else { return }
+        updatingDevice = endpoint
+        defer { updatingDevice = nil }
+        await action(failure: "phone_access.change_failed") {
+            let _: VPEmpty = try await host.request(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
+                $0.endpointID = endpoint
+                $0.access = access
+            })
         }
     }
 
     private func scopeLabel(_ device: VPMobileRemoteDevice) -> LocalizedStringKey {
         if device.threadID == MobilePairingWire.Grant.allThreads {
+            if device.canCreate { return "phone_access.all_create" }
             return device.canSend ? "phone_access.all_send" : "phone_access.all_read"
         }
         return device.canSend ? "phone_access.grant_send" : "phone_access.grant_read"
@@ -435,14 +485,14 @@ struct SettingsPhoneAccessSection: View {
         }
     }
 
-    private func action(_ run: () async throws -> Void) async {
+    private func action(failure: LocalizedStringKey = "phone_access.failed", _ run: () async throws -> Void) async {
         guard !runningAction else { return }
         statusRevision += 1
         runningAction = true
         actionFailure = nil
         defer { runningAction = false }
         do { try await run() } catch {
-            actionFailure = PhoneRelaySettings.message(for: error, fallback: "phone_access.failed")
+            actionFailure = PhoneRelaySettings.message(for: error, fallback: failure)
         }
         await refresh()
     }

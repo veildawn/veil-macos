@@ -44,6 +44,17 @@ enum MobileRemoteRoutes {
             try await host.mobileAccess.approve(id, allow: request.allow)
             return VPEmpty()
         }
+        routes.on(.mobileRemoteSetAccess) { host, request, _ in
+            guard MobilePairingWire.endpointID(request.endpointID) else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "endpoint_id"])
+            }
+            do {
+                try await host.mobileAccess.setAccess(request.access, for: request.endpointID)
+            } catch MobilePairingWire.Failure.unauthorized {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "access"])
+            }
+            return VPEmpty()
+        }
         routes.on(.mobileRemoteRevoke) { host, request, _ in
             guard MobilePairingWire.endpointID(request.endpointID) else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "endpoint_id"])
@@ -63,6 +74,7 @@ enum MobileRemoteRoutes {
             $0.deviceName = device.name
             $0.threadID = device.grant.threadID
             $0.canSend = device.grant.canSend
+            $0.canCreate = device.grant.canCreate
         }
     }
 }
