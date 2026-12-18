@@ -81,6 +81,22 @@ extension DecisionContext {
             thread.lifecycle = .active
             put(thread)
         }
+        // Mobile creates an empty thread and sends separately. Both paths reach
+        // this point once for the first turn, before any reply or summary.
+        if thread.nextTurnOrdinal == 1, message.notice == nil, !compaction, !message.text.isEmpty {
+            thread.initialPrompt = String(message.text.prefix(512))
+            if thread.suggestTitle == true, !thread.userRenamed, thread.chat == nil,
+               thread.delegation == nil, thread.taskID == nil, thread.importedThroughOrdinal == nil {
+                // Creation may already have computed the short title for the workspace slug.
+                thread.title = thread.title ?? ShortTitleFormatter.make(from: message.text)
+                if config.summaryEffects {
+                    outbox.append(OutboxEntry(id: mint.next(), lane: "utility",
+                                              effect: .generateTitle(threadID: threadID, taskID: nil, prompt: message.text),
+                                              bootID: state.bootID, createdAt: now))
+                }
+            }
+            put(thread)
+        }
         let turnID: TurnID = mint.next()
         // A message for another agent or model than the last one: mark the
         // switch before the message, naming both sides. Actual context

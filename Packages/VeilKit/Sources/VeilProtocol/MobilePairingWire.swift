@@ -110,15 +110,14 @@ public enum MobilePairingWire {
         public let threadID: String
         public let canSend: Bool
 
-        // Existing texts-only grants never acquire project creation on upgrade.
+        // Compatibility fields for older hosts and phones. The Mac normalizes
+        // these when loading, approving or editing a paired device.
         private let createProjectThreads: Bool?
         public var canCreate: Bool { coversAllThreads && canSend && createProjectThreads == true }
 
-        // Older grants have no management bit. Only the local access picker can add it.
         private let manageConversations: Bool?
         public var canManage: Bool { canCreate && manageConversations == true }
 
-        // Absent on legacy devices and new invitations. Independent of write access.
         private var viewDetails: Bool?
         public var canViewDetails: Bool { viewDetails == true }
 

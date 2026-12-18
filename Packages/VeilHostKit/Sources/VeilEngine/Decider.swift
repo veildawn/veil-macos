@@ -942,9 +942,6 @@ struct DecisionContext {
                                   forkedFromThreadID: spec.forkedFromThreadID, forkedUpToOrdinal: forkedUpToOrdinal,
                                   createdAt: now, updatedAt: now, nextItemOrdinal: nextItemOrdinal)
         record.userRenamed = spec.title != nil
-        if let text = spec.initialMessage?.text, !text.isEmpty {
-            record.initialPrompt = String(text.prefix(512))
-        }
         record.chat = try chatBinding(for: spec)
         if !spec.importedHistory.isEmpty {
             guard envelope.origin == .local, spec.initialMessage == nil, spec.forkedFromThreadID == nil,
@@ -956,11 +953,6 @@ struct DecisionContext {
         if let preparation { enqueue(.prepareWorkspace(preparation), lane: threadID) }
         var turnID: TurnID?
         if let message = spec.initialMessage {
-            if config.summaryEffects, spec.title == nil, spec.chat == nil, spec.delegation == nil, !message.text.isEmpty {
-                outbox.append(OutboxEntry(id: mint.next(), lane: "utility",
-                                          effect: .generateTitle(threadID: threadID, taskID: nil, prompt: message.text),
-                                          bootID: state.bootID, createdAt: now))
-            }
             turnID = try send(threadID, message, delivery: .queue, route: spec.initialRoute).turn
         }
         result = .thread(threadID, turn: turnID)

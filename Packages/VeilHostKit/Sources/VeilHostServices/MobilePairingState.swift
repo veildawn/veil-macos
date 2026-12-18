@@ -3,13 +3,22 @@ import Foundation
 import Security
 import VeilProtocol
 
+// Encode both access levels using the existing wire fields so installed phones
+// also get full reads and the correct actions on their next handshake.
+private extension MobilePairingWire.Grant {
+    var pairedAccess: Self {
+        Self(threadID: threadID, canSend: canSend, allowCreation: canSend, allowManagement: canSend)
+            .allowingDetails(true).allowingMedia(true)
+    }
+}
+
 /// Pure pairing decisions, kept under the owner actor's isolation. Neither a
 /// relay grant nor a successful secret check approves a device on this Mac.
 struct MobilePairingState: Sendable {
     struct Device: Codable, Sendable, Equatable {
         let endpointID: String
         let name: String
-        let grant: MobilePairingWire.Grant
+        var grant: MobilePairingWire.Grant
         // nil preserves registry cleanup for grants written by previous builds.
         var directOnly: Bool?
     }
@@ -35,7 +44,8 @@ struct MobilePairingState: Sendable {
 
     init(devices: [Device] = []) throws {
         var indexed: [String: Device] = [:]
-        for device in devices {
+        for var device in devices {
+            device.grant = device.grant.pairedAccess
             guard MobilePairingWire.endpointID(device.endpointID), MobilePairingWire.label(device.name),
                   device.grant.isValid, indexed.updateValue(device, forKey: device.endpointID) == nil
             else { throw MobilePairingWire.Failure.malformed }
@@ -55,7 +65,7 @@ struct MobilePairingState: Sendable {
         let secret = try Self.randomKey()
         let invite = try MobilePairingWire.Invite(hostID: hostID, hostName: hostName,
                                                secret: secret, addresses: addresses, relay: relay, hostModel: hostModel).validated()
-        window = Window(digest: Self.digest(secret), grant: grant, expiresAt: now + lifetime,
+        window = Window(digest: Self.digest(secret), grant: grant.pairedAccess, expiresAt: now + lifetime,
                         offersRelay: relay != nil, attempts: 5)
         return invite
     }
@@ -100,21 +110,12 @@ struct MobilePairingState: Sendable {
 
     mutating func record(_ device: Device) { devices[device.endpointID] = device }
 
-    mutating func setAccess(_ access: VPMobileAccess, for id: String, details: Bool? = nil, media: Bool? = nil) throws {
-        guard let device = devices[id], pending?.device.endpointID != id else {
+    mutating func setAccess(_ access: VPMobileAccess, for id: String) throws {
+        guard var device = devices[id], pending?.device.endpointID != id else {
             throw MobilePairingWire.Failure.unavailable
         }
-        let grant: MobilePairingWire.Grant
-        if let media {
-            guard access == .unspecified, details == nil else { throw MobilePairingWire.Failure.unauthorized }
-            grant = device.grant.allowingMedia(media)
-        } else if let details {
-            guard access == .unspecified else { throw MobilePairingWire.Failure.unauthorized }
-            grant = device.grant.allowingDetails(details)
-        } else {
-            grant = try device.grant.changingAccess(to: access)
-        }
-        devices[id] = Device(endpointID: id, name: device.name, grant: grant, directOnly: device.directOnly)
+        device.grant = try device.grant.changingAccess(to: access).pairedAccess
+        devices[id] = device
     }
 
     @discardableResult

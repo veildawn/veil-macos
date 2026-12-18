@@ -8,7 +8,7 @@ import VeilTransport
 
 /// Deliberately not the local Gateway: a verified remote device can access
 /// approved conversations, never local admin, filesystem, terminal, agent
-/// configuration, or approval routes, even if it lies in VP Hello.
+/// configuration, or pairing approvals, even if it lies in VP Hello.
 struct MobileRemoteGateway: Sendable {
     let transport: any FrameTransport
     let host: HostContext
@@ -113,7 +113,7 @@ struct MobileRemoteGateway: Sendable {
                 throw MobilePairingWire.Failure.unauthorized
             }
             return try VPProjectListResponse.with { response in
-                let projects = try grant.canCreate ? host.store.projects() : host.store.projectsWithThreads()
+                let projects = try grant.canSend ? host.store.projects() : host.store.projectsWithThreads()
                 response.projects = projects.map { project in
                     .with { $0.id = project.id.rawValue; $0.name = project.name }
                 }
@@ -139,7 +139,7 @@ struct MobileRemoteGateway: Sendable {
             return try Self.mobileUsage(usage).serializedData()
         case .threadCreate:
             let input = try VPThreadCreateRequest(serializedBytes: request.payload)
-            guard grant.canCreate, let projectID = ProjectID(validating: input.projectID),
+            guard grant.canSend, grant.coversAllThreads, let projectID = ProjectID(validating: input.projectID),
                   let project = try host.store.project(projectID), project.status == .ready,
                   !input.hasInitialMessage, !input.hasInitialRoute, input.roleID.isEmpty, input.baseBranch.isEmpty,
                   input.title.utf8.count <= 256, input.workspaceMode == .main,
@@ -206,7 +206,6 @@ struct MobileRemoteGateway: Sendable {
                 }
             }.serializedData()
         case .itemBody:
-            guard grant.canViewDetails || grant.canViewMedia else { throw MobilePairingWire.Failure.unauthorized }
             let input = try VPItemBodyRequest(serializedBytes: request.payload)
             return try await activityDetail(input).serializedData()
         case .threadPage:
@@ -221,10 +220,27 @@ struct MobileRemoteGateway: Sendable {
                 $0.items = page.items.map(Self.mobileItem)
                 $0.hasMoreBefore_p = page.hasMoreBefore_p
             }.serializedData()
+        case .requestRespond:
+            guard grant.canSend, request.payload.count <= 256 * 1024,
+                  let command = CommandID(validating: request.commandID) else {
+                throw MobilePairingWire.Failure.unauthorized
+            }
+            let input = try VPRequestRespondRequest(serializedBytes: request.payload)
+            guard !input.fromNotification, input.hasDecision,
+                  let id = RequestID(validating: input.requestID),
+                  let record = await host.processor.read({ $0.requests[id] }),
+                  Self.canRespond(to: record, grant: grant, decision: input.decision),
+                  permitted() else { throw MobilePairingWire.Failure.unauthorized }
+            // The engine atomically checks that this request is still open and
+            // validates its option again in case another client answered first.
+            _ = try await host.submit(.respondToRequest(requestID: id, decision: try VPMap.decision(input.decision)),
+                                      commandID: scopedCommand(command, operation: "respond:" + input.requestID),
+                                      origin: .local, entryPoint: .phone)
+            return Data()
         case .threadRename:
             let input = try VPThreadRenameRequest(serializedBytes: request.payload)
             let title = input.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard grant.canManage, grant.permits(input.threadID), !title.isEmpty, title.utf8.count <= 256,
+            guard grant.canSend, grant.permits(input.threadID), !title.isEmpty, title.utf8.count <= 256,
                   let command = CommandID(validating: request.commandID), permitted()
             else { throw MobilePairingWire.Failure.unauthorized }
             let rename = VPThreadRenameRequest.with { $0.threadID = input.threadID; $0.title = title }
@@ -232,7 +248,7 @@ struct MobileRemoteGateway: Sendable {
                                             commandID: scopedCommand(command, operation: "rename")))
         case .threadSetLifecycle:
             let input = try VPThreadSetLifecycleRequest(serializedBytes: request.payload)
-            guard grant.canManage, grant.permits(input.threadID),
+            guard grant.canSend, grant.permits(input.threadID),
                   let threadID = ThreadID(validating: input.threadID), let target = try host.store.thread(threadID),
                   let command = CommandID(validating: request.commandID), permitted()
             else { throw MobilePairingWire.Failure.unauthorized }
@@ -255,7 +271,7 @@ struct MobileRemoteGateway: Sendable {
                   let command = CommandID(validating: request.commandID)
             else { throw MobilePairingWire.Failure.unauthorized }
             if input.runtimeMode != .unspecified {
-                guard grant.canManage, !input.hasSelection, Self.canSelect(in: target),
+                guard !input.hasSelection, Self.canSelect(in: target),
                       let mode = VPMap.mode(input.runtimeMode),
                       let provider = await host.instanceMap()[target.selection.instance],
                       provider.state.isRunnable, provider.capabilities.permissionModes.contains(mode), permitted()
@@ -284,7 +300,6 @@ struct MobileRemoteGateway: Sendable {
                   input.roleID.isEmpty, input.delivery != .steer, input.message.attachments.isEmpty,
                   input.message.threadRefs.isEmpty, input.message.text.utf8.count <= 16_384,
                   !input.message.text.isEmpty || !input.mobileUploads.isEmpty,
-                  input.mobileUploads.isEmpty || grant.canManage,
                   input.mobileUploads.count <= Blobs.maxPerMessage,
                   input.mobileUploads.reduce(0, { $0 + $1.data.count }) <= Blobs.maxBytes,
                   input.mobileUploads.allSatisfy({ !$0.data.isEmpty && $0.fileName.utf8.count <= 255 &&
@@ -312,6 +327,38 @@ struct MobileRemoteGateway: Sendable {
             return try await Data(host.call(.turnSend, payload: narrowed.serializedData(), commandID: scopedCommand(command)))
         default:
             throw MobilePairingWire.Failure.unauthorized
+        }
+    }
+
+    static func canRespond(to record: RequestRecord, grant: MobilePairingWire.Grant, decision: VPDecision) -> Bool {
+        guard grant.canSend, grant.permits(record.presentThreadID.rawValue),
+              grant.permits(record.threadID.rawValue), record.status == .open else { return false }
+        if !record.options.isEmpty {
+            guard record.options.contains(where: {
+                $0.id == decision.optionID && VPMap.decisionKind($0.kind) == decision.kind
+            }) else { return false }
+        } else {
+            guard decision.optionID.isEmpty, decision.kind != .acceptForSession,
+                  decision.kind != .declineForSession else { return false }
+        }
+        switch decision.kind {
+        case .answer:
+            guard record.kind == .question || record.kind == .mcpElicitation, decision.feedback.isEmpty,
+                  !record.questions.isEmpty, decision.answers.count == record.questions.count else { return false }
+            return zip(record.questions, decision.answers).allSatisfy { question, answer in
+                guard answer.questionID == question.id, !answer.values.isEmpty,
+                      question.multiSelect || answer.values.count == 1 else { return false }
+                let labels = Set(question.options.map(\.label))
+                return answer.values.allSatisfy {
+                    !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                    (labels.isEmpty || question.allowOther || labels.contains($0))
+                }
+            }
+        case .accept, .acceptForSession:
+            return record.kind != .question && decision.answers.isEmpty && decision.feedback.isEmpty
+        case .decline, .declineForSession, .cancel:
+            return decision.answers.isEmpty
+        default: return false
         }
     }
 
@@ -449,7 +496,20 @@ struct MobileRemoteGateway: Sendable {
             let visibleItems = OSAllocatedUnfairLock(initialState: Set<String>())
             let sender: StreamSender = { seq, message in
                 guard permitted(), let update = message as? VPThreadUpdate else { throw CancellationError() }
-                let safeUpdate = visibleItems.withLock { Self.mobileUpdate(update, visibleItems: &$0) }
+                var safeUpdate = visibleItems.withLock { Self.mobileUpdate(update, visibleItems: &$0) }
+                if grant.canSend {
+                    switch update.kind {
+                    case let .snapshot(snapshot):
+                        safeUpdate.snapshot.requests = snapshot.requests.compactMap {
+                            Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant)
+                        }
+                    case let .delta(delta):
+                        safeUpdate.delta.requests = delta.requests.compactMap {
+                            Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant)
+                        }
+                    case nil: break
+                    }
+                }
                 let bytes = try safeUpdate.serializedData()
                 transport.send(.with {
                     $0.streamItem = .with { $0.sid = open.sid; $0.seq = seq; $0.payload = bytes }
@@ -557,6 +617,35 @@ struct MobileRemoteGateway: Sendable {
             case .error:
                 row.error = VPVeilError(code: item.error.code)
             default: break
+            }
+        }
+    }
+
+    // Only the presenting conversation receives the card. A resolution is
+    // just a removal, never a copy of the user's answers or decline feedback.
+    static func mobileRequest(_ request: VPRuntimeRequest, presenter: String,
+                              grant: MobilePairingWire.Grant) -> VPRuntimeRequest? {
+        guard grant.canSend, request.presentThreadID == presenter,
+              grant.permits(presenter), grant.permits(request.threadID) else { return nil }
+        return .with { row in
+            row.id = request.id
+            row.presentThreadID = presenter
+            row.status = request.status
+            guard request.status == .open else { return }
+            row.threadID = request.threadID
+            row.kind = request.kind
+            row.risk = request.risk
+            row.sourceLabel = request.sourceLabel
+            row.command = request.command
+            row.cwd = request.cwd
+            row.reason = request.reason
+            row.paths = request.paths
+            row.options = request.options
+            if request.hasThreadReadScope { row.threadReadScope = request.threadReadScope }
+            row.questions = request.questions.map { question in
+                var copy = question
+                if copy.secret { copy.prefill = "" }
+                return copy
             }
         }
     }

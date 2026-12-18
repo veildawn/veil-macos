@@ -25,6 +25,43 @@ import VeilProtocol
         #expect(h.thread(thread).workspace == .ready(path: "/Users/me/src/app", branch: "main", isGit: true))
     }
 
+    @Test(arguments: [false, true])
+    func firstMessageNamesThreadWhetherSentAtCreationOrSeparately(sentAtCreation: Bool) throws {
+        var h = Harness()
+        h.state.config.summaryEffects = true
+        let project = try h.addProject(git: false)
+        let prompt = "请帮我修复登录问题。再加一个测试。"
+        let (id, _) = try h.createThread(project: project, message: sentAtCreation ? prompt : nil)
+        if !sentAtCreation {
+            #expect(h.thread(id).title == nil)
+            #expect(h.takeOutbox().isEmpty)
+            try h.run(.sendMessage(threadID: id, message: .init(text: prompt), delivery: .queue, route: nil))
+        }
+        #expect(h.thread(id).title == "修复登录问题")
+        #expect(h.thread(id).initialPrompt == prompt)
+        try h.run(.sendMessage(threadID: id, message: .init(text: "next"), delivery: .queue, route: nil))
+        #expect(h.thread(id).initialPrompt == prompt)
+        #expect(h.thread(id).title == "修复登录问题")
+        let titles = h.takeOutbox().filter { $0.name == "generateTitle" }
+        #expect(titles == [.generateTitle(threadID: id, taskID: nil, prompt: prompt)])
+        try h.run(.titleReady(threadID: id, taskID: nil, title: "登录修复与测试"), origin: .system)
+        #expect(h.thread(id).title == "登录修复与测试")
+    }
+
+    @Test func firstSendKeepsManualTitleAndNeedsNoModelForFallback() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (id, _) = try h.createThread(project: project, message: nil)
+        try h.run(.sendMessage(threadID: id, message: .init(text: "Please fix login"), delivery: .queue, route: nil))
+        #expect(h.thread(id).title == "fix login")
+        h.state.config.summaryEffects = true
+        let (named, _) = try h.createThread(project: project, message: nil)
+        try h.run(.renameThread(threadID: named, title: "Mine"))
+        try h.run(.sendMessage(threadID: named, message: .init(text: "Hello"), delivery: .queue, route: nil))
+        #expect(h.thread(named).title == "Mine")
+        #expect(!h.takeOutbox().contains { $0.name == "generateTitle" })
+    }
+
     @Test func nonGitProjectHasNoCheckpoints() throws {
         var h = Harness()
         let project = try h.addProject(git: false)

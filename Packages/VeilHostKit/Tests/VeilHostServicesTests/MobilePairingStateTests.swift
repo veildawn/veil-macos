@@ -13,6 +13,7 @@ struct MobilePairingStateTests {
     private static let phone = String(repeating: "b", count: 64)
     private static let other = String(repeating: "c", count: 64)
     private static let grant = MobilePairingWire.Grant(threadID: TypeID.make("thr"), canSend: false)
+        .allowingDetails(true).allowingMedia(true)
 
     @Test func editingPermissionsPreservesIdentityScopeAndOtherDevices() async throws {
         let first = MobilePairingState.Device(endpointID: Self.phone, name: "Example phone",
@@ -35,12 +36,13 @@ struct MobilePairingStateTests {
                 $0.access = access
             })
         }
-        for level: VPMobileAccess in [.send, .sendAndCreate, .sendAndCreate, .readOnly] {
+        for level: VPMobileAccess in [.send, .sendAndCreate, .manage, .readOnly] {
             try await change(first.endpointID, level)
             let status = try await local.call(.mobileRemoteStatus)
             let row = try #require(status.devices.first { $0.endpointID == first.endpointID })
             #expect(row.canSend == (level != .readOnly))
-            #expect(row.canCreate == (level == .sendAndCreate))
+            #expect(row.canCreate == row.canSend && row.canManage == row.canSend)
+            #expect(row.canViewDetails && row.canViewMedia)
             #expect(!status.running && !status.hasPending)
             let saved = try #require(try vault.get("device-grants"))
             let decoded = try JSONDecoder().decode([MobilePairingState.Device].self, from: Data(saved.utf8))
@@ -48,7 +50,7 @@ struct MobilePairingStateTests {
             #expect(restored.devices[second.endpointID] == second)
             let device = try #require(restored.devices[first.endpointID])
             #expect(device.name == first.name && device.directOnly == true)
-            #expect(device.grant.coversAllThreads && device.grant.access == level)
+            #expect(device.grant.coversAllThreads && device.grant.access == (row.canSend ? .manage : .readOnly))
         }
         try await change(second.endpointID, .send)
         let saved = try vault.get("device-grants")
@@ -61,21 +63,16 @@ struct MobilePairingStateTests {
         #expect(legacy.threadID == Self.grant.threadID && legacy.canSend && !legacy.canCreate)
     }
 
-    @Test func detailAccessIsSeparateAndScoped() throws {
-        let old = try JSONDecoder().decode(MobilePairingWire.Grant.self, from: Data(#"{"threadID":"*","canSend":true}"#.utf8))
-        #expect(!old.canViewDetails)
-        #expect(try !old.changingAccess(to: .manage).canViewDetails)
-        let device = MobilePairingState.Device(endpointID: Self.phone, name: "Phone", grant: Self.grant, directOnly: true)
-        var state = try MobilePairingState(devices: [device])
-        try state.setAccess(.unspecified, for: Self.phone, details: true)
-        let granted = try #require(state.devices[Self.phone]?.grant)
-        #expect(granted.canViewDetails && !granted.canSend && granted.threadID == Self.grant.threadID)
-        #expect(try granted.changingAccess(to: .send).canViewDetails)
-        #expect(throws: MobilePairingWire.Failure.unauthorized) {
-            try state.setAccess(.send, for: Self.phone, details: true)
+    @Test func restoredPhonesKeepTheirScopeAndWriteChoice() throws {
+        for send in [false, true] {
+            let data = Data(#"{"threadID":"*","canSend":\#(send)}"#.utf8)
+            let old = try JSONDecoder().decode(MobilePairingWire.Grant.self, from: data)
+            let device = MobilePairingState.Device(endpointID: Self.phone, name: "Phone", grant: old, directOnly: true)
+            let state = try MobilePairingState(devices: [device])
+            let grant = try #require(state.devices[Self.phone]?.grant)
+            #expect(grant.canViewDetails && grant.canViewMedia && grant.coversAllThreads)
+            #expect(grant.canSend == send && grant.canManage == send && grant.canCreate == send)
         }
-        try state.setAccess(.unspecified, for: Self.phone, details: false)
-        #expect(state.devices[Self.phone] == device)
     }
 
     @Test func imagePreviewsRejectChangesLinksAndNonImages() throws {
@@ -143,7 +140,51 @@ struct MobilePairingStateTests {
         #expect(delta.delta.appends.allSatisfy { $0.replace })
     }
 
-    @Test func usageKeepsQuotaWithoutAccountIdentityAndOldGrantsDoNotExpand() throws {
+    @Test func phoneDecisionsCheckAccessScopeAndOfferedOptions() {
+        let thread = ThreadID.make()
+        let writable = MobilePairingWire.Grant(threadID: thread.rawValue, canSend: true)
+        let readOnly = MobilePairingWire.Grant(threadID: thread.rawValue, canSend: false)
+        var record = RequestRecord(id: .make(), threadID: thread, presentThreadID: thread,
+                                   nativeID: "tool", kind: .commandApproval, risk: .high, status: .open,
+                                   options: [.init(id: "once", kind: .accept)], createdAt: Date())
+        let accept = VPDecision.with { $0.kind = .accept; $0.optionID = "once" }
+        #expect(MobileRemoteGateway.canRespond(to: record, grant: writable, decision: accept))
+        #expect(!MobileRemoteGateway.canRespond(to: record, grant: readOnly, decision: accept))
+        var forged = accept
+        forged.kind = .acceptForSession
+        #expect(!MobileRemoteGateway.canRespond(to: record, grant: writable, decision: forged))
+        record.threadID = .make()
+        #expect(!MobileRemoteGateway.canRespond(to: record, grant: writable, decision: accept))
+        record.threadID = thread
+        record.status = .resolved
+        #expect(!MobileRemoteGateway.canRespond(to: record, grant: writable, decision: accept))
+    }
+
+    @Test func phoneQuestionsNeverEchoSecretsOrResolvedContent() throws {
+        let thread = ThreadID.make()
+        let grant = MobilePairingWire.Grant(threadID: thread.rawValue, canSend: true)
+        let record = RequestRecord(id: .make(), threadID: thread, presentThreadID: thread,
+                                   nativeID: "question", kind: .question, risk: .low, status: .open,
+                                   questions: [.init(id: "q", text: "Choose", options: [.init(label: "A")],
+                                                     allowOther: false, secret: true, prefill: "private")], createdAt: Date())
+        var input = VPMap.request(record)
+        let open = try #require(MobileRemoteGateway.mobileRequest(input, presenter: thread.rawValue, grant: grant))
+        #expect(open.questions.first?.prefill == "")
+        #expect(MobileRemoteGateway.mobileRequest(input, presenter: "other", grant: grant) == nil)
+        var answer = VPDecision.with {
+            $0.kind = .answer
+            $0.answers = [.with { $0.questionID = "q"; $0.values = ["A"] }]
+        }
+        #expect(MobileRemoteGateway.canRespond(to: record, grant: grant, decision: answer))
+        answer.answers[0].values = ["B"]
+        #expect(!MobileRemoteGateway.canRespond(to: record, grant: grant, decision: answer))
+        input.status = .resolved
+        input.resolution.decision = answer
+        let removal = try #require(MobileRemoteGateway.mobileRequest(input, presenter: thread.rawValue, grant: grant))
+        #expect(removal.status == .resolved && !removal.hasResolution && removal.questions.isEmpty)
+    }
+
+    @Test func usageKeepsQuotaWithoutAccountIdentity() throws {
         let old = try JSONDecoder().decode(MobilePairingWire.Grant.self, from: Data(#"{"threadID":"*","canSend":true}"#.utf8))
         #expect(!old.canCreate)
         #expect(!MobilePairingWire.Grant(threadID: Self.grant.threadID, canSend: true, allowCreation: true).canCreate)
@@ -185,6 +226,24 @@ struct MobilePairingStateTests {
         #expect(Self.grant.permits(Self.grant.threadID))
         #expect(!Self.grant.permits(next))
         #expect(!MobilePairingWire.Grant(threadID: "", canSend: true).isValid)
+    }
+
+    @Test func pairedPhoneStartsWithAllFeaturesAndCanSwitchToReadOnly() throws {
+        var state = try MobilePairingState()
+        let invite = try state.begin(hostID: Self.host, hostName: "Fixture Mac", addresses: ["127.0.0.1:9000"],
+                                     grant: .init(threadID: MobilePairingWire.Grant.allThreads, canSend: true))
+        let request = MobilePairingWire.Request(inviteSecret: invite.secret, deviceName: "Fixture Phone")
+        let pending = try state.claim(request, peerID: Self.phone)
+        let approved = try state.takeDecision(id: pending.id)
+        state.record(approved)
+        let full = approved.grant
+        #expect(full.canSend && full.canCreate && full.canManage && full.canViewDetails && full.canViewMedia)
+        try state.setAccess(.readOnly, for: Self.phone)
+        let reader = try #require(state.devices[Self.phone]?.grant)
+        #expect(!reader.canSend && !reader.canCreate && !reader.canManage)
+        #expect(reader.canViewDetails && reader.canViewMedia && reader.threadID == full.threadID)
+        try state.setAccess(.send, for: Self.phone)
+        #expect(state.devices[Self.phone] == approved)
     }
 
     @Test func inviteRequiresAuthenticatedIDAndLocalApprovalAndCannotBeReused() throws {
@@ -292,30 +351,25 @@ struct MobilePairingStateTests {
 }
 
 extension MobilePairingStateTests {
-    private func connectPhone(to host: VeilHost, scope: String, send: Bool = false, manage: Bool = false) async throws -> VPClient {
+    private func connectPhone(to host: VeilHost, scope: String, send: Bool = false) async throws -> VPClient {
         let (a, b) = InMemoryTransport.pair()
         let gateway = MobileRemoteGateway(transport: a, host: host.context, deviceID: Self.phone,
-                                          grant: .init(threadID: scope, canSend: send, allowCreation: manage, allowManagement: manage), permitted: { true })
+                                          grant: .init(threadID: scope, canSend: send), permitted: { true })
         Task { await gateway.run() }
         let client = VPClient(transport: b)
         _ = try await client.handshake(kind: .macApp, appVersion: "test")
         return client
     }
 
-    @Test func managementRequiresExplicitMacGrantAndAcceptsOnlyUploadedBytes() async throws {
+    @Test func sendAccessAllowsManagementAndAcceptsOnlyUploadedBytes() async throws {
         let all = MobilePairingWire.Grant.allThreads
-        let old = MobilePairingWire.Grant(threadID: all, canSend: true, allowCreation: true)
-        #expect(!old.canManage)
-        let grant = try old.changingAccess(to: .manage)
-        #expect(grant.canManage && grant.access == .manage)
-        #expect(try !grant.changingAccess(to: .sendAndCreate).canManage)
         let fixture = Fixture()
         defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
         let host = try await fixture.start()
         defer { Task { await host.shutdown() } }
         let local = try await fixture.client()
-        let phone = try await connectPhone(to: host, scope: all, send: true, manage: true)
-        let limited = try await connectPhone(to: host, scope: all, send: true)
+        let phone = try await connectPhone(to: host, scope: all, send: true)
+        let limited = try await connectPhone(to: host, scope: all)
         defer { local.close(); phone.close(); limited.close() }
         let catalog: VPProviderListResponse = try await phone.call(.providerList)
         let agent = try #require(catalog.providers.first { $0.driver == "replay" })
@@ -364,6 +418,38 @@ extension MobilePairingStateTests {
         let page: VPThreadPageResponse = try await phone.call(.threadPage, VPThreadPageRequest.with { $0.threadID = id })
         let file = try #require(page.items.flatMap(\.attachments).first)
         #expect(file.fileName == "notes.txt" && file.byteSize == 7 && file.path.isEmpty && file.blobID.isEmpty)
+    }
+
+    @Test func phoneSeesFirstMessageTitleEvenWithSummariesOff() async throws {
+        let fixture = Fixture()
+        defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
+        let host = try await fixture.start()
+        defer { Task { await host.shutdown() } }
+        let local = try await fixture.client()
+        let phone = try await connectPhone(to: host, scope: MobilePairingWire.Grant.allThreads, send: true)
+        defer { local.close(); phone.close() }
+        let _: VPHostSettings = try await local.call(.settingsPut, VPSettingsPutRequest.with {
+            $0.settings.summaryMode = "off"
+        })
+        let project: VPProjectAddResponse = try await local.call(.projectAdd, VPProjectAddRequest.with {
+            $0.path = fixture.directory
+        })
+        let catalog: VPProviderListResponse = try await phone.call(.providerList)
+        let agent = try #require(catalog.providers.first { $0.driver == "replay" })
+        let created: VPThreadCreateResponse = try await phone.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.projectID = project.projectID
+            $0.selection.instanceID = agent.id
+            $0.selection.model = agent.models.first?.id ?? ""
+            $0.runtimeMode = .supervised
+            $0.workMode = .direct
+            $0.workspaceMode = .main
+        })
+        let _: VPTurnSendResponse = try await phone.call(.turnSend, VPTurnSendRequest.with {
+            $0.threadID = created.threadID
+            $0.message.text = "请帮我检查登录流程。"
+        })
+        let list: VPThreadListResponse = try await phone.call(.threadList, VPThreadListRequest())
+        #expect(list.threads.first { $0.id == created.threadID }?.title == "检查登录流程")
     }
 
     @Test func phoneCanSwitchAgentsForOneTurnOrTheConversation() async throws {

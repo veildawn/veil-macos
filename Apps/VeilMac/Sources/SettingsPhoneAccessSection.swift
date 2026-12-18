@@ -9,9 +9,7 @@ struct SettingsPhoneAccessSection: View {
     @State private var status: VPMobileRemoteStatusResponse?
     @State private var editingRelay = false
     @State private var savingRelay = false
-    @State private var canSend = false
     @State private var expired = false
-    @State private var inviteAllowsSending = false
     @State private var invite: String?
     @State private var qrImage: NSImage?
     @State private var copiedGeneration: Int?
@@ -20,9 +18,6 @@ struct SettingsPhoneAccessSection: View {
     @State private var statusRevision = 0
     @State private var statusFailed = false
     @State private var actionFailure: LocalizedStringKey?
-    @State private var detailsTarget: VPMobileRemoteDevice?
-    @State private var mediaTarget: VPMobileRemoteDevice?
-    @State private var manageTarget: VPMobileRemoteDevice?
     @State private var revokeTarget: VPMobileRemoteDevice?
     @State private var updatingDevice: String?
 
@@ -43,6 +38,13 @@ struct SettingsPhoneAccessSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if host.isConnected, let status, status.sidecarAvailable {
+                if status.devices.isEmpty && !status.running && !status.hasPending && invite == nil {
+                    instructions
+                } else {
+                    devices(status)
+                }
+            }
             if host.isConnected, let status {
                 PhoneRelaySettings(status: status, editing: $editingRelay) { address, code in
                     savingRelay = true
@@ -57,42 +59,8 @@ struct SettingsPhoneAccessSection: View {
                 }
                 .disabled(runningAction)
             }
-            if host.isConnected, let status, status.sidecarAvailable {
-                if status.devices.isEmpty && !status.running && !status.hasPending && invite == nil {
-                    instructions
-                } else {
-                    devices(status)
-                }
-            }
         }
         .foregroundStyle(VeilTheme.primaryText)
-        .confirmationDialog("phone_access.details_confirm", isPresented: Binding(
-            get: { detailsTarget != nil }, set: { if !$0 { detailsTarget = nil } }
-        ), titleVisibility: .visible, presenting: detailsTarget) { device in
-            Button("phone_access.details", role: .destructive) {
-                Task { await changeDetails(device.endpointID, enabled: true) }
-            }
-        } message: { device in
-            Text(verbatim: device.deviceName + "\n" + String(localized: "phone_access.details_warning"))
-        }
-        .confirmationDialog("phone_access.media_confirm", isPresented: Binding(
-            get: { mediaTarget != nil }, set: { if !$0 { mediaTarget = nil } }
-        ), titleVisibility: .visible, presenting: mediaTarget) { device in
-            Button("phone_access.media", role: .destructive) {
-                Task { await changeDetails(device.endpointID, media: true, enabled: true) }
-            }
-        } message: { device in
-            Text(verbatim: device.deviceName + "\n" + String(localized: "phone_access.media_warning"))
-        }
-        .confirmationDialog("phone_access.manage_confirm", isPresented: Binding(
-            get: { manageTarget != nil }, set: { if !$0 { manageTarget = nil } }
-        ), titleVisibility: .visible, presenting: manageTarget) { device in
-            Button("phone_access.level_manage", role: .destructive) {
-                Task { await changeAccess(device.endpointID, to: .manage) }
-            }
-        } message: { device in
-            Text(verbatim: device.deviceName + "\n" + String(localized: "phone_access.all_manage"))
-        }
         .confirmationDialog("phone_access.revoke_confirm", isPresented: Binding(
             get: { revokeTarget != nil }, set: { if !$0 { revokeTarget = nil } }
         ), presenting: revokeTarget) { device in
@@ -104,7 +72,6 @@ struct SettingsPhoneAccessSection: View {
         .task(id: host.isConnected) {
             status = nil
             actionFailure = nil
-            canSend = false
             expired = false
             clearInvite()
             guard host.isConnected else { return }
@@ -116,104 +83,93 @@ struct SettingsPhoneAccessSection: View {
     }
 
     private var setup: some View {
-        VStack(spacing: 0) {
-            if status?.devices.isEmpty != false {
-                VStack(spacing: 9) {
-                    Image("PhonePairing")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 204, height: 136)
-                        .shadow(color: VeilTheme.accent.opacity(0.12), radius: 14, y: 7)
-                        .accessibilityHidden(true)
-                        .padding(.bottom, 8)
+        let firstPhone = status?.devices.isEmpty != false
+        return VStack(spacing: 12) {
+            if firstPhone {
+                Image("PhonePairing")
+                    .resizable().scaledToFit()
+                    .frame(width: 204, height: 136)
+                    .shadow(color: VeilTheme.accent.opacity(0.12), radius: 14, y: 7)
+                    .accessibilityHidden(true)
+                VStack(spacing: 6) {
                     Text("phone_access.connect")
                         .font(.system(size: 21, weight: .semibold))
                     Text("phone_access.access")
-                        .font(.system(size: 13))
                         .foregroundStyle(VeilTheme.composerSecondaryText)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 420)
+                        .frame(maxWidth: 400)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 28)
-                .frame(maxWidth: .infinity)
-                .background {
-                    ZStack {
-                        RadialGradient(colors: [VeilTheme.badge.opacity(0.17), .clear],
-                                       center: .init(x: 0.5, y: 0.32), startRadius: 0, endRadius: 320)
-                        ForEach([250, 360, 480], id: \.self) { diameter in
-                            Circle()
-                                .stroke(VeilTheme.link.opacity(0.09), lineWidth: 1)
-                                .frame(width: CGFloat(diameter), height: CGFloat(diameter))
-                        }
-                        .offset(y: -36)
-                    }
-                    .mask(LinearGradient(colors: [.white, .white, .clear], startPoint: .top, endPoint: .bottom))
-                }
-                .clipped()
+                pairingAction.padding(.top, 6)
             } else {
-                HStack(spacing: 16) {
-                    Image("PhonePairing").resizable().scaledToFit().frame(width: 94).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("phone_access.add").font(.headline)
-                        Text("phone_access.access").font(.callout).foregroundStyle(VeilTheme.composerSecondaryText)
+                HStack(spacing: 14) {
+                    Image("PhonePairing").resizable().scaledToFit().frame(width: 84).accessibilityHidden(true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) {
+                            Text("phone_access.add").font(.headline).fixedSize()
+                            Spacer(minLength: 0)
+                            pairingAction.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("phone_access.add").font(.headline)
+                            pairingAction
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Spacer(minLength: 0)
                 }
-                .padding(20)
             }
-
-            if host.isConnected {
-                if let status, status.sidecarAvailable {
-                    Divider()
-                    HStack(spacing: 16) {
-                        Toggle(isOn: $canSend) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("phone_access.allow_sending").font(.system(size: 13, weight: .medium))
-                                Text(canSend ? "phone_access.sending" : "phone_access.readonly")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(VeilTheme.composerSecondaryText)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        Spacer(minLength: 0)
-                        Button { Task { await begin() } } label: {
-                            HStack(spacing: 7) {
-                                if runningAction {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Image(systemName: "qrcode")
-                                }
-                                Text("phone_access.invite")
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
-                        }
-                        .buttonStyle(PrimaryCapsuleStyle())
-                        .disabled(editingRelay || savingRelay)
+            if expired && host.isConnected {
+                Label("phone_access.expired", systemImage: "clock")
+                    .font(.callout).foregroundStyle(VeilTheme.composerSecondaryText)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, firstPhone ? 28 : 18)
+        .frame(maxWidth: .infinity)
+        .background {
+            if firstPhone {
+                ZStack {
+                    RadialGradient(colors: [VeilTheme.badge.opacity(0.14), .clear],
+                                   center: .init(x: 0.5, y: 0.28), startRadius: 0, endRadius: 290)
+                    ForEach([250, 360, 470], id: \.self) { diameter in
+                        Circle()
+                            .stroke(VeilTheme.link.opacity(0.08), lineWidth: 1)
+                            .frame(width: CGFloat(diameter), height: CGFloat(diameter))
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 18)
-                    .disabled(runningAction)
-                    if expired {
-                        Label("phone_access.expired", systemImage: "clock")
-                            .font(.callout).foregroundStyle(VeilTheme.secondaryText)
-                            .padding(.bottom, 16)
-                    }
-                } else if status != nil {
-                    Label("phone_access.component_unavailable", systemImage: "info.circle")
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .padding(.bottom, 22)
-                } else if !statusFailed {
-                    ProgressView().controlSize(.small).padding(.bottom, 22)
+                    .offset(y: -58)
                 }
+                .mask(LinearGradient(colors: [.white, .white.opacity(0.7), .clear, .clear],
+                                     startPoint: .top, endPoint: .bottom))
             }
         }
         .background(VeilTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder private var pairingAction: some View {
+        if host.isConnected {
+            if let status, status.sidecarAvailable {
+                Button { Task { await begin() } } label: {
+                    HStack(spacing: 7) {
+                        if runningAction {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "qrcode")
+                        }
+                        Text("phone_access.invite")
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(PrimaryCapsuleStyle())
+                .disabled(runningAction || editingRelay || savingRelay)
+            } else if status != nil {
+                Label("phone_access.component_unavailable", systemImage: "info.circle")
+                    .foregroundStyle(VeilTheme.secondaryText)
+            } else if !statusFailed {
+                ProgressView().controlSize(.small)
+            }
+        }
     }
 
     private var instructions: some View {
@@ -285,8 +241,6 @@ struct SettingsPhoneAccessSection: View {
                     Label(label, systemImage: "network").font(.callout)
                 }
                 if let inviteDeadline { countdown(to: inviteDeadline) }
-                Label(inviteAllowsSending ? "phone_access.all_create" : "phone_access.all_read", systemImage: "lock")
-                    .font(.callout)
                 Button { copyInvite(code) } label: {
                     Label(copiedGeneration == nil ? "phone_access.copy" : "phone_access.copied",
                           systemImage: copiedGeneration == nil ? "doc.on.doc" : "checkmark")
@@ -324,6 +278,9 @@ struct SettingsPhoneAccessSection: View {
                 .textSelection(.enabled)
             Text("phone_access.request").foregroundStyle(VeilTheme.composerSecondaryText)
             Text(scopeLabel(device)).font(.headline)
+            Text(device.canSend ? "phone_access.sending" : "phone_access.readonly")
+                .font(.callout).foregroundStyle(VeilTheme.composerSecondaryText)
+                .multilineTextAlignment(.center)
             HStack(spacing: 12) {
                 Button("phone_access.deny") { Task { await decide(false, id: pending.approvalID) } }
                     .buttonStyle(SecondaryCapsuleStyle())
@@ -342,87 +299,40 @@ struct SettingsPhoneAccessSection: View {
     private func devices(_ status: VPMobileRemoteStatusResponse) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("phone_access.devices")
-                    .font(.system(size: 15, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
+                if !status.devices.isEmpty {
+                    Text("phone_access.devices")
+                        .font(.system(size: 15, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                }
                 if status.running {
                     Label("phone_access.listening", systemImage: "dot.radiowaves.left.and.right")
                         .foregroundStyle(VeilTheme.added)
                         .font(.caption)
+                    if status.devices.isEmpty { Spacer() }
                     Button("phone_access.stop") { Task { await stop() } }
                         .buttonStyle(SecondaryCapsuleStyle())
                         .disabled(runningAction)
                 }
             }
-            VStack(alignment: .leading, spacing: 0) {
-                if status.devices.isEmpty {
-                    HStack(spacing: 16) {
-                        Image(systemName: "iphone")
-                            .font(.system(size: 26))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("phone_access.empty").font(.system(size: 13, weight: .medium))
-                            Text("phone_access.manage").font(.callout).foregroundStyle(VeilTheme.composerSecondaryText)
-                        }
-                    }
-                    .padding(20)
-                }
-                ForEach(status.devices, id: \.endpointID) { device in
-                    if device.endpointID != status.devices.first?.endpointID { Divider() }
-                    HStack(spacing: 14) {
-                        Image(systemName: "iphone").font(.title).foregroundStyle(VeilTheme.link)
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(verbatim: device.deviceName).font(.headline).lineLimit(1)
-                                Text(device.threadID == MobilePairingWire.Grant.allThreads
-                                     ? "phone_access.scope_all" : "phone_access.scope_one")
-                                    .font(.caption)
-                                    .foregroundStyle(VeilTheme.secondaryText)
-                                    .fixedSize()
-                            }
-                            Text(verbatim: String(device.endpointID.prefix(10)))
-                                .font(.callout.monospaced())
-                                .foregroundStyle(VeilTheme.secondaryText)
-                                .help("phone_access.fingerprint")
-                            Toggle("phone_access.details", isOn: Binding(
-                                get: { device.canViewDetails },
-                                set: { enabled in
-                                    if enabled { detailsTarget = device }
-                                    else { Task { await changeDetails(device.endpointID, enabled: false) } }
-                                }
-                            ))
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .disabled(runningAction || status.pending.device.endpointID == device.endpointID)
-                            Toggle("phone_access.media", isOn: Binding(
-                                get: { device.canViewMedia },
-                                set: { enabled in
-                                    if enabled { mediaTarget = device }
-                                    else { Task { await changeDetails(device.endpointID, media: true, enabled: false) } }
-                                }
-                            ))
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .disabled(runningAction || status.pending.device.endpointID == device.endpointID)
-                        }
-                        Spacer()
-                        if updatingDevice == device.endpointID {
-                            ProgressView().controlSize(.small)
-                        }
-                        accessPicker(device)
-                            .disabled(runningAction || status.pending.device.endpointID == device.endpointID)
-                        Button("phone_access.revoke") { revokeTarget = device }
-                            .buttonStyle(SecondaryCapsuleStyle())
-                            .disabled(runningAction)
-                    }
-                    .padding(18)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12))
             if !status.devices.isEmpty {
+                ForEach(status.devices, id: \.endpointID) { device in
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) {
+                            deviceIdentity(device).fixedSize()
+                            Spacer(minLength: 0)
+                            deviceActions(device, status: status)
+                        }
+                        VStack(alignment: .leading, spacing: 12) {
+                            deviceIdentity(device)
+                            deviceActions(device, status: status)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                }
                 Text("phone_access.edit_hint")
                     .font(.callout).foregroundStyle(VeilTheme.composerSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -430,40 +340,56 @@ struct SettingsPhoneAccessSection: View {
         }
     }
 
+    private func deviceIdentity(_ device: VPMobileRemoteDevice) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "iphone")
+                .font(.title).foregroundStyle(VeilTheme.link)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(verbatim: device.deviceName).font(.headline).lineLimit(1)
+                    Text(device.threadID == MobilePairingWire.Grant.allThreads
+                         ? "phone_access.scope_all" : "phone_access.scope_one")
+                        .font(.caption)
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .fixedSize()
+                }
+                Text(verbatim: String(device.endpointID.prefix(10)))
+                    .font(.callout.monospaced())
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .help("phone_access.fingerprint")
+            }
+        }
+    }
+
+    private func deviceActions(_ device: VPMobileRemoteDevice, status: VPMobileRemoteStatusResponse) -> some View {
+        HStack(spacing: 14) {
+            if updatingDevice == device.endpointID {
+                ProgressView().controlSize(.small)
+            }
+            accessPicker(device)
+                .disabled(runningAction || status.pending.device.endpointID == device.endpointID)
+            Button("phone_access.revoke") { revokeTarget = device }
+                .buttonStyle(SecondaryCapsuleStyle())
+                .disabled(runningAction)
+        }
+    }
+
     private func accessPicker(_ device: VPMobileRemoteDevice) -> some View {
-        let all = device.threadID == MobilePairingWire.Grant.allThreads
-        let current: VPMobileAccess = device.canManage ? .manage : device.canCreate ? .sendAndCreate : device.canSend ? .send : .readOnly
-        return Picker("phone_access.permission", selection: Binding(
-            get: { current },
-            set: { access in
-                guard access != current else { return }
-                if access == .manage { manageTarget = device; return }
-                Task { await changeAccess(device.endpointID, to: access) }
+        Picker("phone_access.permission", selection: Binding(
+            get: { device.canSend },
+            set: { enabled in
+                guard enabled != device.canSend else { return }
+                Task { await changeAccess(device.endpointID, to: enabled ? .send : .readOnly) }
             }
         )) {
-            Text("phone_access.level_read").tag(VPMobileAccess.readOnly)
-            Text("phone_access.level_send").tag(VPMobileAccess.send)
-            if all {
-                Text("phone_access.level_create").tag(VPMobileAccess.sendAndCreate)
-                Text("phone_access.level_manage").tag(VPMobileAccess.manage)
-            }
+            Text("phone_access.level_read").tag(false)
+            Text("phone_access.level_send").tag(true)
         }
         .pickerStyle(.menu)
         .labelsHidden()
         .fixedSize()
         .help(Text(scopeLabel(device)))
-    }
-
-    private func changeDetails(_ endpoint: String, media: Bool = false, enabled: Bool) async {
-        guard !runningAction else { return }
-        updatingDevice = endpoint
-        defer { updatingDevice = nil }
-        await action(failure: "phone_access.change_failed") {
-            let _: VPEmpty = try await host.request(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
-                $0.endpointID = endpoint
-                if media { $0.allowMedia = enabled } else { $0.allowDetails = enabled }
-            })
-        }
     }
 
     private func changeAccess(_ endpoint: String, to access: VPMobileAccess) async {
@@ -480,8 +406,6 @@ struct SettingsPhoneAccessSection: View {
 
     private func scopeLabel(_ device: VPMobileRemoteDevice) -> LocalizedStringKey {
         if device.threadID == MobilePairingWire.Grant.allThreads {
-            if device.canManage { return "phone_access.all_manage" }
-            if device.canCreate { return "phone_access.all_create" }
             return device.canSend ? "phone_access.all_send" : "phone_access.all_read"
         }
         return device.canSend ? "phone_access.grant_send" : "phone_access.grant_read"
@@ -513,13 +437,10 @@ struct SettingsPhoneAccessSection: View {
 
     private func begin() async {
         await action {
-            let allowSending = canSend
             let response = try await host.request(.mobileRemoteBegin, VPMobileRemoteBeginRequest.with {
                 $0.threadID = MobilePairingWire.Grant.allThreads
-                $0.allowSending = allowSending
+                $0.allowSending = true
             })
-            inviteAllowsSending = allowSending
-            canSend = false
             expired = false
             qrImage = PhoneInviteQR.render(response.invite)
             invite = response.invite

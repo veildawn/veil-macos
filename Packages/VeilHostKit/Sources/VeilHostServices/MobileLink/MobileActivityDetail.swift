@@ -10,9 +10,8 @@ extension MobileRemoteGateway {
     func activityDetail(_ request: VPItemBodyRequest) async throws -> VPItemBodyResponse {
         let media = !request.mobileMediaDigest.isEmpty
         let original = request.mobileOriginalImage
-        guard permitted(), grant.canViewDetails || grant.canViewMedia,
-              !(media && original), grant.permits(request.mobileThreadID),
-              (media || original) ? grant.canViewMedia : request.mobileMediaOffset == 0,
+        guard permitted(), !(media && original), grant.permits(request.mobileThreadID),
+              media || original || request.mobileMediaOffset == 0,
               !request.subagentContext, request.beforeStep == 0,
               let id = ItemID(validating: request.itemID), let record = try host.store.item(id),
               record.item.threadID.rawValue == request.mobileThreadID
@@ -27,7 +26,7 @@ extension MobileRemoteGateway {
                                                 sentAt: item.updatedAt)
             else { throw MobilePairingWire.Failure.unauthorized }
             reply = chunk
-        } else if !original, grant.canViewDetails, item.kind == .command, let command = item.command {
+        } else if !original, item.kind == .command, let command = item.command {
             let limit = 256 * 1024
             reply.command = command.command
             var output: (data: Data, truncated: Bool)?
@@ -62,7 +61,7 @@ extension MobileRemoteGateway {
     }
 
     // Only render the recorded image inside this workspace or a local temporary
-    // directory. Only the separate media grant permits downloading original bytes.
+    // directory. The original and thumbnail use the same file checks.
     static func imageData(_ argument: String, workspace: String?, viewedAt: Date) -> (Data, CGImageSource)? {
         var path = argument.trimmingCharacters(in: .whitespacesAndNewlines)
         if let args = try? JSONSerialization.jsonObject(with: Data(argument.utf8)) as? [String: Any] {
@@ -112,8 +111,14 @@ extension MobileRemoteGateway {
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(), info.st_nlink == 1,
-              info.st_size > 0, info.st_size <= limit,
-              Double(info.st_ctimespec.tv_sec) + Double(info.st_ctimespec.tv_nsec) / 1e9 <= viewedAt.timeIntervalSince1970 else {
+              info.st_size > 0, info.st_size <= limit else {
+            try? handle.close()
+            return nil
+        }
+        // Existing screenshots and recordings can finish writing after the
+        // reply. Fall back to change time if creation time is unavailable.
+        let timestamp = info.st_birthtimespec.tv_sec > 0 ? info.st_birthtimespec : info.st_ctimespec
+        guard Double(timestamp.tv_sec) + Double(timestamp.tv_nsec) / 1e9 <= viewedAt.timeIntervalSince1970 else {
             try? handle.close()
             return nil
         }

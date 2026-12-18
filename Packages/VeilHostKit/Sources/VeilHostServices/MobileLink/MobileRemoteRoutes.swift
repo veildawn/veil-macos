@@ -30,7 +30,7 @@ enum MobileRemoteRoutes {
             return VPEmpty()
         }
         routes.on(.mobileRemoteBegin) { host, request, _ in
-            let grant = MobilePairingWire.Grant(threadID: request.threadID, canSend: request.allowSending, allowCreation: request.allowSending)
+            let grant = MobilePairingWire.Grant(threadID: request.threadID, canSend: request.allowSending)
             guard grant.isValid else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "thread_id"])
             }
@@ -49,9 +49,7 @@ enum MobileRemoteRoutes {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "endpoint_id"])
             }
             do {
-                try await host.mobileAccess.setAccess(request.access, for: request.endpointID,
-                                                      details: request.hasAllowDetails ? request.allowDetails : nil,
-                                                      media: request.hasAllowMedia ? request.allowMedia : nil)
+                try await host.mobileAccess.setAccess(request.access, for: request.endpointID)
             } catch MobilePairingWire.Failure.unauthorized {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "access"])
             }

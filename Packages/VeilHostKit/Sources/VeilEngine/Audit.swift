@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 import VeilProtocol
 
-public enum LocalEntryPoint: String, Sendable { case local, mac, cli, notification }
+public enum LocalEntryPoint: String, Sendable { case local, mac, cli, notification, phone }
 
 extension EngineStore {
     /// APR-05. The source is bounded metadata, never a copy of a command,

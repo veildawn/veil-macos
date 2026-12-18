@@ -11,22 +11,6 @@ struct MobileMediaTests {
     private let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
     private func digest(_ path: String) -> Data { Data(SHA256.hash(data: Data(path.utf8))) }
 
-    @Test func mediaAccessIsIndependent() throws {
-        let device = MobilePairingState.Device(endpointID: String(repeating: "a", count: 64), name: "Example",
-            grant: .init(threadID: MobilePairingWire.Grant.allThreads, canSend: false), directOnly: true)
-        var state = try MobilePairingState(devices: [device])
-        #expect(!device.grant.allowingDetails(true).canViewMedia)
-        #expect(throws: MobilePairingWire.Failure.unauthorized) {
-            try state.setAccess(.unspecified, for: device.endpointID, details: true, media: true)
-        }
-        try state.setAccess(.unspecified, for: device.endpointID, media: true)
-        let grant = try #require(state.devices[device.endpointID]?.grant)
-        #expect(grant.canViewMedia && !grant.canViewDetails && !grant.canSend)
-        #expect(try grant.changingAccess(to: .send).canViewMedia)
-        try state.setAccess(.unspecified, for: device.endpointID, media: false)
-        #expect(state.devices[device.endpointID] == device)
-    }
-
     @Test func resolvesOnlyRecordedMediaAndReturnsOriginalBytes() throws {
         let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -67,6 +51,29 @@ struct MobileMediaTests {
         #expect(read("[voice](voice.wav)", "voice.wav") == nil)
     }
 
+    @Test func temporaryScreenshotUpdatedAfterReply() throws {
+        let dir = URL(fileURLWithPath: "/tmp/mobile-media-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("home.png")
+        try Data("partial".utf8).write(to: file)
+        let sent = Date()
+        let writer = try FileHandle(forWritingTo: file)
+        try writer.write(contentsOf: png)
+        try writer.close()
+        let request = VPItemBodyRequest.with { $0.mobileMediaDigest = digest(file.path) }
+        func read() -> Data? {
+            MobileRemoteGateway.messageMedia("首页截图如下：\n\n![首页截图](\(file.path))",
+                request: request, workspace: nil, sentAt: sent)?.mediaChunk
+        }
+        #expect(read() == png)
+        #expect(MobileRemoteGateway.viewedImage(file.path, workspace: nil, viewedAt: sent) != nil)
+        #expect(MobileRemoteGateway.imageData(file.path, workspace: nil, viewedAt: sent)?.0 == png)
+        try FileManager.default.removeItem(at: file)
+        try png.write(to: file)
+        #expect(read() == nil)
+    }
+
     @Test func scopedPhoneReadsRelativeImageThroughGateway() async throws {
         let fixture = Fixture()
         defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
@@ -102,7 +109,7 @@ struct MobileMediaTests {
         }
         for allowed in [false, true] {
             let (a, b) = InMemoryTransport.pair()
-            let grant = MobilePairingWire.Grant(threadID: created.threadID, canSend: false).allowingMedia(allowed)
+            let grant = MobilePairingWire.Grant(threadID: allowed ? created.threadID : TypeID.make("thr"), canSend: false)
             let gateway = MobileRemoteGateway(transport: a, host: host.context, deviceID: "example", grant: grant, permitted: { true })
             Task { await gateway.run() }
             let phone = VPClient(transport: b)

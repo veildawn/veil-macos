@@ -5,7 +5,7 @@ import VeilProtocol
 
 extension MobileRemoteGateway {
     // Resolve only links in the stored reply. The phone never supplies a path
-    // or workspace. Recheck the grant and the unchanged file on every chunk.
+    // or workspace. Recheck the grant and file eligibility on every chunk.
     static func messageMedia(_ text: String, request: VPItemBodyRequest, workspace: String?, sentAt: Date) -> VPItemBodyResponse? {
         let limit = 128 << 20
         guard request.mobileMediaDigest.count == 32, request.mobileMediaOffset < limit,
