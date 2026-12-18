@@ -49,7 +49,8 @@ enum MobileRemoteRoutes {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "endpoint_id"])
             }
             do {
-                try await host.mobileAccess.setAccess(request.access, for: request.endpointID)
+                try await host.mobileAccess.setAccess(request.access, for: request.endpointID,
+                                                      details: request.hasAllowDetails ? request.allowDetails : nil)
             } catch MobilePairingWire.Failure.unauthorized {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "access"])
             }
@@ -75,6 +76,8 @@ enum MobileRemoteRoutes {
             $0.threadID = device.grant.threadID
             $0.canSend = device.grant.canSend
             $0.canCreate = device.grant.canCreate
+            $0.canManage = device.grant.canManage
+            $0.canViewDetails = device.grant.canViewDetails
         }
     }
 }

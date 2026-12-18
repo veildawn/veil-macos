@@ -331,6 +331,8 @@ message TurnSendRequest {
   // Team chats (MA-50): the member this message is for. Empty addresses the
   // group's lead, or the member who is speaking when the turn is steered.
   string member_id = 6;
+  // Mobile gateway only. Upload bytes with the turn, never accept paths or existing blob IDs.
+  repeated BlobPutRequest mobile_uploads = 7;
 }
 
 message TurnSendResponse {
@@ -367,6 +369,8 @@ message ItemBodyRequest {
   bool subagent_context = 2;
   // Exclusive, zero starts at the most recent step.
   uint64 before_step = 3;
+  // Required by the phone gateway. Never accept a file path from a phone.
+  string mobile_thread_id = 4;
 }
 
 message ItemBodyResponse {
@@ -374,6 +378,10 @@ message ItemBodyResponse {
   string task = 2;
   repeated SubagentStep steps = 3;
   bool more_steps = 4;
+  // Only for explicitly authorized phone requests. text carries command output.
+  string command = 5;
+  bytes image_jpeg = 6;
+  bool truncated = 7;
 }
 
 message SubagentStep {

@@ -1696,6 +1696,9 @@ public nonisolated struct VPTurnSendRequest: Sendable {
   /// group's lead, or the member who is speaking when the turn is steered.
   public var memberID: String = String()
 
+  /// Mobile gateway only. Upload bytes with the turn, never accept paths or existing blob IDs.
+  public var mobileUploads: [VPBlobPutRequest] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1791,6 +1794,9 @@ public nonisolated struct VPItemBodyRequest: Sendable {
   /// Exclusive, zero starts at the most recent step.
   public var beforeStep: UInt64 = 0
 
+  /// Required by the phone gateway. Never accept a file path from a phone.
+  public var mobileThreadID: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1808,6 +1814,13 @@ public nonisolated struct VPItemBodyResponse: Sendable {
   public var steps: [VPSubagentStep] = []
 
   public var moreSteps: Bool = false
+
+  /// Only for explicitly authorized phone requests. text carries command output.
+  public var command: String = String()
+
+  public var imageJpeg: Data = Data()
+
+  public var truncated: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6512,7 +6525,7 @@ nonisolated extension VPThreadSetSelectionRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension VPTurnSendRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TurnSendRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}message\0\u{1}delivery\0\u{1}route\0\u{3}role_id\0\u{3}member_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}message\0\u{1}delivery\0\u{1}route\0\u{3}role_id\0\u{3}member_id\0\u{3}mobile_uploads\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6526,6 +6539,7 @@ nonisolated extension VPTurnSendRequest: SwiftProtobuf.Message, SwiftProtobuf._M
       case 4: try { try decoder.decodeSingularMessageField(value: &self._route) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.roleID) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.memberID) }()
+      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.mobileUploads) }()
       default: break
       }
     }
@@ -6554,6 +6568,9 @@ nonisolated extension VPTurnSendRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if !self.memberID.isEmpty {
       try visitor.visitSingularStringField(value: self.memberID, fieldNumber: 6)
     }
+    if !self.mobileUploads.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.mobileUploads, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6564,6 +6581,7 @@ nonisolated extension VPTurnSendRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs._route != rhs._route {return false}
     if lhs.roleID != rhs.roleID {return false}
     if lhs.memberID != rhs.memberID {return false}
+    if lhs.mobileUploads != rhs.mobileUploads {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6725,7 +6743,7 @@ nonisolated extension VPRequestRespondRequest: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ItemBodyRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}item_id\0\u{3}subagent_context\0\u{3}before_step\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}item_id\0\u{3}subagent_context\0\u{3}before_step\0\u{3}mobile_thread_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6736,6 +6754,7 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
       case 1: try { try decoder.decodeSingularStringField(value: &self.itemID) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.subagentContext) }()
       case 3: try { try decoder.decodeSingularUInt64Field(value: &self.beforeStep) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.mobileThreadID) }()
       default: break
       }
     }
@@ -6751,6 +6770,9 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if self.beforeStep != 0 {
       try visitor.visitSingularUInt64Field(value: self.beforeStep, fieldNumber: 3)
     }
+    if !self.mobileThreadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.mobileThreadID, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6758,6 +6780,7 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.itemID != rhs.itemID {return false}
     if lhs.subagentContext != rhs.subagentContext {return false}
     if lhs.beforeStep != rhs.beforeStep {return false}
+    if lhs.mobileThreadID != rhs.mobileThreadID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6765,7 +6788,7 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ItemBodyResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}task\0\u{1}steps\0\u{3}more_steps\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}task\0\u{1}steps\0\u{3}more_steps\0\u{1}command\0\u{3}image_jpeg\0\u{1}truncated\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6777,6 +6800,9 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
       case 2: try { try decoder.decodeSingularStringField(value: &self.task) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.steps) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.moreSteps) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.command) }()
+      case 6: try { try decoder.decodeSingularBytesField(value: &self.imageJpeg) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.truncated) }()
       default: break
       }
     }
@@ -6795,6 +6821,15 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
     if self.moreSteps != false {
       try visitor.visitSingularBoolField(value: self.moreSteps, fieldNumber: 4)
     }
+    if !self.command.isEmpty {
+      try visitor.visitSingularStringField(value: self.command, fieldNumber: 5)
+    }
+    if !self.imageJpeg.isEmpty {
+      try visitor.visitSingularBytesField(value: self.imageJpeg, fieldNumber: 6)
+    }
+    if self.truncated != false {
+      try visitor.visitSingularBoolField(value: self.truncated, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6803,6 +6838,9 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.task != rhs.task {return false}
     if lhs.steps != rhs.steps {return false}
     if lhs.moreSteps != rhs.moreSteps {return false}
+    if lhs.command != rhs.command {return false}
+    if lhs.imageJpeg != rhs.imageJpeg {return false}
+    if lhs.truncated != rhs.truncated {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

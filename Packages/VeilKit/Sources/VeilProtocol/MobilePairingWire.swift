@@ -114,22 +114,41 @@ public enum MobilePairingWire {
         private let createProjectThreads: Bool?
         public var canCreate: Bool { coversAllThreads && canSend && createProjectThreads == true }
 
+        // Older grants have no management bit. Only the local access picker can add it.
+        private let manageConversations: Bool?
+        public var canManage: Bool { canCreate && manageConversations == true }
+
+        // Absent on legacy devices and new invitations. Independent of write access.
+        private var viewDetails: Bool?
+        public var canViewDetails: Bool { viewDetails == true }
+
+        public func allowingDetails(_ enabled: Bool) -> Self {
+            var grant = self
+            grant.viewDetails = enabled ? true : nil
+            return grant
+        }
+
         public var access: VPMobileAccess {
-            canCreate ? .sendAndCreate : canSend ? .send : .readOnly
+            canManage ? .manage : canCreate ? .sendAndCreate : canSend ? .send : .readOnly
         }
 
         /// Changing actions never changes which conversations the phone may see.
         public func changingAccess(to access: VPMobileAccess) throws -> Self {
+            let next: Self
             switch access {
-            case .readOnly: return Self(threadID: threadID, canSend: false)
-            case .send: return Self(threadID: threadID, canSend: true)
+            case .readOnly: next = Self(threadID: threadID, canSend: false)
+            case .send: next = Self(threadID: threadID, canSend: true)
+            case .manage where coversAllThreads:
+                next = Self(threadID: threadID, canSend: true, allowCreation: true, allowManagement: true)
             case .sendAndCreate where coversAllThreads:
-                return Self(threadID: threadID, canSend: true, allowCreation: true)
+                next = Self(threadID: threadID, canSend: true, allowCreation: true)
             default: throw Failure.unauthorized
             }
+            return next.allowingDetails(canViewDetails)
         }
 
-        public init(threadID: String, canSend: Bool, allowCreation: Bool = false) {
+        public init(threadID: String, canSend: Bool, allowCreation: Bool = false, allowManagement: Bool = false) {
+            self.manageConversations = allowManagement && allowCreation && canSend && threadID == Self.allThreads ? true : nil
             self.createProjectThreads = allowCreation && canSend && threadID == Self.allThreads ? true : nil
             self.threadID = threadID
             self.canSend = canSend

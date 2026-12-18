@@ -32,7 +32,10 @@ struct MobileRemoteGateway: Sendable {
                         $0.hostID = host.hostID
                         $0.appVersion = host.appVersion
                         $0.schemaFingerprint = VPProtocol.schemaFingerprint
-                        if matching { $0.mobileAccess = grant.access }
+                        if matching {
+                            $0.mobileAccess = grant.access
+                            $0.mobileViewDetails = grant.canViewDetails
+                        }
                         if !matching { $0.error = VPVeilError(code: VPErrorCode.protocolUnsupportedVersion) }
                     }
                     transport.send(.with { $0.hello = reply })
@@ -130,7 +133,7 @@ struct MobileRemoteGateway: Sendable {
             guard let instance = InstanceID(validating: input.instanceID),
                   await host.processor.read({ state in state.threads.values.contains {
                       grant.permits($0.id.rawValue) && $0.selection.instance == instance
-                  } }) else { throw MobilePairingWire.Failure.unauthorized }
+                  } || (grant.coversAllThreads && grant.canSend && state.instances[instance]?.state.isRunnable == true) }) else { throw MobilePairingWire.Failure.unauthorized }
             let usage = try await host.accountUsage(instance)
             return try Self.mobileUsage(usage).serializedData()
         case .threadCreate:
@@ -151,7 +154,7 @@ struct MobileRemoteGateway: Sendable {
                 $0.workspaceMode = .main
                 $0.workMode = .direct
                 $0.runtimeMode = .supervised
-                $0.selection = .with { $0.instanceID = instance.rawValue; $0.model = input.selection.model }
+                $0.selection = Self.mobileSelection(input.selection)
             }
             guard permitted() else { throw MobilePairingWire.Failure.unauthorized }
             return try await Data(host.call(.threadCreate, payload: creation.serializedData(),
@@ -201,6 +204,10 @@ struct MobileRemoteGateway: Sendable {
                     response.threads = [.with { $0.id = id.rawValue; $0.title = thread.title ?? "" }]
                 }
             }.serializedData()
+        case .itemBody:
+            guard grant.canViewDetails else { throw MobilePairingWire.Failure.unauthorized }
+            let input = try VPItemBodyRequest(serializedBytes: request.payload)
+            return try await activityDetail(input).serializedData()
         case .threadPage:
             let input = try VPThreadPageRequest(serializedBytes: request.payload)
             guard grant.permits(input.threadID) else { throw MobilePairingWire.Failure.unauthorized }
@@ -213,14 +220,52 @@ struct MobileRemoteGateway: Sendable {
                 $0.items = page.items.map(Self.mobileItem)
                 $0.hasMoreBefore_p = page.hasMoreBefore_p
             }.serializedData()
+        case .threadRename:
+            let input = try VPThreadRenameRequest(serializedBytes: request.payload)
+            let title = input.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard grant.canManage, grant.permits(input.threadID), !title.isEmpty, title.utf8.count <= 256,
+                  let command = CommandID(validating: request.commandID), permitted()
+            else { throw MobilePairingWire.Failure.unauthorized }
+            let rename = VPThreadRenameRequest.with { $0.threadID = input.threadID; $0.title = title }
+            return try await Data(host.call(.threadRename, payload: rename.serializedData(),
+                                            commandID: scopedCommand(command, operation: "rename")))
+        case .threadSetLifecycle:
+            let input = try VPThreadSetLifecycleRequest(serializedBytes: request.payload)
+            guard grant.canManage, grant.permits(input.threadID),
+                  let threadID = ThreadID(validating: input.threadID), let target = try host.store.thread(threadID),
+                  let command = CommandID(validating: request.commandID), permitted()
+            else { throw MobilePairingWire.Failure.unauthorized }
+            var change = VPThreadSetLifecycleRequest()
+            change.threadID = input.threadID
+            if input.hasPinned, input.lifecycle == .unspecified {
+                change.pinned = input.pinned
+            } else if !input.hasPinned, input.lifecycle == .archived ||
+                        (input.lifecycle == .active && target.lifecycle == .archived) {
+                change.lifecycle = input.lifecycle
+            } else { throw MobilePairingWire.Failure.unauthorized }
+            return try await Data(host.call(.threadSetLifecycle, payload: change.serializedData(),
+                                            commandID: scopedCommand(command, operation: "lifecycle")))
         case .threadSetSelection:
             let input = try VPThreadSetSelectionRequest(serializedBytes: request.payload)
             guard grant.canSend, grant.coversAllThreads, grant.permits(input.threadID),
-                  input.runtimeMode == .unspecified, input.workMode == .unspecified,
+                  input.workMode == .unspecified,
                   let threadID = ThreadID(validating: input.threadID),
                   let target = try host.store.thread(threadID),
                   let command = CommandID(validating: request.commandID)
             else { throw MobilePairingWire.Failure.unauthorized }
+            if input.runtimeMode != .unspecified {
+                guard grant.canManage, !input.hasSelection, Self.canSelect(in: target),
+                      let mode = VPMap.mode(input.runtimeMode),
+                      let provider = await host.instanceMap()[target.selection.instance],
+                      provider.state.isRunnable, provider.capabilities.permissionModes.contains(mode), permitted()
+                else { throw MobilePairingWire.Failure.unauthorized }
+                let change = VPThreadSetSelectionRequest.with {
+                    $0.threadID = input.threadID
+                    $0.runtimeMode = input.runtimeMode
+                }
+                return try await Data(host.call(.threadSetSelection, payload: change.serializedData(),
+                                                commandID: scopedCommand(command, operation: "mode")))
+            }
             let selection = try await checkedSelection(input.selection, for: target)
             let narrowed = VPThreadSetSelectionRequest.with {
                 $0.threadID = input.threadID
@@ -236,16 +281,28 @@ struct MobileRemoteGateway: Sendable {
                   let target = try host.store.thread(threadID), target.lifecycle == .active, target.chat == nil,
                   input.memberID.isEmpty,
                   input.roleID.isEmpty, input.delivery != .steer, input.message.attachments.isEmpty,
-                  input.message.threadRefs.isEmpty, (1...16_384).contains(input.message.text.utf8.count),
+                  input.message.threadRefs.isEmpty, input.message.text.utf8.count <= 16_384,
+                  !input.message.text.isEmpty || !input.mobileUploads.isEmpty,
+                  input.mobileUploads.isEmpty || grant.canManage,
+                  input.mobileUploads.count <= Blobs.maxPerMessage,
+                  input.mobileUploads.reduce(0, { $0 + $1.data.count }) <= Blobs.maxBytes,
+                  input.mobileUploads.allSatisfy({ !$0.data.isEmpty && $0.fileName.utf8.count <= 255 &&
+                      $0.mediaType.utf8.count <= 128 && !$0.mediaType.contains(where: { $0.isNewline }) }),
                   input.message.clientMessageID.utf8.count <= 128,
                   let command = CommandID(validating: request.commandID)
             else { throw MobilePairingWire.Failure.unauthorized }
             let route = input.hasRoute ? try await checkedSelection(input.route, for: target) : nil
+            // Only this turn's supplied bytes may become attachments. Rebuild all references locally.
+            let files = try input.mobileUploads.map { file in
+                guard permitted() else { throw MobilePairingWire.Failure.unauthorized }
+                return VPMap.attachment(try host.blobs.put(fileName: file.fileName, mediaType: file.mediaType, data: file.data))
+            }
             let narrowed = VPTurnSendRequest.with {
                 $0.threadID = input.threadID
                 if let route { $0.route = route }
                 $0.delivery = .queue
                 $0.message = .with {
+                    $0.attachments = files
                     $0.text = input.message.text
                     $0.clientMessageID = input.message.clientMessageID
                 }
@@ -274,7 +331,7 @@ struct MobileRemoteGateway: Sendable {
                   current?.capabilities.effectiveMode(thread.runtimeMode) == thread.runtimeMode
             else { throw MobilePairingWire.Failure.unauthorized }
         }
-        return .with { $0.instanceID = id.rawValue; $0.model = selection.model }
+        return Self.mobileSelection(selection)
     }
 
     // Keep the old send namespace stable across upgrades and isolate other commands.
@@ -293,22 +350,54 @@ struct MobileRemoteGateway: Sendable {
         !model.hidden && model.supportsInteractiveApproval && model.promptLoginTarget == nil
     }
 
-    private static func allows(_ selection: VPModelSelection, provider: InstanceRecord) -> Bool {
-        guard selection.instanceID == provider.id.rawValue, selection.options.isEmpty else { return false }
-        return selection.model.isEmpty ? provider.models.isEmpty :
-            provider.models.contains { $0.id == selection.model && selectable($0) }
+    // Keep remote options narrowly scoped to the model's advertised levels.
+    private static func mobileSelection(_ selection: VPModelSelection) -> VPModelSelection {
+        .with {
+            $0.instanceID = selection.instanceID
+            $0.model = selection.model
+            $0.options["effort"] = selection.options["effort"]
+        }
     }
 
-    private static func mobileProvider(_ provider: InstanceRecord) -> VPProviderInstance {
+    private static func allows(_ selection: VPModelSelection, provider: InstanceRecord) -> Bool {
+        guard selection.instanceID == provider.id.rawValue, selection.options.keys.allSatisfy({ $0 == "effort" }) else { return false }
+        if selection.model.isEmpty { return provider.models.isEmpty && selection.options.isEmpty }
+        guard let model = provider.models.first(where: { $0.id == selection.model && selectable($0) }) else { return false }
+        guard let effort = selection.options["effort"] else { return true }
+        return !effort.isEmpty && model.efforts.contains(effort)
+    }
+
+    static func mobileProvider(_ provider: InstanceRecord) -> VPProviderInstance {
         .with {
             $0.id = provider.id.rawValue
             $0.driver = provider.driver
+            $0.displayName = provider.displayName ?? ""
+            $0.isDefault = provider.isDefault
+            // Only the plan is needed to distinguish accounts in the mobile picker.
+            if let plan = provider.account?.plan, !plan.isEmpty { $0.account.plan = plan }
             $0.capabilities.accountUsage = provider.capabilities.accountUsage
             if provider.state.isRunnable {
-                $0.capabilities.permissionModes = RuntimeMode.allCases.filter(provider.capabilities.permissionModes.contains).map(VPMap.mode)
+                let modes = RuntimeMode.allCases.filter(provider.capabilities.permissionModes.contains)
+                $0.capabilities.permissionModes = modes.map(VPMap.mode)
+                $0.capabilities.modeSupport = modes.map { mode in
+                    let support = provider.capabilities.support(for: mode)
+                    return .with {
+                        $0.mode = VPMap.mode(mode)
+                        $0.nativeID = support.nativeID ?? ""
+                        $0.nativeName = support.nativeName ?? ""
+                    }
+                }
             }
             $0.models = provider.models.filter(selectable).map { model in
-                .with { $0.id = model.id; $0.displayName = model.displayName ?? ""; $0.isDefault = model.isDefault }
+                .with {
+                    $0.id = model.id
+                    $0.displayName = model.displayName ?? ""
+                    $0.isDefault = model.isDefault
+                    $0.providerID = model.providerID ?? ""
+                    $0.providerName = model.providerName ?? ""
+                    $0.efforts = model.efforts
+                    $0.defaultEffort = model.defaultEffort ?? ""
+                }
             }
             if !provider.models.isEmpty && $0.models.isEmpty { $0.capabilities.permissionModes = [] }
         }
@@ -317,6 +406,7 @@ struct MobileRemoteGateway: Sendable {
     static func mobileUsage(_ usage: VPProviderUsageResponse) -> VPProviderUsageResponse {
         .with {
             $0.checkedAtMs = usage.checkedAtMs
+            $0.account.plan = usage.account.plan
             $0.account.usage = usage.account.usage.map { window in
                 .with {
                     $0.kind = window.kind
@@ -474,10 +564,11 @@ struct MobileRemoteGateway: Sendable {
         .with {
             $0.id = thread.id
             $0.title = thread.title
+            $0.pinned = thread.pinned
             $0.workMode = thread.workMode
             $0.runtimeMode = thread.runtimeMode
             $0.driver = thread.driver
-            $0.selection = .with { $0.instanceID = thread.selection.instanceID; $0.model = thread.selection.model }
+            $0.selection = mobileSelection(thread.selection)
             $0.lifecycle = thread.lifecycle
             $0.status = thread.status
             $0.pendingRequests = thread.pendingRequests

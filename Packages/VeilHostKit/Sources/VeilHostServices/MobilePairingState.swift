@@ -100,11 +100,17 @@ struct MobilePairingState: Sendable {
 
     mutating func record(_ device: Device) { devices[device.endpointID] = device }
 
-    mutating func setAccess(_ access: VPMobileAccess, for id: String) throws {
+    mutating func setAccess(_ access: VPMobileAccess, for id: String, details: Bool? = nil) throws {
         guard let device = devices[id], pending?.device.endpointID != id else {
             throw MobilePairingWire.Failure.unavailable
         }
-        let grant = try device.grant.changingAccess(to: access)
+        let grant: MobilePairingWire.Grant
+        if let details {
+            guard access == .unspecified else { throw MobilePairingWire.Failure.unauthorized }
+            grant = device.grant.allowingDetails(details)
+        } else {
+            grant = try device.grant.changingAccess(to: access)
+        }
         devices[id] = Device(endpointID: id, name: device.name, grant: grant, directOnly: device.directOnly)
     }
 

@@ -20,6 +20,8 @@ struct SettingsPhoneAccessSection: View {
     @State private var statusRevision = 0
     @State private var statusFailed = false
     @State private var actionFailure: LocalizedStringKey?
+    @State private var detailsTarget: VPMobileRemoteDevice?
+    @State private var manageTarget: VPMobileRemoteDevice?
     @State private var revokeTarget: VPMobileRemoteDevice?
     @State private var updatingDevice: String?
 
@@ -63,6 +65,24 @@ struct SettingsPhoneAccessSection: View {
             }
         }
         .foregroundStyle(VeilTheme.primaryText)
+        .confirmationDialog("phone_access.details_confirm", isPresented: Binding(
+            get: { detailsTarget != nil }, set: { if !$0 { detailsTarget = nil } }
+        ), titleVisibility: .visible, presenting: detailsTarget) { device in
+            Button("phone_access.details", role: .destructive) {
+                Task { await changeDetails(device.endpointID, enabled: true) }
+            }
+        } message: { device in
+            Text(verbatim: device.deviceName + "\n" + String(localized: "phone_access.details_warning"))
+        }
+        .confirmationDialog("phone_access.manage_confirm", isPresented: Binding(
+            get: { manageTarget != nil }, set: { if !$0 { manageTarget = nil } }
+        ), titleVisibility: .visible, presenting: manageTarget) { device in
+            Button("phone_access.level_manage", role: .destructive) {
+                Task { await changeAccess(device.endpointID, to: .manage) }
+            }
+        } message: { device in
+            Text(verbatim: device.deviceName + "\n" + String(localized: "phone_access.all_manage"))
+        }
         .confirmationDialog("phone_access.revoke_confirm", isPresented: Binding(
             get: { revokeTarget != nil }, set: { if !$0 { revokeTarget = nil } }
         ), presenting: revokeTarget) { device in
@@ -356,6 +376,16 @@ struct SettingsPhoneAccessSection: View {
                                 .font(.callout.monospaced())
                                 .foregroundStyle(VeilTheme.secondaryText)
                                 .help("phone_access.fingerprint")
+                            Toggle("phone_access.details", isOn: Binding(
+                                get: { device.canViewDetails },
+                                set: { enabled in
+                                    if enabled { detailsTarget = device }
+                                    else { Task { await changeDetails(device.endpointID, enabled: false) } }
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .disabled(runningAction || status.pending.device.endpointID == device.endpointID)
                         }
                         Spacer()
                         if updatingDevice == device.endpointID {
@@ -382,22 +412,38 @@ struct SettingsPhoneAccessSection: View {
 
     private func accessPicker(_ device: VPMobileRemoteDevice) -> some View {
         let all = device.threadID == MobilePairingWire.Grant.allThreads
-        let current: VPMobileAccess = device.canCreate ? .sendAndCreate : device.canSend ? .send : .readOnly
+        let current: VPMobileAccess = device.canManage ? .manage : device.canCreate ? .sendAndCreate : device.canSend ? .send : .readOnly
         return Picker("phone_access.permission", selection: Binding(
             get: { current },
             set: { access in
                 guard access != current else { return }
+                if access == .manage { manageTarget = device; return }
                 Task { await changeAccess(device.endpointID, to: access) }
             }
         )) {
             Text("phone_access.level_read").tag(VPMobileAccess.readOnly)
             Text("phone_access.level_send").tag(VPMobileAccess.send)
-            if all { Text("phone_access.level_create").tag(VPMobileAccess.sendAndCreate) }
+            if all {
+                Text("phone_access.level_create").tag(VPMobileAccess.sendAndCreate)
+                Text("phone_access.level_manage").tag(VPMobileAccess.manage)
+            }
         }
         .pickerStyle(.menu)
         .labelsHidden()
         .fixedSize()
         .help(Text(scopeLabel(device)))
+    }
+
+    private func changeDetails(_ endpoint: String, enabled: Bool) async {
+        guard !runningAction else { return }
+        updatingDevice = endpoint
+        defer { updatingDevice = nil }
+        await action(failure: "phone_access.change_failed") {
+            let _: VPEmpty = try await host.request(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
+                $0.endpointID = endpoint
+                $0.allowDetails = enabled
+            })
+        }
     }
 
     private func changeAccess(_ endpoint: String, to access: VPMobileAccess) async {
@@ -414,6 +460,7 @@ struct SettingsPhoneAccessSection: View {
 
     private func scopeLabel(_ device: VPMobileRemoteDevice) -> LocalizedStringKey {
         if device.threadID == MobilePairingWire.Grant.allThreads {
+            if device.canManage { return "phone_access.all_manage" }
             if device.canCreate { return "phone_access.all_create" }
             return device.canSend ? "phone_access.all_send" : "phone_access.all_read"
         }

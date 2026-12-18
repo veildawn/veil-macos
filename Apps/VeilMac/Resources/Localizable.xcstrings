@@ -2483,6 +2483,210 @@
         }
       }
     },
+    "phone_access.details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View commands, output and images"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンド、出力、画像を表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령어, 출력 및 이미지 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看命令、输出和图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢視指令、輸出和圖片"
+          }
+        }
+      }
+    },
+    "phone_access.details_confirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow this device to view activity details?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスに実行の詳細の表示を許可しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에서 작업 세부 정보를 보도록 허용하겠습니까?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许此设备查看执行详情？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許此裝置檢視執行詳細資料？"
+          }
+        }
+      }
+    },
+    "phone_access.details_warning" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device can view and copy shell commands and output, and preview images in the conversations it can access. These may contain passwords or other private data."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスはアクセスできる会話でシェルコマンドと出力の表示やコピー、画像のプレビューができます。パスワードなどの機密情報が含まれる場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에서 접근 가능한 대화의 셸 명령어와 출력을 보고 복사하거나 이미지를 미리 볼 수 있습니다. 암호나 개인 정보가 포함될 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备可查看和复制已授权会话中的完整命令和终端输出，并预览图片。这些内容可能含有密码或其他隐私信息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置可檢視和複製已授權對話中的完整指令和終端機輸出，並預覽圖片。這些內容可能包含密碼或其他私人資訊。"
+          }
+        }
+      }
+    },
+    "phone_access.level_manage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage conversations and permissions"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話と権限を管理"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화 및 권한 관리"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理会话与权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理對話與權限"
+          }
+        }
+      }
+    },
+    "phone_access.manage_confirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow this phone to grant full access?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このスマートフォンにフルアクセスの許可を認めますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 휴대폰에서 전체 접근을 허용할 수 있도록 할까요？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许这台手机授予完全访问权限？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許這部手機授予完整存取權限？"
+          }
+        }
+      }
+    },
+    "phone_access.all_manage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can create, rename, pin and archive conversations, send files and change agent permissions up to full access to this Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話の作成、名前変更、ピン留め、アーカイブ、ファイル送信、エージェントへのこのMacのフルアクセスの許可ができます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화 생성, 이름 변경, 고정, 보관, 파일 전송 및 이 Mac에 대한 에이전트의 전체 접근 권한 부여가 가능합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可新建、重命名、置顶和归档会话，发送附件，并将智能体权限提升至完全访问这台 Mac。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可新增、重新命名、置頂及封存對話，傳送附件，並將代理程式權限提升至完整存取此 Mac。"
+          }
+        }
+      }
+    },
     "phone_access.level_create" : {
       "localizations" : {
         "en" : {

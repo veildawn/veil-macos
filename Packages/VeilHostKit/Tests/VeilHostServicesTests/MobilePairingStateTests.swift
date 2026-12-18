@@ -1,5 +1,6 @@
 import Foundation
 import VeilClientRuntime
+import VeilEngine
 import VeilTransport
 import Testing
 import VeilProtocol
@@ -59,6 +60,43 @@ struct MobilePairingStateTests {
         #expect(legacy.threadID == Self.grant.threadID && legacy.canSend && !legacy.canCreate)
     }
 
+    @Test func detailAccessIsSeparateAndScoped() throws {
+        let old = try JSONDecoder().decode(MobilePairingWire.Grant.self, from: Data(#"{"threadID":"*","canSend":true}"#.utf8))
+        #expect(!old.canViewDetails)
+        #expect(try !old.changingAccess(to: .manage).canViewDetails)
+        let device = MobilePairingState.Device(endpointID: Self.phone, name: "Phone", grant: Self.grant, directOnly: true)
+        var state = try MobilePairingState(devices: [device])
+        try state.setAccess(.unspecified, for: Self.phone, details: true)
+        let granted = try #require(state.devices[Self.phone]?.grant)
+        #expect(granted.canViewDetails && !granted.canSend && granted.threadID == Self.grant.threadID)
+        #expect(try granted.changingAccess(to: .send).canViewDetails)
+        #expect(throws: MobilePairingWire.Failure.unauthorized) {
+            try state.setAccess(.send, for: Self.phone, details: true)
+        }
+        try state.setAccess(.unspecified, for: Self.phone, details: false)
+        #expect(state.devices[Self.phone] == device)
+    }
+
+    @Test func imagePreviewsRejectChangesLinksAndNonImages() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("image.png")
+        let data = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        try data.write(to: file)
+        func preview(_ path: String, date: Date = Date()) -> Data? {
+            MobileRemoteGateway.viewedImage(path, workspace: directory.path, viewedAt: date)
+        }
+        let image = try #require(preview(#"{"path":"image.png"}"#))
+        #expect(image.starts(with: [255, 216, 255]))
+        #expect(preview(file.path, date: .distantPast) == nil)
+        #expect(preview("../" + directory.lastPathComponent + "/image.png") == nil)
+        try FileManager.default.createSymbolicLink(at: directory.appendingPathComponent("link.png"), withDestinationURL: file)
+        #expect(preview("link.png") == nil)
+        try Data("text".utf8).write(to: file)
+        #expect(preview("image.png") == nil)
+    }
+
     @Test func timelineProjectsAllItemKindsAndFiltersPrivateFieldsAndAppends() throws {
         let kinds: [VPItemKind] = [.userMessage, .assistantMessage, .reasoning, .command, .fileChange,
                                   .toolCall, .plan, .webSearch, .notice, .error, .agentSwitch]
@@ -110,16 +148,28 @@ struct MobilePairingStateTests {
         #expect(!MobilePairingWire.Grant(threadID: Self.grant.threadID, canSend: true, allowCreation: true).canCreate)
         #expect(!MobilePairingWire.Grant(threadID: "*", canSend: false, allowCreation: true).canCreate)
         let usage = MobileRemoteGateway.mobileUsage(.with { $0.account = .with {
+            $0.plan = "pro"
             $0.accountName = "private@example.com"
             $0.workspaceName = "private"
             $0.usage = [.with { $0.usedPercent = 10; $0.preciseUsedPercent = 10.5; $0.resetsAtMs = 1234; $0.subtitle = "private" }]
             $0.credits = .with { $0.amount = "15" }
         } })
+        #expect(usage.account.plan == "pro")
         #expect(usage.account.usage.first?.preciseUsedPercent == 10.5)
         #expect(usage.account.usage.first?.resetsAtMs == 1234)
         #expect(usage.account.credits.amount == "15")
         let json = try usage.jsonString()
         #expect(!json.contains("private"))
+    }
+
+    @Test func mobileCatalogOnlySharesTheAccountPlan() throws {
+        var instance = InstanceRecord(id: .make(), driver: "codex", authMode: .vendorCLI, state: .ready,
+                                      capabilities: .init(), models: [])
+        #expect(!MobileRemoteGateway.mobileProvider(instance).hasAccount)
+        instance.account = .init(kind: "chatgpt", plan: "plus", accountName: "private@example.com", workspaceName: "private")
+        let provider = MobileRemoteGateway.mobileProvider(instance)
+        #expect(provider.account == VPAccountInfo.with { $0.plan = "plus" })
+        #expect(!(try provider.jsonString()).contains("private"))
     }
 
     @Test func allThreadsIncludesNewConversationsWithoutExpandingExistingGrants() throws {
@@ -241,20 +291,87 @@ struct MobilePairingStateTests {
 }
 
 extension MobilePairingStateTests {
-    private func connectPhone(to host: VeilHost, scope: String, send: Bool = false) async throws -> VPClient {
+    private func connectPhone(to host: VeilHost, scope: String, send: Bool = false, manage: Bool = false) async throws -> VPClient {
         let (a, b) = InMemoryTransport.pair()
         let gateway = MobileRemoteGateway(transport: a, host: host.context, deviceID: Self.phone,
-                                          grant: .init(threadID: scope, canSend: send), permitted: { true })
+                                          grant: .init(threadID: scope, canSend: send, allowCreation: manage, allowManagement: manage), permitted: { true })
         Task { await gateway.run() }
         let client = VPClient(transport: b)
         _ = try await client.handshake(kind: .macApp, appVersion: "test")
         return client
     }
 
+    @Test func managementRequiresExplicitMacGrantAndAcceptsOnlyUploadedBytes() async throws {
+        let all = MobilePairingWire.Grant.allThreads
+        let old = MobilePairingWire.Grant(threadID: all, canSend: true, allowCreation: true)
+        #expect(!old.canManage)
+        let grant = try old.changingAccess(to: .manage)
+        #expect(grant.canManage && grant.access == .manage)
+        #expect(try !grant.changingAccess(to: .sendAndCreate).canManage)
+        let fixture = Fixture()
+        defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
+        let host = try await fixture.start()
+        defer { Task { await host.shutdown() } }
+        let local = try await fixture.client()
+        let phone = try await connectPhone(to: host, scope: all, send: true, manage: true)
+        let limited = try await connectPhone(to: host, scope: all, send: true)
+        defer { local.close(); phone.close(); limited.close() }
+        let catalog: VPProviderListResponse = try await phone.call(.providerList)
+        let agent = try #require(catalog.providers.first { $0.driver == "replay" })
+        #expect(agent.capabilities.modeSupport.map(\.mode) == agent.capabilities.permissionModes)
+        let result: VPThreadCreateResponse = try await local.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = agent.id
+            $0.runtimeMode = .supervised
+        })
+        let id = result.threadID
+        #expect(throws: (any Error).self) {
+            try MobilePairingWire.Grant(threadID: id, canSend: true).changingAccess(to: .manage)
+        }
+        let rename = VPThreadRenameRequest.with { $0.threadID = id; $0.title = "Mobile test" }
+        let pin = VPThreadSetLifecycleRequest.with { $0.threadID = id; $0.pinned = true }
+        let mode = VPThreadSetSelectionRequest.with { $0.threadID = id; $0.runtimeMode = .auto }
+        let upload = VPTurnSendRequest.with {
+            $0.threadID = id
+            $0.mobileUploads = [.with {
+                $0.fileName = "notes.txt"
+                $0.mediaType = "text/plain"
+                $0.data = Data("Example".utf8)
+            }]
+        }
+        await #expect(throws: (any Error).self) { try await limited.call(.threadRename, rename) }
+        await #expect(throws: (any Error).self) { try await limited.call(.threadSetLifecycle, pin) }
+        await #expect(throws: (any Error).self) { try await limited.call(.threadSetSelection, mode) }
+        await #expect(throws: (any Error).self) { try await limited.call(.turnSend, upload) }
+        let _: VPEmpty = try await phone.call(.threadRename, rename)
+        let _: VPEmpty = try await phone.call(.threadSetLifecycle, pin)
+        let _: VPEmpty = try await phone.call(.threadSetSelection, mode)
+        let list: VPThreadListResponse = try await phone.call(.threadList, VPThreadListRequest())
+        #expect(list.threads.contains { $0.id == id && $0.pinned && $0.title == rename.title })
+        for lifecycle in [VPThreadLifecycle.archived, .active] {
+            let _: VPEmpty = try await phone.call(.threadSetLifecycle, VPThreadSetLifecycleRequest.with {
+                $0.threadID = id; $0.lifecycle = lifecycle
+            })
+        }
+        var unsafe = upload
+        unsafe.message.attachments = [.with { $0.path = "/example"; $0.blobID = "existing" }]
+        await #expect(throws: (any Error).self) { try await phone.call(.turnSend, unsafe) }
+        var empty = upload
+        empty.mobileUploads[0].data = Data()
+        await #expect(throws: (any Error).self) { try await phone.call(.turnSend, empty) }
+        let _: VPTurnSendResponse = try await phone.call(.turnSend, upload)
+        let page: VPThreadPageResponse = try await phone.call(.threadPage, VPThreadPageRequest.with { $0.threadID = id })
+        let file = try #require(page.items.flatMap(\.attachments).first)
+        #expect(file.fileName == "notes.txt" && file.byteSize == 7 && file.path.isEmpty && file.blobID.isEmpty)
+    }
+
     @Test func phoneCanSwitchAgentsForOneTurnOrTheConversation() async throws {
         let fixture = Fixture()
         defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
-        let host = try await fixture.start(others: [ReplayDriver(pace: .milliseconds(1), kind: "replay2")])
+        let script = ReplayScript(turns: [[.message(id: "reply", text: "Done")]], models: [
+            .init(id: "replay", isDefault: true, efforts: ["low", "high"], defaultEffort: "low")
+        ])
+        let host = try await fixture.start(others: [ReplayDriver(script: script, pace: .milliseconds(1), kind: "replay2")])
         defer { Task { await host.shutdown() } }
         let local = try await fixture.client()
         defer { local.close() }
@@ -272,9 +389,11 @@ extension MobilePairingStateTests {
         defer { phone.close(); reader.close(); scoped.close() }
         let catalog: VPProviderListResponse = try await phone.call(.providerList)
         #expect(catalog.providers.contains { $0.id == other && $0.capabilities.permissionModes.contains(.fullAccess) })
+        let option = try #require(catalog.providers.first { $0.id == other }?.models.first)
+        #expect(option.efforts == ["low", "high"] && option.defaultEffort == "low")
         let change = VPThreadSetSelectionRequest.with {
             $0.threadID = created.threadID
-            $0.selection = .with { $0.instanceID = other; $0.model = "replay" }
+            $0.selection = .with { $0.instanceID = other; $0.model = "replay"; $0.options["effort"] = "high" }
         }
         let once = VPTurnSendRequest.with {
             $0.threadID = created.threadID
@@ -288,7 +407,8 @@ extension MobilePairingStateTests {
             await #expect(throws: (any Error).self) { try await limited.call(.turnSend, once) }
         }
         for alter in [{ $0.runtimeMode = .supervised }, { $0.workMode = .orchestrated },
-                      { $0.selection.options["effort"] = "high" }, { $0.selection.model = "unknown" },
+                      { $0.selection.options["effort"] = "invented" }, { $0.selection.options["other"] = "value" },
+                      { $0.selection.model = "unknown" },
                       { $0.selection.model = "" }] as [(inout VPThreadSetSelectionRequest) -> Void] {
             var request = change
             alter(&request)

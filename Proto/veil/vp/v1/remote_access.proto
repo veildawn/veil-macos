@@ -9,6 +9,8 @@ enum MobileAccess {
   MOBILE_ACCESS_READ_ONLY = 1;
   MOBILE_ACCESS_SEND = 2;
   MOBILE_ACCESS_SEND_AND_CREATE = 3;
+  // Explicit Mac opt-in, includes changing the runtime mode up to full access.
+  MOBILE_ACCESS_MANAGE = 4;
 }
 
 message MobileRemoteDevice {
@@ -17,6 +19,8 @@ message MobileRemoteDevice {
   string thread_id = 3;
   bool can_send = 4;
   bool can_create = 5;
+  bool can_manage = 6;
+  bool can_view_details = 7;
 }
 message MobileRemotePending {
   string approval_id = 1;
@@ -57,7 +61,9 @@ message MobileRemoteRevokeRequest {
 }
 message MobileRemoteSetAccessRequest {
   string endpoint_id = 1;
+  // Set either access or the independent details grant, never both.
   MobileAccess access = 2;
+  optional bool allow_details = 3;
 }
 
 // Local-only. An empty URL selects direct connections. Never return the enrollment code.

@@ -60,6 +60,7 @@ message Hello {
   string schema_fingerprint = 11;
   // Only the remote gateway sets this, after verifying the paired endpoint.
   MobileAccess mobile_access = 12;
+  bool mobile_view_details = 13;
 }
 
 // One-shot call. Mutating ops carry `command_id`, the idempotency key; a retry
