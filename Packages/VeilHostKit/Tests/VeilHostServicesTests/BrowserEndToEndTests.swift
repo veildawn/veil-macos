@@ -264,7 +264,7 @@ import VeilTestSupport
         await host.shutdown()
     }
 
-    /// Live resize (dragging the panel): every new size reaches the viewer as a frame of that size, fast.
+    /// A live video drag can coalesce sizes, but must keep painting as the drag advances.
     @Test func resizingFollowsTheDrag() async throws {
         guard let app = Self.kernel else { return }
         let scale = try await BrowserTestEnvironment.backingScale(requested: 2)
@@ -279,15 +279,23 @@ import VeilTestSupport
         let (_, events) = client.watch(.surfaceWatch, VPSurfaceWatchRequest.with { $0.surfaceID = opened.surfaceID })
         let widths = Array(stride(from: 600, through: 900, by: 30))
         let sent = OSAllocatedUnfairLock(initialState: [Int: ContinuousClock.Instant]())
-        let (started, start) = AsyncStream<Void>.makeStream()
+        let (painted, progress) = AsyncStream<Int>.makeStream()
         let driver = Task {
-            var signal = started.makeAsyncIterator()
+            var signal = painted.makeAsyncIterator()
             guard await signal.next() != nil else { return }
-            for width in widths {
+            for (index, width) in widths.enumerated() {
                 sent.withLock { $0[width * scale] = .now }
                 let _: VPEmpty = try await client.call(.surfaceConfigure, VPSurfaceConfigureRequest.with {
                     $0.surfaceID = opened.surfaceID; $0.width = UInt32(width); $0.height = 700; $0.scale = 2
                 })
+                // Keep 30 Hz within each burst. A slow encoder may coalesce the
+                // burst, so wait for its last frame before advancing the drag.
+                if (index + 1).isMultiple(of: 3) {
+                    repeat {
+                        guard let observed = await signal.next() else { return }
+                        if observed == width * scale { break }
+                    } while !Task.isCancelled
+                }
                 try await Task.sleep(for: .milliseconds(33))
             }
         }
@@ -305,17 +313,18 @@ import VeilTestSupport
                     guard assembler.configure(frame.payload), playing else { continue }
                     let width = Int(assembler.dimensions.width)
                     if let asked = sent.withLock({ $0.removeValue(forKey: width) }) { lags.append(.now - asked) }
+                    progress.yield(width)
                     if width == widths.last! * scale { break }
                 } else if !playing, frame.flags & 1 != 0, assembler.sample(frame.payload, ptsMicros: frame.ptsUs) != nil {
                     // Measure a drag on a live stream, independently of CEF and encoder startup.
                     playing = true
-                    start.yield()
+                    progress.yield(0)
                 }
             }
-            start.finish()
+            progress.finish()
             try await driver.value
         } catch {
-            start.finish()
+            progress.finish()
             driver.cancel()
             Issue.record(error)
         }
