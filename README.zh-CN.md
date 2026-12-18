@@ -87,7 +87,9 @@ make app
 
 浏览器测试按实际屏幕倍率验证，包括仅有 1× 屏幕时的回退行为。要严格验证 Retina，请连接 2× 屏幕，下载组件后运行 `VEIL_REQUIRE_RETINA=1 swift test --no-parallel --filter BrowserEndToEndTests`。
 
-主应用的 `Scripts/prepare-release.sh` 会查找最近四个更早的正式版本，按已发布的摘要核对可用的 DMG，验证生成的 Sparkle 增量补丁后与完整更新包一起打包。
+主应用的 `Scripts/prepare-release.sh` 并行处理两种架构，按已发布的摘要核对旧版 DMG，逐个应用并验证 Sparkle 补丁。两个架构均通过后才汇总发布产物。每次都包含完整 DMG，未覆盖的旧版本可直接全量更新。
+
+`VEIL_DELTA_COUNT` 控制每种架构要考虑的旧版数量。默认 `auto` 选最近两个更早的正式版，若这两版均在过去 24 小时内发布，则只选上一版。可显式指定 `0` 到 `4`。由 Agent 准备发布时，优先遵循指定值，否则根据发布情况选择。紧急发版可用 `0` 仅发完整包，高频迭代用 `1`，常规发布用 `2`，需要覆盖更多旧版时用 `3` 或 `4`。
 
 <details>
 <summary><strong>启动独立的开发服务</strong></summary>

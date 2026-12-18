@@ -31,7 +31,7 @@ for previous in "$@"; do
   cp "$previous" "$archives/"
 done
 prefix="https://github.com/$repo/releases/download/v$version/"
-"$bin/generate_appcast" --ed-key-file "$key" --versions "$version" --maximum-deltas 4 \
+"$bin/generate_appcast" --ed-key-file "$key" --versions "$version" --maximum-deltas "$#" \
   --download-url-prefix "$prefix" --link "https://github.com/$repo/releases/tag/v$version" \
   -o "$archives/$feed" "$archives"
 # Sparkle uses the same default delta filename for both CPU architectures.

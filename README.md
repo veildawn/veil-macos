@@ -87,7 +87,9 @@ Run `make browser` to fetch the pinned component for integration tests. For loca
 
 Browser tests check the actual screen scale, including the 1× fallback. For a strict Retina run, connect a 2× display and run `VEIL_REQUIRE_RETINA=1 swift test --no-parallel --filter BrowserEndToEndTests` after fetching the component.
 
-For the main app, `Scripts/prepare-release.sh` looks for up to four earlier stable releases. It checks each available DMG against its published digest and tests the generated Sparkle patches before packaging them alongside the full update.
+For the main app, `Scripts/prepare-release.sh` processes both architectures in parallel, checks older DMGs against their published digests, and applies and verifies each Sparkle patch. It assembles the release only after both architectures pass. Each release includes full DMGs so users without a matching patch can update directly.
+
+`VEIL_DELTA_COUNT` sets how many earlier releases to consider per architecture. The default, `auto`, selects the two most recent earlier stable releases, or just the latest one if both shipped in the past 24 hours. You can set a value from `0` to `4`. Agents preparing a release should honor an explicit setting. Otherwise, choose `0` for an urgent full-only release, `1` for rapid iterations, `2` for routine releases, or `3` or `4` for broader coverage.
 
 <details>
 <summary><strong>Run an isolated development host</strong></summary>
