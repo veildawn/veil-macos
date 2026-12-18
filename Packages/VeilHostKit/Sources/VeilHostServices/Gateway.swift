@@ -181,6 +181,9 @@ final class Connection: Sendable {
             return
         }
         state.withLock { $0.hello = hello }
+        if hello.kind == .macApp, case let .localUser(_, pid?) = transport.peer.kind {
+            host.mobileAccess.macConnected(pid: pid)
+        }
         transport.send(.with { $0.hello = reply })
     }
 

@@ -833,6 +833,12 @@ public final class VeilHost: Sendable {
         let liveStatsTask = Task.detached { await liveStats.run() }
         host.backgroundTasks.withLock { $0.append(liveStatsTask) }
         host.backgroundTasks.withLock { $0.append(Task.detached { await context.runHistorySync() }) }
+        // A development host with its own data must not serve that data to
+        // phones approved in the user's regular Keychain.
+        if configuration.dataDirectory == LocalEndpoint.dataDirectory || configuration.mobileLinkVault != nil {
+            let mobileAccess = Task.detached { await context.mobileAccess.run(host: context) }
+            host.backgroundTasks.withLock { $0.append(mobileAccess) }
+        }
         serving = true
         if let listener {
             let acceptTask = Task.detached {

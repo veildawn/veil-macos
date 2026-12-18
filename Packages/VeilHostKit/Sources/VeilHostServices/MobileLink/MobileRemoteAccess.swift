@@ -7,7 +7,7 @@ import VeilEngine
 import VeilProtocol
 import VeilTransport
 
-/// Saving a relay starts the transport. Only an explicit pairing request
+/// Saving or restoring a relay starts the transport. Only an explicit pairing request
 /// opens an invitation window, and grants still require local approval.
 actor MobileRemoteAccess {
     struct Snapshot: Sendable {
@@ -44,6 +44,7 @@ actor MobileRemoteAccess {
     private var relayURL: String? { managedURL ?? relay?.origin }
     private static let relayKey = "relay-configuration"
     private let executable: URL?
+    private nonisolated let launches = AsyncStream<Int32>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private let socketPath: String
     private let hostName: String
     private static let model: String? = {
@@ -77,6 +78,39 @@ actor MobileRemoteAccess {
         self.hostName = MobilePairingWire.label(hostName) ? hostName : "Veil Mac"
         self.managedURL = relayURL
         self.vault = vault
+    }
+
+    nonisolated func macConnected(pid: Int32) {
+        launches.continuation.yield(pid)
+    }
+
+    func run(host: HostContext) async {
+        guard let executable, FileManager.default.isExecutableFile(atPath: executable.path) else { return }
+        await restoreRelay(host: host)
+        // A login item can outlive the app. A socket reconnect from the same
+        // app process must respect Stop Phone Access.
+        var lastPID: Int32?
+        for await pid in launches.stream {
+            guard pid != lastPID else { continue }
+            lastPID = pid
+            await restoreRelay(host: host)
+        }
+    }
+
+    private func restoreRelay(host: HostContext) async {
+        guard !Task.isCancelled, !configuring, !windowInProgress, !deciding else { return }
+        do {
+            try load()
+            guard relayURL != nil else { return }
+            if let link {
+                guard await link.connection(to: relayURL) == nil, self.link === link else { return }
+                await stop()
+            }
+            _ = try await startIfNeeded(host: host)
+        } catch {
+            // Keep local service available and leave manual retry to Phone Access.
+            Logger(subsystem: "com.veildawn.veil.veild", category: "mobile").warning("Could not restore the phone relay")
+        }
     }
 
     func snapshot() async throws -> Snapshot {

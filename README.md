@@ -87,7 +87,9 @@ In **Phone Access**, choose **Read only**, **Send messages**, **Send and create 
 
 **View commands, output and images** is off by default for each phone, including devices with management access. Enable it separately to let a trusted phone request command details, terminal output and image previews within its existing conversation scope. These may contain secrets. Disable the switch to disconnect that device’s sessions and return to summaries on reconnect.
 
-Direct connections need no setup. To add a self-hosted relay, paste its one-time registration code under **Relay service**, check the detected HTTPS address and save. The host clears the code from Keychain after registration. Only showing the QR code opens pairing. A single invitation supports both routes when available. If the relay cannot issue a ticket, the Mac can still offer a direct-only code when it has local addresses. Pair again after recovery to add relay access. Stop phone access before changing relays.
+Direct connections need no setup. To add a self-hosted relay, paste its one-time registration code under **Relay service**, check the detected HTTPS address and save. The host clears the code from Keychain after registration.
+
+When Veil or its background host starts, it reconnects to the saved relay and serves paired phones with their existing permissions. **Stop Phone Access** pauses access until you reconnect manually or restart the app or host. Only showing the QR code opens pairing. A single invitation supports both routes when available. If the relay cannot issue a ticket, the Mac can still offer a direct-only code when it has local addresses. Pair again after recovery to add relay access. Stop phone access before changing relays.
 
 For a Debug build with phone access, run `make app VEIL_LINK_EXECUTABLE=/absolute/path/to/veil-link` with a trusted, compatible executable from the Veil relay project. The default build omits this component. Pairing requires a reachable network path.
 

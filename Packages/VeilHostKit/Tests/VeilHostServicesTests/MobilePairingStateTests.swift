@@ -5,6 +5,7 @@ import VeilTransport
 import Testing
 import VeilProtocol
 import VeilProviders
+import VeilTestSupport
 @testable import VeilHostServices
 
 struct MobilePairingStateTests {
@@ -575,6 +576,104 @@ extension MobilePairingStateTests {
 }
 
 extension MobilePairingStateTests {
+    private func event(_ id: UInt64, _ result: VMLinkEvent.OneOf_Result) throws -> String {
+        let payload = try VMLinkEvent.with { $0.id = id; $0.result = result }.serializedData()
+        var size = UInt32(payload.count).bigEndian
+        let frame = withUnsafeBytes(of: &size) { Data($0) } + payload
+        return "echo '\(frame.base64EncodedString())' | base64 -D"
+    }
+
+    private func expectCommand(_ id: UInt64, _ op: VMLinkCommand.OneOf_Operation) throws -> String {
+        let bytes = try VMLinkCommand.with { $0.id = id; $0.operation = op }.serializedData()
+        return "[ \"$(packet | base64)\" = '\(bytes.base64EncodedString())' ] || exit 1"
+    }
+
+    private var linkScript: String {
+        """
+        #!/bin/sh
+        packet() {
+          set -- $(dd bs=1 count=4 2>/dev/null | od -An -tu1)
+          [ "$#" = 4 ] || exit 1
+          dd bs=1 count=$(( $3 * 256 + $4 )) 2>/dev/null
+        }
+        """
+    }
+
+    @Test(arguments: [true, false])
+    func hostAndMacLaunchRestoreSavedRelayWithoutPairing(hasPhone: Bool) async throws {
+        let fixture = Fixture()
+        var config = fixture.configuration()
+        let root = URL(fileURLWithPath: "/tmp/veil-restore-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(atPath: fixture.directory)
+        }
+        let origin = "https://relay.example.com/"
+        let key = Data(repeating: 42, count: MobilePairingWire.secretLength)
+        let phone = MobilePairingState.Device(endpointID: Self.phone, name: "Example phone", grant: Self.grant, directOnly: false)
+        let vault = InMemorySecretVault([
+            "relay-configuration": String(decoding: try JSONEncoder().encode([origin, ""]), as: UTF8.self),
+            "device-key": key.base64EncodedString()
+        ])
+        if hasPhone {
+            try vault.set("device-grants", value: String(decoding: JSONEncoder().encode([phone]), as: UTF8.self))
+        }
+        let exe = root.appendingPathComponent("link")
+        config.dataDirectory = root.path
+        config.mobileLinkExecutable = exe
+        config.mobileLinkVault = vault
+        let configure = VMLinkCommand.OneOf_Operation.configure(.with {
+            $0.relays = [.with { $0.url = origin }]
+            $0.secretKey = key
+            $0.allowed = hasPhone ? [Self.phone] : []
+            $0.socket = root.resolvingSymlinksInPath().appendingPathComponent("run/veild-link.sock").path
+        })
+        // The only command should be configure, with the original identity and allowlist.
+        let script = try """
+        \(linkScript)
+        \(expectCommand(1, configure))
+        \(event(1, .ready(.with { $0.hostID = Self.host })))
+        \(event(0, .relay(.with { $0.url = origin; $0.connected = true })))
+        packet >/dev/null
+        """
+        try script.write(to: exe, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: exe.path)
+        let host = try await VeilHost.start(config)
+        defer { Task { await host.shutdown() } }
+        let local = try await fixture.client()
+        defer { local.close() }
+        func waitForRelay() async throws {
+            try await waitUntil("relay connected", timeout: .seconds(5)) {
+                try await local.call(.mobileRemoteStatus).relayConnection == .connected
+            }
+            let status = try await local.call(.mobileRemoteStatus)
+            #expect(status.running && !status.hasPending && !status.enrollmentPending)
+            #expect(status.devices.map(\.endpointID) == (hasPhone ? [Self.phone] : []))
+            if hasPhone { #expect(status.devices.first?.threadID == Self.grant.threadID) }
+        }
+        try await waitForRelay()
+        let _: VPEmpty = try await local.call(.mobileRemoteStop)
+        #expect(try await !local.call(.mobileRemoteStatus).running)
+
+        // A fresh Mac app can attach to a login item that did not restart.
+        do {
+            let mac = VPClient(transport: try UnixSocketConnector.connect(path: fixture.socket))
+            defer { mac.close() }
+            _ = try await mac.handshake(kind: .macApp, appVersion: "test")
+            try await waitForRelay()
+            let _: VPEmpty = try await mac.call(.mobileRemoteStop)
+        }
+        let retry = VPClient(transport: try UnixSocketConnector.connect(path: fixture.socket))
+        defer { retry.close() }
+        _ = try await retry.handshake(kind: .macApp, appVersion: "test")
+        #expect(try await !retry.call(.mobileRemoteStatus).running)
+        // Changing relays requires the service to be stopped, including any in-flight startup.
+        let _: VPEmpty = try await retry.call(.mobileRemoteConfigure, VPMobileRemoteConfigureRequest())
+        #expect(try await retry.call(.mobileRemoteStatus).relayURL.isEmpty)
+        await host.shutdown()
+    }
+
     @Test func savingEnrollsBeforePairingAndTracksTheLiveRelay() async throws {
         let fixture = Fixture()
         var config = fixture.configuration()
@@ -595,24 +694,9 @@ extension MobilePairingStateTests {
 
         // A pipe-only sidecar. Verify the exact order of commands without writing
         // the host's generated device key to disk or opening an external socket.
-        func event(_ id: UInt64, _ result: VMLinkEvent.OneOf_Result) throws -> String {
-            let payload = try VMLinkEvent.with { $0.id = id; $0.result = result }.serializedData()
-            var size = UInt32(payload.count).bigEndian
-            let frame = withUnsafeBytes(of: &size) { Data($0) } + payload
-            return "echo '\(frame.base64EncodedString())' | base64 -D"
-        }
-        func expectCommand(_ id: UInt64, _ op: VMLinkCommand.OneOf_Operation) throws -> String {
-            let bytes = try VMLinkCommand.with { $0.id = id; $0.operation = op }.serializedData()
-            return "[ \"$(packet | base64)\" = '\(bytes.base64EncodedString())' ] || exit 1"
-        }
         let window = VMLinkCommand.OneOf_Operation.window(.with { $0.ttlSeconds = 300; $0.ticketRelay = origin })
         let script = try """
-        #!/bin/sh
-        packet() {
-          set -- $(dd bs=1 count=4 2>/dev/null | od -An -tu1)
-          [ "$#" = 4 ] || exit 1
-          dd bs=1 count=$(( $3 * 256 + $4 )) 2>/dev/null
-        }
+        \(linkScript)
         packet >/dev/null
         \(event(1, .ready(.with { $0.hostID = Self.host; $0.addresses = ["192.0.2.1:1234"] })))
         \(expectCommand(2, .manage(.with { $0.relayURL = origin; $0.register = .with { $0.invite = code } })))
