@@ -1092,6 +1092,16 @@ import VeilProtocol
             == ["outcome": ["outcome": "cancelled"]])
     }
 
+    @Test func editPreviewSeparatesChangesWithoutCopyingUnrelatedLines() {
+        let record = FileChangeRecord(path: "sample.txt", kind: .modify)
+        let edit = record.previewing(old: "private\nbefore\ncontext\nold\ntail", new: "private\nafter\ncontext\nnew\ntail")
+        #expect(edit.preview == "-before\n+after\n@@\n-old\n+new")
+        #expect(record.previewing(old: "abc", new: "abc").preview == nil)
+        #expect(record.previewing("A\0B").preview == nil)
+        #expect(record.previewing(String(repeating: "x", count: 40000)).previewTruncated == true)
+        #expect(record.previewing(input: ["old_string": "abc", "new_string": "def"]).preview == "-abc\n+def")
+    }
+
     @Test func acpAndKiroAuditRegressions() async throws {
         // 1. Auth word boundary & mid-turn -32000 InvalidModelError vs session setup.
         let instance = InstanceID("pin_acp")
@@ -1145,7 +1155,7 @@ import VeilProtocol
             "toolCallId": "fs-1", "kind": "edit", "status": "completed",
             "content": [["type": "diff", "path": "file:///w/hello.txt", "oldText": "", "newText": "hi\n"]],
         ], workspace: "/w", driver: "kiro"))
-        #expect(kiroEdit.fileChanges == [FileChangeRecord(path: "hello.txt", kind: .add, additions: 1, deletions: 0)])
+        #expect(kiroEdit.fileChanges == [FileChangeRecord(path: "hello.txt", kind: .add, additions: 1, deletions: 0).previewing("+hi")])
 
         let turnApproval = try #require(ACPKiroSupport.approvalRequest(
             native: "ka-1",

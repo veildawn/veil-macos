@@ -159,7 +159,8 @@ private final class FakePiRPCServer: Sendable {
                                       result: ["details": ["patch": "--- a/b.swift\n+++ b/b.swift\n@@ -1 +1,2 @@\n-old\n+new\n+more"]],
                                       isError: false, completed: true, durationMs: 9)
         #expect(edit.kind == .fileChange)
-        #expect(edit.fileChanges == [FileChangeRecord(path: "b.swift", kind: .modify, additions: 2, deletions: 1)])
+        #expect(edit.fileChanges == [FileChangeRecord(path: "b.swift", kind: .modify, additions: 2, deletions: 1)
+            .previewing("--- a/b.swift\n+++ b/b.swift\n@@ -1 +1,2 @@\n-old\n+new\n+more")])
 
         let mcp = PiMapping.toolItem(toolCallID: "t4", toolName: "mcp__veil__veil_browser_open",
                                      args: ["url": "https://example.com"],

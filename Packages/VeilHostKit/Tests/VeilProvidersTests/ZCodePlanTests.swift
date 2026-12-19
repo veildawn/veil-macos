@@ -5,6 +5,21 @@ import VeilProtocol
 @testable import VeilProviders
 
 struct ZCodePlanTests {
+    @Test func editCountsAreDerivedOnlyForKnownReplacements() throws {
+        func change(_ all: Bool) throws -> FileChangeRecord {
+            let item = ZCodeMapping.toolItem(toolCallID: "edit", toolName: "Edit", input: [
+                "file_path": "prices.py", "old_string": "same\nold", "new_string": "same\nnew\nextra",
+                "replace_all": .bool(all)
+            ], result: nil, error: nil, completed: true, durationMs: 10)
+            return try #require(item?.fileChanges?.first)
+        }
+        let one = try change(false)
+        #expect(one.additions == 2 && one.deletions == 1)
+        #expect(one.preview == "-old\n+new\n+extra")
+        let many = try change(true)
+        #expect(many.additions == nil && many.deletions == nil)
+    }
+
     private let instance = InstanceID.make()
     private let model = "account:one/family/a"
 

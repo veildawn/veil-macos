@@ -1225,6 +1225,9 @@ public nonisolated struct VPThreadSubscribeRequest: Sendable {
   /// Number of most recent items in the snapshot window.
   public var window: UInt32 = 0
 
+  /// Phone-only list mode. One summary-only feed, independent cursors per thread.
+  public var mobileStatusIds: [String] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1833,9 +1836,40 @@ public nonisolated struct VPItemBodyResponse: Sendable {
 
   public var mediaSize: UInt64 = 0
 
+  /// On demand, in the order of the item's file_changes. Never a phone-supplied path.
+  public var mobileFiles: [VPMobileFilePreview] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+}
+
+public nonisolated struct VPMobileFilePreview: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var path: String = String()
+
+  public var patch: String = String()
+
+  public var truncated: Bool = false
+
+  /// Net change for this path between two recorded turn checkpoints, if available.
+  public var turnFile: VPDiffFile {
+    get {_turnFile ?? VPDiffFile()}
+    set {_turnFile = newValue}
+  }
+  /// Returns true if `turnFile` has been explicitly set.
+  public var hasTurnFile: Bool {self._turnFile != nil}
+  /// Clears the value of `turnFile`. Subsequent reads from it will return its default value.
+  public mutating func clearTurnFile() {self._turnFile = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _turnFile: VPDiffFile? = nil
 }
 
 public nonisolated struct VPSubagentStep: Sendable {
@@ -5625,7 +5659,7 @@ nonisolated extension VPThreadCreateResponse: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension VPThreadSubscribeRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ThreadSubscribeRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}window\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}window\0\u{3}mobile_status_ids\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5635,6 +5669,7 @@ nonisolated extension VPThreadSubscribeRequest: SwiftProtobuf.Message, SwiftProt
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
       case 2: try { try decoder.decodeSingularUInt32Field(value: &self.window) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.mobileStatusIds) }()
       default: break
       }
     }
@@ -5647,12 +5682,16 @@ nonisolated extension VPThreadSubscribeRequest: SwiftProtobuf.Message, SwiftProt
     if self.window != 0 {
       try visitor.visitSingularUInt32Field(value: self.window, fieldNumber: 2)
     }
+    if !self.mobileStatusIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.mobileStatusIds, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPThreadSubscribeRequest, rhs: VPThreadSubscribeRequest) -> Bool {
     if lhs.threadID != rhs.threadID {return false}
     if lhs.window != rhs.window {return false}
+    if lhs.mobileStatusIds != rhs.mobileStatusIds {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6814,7 +6853,7 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ItemBodyResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}task\0\u{1}steps\0\u{3}more_steps\0\u{1}command\0\u{3}image_jpeg\0\u{1}truncated\0\u{3}media_chunk\0\u{3}media_size\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}task\0\u{1}steps\0\u{3}more_steps\0\u{1}command\0\u{3}image_jpeg\0\u{1}truncated\0\u{3}media_chunk\0\u{3}media_size\0\u{3}mobile_files\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6831,6 +6870,7 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
       case 7: try { try decoder.decodeSingularBoolField(value: &self.truncated) }()
       case 8: try { try decoder.decodeSingularBytesField(value: &self.mediaChunk) }()
       case 9: try { try decoder.decodeSingularUInt64Field(value: &self.mediaSize) }()
+      case 10: try { try decoder.decodeRepeatedMessageField(value: &self.mobileFiles) }()
       default: break
       }
     }
@@ -6864,6 +6904,9 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
     if self.mediaSize != 0 {
       try visitor.visitSingularUInt64Field(value: self.mediaSize, fieldNumber: 9)
     }
+    if !self.mobileFiles.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.mobileFiles, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6877,6 +6920,56 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.truncated != rhs.truncated {return false}
     if lhs.mediaChunk != rhs.mediaChunk {return false}
     if lhs.mediaSize != rhs.mediaSize {return false}
+    if lhs.mobileFiles != rhs.mobileFiles {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPMobileFilePreview: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MobileFilePreview"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}path\0\u{1}patch\0\u{1}truncated\0\u{3}turn_file\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.path) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.patch) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.truncated) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._turnFile) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.path.isEmpty {
+      try visitor.visitSingularStringField(value: self.path, fieldNumber: 1)
+    }
+    if !self.patch.isEmpty {
+      try visitor.visitSingularStringField(value: self.patch, fieldNumber: 2)
+    }
+    if self.truncated != false {
+      try visitor.visitSingularBoolField(value: self.truncated, fieldNumber: 3)
+    }
+    try { if let v = self._turnFile {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPMobileFilePreview, rhs: VPMobileFilePreview) -> Bool {
+    if lhs.path != rhs.path {return false}
+    if lhs.patch != rhs.patch {return false}
+    if lhs.truncated != rhs.truncated {return false}
+    if lhs._turnFile != rhs._turnFile {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

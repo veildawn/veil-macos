@@ -89,7 +89,9 @@ Open **Settings → Host → Phone Access** and show the pairing code. Newly app
 
 New phones default to **All features**, including sending messages, assigning tasks, answering questions and approving agent actions. Update both apps to handle requests on the phone. After pairing, go to **Phone Access → Paired devices** to select **Read only**, restore **All features** or revoke access. Changes take effect on reconnect without scanning a new code. Existing read-only devices stay read-only. Devices that could send messages gain all actions. Older single-conversation pairings keep their original scope.
 
-Both levels include conversations, full commands, terminal output, thumbnails, original images and media linked in replies. These may contain private information. Pair only trusted devices. Phones with send access can also attach files, start conversations in existing projects, pin, rename and archive conversations, and grant agents full access to this Mac.
+Update the Mac host and the iOS native app together. An approval can preview edits supplied by the agent. Tap a file in the conversation or under **Changes** to inspect it. The Mac can also show the net change between saved turn checkpoints for that file. If no preview is available, review the change on the Mac.
+
+Both levels include conversations, recorded file changes, full commands, terminal output, thumbnails, original images and media linked in replies. These may contain private information. Pair only trusted devices. Phones with send access can also attach files, start conversations in existing projects, pin, rename and archive conversations, and grant agents full access to this Mac.
 
 The Mac resolves relative links in the conversation’s workspace. Only files inside the workspace or temporary directories are eligible. The file must have been created by the time it was referenced. Edits in place are visible on the phone. Original files may include private metadata.
 

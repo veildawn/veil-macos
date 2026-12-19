@@ -254,7 +254,8 @@ enum ZCodeMapping {
             let status: ItemStatus = (error != nil || resultFailed) ? .failed : (completed ? .completed : .inProgress)
             var paths: [FileChangeRecord] = []
             if let path = input?["file_path"]?.string ?? input?["path"]?.string ?? input?["notebook_path"]?.string {
-                paths = [FileChangeRecord(path: path, kind: normalizedTool == "write" ? .add : .modify)]
+                paths = [FileChangeRecord(path: path, kind: normalizedTool == "write" ? .add : .modify)
+                    .previewing(input: input, write: normalizedTool == "write")]
             }
             return AgentItem(nativeID: toolCallID, kind: .fileChange, status: status, fileChanges: paths)
         default:

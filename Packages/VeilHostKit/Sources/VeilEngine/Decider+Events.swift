@@ -287,7 +287,30 @@ extension DecisionContext {
             }
             item.command = incomingCommand
         }
-        item.fileChanges = agentItem.fileChanges ?? item.fileChanges
+        if var changes = agentItem.fileChanges, !changes.isEmpty {
+            // A completion can contain only statistics. Retain the proposal only
+            // for the same ordered paths, never across a rename or a new tool.
+            var budget = 128 * 1024
+            for i in changes.indices {
+                if changes[i].preview == nil, let old = item.fileChanges, old.count == changes.count,
+                   old[i].path == changes[i].path, old[i].movedFrom == changes[i].movedFrom {
+                    changes[i].preview = old[i].preview
+                    changes[i].previewTruncated = old[i].previewTruncated
+                    // Kimi's final frame may only contain a location. Keep the
+                    // counts for the matching preview unless it supplied new ones.
+                    if old[i].preview != nil, changes[i].additions == nil, changes[i].deletions == nil,
+                       old[i].kind == changes[i].kind, agentItem.status == .completed || agentItem.status == .inProgress {
+                        changes[i].additions = old[i].additions
+                        changes[i].deletions = old[i].deletions
+                    }
+                }
+                if let count = changes[i].preview?.utf8.count {
+                    if count <= budget { budget -= count }
+                    else { changes[i].preview = nil; changes[i].previewTruncated = true }
+                }
+            }
+            item.fileChanges = changes
+        }
         item.toolCall = agentItem.toolCall ?? item.toolCall
         item.plan = agentItem.plan ?? item.plan
         item.error = agentItem.error ?? item.error

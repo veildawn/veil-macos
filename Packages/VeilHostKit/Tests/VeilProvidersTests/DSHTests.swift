@@ -50,8 +50,9 @@ struct DSHTests {
         let item = try #require(ACPMapping.item(call, workspace: "/project", driver: "dsh"))
         #expect(item.kind == .fileChange)
         #expect(item.fileChanges == [
-            FileChangeRecord(path: "first.txt", kind: .modify, additions: 2, deletions: 1),
-            FileChangeRecord(path: "tests/second.txt", kind: .add, additions: 1),
+            FileChangeRecord(path: "first.txt", kind: .modify, additions: 2, deletions: 1)
+                .previewing("@@\n-before\n+after\n+*** Add File: literal"),
+            FileChangeRecord(path: "tests/second.txt", kind: .add, additions: 1).previewing("+check"),
             FileChangeRecord(path: "old.txt", kind: .delete),
             FileChangeRecord(path: "to.txt", kind: .move, movedFrom: "from.txt"),
         ])

@@ -94,9 +94,10 @@ private let instance = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bd")
         let item = try #require(CodexMapping.item(value, completed: false))
         #expect(item.status == .inProgress)
         #expect(item.fileChanges == [
-            FileChangeRecord(path: "a.swift", kind: .modify, additions: 2, deletions: 1),
+            FileChangeRecord(path: "a.swift", kind: .modify, additions: 2, deletions: 1)
+                .previewing("--- a\n+++ b\n-old\n+new\n+more"),
             FileChangeRecord(path: "new.swift", kind: .move, additions: 0, deletions: 0, movedFrom: "old.swift"),
-            FileChangeRecord(path: "n.txt", kind: .add, additions: 1, deletions: 0),
+            FileChangeRecord(path: "n.txt", kind: .add, additions: 1, deletions: 0).previewing("+x"),
         ])
     }
 

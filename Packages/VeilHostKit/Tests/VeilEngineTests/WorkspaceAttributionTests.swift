@@ -185,6 +185,28 @@ import Testing
         #expect(CommandMutationClassifier.toolMayMutateWorkspace(server: nil, tool: "run_script"))
     }
 
+    @Test func locationOnlyCompletionRetainsMatchingEditCounts() throws {
+        var h = Harness()
+        let project = try h.addProject()
+        let (thread, pending) = try h.createThread(project: project, mode: .main)
+        let turn = try #require(pending)
+        try h.agent(thread, turn, .turnStarted(nativeTurnID: "turn"))
+        let edit = FileChangeRecord(path: "prices.py", kind: .modify, additions: 2, deletions: 1)
+            .previewing("-old\n+new\n+more")
+        for id in ["same", "other", "native"] {
+            try h.agent(thread, turn, .itemStarted(AgentItem(nativeID: id, kind: .fileChange, status: .inProgress,
+                                                           fileChanges: [edit])))
+            let final = FileChangeRecord(path: id == "other" ? "other.py" : "prices.py", kind: .modify,
+                                         additions: id == "native" ? 3 : nil, deletions: id == "native" ? 0 : nil)
+            try h.agent(thread, turn, .itemCompleted(AgentItem(nativeID: id, kind: .fileChange, status: .completed,
+                                                             fileChanges: [final])))
+            let file = try #require(h.state.items.values.first { $0.nativeID == id }?.fileChanges?.first)
+            if id == "same" { #expect(file == edit) }
+            if id == "other" { #expect(file == final) }
+            if id == "native" { #expect(file.additions == 3 && file.deletions == 0) }
+        }
+    }
+
     @Test func mainCheckoutTracksAttributedPathsAndWorktreeLeavesNil() throws {
         var h = Harness()
         let project = try h.addProject()

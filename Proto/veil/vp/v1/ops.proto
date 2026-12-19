@@ -192,6 +192,8 @@ message ThreadSubscribeRequest {
   string thread_id = 1;
   // Number of most recent items in the snapshot window.
   uint32 window = 2;
+  // Phone-only list mode. One summary-only feed, independent cursors per thread.
+  repeated string mobile_status_ids = 3;
 }
 
 message TextAppend {
@@ -388,6 +390,16 @@ message ItemBodyResponse {
   bool truncated = 7;
   bytes media_chunk = 8;
   uint64 media_size = 9;
+  // On demand, in the order of the item's file_changes. Never a phone-supplied path.
+  repeated MobileFilePreview mobile_files = 10;
+}
+
+message MobileFilePreview {
+  string path = 1;
+  string patch = 2;
+  bool truncated = 3;
+  // Net change for this path between two recorded turn checkpoints, if available.
+  DiffFile turn_file = 4;
 }
 
 message SubagentStep {

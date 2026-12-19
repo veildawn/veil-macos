@@ -122,7 +122,13 @@ extension ClaudeSession {
                     permissionSuggestions: request["permission_suggestions"]?.array
                 )
             }
-            emit(.requestOpened(ClaudeMapping.approval(id: id, request: request, workspace: workspace)), turn: state.withLock(\.turn))
+            let mapped = ClaudeMapping.approval(id: id, request: request, workspace: workspace)
+            let turn = state.withLock(\.turn)
+            if mapped.kind == .fileChangeApproval, let native = mapped.nativeItemID {
+                let item = ClaudeMapping.toolItem(id: native, block: ["name": .string(toolName), "input": input], status: .inProgress)
+                if item.fileChanges?.first?.preview != nil { emit(.itemUpdated(item), turn: turn) }
+            }
+            emit(.requestOpened(mapped), turn: turn)
         case "elicitation":
             if let mapped = ClaudeMapping.elicitationRequest(id: id, request: request) {
                 let props = request["requested_schema"]?["properties"]?.object

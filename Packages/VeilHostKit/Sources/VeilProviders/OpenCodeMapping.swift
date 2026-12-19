@@ -538,14 +538,15 @@ enum OpenCodeMapping {
                         additions: file["additions"]?.int.map { Int(UInt32(clamping: $0)) },
                         deletions: file["deletions"]?.int.map { Int(UInt32(clamping: $0)) },
                         movedFrom: (movePath?.isEmpty == false ? path : nil)
-                    ))
+                    ).previewing(file["diff"]?.string))
                 }
             } else if let path = input?["filePath"]?.string ?? input?["path"]?.string ?? input?["file"]?.string, !path.isEmpty {
                 let kind: FileChangeKind = normalized.contains("write") ? .add : .modify
                 let diff = metadata?["filediff"]
                 changes = [FileChangeRecord(path: path, kind: kind,
                                             additions: diff?["additions"]?.int.map { Int(UInt32(clamping: $0)) },
-                                            deletions: diff?["deletions"]?.int.map { Int(UInt32(clamping: $0)) })]
+                                            deletions: diff?["deletions"]?.int.map { Int(UInt32(clamping: $0)) })
+                    .previewing(input: input, write: kind == .add).previewing(metadata?["diff"]?.string)]
             }
             return AgentItem(nativeID: callID, kind: .fileChange, status: itemStatus, fileChanges: changes)
         }

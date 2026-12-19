@@ -26,6 +26,10 @@ extension MobileRemoteGateway {
                                                 sentAt: item.updatedAt)
             else { throw MobilePairingWire.Failure.unauthorized }
             reply = chunk
+        } else if !original, grant.canViewDetails, item.kind == .fileChange,
+                  let thread = try host.store.thread(item.threadID),
+                  item.ordinal > (thread.importedThroughOrdinal ?? 0) {
+            reply.mobileFiles = await filePreviews(item, thread: thread)
         } else if !original, item.kind == .command, let command = item.command {
             let limit = 256 * 1024
             reply.command = command.command
@@ -58,6 +62,50 @@ extension MobileRemoteGateway {
         }
         guard permitted() else { throw MobilePairingWire.Failure.unauthorized }
         return reply
+    }
+
+    static func relativeFile(_ path: String, root: String?) -> String? {
+        var value = path
+        if value.hasPrefix("/") {
+            guard let root, root != "/", value.hasPrefix(root + "/") else { return nil }
+            value.removeFirst(root.count + 1)
+        }
+        if value.hasPrefix("./") { value.removeFirst(2) }
+        guard !value.isEmpty, !value.hasPrefix("/"), !value.utf8.contains(0),
+              !value.split(separator: "/").contains("..") else { return nil }
+        return value
+    }
+
+    private func filePreviews(_ item: ItemRecord, thread: ThreadRecord) async -> [VPMobileFilePreview] {
+        let changes = item.fileChanges ?? []
+        let paths = changes.map { Self.relativeFile($0.path, root: thread.workspace.path) }
+        var files = zip(changes, paths).map { change, path in
+            VPMobileFilePreview.with {
+                $0.path = path ?? String(change.path.split(separator: "/").last ?? "")
+                $0.patch = change.preview ?? ""
+                $0.truncated = change.previewTruncated == true
+            }
+        }
+        // The final net diff may differ from a sequence of proposals. Never
+        // fall back to HEAD, the working tree, or a path supplied by the phone.
+        guard item.status == .completed, let id = item.turnID, let root = thread.workspace.path,
+              let turn = try? host.store.turns(in: thread.id).first(where: { $0.id == id }),
+              turn.status.isTerminal, let before = turn.checkpointBefore, let after = turn.checkpointAfter,
+              !before.isEmpty, !after.isEmpty, permitted() else { return files }
+        var allowed = Set(paths.compactMap { $0 })
+        if thread.workspaceMode == .main { allowed.formIntersection(turn.attributedPaths ?? []) }
+        guard !allowed.isEmpty,
+              let diff = try? await host.workspace().diff(workspace: root, .revisions(from: before, to: after),
+                  allowedPaths: allowed, limits: .init(totalLines: 2000, maxBodyBytes: 256 * 1024)) else { return files }
+        let net = VPMap.diff(diff, source: .turn, turnID: id)
+        var seen = Set<String>()
+        for i in files.indices {
+            guard let path = paths[i], allowed.contains(path), seen.insert(path).inserted,
+                  let match = net.files.first(where: { $0.path == path }),
+                  match.oldPath.isEmpty || allowed.contains(match.oldPath) else { continue }
+            files[i].turnFile = match
+        }
+        return files
     }
 
     // Only render the recorded image inside this workspace or a local temporary

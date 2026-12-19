@@ -143,6 +143,7 @@ extension DSHDriver {
         let lines = patch.split(whereSeparator: \.isNewline)
         guard lines.first == "*** Begin Patch", lines.last == "*** End Patch" else { return nil }
         var files: [FileChangeRecord] = []
+        var bodies = [[Substring]]()
         for line in lines.dropFirst().dropLast() {
             if let header = line.prefixMatch(of: /\*\*\* (Add File|Update File|Delete File|Move to):\s+/) {
                 let path = String(line[header.range.upperBound...]).trimmingCharacters(in: .whitespaces)
@@ -154,13 +155,15 @@ extension DSHDriver {
                 } else {
                     let kind: FileChangeKind = header.1 == "Add File" ? .add : (header.1 == "Delete File" ? .delete : .modify)
                     files.append(FileChangeRecord(path: relative, kind: kind))
+                    bodies.append([])
                 }
             } else if let index = files.indices.last {
+                bodies[index].append(line)
                 if line.first == "+" { files[index].additions = (files[index].additions ?? 0) + 1 }
                 if line.first == "-" { files[index].deletions = (files[index].deletions ?? 0) + 1 }
             }
         }
-        return files.isEmpty ? nil : files
+        return files.isEmpty ? nil : zip(files, bodies).map { $0.previewing($1.joined(separator: "\n")) }
     }
 
     /// A failed command can still have a completed ACP status.

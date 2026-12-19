@@ -47,13 +47,33 @@ struct MobileRemoteGateway: Sendable {
                 case let .streamOpen(open) where greeted:
                     guard subscription == nil, open.sid != 0, open.op == VPOperation.threadSubscribe.rawValue,
                           let request = try? VPThreadSubscribeRequest(serializedBytes: open.payload),
-                          grant.permits(request.threadID),
-                          let id = ThreadID(validating: request.threadID)
+                          request.mobileStatusIds.count <= 24
                     else {
                         end(open.sid, error: VPErrorCode.notAuthorized)
                         continue
                     }
-                    subscription = (open.sid, Task { await watch(threadID: id, open: open, window: request.window) })
+                    if request.mobileStatusIds.isEmpty {
+                        guard grant.permits(request.threadID), let id = ThreadID(validating: request.threadID) else {
+                            end(open.sid, error: VPErrorCode.notAuthorized)
+                            continue
+                        }
+                        subscription = (open.sid, Task { await watch(threadID: id, open: open, window: request.window) })
+                    } else {
+                        let ids = Set(request.mobileStatusIds).compactMap { grant.permits($0) ? ThreadID(validating: $0) : nil }
+                        guard ids.count == request.mobileStatusIds.count, request.threadID.isEmpty, open.resumeCursor == 0 else {
+                            end(open.sid, error: VPErrorCode.notAuthorized)
+                            continue
+                        }
+                        subscription = (open.sid, Task {
+                            await withTaskGroup(of: Void.self) { group in
+                                for id in ids {
+                                    group.addTask { await watch(threadID: id, open: open, window: 1, statusOnly: true) }
+                                }
+                                await group.next()
+                                group.cancelAll()
+                            }
+                        })
+                    }
                 case let .cancel(cancel) where cancel.isStream:
                     if let current = subscription, current.id == cancel.id {
                         current.task.cancel()
@@ -491,21 +511,35 @@ struct MobileRemoteGateway: Sendable {
         return summary
     }
 
-    private func watch(threadID: ThreadID, open: VPStreamOpen, window: UInt32) async {
+    private func watch(threadID: ThreadID, open: VPStreamOpen, window: UInt32, statusOnly: Bool = false) async {
         do {
             let visibleItems = OSAllocatedUnfairLock(initialState: Set<String>())
+            let workspace = OSAllocatedUnfairLock<String?>(initialState: nil)
             let sender: StreamSender = { seq, message in
                 guard permitted(), let update = message as? VPThreadUpdate else { throw CancellationError() }
-                var safeUpdate = visibleItems.withLock { Self.mobileUpdate(update, visibleItems: &$0) }
-                if grant.canSend {
+                var safeUpdate = VPThreadUpdate()
+                if statusOnly {
+                    switch update.kind {
+                    case let .snapshot(snapshot): safeUpdate.snapshot.thread = Self.summary(snapshot.thread)
+                    case let .delta(delta) where delta.hasThread: safeUpdate.delta.thread = Self.summary(delta.thread)
+                    default: return
+                    }
+                } else {
+                    safeUpdate = visibleItems.withLock { Self.mobileUpdate(update, visibleItems: &$0) }
+                }
+                if !statusOnly && grant.canSend {
                     switch update.kind {
                     case let .snapshot(snapshot):
+                        let root = snapshot.thread.workspacePath
+                        workspace.withLock { $0 = root }
                         safeUpdate.snapshot.requests = snapshot.requests.compactMap {
-                            Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant)
+                            Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant, workspace: root)
                         }
                     case let .delta(delta):
+                        if delta.hasThread { workspace.withLock { $0 = delta.thread.workspacePath } }
+                        let root = workspace.withLock { $0 }
                         safeUpdate.delta.requests = delta.requests.compactMap {
-                            Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant)
+                            Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant, workspace: root)
                         }
                     case nil: break
                     }
@@ -544,6 +578,43 @@ struct MobileRemoteGateway: Sendable {
         }
     }
 
+    // ZCode wraps individual invocations in a working-directory change.
+    // Only recognize a single, literal directory prefix, never arbitrary shell chains.
+    private static func invocation(_ command: String) -> ArraySlice<Substring> {
+        let args = command.split(whereSeparator: \.isWhitespace)[...]
+        guard args.count >= 4, args[0] == "cd", args[2] == "&&",
+              args[1].allSatisfy({ $0.isLetter || $0.isNumber || "/._-".contains($0) }) else { return args }
+        return args.dropFirst(3)
+    }
+
+    static func testRun(_ command: VPCommandInfo, completed: Bool) -> (detected: Bool, passed: UInt32?) {
+        let args = invocation(command.command)
+        guard let name = args.first?.split(separator: "/").last else { return (false, nil) }
+        let python = ["python", "python3"].contains(name) && args.dropFirst().drop(while: { $0 == "-B" }).prefix(2).elementsEqual(["-m", "unittest"])
+        let tests = python || name == "pytest" ||
+            (["npm", "bun", "pnpm", "yarn", "cargo", "go", "swift"].contains(name) && args.dropFirst().first == "test")
+        guard tests, completed, !command.hasExitCode || command.exitCode == 0 else { return (tests, nil) }
+        let lines = command.outputSummary.split(whereSeparator: \.isNewline)
+        if python, lines.last == "OK", let ran = lines.last(where: { $0.hasPrefix("Ran ") }) {
+            let parts = ran.split(separator: " ")
+            if parts.count >= 4, ["test", "tests"].contains(parts[2]) { return (true, UInt32(parts[1])) }
+        }
+        return (true, nil)
+    }
+
+    // Mobile groups read calls by their title. Only extract a basename from
+    // a known built-in read, keeping argument JSON and tool results on the Mac.
+    private static func mobileToolTitle(_ call: VPToolCallInfo) -> String {
+        guard ["read", "read_file", "readfile"].contains(call.tool.lowercased()),
+              call.server.isEmpty, !call.hasSubagent, call.argumentsSummary.utf8.count <= 8192,
+              let input = try? JSONSerialization.jsonObject(with: Data(call.argumentsSummary.utf8)) as? [String: Any],
+              let path = (input["filePath"] ?? input["file_path"] ?? input["path"]) as? String,
+              let name = path.split(separator: "/").last, !name.isEmpty, name != ".", name != "..",
+              name.utf8.count <= 255, !name.contains("\\"),
+              name.rangeOfCharacter(from: .controlCharacters) == nil else { return call.tool }
+        return "Read \(name)"
+    }
+
     static func mobileItem(_ item: VPItem) -> VPItem {
         func basename(_ path: String) -> String { String(path.split(separator: "/").last ?? "") }
         return .with { row in
@@ -561,6 +632,9 @@ struct MobileRemoteGateway: Sendable {
                 .with { $0.question = pair.question; $0.answer = pair.answer }
             }
             switch item.kind {
+            case .reasoning:
+                row.createdAtMs = item.createdAtMs
+                row.updatedAtMs = item.updatedAtMs
             case .userMessage:
                 row.attachments = item.attachments.map { file in
                     .with { $0.fileName = basename(file.fileName); $0.byteSize = file.byteSize; $0.mediaType = file.mediaType }
@@ -568,7 +642,7 @@ struct MobileRemoteGateway: Sendable {
             case .command:
                 // Never include shell arguments, working directories or terminal output.
                 row.command = .with {
-                    if let first = item.command.command.split(whereSeparator: { $0.isWhitespace }).first {
+                    if let first = invocation(item.command.command).first {
                         let name = basename(String(first))
                         if !name.isEmpty, name.utf8.count <= 64,
                            name.allSatisfy({ $0.isLetter || $0.isNumber || "._-".contains($0) }) {
@@ -577,6 +651,9 @@ struct MobileRemoteGateway: Sendable {
                     }
                     if item.command.hasExitCode { $0.exitCode = item.command.exitCode }
                     $0.durationMs = item.command.durationMs
+                    let tests = Self.testRun(item.command, completed: item.status == .completed)
+                    $0.testRun = tests.detected
+                    if let count = tests.passed { $0.passedTests = count }
                 }
             case .fileChange:
                 row.fileChanges = item.fileChanges.map { file in
@@ -590,7 +667,7 @@ struct MobileRemoteGateway: Sendable {
                 }
             case .toolCall:
                 row.toolCall = .with {
-                    $0.tool = item.toolCall.tool
+                    $0.tool = mobileToolTitle(item.toolCall)
                     if item.toolCall.hasSubagent {
                         let child = item.toolCall.subagent
                         $0.subagent = .with {
@@ -624,7 +701,7 @@ struct MobileRemoteGateway: Sendable {
     // Only the presenting conversation receives the card. A resolution is
     // just a removal, never a copy of the user's answers or decline feedback.
     static func mobileRequest(_ request: VPRuntimeRequest, presenter: String,
-                              grant: MobilePairingWire.Grant) -> VPRuntimeRequest? {
+                              grant: MobilePairingWire.Grant, workspace: String? = nil) -> VPRuntimeRequest? {
         guard grant.canSend, request.presentThreadID == presenter,
               grant.permits(presenter), grant.permits(request.threadID) else { return nil }
         return .with { row in
@@ -634,12 +711,25 @@ struct MobileRemoteGateway: Sendable {
             guard request.status == .open else { return }
             row.threadID = request.threadID
             row.kind = request.kind
+            if request.kind == .fileChangeApproval { row.itemID = request.itemID }
             row.risk = request.risk
             row.sourceLabel = request.sourceLabel
             row.command = request.command
             row.cwd = request.cwd
             row.reason = request.reason
             row.paths = request.paths
+            // Display aliases once without changing the underlying approval
+            // or risk evaluation. Preserve patterns and delegated paths.
+            if request.kind == .fileChangeApproval, request.threadID == presenter,
+               let root = workspace, root.hasPrefix("/"), request.paths.count > 1 {
+                let prefix = root.hasSuffix("/") ? root : root + "/"
+                let targets = Set(request.paths.filter { $0.hasPrefix("/") }.map { Data($0.utf8) })
+                row.paths.removeAll { path in
+                    !path.hasPrefix("/") && !path.isEmpty &&
+                    !path.contains(where: { "*?[]{}!()\\".contains($0) }) &&
+                    targets.contains(Data((prefix + path).utf8))
+                }
+            }
             row.options = request.options
             if request.hasThreadReadScope { row.threadReadScope = request.threadReadScope }
             row.questions = request.questions.map { question in
@@ -661,6 +751,9 @@ struct MobileRemoteGateway: Sendable {
             $0.selection = mobileSelection(thread.selection)
             $0.lifecycle = thread.lifecycle
             $0.status = thread.status
+            if thread.status == .cannotRun, thread.hasStatusError {
+                $0.statusError.code = thread.statusError.code
+            }
             $0.pendingRequests = thread.pendingRequests
         }
     }

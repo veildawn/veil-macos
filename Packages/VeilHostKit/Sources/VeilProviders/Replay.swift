@@ -218,7 +218,8 @@ final class ReplaySession: ProviderSession {
                 }
                 let previous = try? String(contentsOfFile: target, encoding: .utf8)
                 let lines = { (text: String?) in text.map { $0.split(separator: "\n", omittingEmptySubsequences: false).count - ($0.hasSuffix("\n") ? 1 : 0) } ?? 0 }
-                let change = [FileChangeRecord(path: path, kind: previous == nil ? .add : .modify, additions: lines(content), deletions: lines(previous))]
+                let change = [FileChangeRecord(path: path, kind: previous == nil ? .add : .modify, additions: lines(content), deletions: lines(previous))
+                    .previewing(old: previous ?? "", new: content)]
                 emit(.itemStarted(AgentItem(nativeID: itemID, kind: .fileChange, fileChanges: change)), turn)
                 if approval, !autoApproveFullAccess {
                     let decision = await ask(AgentRequest(nativeID: "\(itemID)-approval", kind: .fileChangeApproval, nativeItemID: itemID, paths: [path],

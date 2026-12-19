@@ -726,6 +726,7 @@ enum ACPMapping {
                 let isKiroNew = (diff["oldText"]?.string == "" && !new.isEmpty)
                 let change: FileChangeKind = kind == .modify && ((diff["oldText"]?.isNull ?? true) || isKiroNew) ? .add : kind
                 return FileChangeRecord(path: relative(path, workspace), kind: change, additions: added, deletions: removed)
+                    .previewing(old: old, new: new)
             }
             if !records.isEmpty { return records }
         }
