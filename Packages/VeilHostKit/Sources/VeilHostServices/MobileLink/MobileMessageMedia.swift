@@ -58,7 +58,7 @@ extension MobileRemoteGateway {
         } else if raw.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) != nil {
             return nil
         }
-        if let end = raw.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+        if let end = raw.unicodeScalars.firstIndex(where: { $0 == "?" || $0 == "#" }) {
             raw = String(raw[..<end])
         }
         guard let path = raw.removingPercentEncoding else { return nil }

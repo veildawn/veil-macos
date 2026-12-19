@@ -33,6 +33,10 @@ struct MobileMediaTests {
         let percentPath = "图%20片.png"
         try png.write(to: dir.appendingPathComponent(percentPath))
         #expect(read("![](./%E5%9B%BE%2520%E7%89%87.png)", "./" + percentPath)?.mediaChunk == png)
+        let componentPath = "component.png"
+        try png.write(to: dir.appendingPathComponent(componentPath))
+        #expect(read("![](./\(componentPath)#️⃣.png)", "./" + componentPath)?.mediaChunk == png)
+        #expect(read("![](./\(componentPath)?️.png)", "./" + componentPath)?.mediaChunk == png)
         #expect(read("![x](other.png)", path) == nil)
         #expect(read("![x](<图 片.png>)", path, sent: .distantPast) == nil)
         #expect(read("`![x](<图 片.png>)`", path) == nil)
