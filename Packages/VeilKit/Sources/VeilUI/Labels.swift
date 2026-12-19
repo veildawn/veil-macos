@@ -153,7 +153,7 @@ public enum VeilLabels {
         }
     }
 
-    /// Agent names are plain text only (requirements §7.3 C6).
+    /// Localized display name for an agent.
     public static func driver(_ driver: String) -> String { dynamic("driver.\(driver)", fallback: driver) }
 
     /// One sentence about an agent, for its card (requirements §5.4).

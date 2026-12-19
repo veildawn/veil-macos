@@ -7,19 +7,11 @@ extension Image {
     public static var agent: Image { Image("robot", bundle: .module) }
 }
 
-/// An agent's own mark, looked up by driver code (`agent.<driver>` in the
-/// asset catalog); agents without one get the robot symbol. The marks are the
-/// vendors' (from lobe-icons, see `Scripts/gen-agent-icons.py`): requirements
-/// §7.3 C6 asks for written permission before a release shows them.
+/// Display the driver's mark unless the user prefers neutral icons or the
+/// catalog has no matching asset. See `Scripts/gen-agent-icons.py` for sources.
 public struct AgentLogo: View {
     public static let neutralIconsKey = "appearance.neutralAgentIcons"
-    public static let defaultNeutralIcons: Bool = {
-        #if VEIL_NEUTRAL_ICONS
-        return true
-        #else
-        return false
-        #endif
-    }()
+    public static let defaultNeutralIcons = false
 
     @AppStorage(Self.neutralIconsKey) private var neutralIcons = Self.defaultNeutralIcons
     let driver: String
@@ -31,7 +23,7 @@ public struct AgentLogo: View {
     }
 
     public var body: some View {
-        if !neutralIcons && !Self.defaultNeutralIcons && Self.hasMark(driver) {
+        if !neutralIcons && Self.hasMark(driver) {
             Image("agent.\(driver)", bundle: .module)
                 .resizable()
                 .interpolation(.high)

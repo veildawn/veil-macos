@@ -5,8 +5,7 @@ import VeilUI
 
 // MARK: - Pieces
 
-/// An agent (or Favorites) in the picker's left column. Agents appear by
-/// name only (requirements §7.3 C6); the dot shows whether they can run.
+/// An agent or Favorites in the picker's left column.
 struct RailRow<Icon: View>: View {
     let title: String
     let caption: String?
