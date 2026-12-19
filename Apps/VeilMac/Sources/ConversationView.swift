@@ -563,6 +563,7 @@ struct ThreadPageContent: View, Equatable {
                                 isGit: isGit,
                                 canRollback: cachedCanRollback(row.turnID),
                                 canRetry: canRetry,
+                                canQuote: hasComposer,
                                 chat: chatPresentation(for: row, prompts: prompts, grouping: groups[row.id] ?? .init()),
                                 scheduleRevision: row.isActivity ? scheduleRevision : 0,
                                 planThreadStatus: row.id == store.timeline.latestPlan?.id ? planThreadStatus : nil,
@@ -944,6 +945,12 @@ struct ThreadPageContent: View, Equatable {
         }
         .padding(.horizontal, inset)
         .frame(maxWidth: .infinity)
+    }
+
+    private var hasComposer: Bool {
+        guard let thread, thread.pipelineTemplate.isEmpty else { return false }
+        if let parent = host.shell.threads[thread.parentThreadID], !parent.pipelineTemplate.isEmpty { return false }
+        return true
     }
 
     var canStartMessage: Bool {
