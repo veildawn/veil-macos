@@ -97,11 +97,15 @@ extension ACPSession {
 
     func applyDeferredSelection(_ config: ACPDeferredSelection, turn: TurnStart) async throws {
         let defaultID = accountDefault ?? config.fallbackDefault
-        let model = turn.selection.model.flatMap { $0.isEmpty || $0 == "default" ? nil : $0 } ?? defaultID
+        let requested = turn.selection.model.flatMap { $0.isEmpty || $0 == "default" ? nil : $0 }
+        let model = requested ?? defaultID
         let (option, previous) = state.withLock { (ACPMapping.configOption($0.configOptions, category: "model"), $0.requestedModel) }
         // A fresh session already runs the account default. After a model
         // write, returning to default must explicitly select the native ID.
-        if option?["currentValue"]?.string != model, model != defaultID || option != nil || previous != nil {
+        // A resumed session may have a concrete model, even when the
+        // catalog advertises "auto" but the account rejects it at prompt time.
+        let keepNative = requested == nil && previous == nil && defaultID == config.fallbackDefault
+        if !keepNative, option?["currentValue"]?.string != model, model != defaultID || option != nil || previous != nil {
             try await setConfig(id: option?["id"]?.string ?? config.modelID, value: model)
             state.withLock {
                 $0.requestedModel = model

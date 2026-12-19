@@ -291,6 +291,26 @@ import VeilProtocol
         await session.close()
     }
 
+    @Test func kiroKeepsNativeDefaultWhenAutoIsUnavailable() async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentCapabilities": [:]],
+            "session/new": ["sessionId": "s", "configOptions": [
+                ["id": "model", "type": "select", "currentValue": "native", "options": [["value": "native"]]]
+            ]],
+            "session/prompt": ["stopReason": "end_turn"],
+        ])
+        let rpc = JSONRPCConnection(input: server.toClient, writer: { server.receive($0) }, includeVersion: true)
+        let instance = InstanceID("pin_example")
+        let selection = ModelSelection(instance: instance)
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: instance, workspacePath: "/example",
+                                     selection: selection, runtimeMode: .supervised, environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: .kiro, request: request)
+        try await session.startTurn(TurnStart(turnID: .make(), input: [], selection: selection, runtimeMode: .supervised))
+        let calls = await server.waitForRequests(3)
+        #expect(calls.map { $0["method"]?.string } == ["initialize", "session/new", "session/prompt"])
+        await session.close()
+    }
+
     @Test func kiroWaitsForTheRequestedModelAndOnlyWritesALiveEffort() async throws {
         let stale: JSONValue = [
             ["id": "model", "type": "select", "currentValue": "auto", "options": [["value": "auto"]]],

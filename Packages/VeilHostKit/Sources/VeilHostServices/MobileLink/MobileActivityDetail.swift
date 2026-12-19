@@ -12,6 +12,7 @@ extension MobileRemoteGateway {
         let original = request.mobileOriginalImage
         guard permitted(), !(media && original), grant.permits(request.mobileThreadID),
               media || original || request.mobileMediaOffset == 0,
+              !request.mobileMediaPreview || (media && request.mobileMediaOffset == 0),
               !request.subagentContext, request.beforeStep == 0,
               let id = ItemID(validating: request.itemID), let record = try host.store.item(id),
               record.item.threadID.rawValue == request.mobileThreadID
@@ -21,11 +22,14 @@ extension MobileRemoteGateway {
         if media {
             guard item.kind == .assistantMessage, item.status == .completed,
                   let thread = try host.store.thread(item.threadID),
-                  item.ordinal > (thread.importedThroughOrdinal ?? 0),
-                  let chunk = Self.messageMedia(record.text, request: request, workspace: thread.workspace.path,
-                                                sentAt: item.updatedAt)
+                  item.ordinal > (thread.importedThroughOrdinal ?? 0)
             else { throw MobilePairingWire.Failure.unauthorized }
-            reply = chunk
+            let workspace = thread.workspace.path
+            let result = request.mobileMediaPreview
+                ? await Self.messagePreview(record.text, request: request, workspace: workspace, sentAt: item.updatedAt)
+                : Self.messageMedia(record.text, request: request, workspace: workspace, sentAt: item.updatedAt)
+            guard let result else { throw MobilePairingWire.Failure.unauthorized }
+            reply = result
         } else if !original, grant.canViewDetails, item.kind == .fileChange,
                   let thread = try host.store.thread(item.threadID),
                   item.ordinal > (thread.importedThroughOrdinal ?? 0) {
@@ -130,9 +134,13 @@ extension MobileRemoteGateway {
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                        kCGImageSourceCreateThumbnailWithTransform: true,
                        kCGImageSourceThumbnailMaxPixelSize: 384] as [CFString: Any]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return jpeg(image)
+    }
+
+    static func jpeg(_ image: CGImage) -> Data? {
         let bytes = NSMutableData()
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-              let destination = CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil) else { return nil }
+        guard let destination = CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
         guard CGImageDestinationFinalize(destination), bytes.length <= 2 << 20 else { return nil }
         return bytes as Data

@@ -377,6 +377,9 @@ message ItemBodyRequest {
   bytes mobile_media_digest = 5;
   uint64 mobile_media_offset = 6;
   bool mobile_original_image = 7;
+  // A local audio/video poster request uses the same digest and zero offset.
+  // Return duration and, for video, image_jpeg instead of file bytes.
+  bool mobile_media_preview = 8;
 }
 
 message ItemBodyResponse {
@@ -392,6 +395,7 @@ message ItemBodyResponse {
   uint64 media_size = 9;
   // On demand, in the order of the item's file_changes. Never a phone-supplied path.
   repeated MobileFilePreview mobile_files = 10;
+  uint64 mobile_media_duration_ms = 11;
 }
 
 message MobileFilePreview {

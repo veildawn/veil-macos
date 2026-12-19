@@ -46,6 +46,26 @@ struct MobilePairingStateTests {
         #expect(MobileRemoteGateway.mobileItem(item).toolCall.tool == "read")
     }
 
+    @Test func projectLabelsDistinguishFilesWithoutExposingParentPaths() {
+        let item = VPItem.with {
+            $0.kind = .fileChange
+            $0.fileChanges = ["/example/a/orders.py", "./b/orders.py", "../other/out.py",
+                              "/example2/private/out.py", "~/private/home.py"].map { path in
+                .with { $0.path = path }
+            }
+        }
+        #expect(MobileRemoteGateway.mobileItem(item).fileChanges.first?.path == "orders.py")
+        let projected = MobileRemoteGateway.mobileItem(item, workspace: "/example")
+        #expect(projected.fileChanges.map(\.path) == ["a/orders.py", "b/orders.py", "out.py", "out.py", "home.py"])
+        let read = VPItem.with {
+            $0.kind = .toolCall
+            $0.toolCall.tool = "Read `/example/a/orders.py`"
+            $0.toolCall.argumentsSummary = #"{"target_file":"/example/a/orders.py"}"#
+        }
+        #expect(MobileRemoteGateway.mobileItem(read).toolCall.tool == "Read orders.py")
+        #expect(MobileRemoteGateway.mobileItem(read, workspace: "/example").toolCall.tool == "Read a/orders.py")
+    }
+
     @Test func previewPathsDoNotCrossWorkspaceBoundary() {
         #expect(MobileRemoteGateway.relativeFile("/example/src/main.swift", root: "/example") == "src/main.swift")
         #expect(MobileRemoteGateway.relativeFile("/examples/main.swift", root: "/example") == nil)

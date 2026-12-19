@@ -16,7 +16,7 @@ struct MobileRemoteGateway: Sendable {
     let grant: MobilePairingWire.Grant
     let permitted: @Sendable () -> Bool
 
-    func run() async {
+    func run(onClient: @Sendable (UUID) async -> Void = { _ in }) async {
         var greeted = false
         var subscription: (id: UInt64, task: Task<Void, Never>)?
         defer { subscription?.task.cancel(); transport.close() }
@@ -26,6 +26,10 @@ struct MobileRemoteGateway: Sendable {
                 switch frame.kind {
                 case let .hello(hello) where !greeted:
                     let matching = hello.schemaFingerprint == VPProtocol.schemaFingerprint
+                    if matching, let client = UUID(uuidString: hello.clientInstanceID) {
+                        await onClient(client)
+                        guard permitted() else { return }
+                    }
                     let reply = VPHello.with {
                         $0.version = VPProtocol.current
                         $0.kind = .host
@@ -236,8 +240,11 @@ struct MobileRemoteGateway: Sendable {
                 $0.beforeOrdinal = input.beforeOrdinal
                 $0.limit = input.limit == 0 ? 60 : min(input.limit, 100)
             }, CallContext(commandID: "", peer: .unspecified))
+            let workspace = grant.canViewDetails ? try ThreadID(validating: input.threadID).flatMap {
+                try host.store.thread($0)?.workspace.path
+            } : nil
             return try VPThreadPageResponse.with {
-                $0.items = page.items.map(Self.mobileItem)
+                $0.items = page.items.map { Self.mobileItem($0, workspace: workspace) }
                 $0.hasMoreBefore_p = page.hasMoreBefore_p
             }.serializedData()
         case .requestRespond:
@@ -525,23 +532,27 @@ struct MobileRemoteGateway: Sendable {
                     default: return
                     }
                 } else {
-                    safeUpdate = visibleItems.withLock { Self.mobileUpdate(update, visibleItems: &$0) }
-                }
-                if !statusOnly && grant.canSend {
+                    let root = workspace.withLock { value in
+                        switch update.kind {
+                        case let .snapshot(snapshot): value = snapshot.thread.workspacePath
+                        case let .delta(delta) where delta.hasThread: value = delta.thread.workspacePath
+                        default: break
+                        }
+                        return value
+                    }
+                    safeUpdate = visibleItems.withLock {
+                        Self.mobileUpdate(update, visibleItems: &$0, workspace: grant.canViewDetails ? root : nil)
+                    }
                     switch update.kind {
-                    case let .snapshot(snapshot):
-                        let root = snapshot.thread.workspacePath
-                        workspace.withLock { $0 = root }
+                    case let .snapshot(snapshot) where grant.canSend:
                         safeUpdate.snapshot.requests = snapshot.requests.compactMap {
                             Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant, workspace: root)
                         }
-                    case let .delta(delta):
-                        if delta.hasThread { workspace.withLock { $0 = delta.thread.workspacePath } }
-                        let root = workspace.withLock { $0 }
+                    case let .delta(delta) where grant.canSend:
                         safeUpdate.delta.requests = delta.requests.compactMap {
                             Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant, workspace: root)
                         }
-                    case nil: break
+                    default: break
                     }
                 }
                 let bytes = try safeUpdate.serializedData()
@@ -602,20 +613,33 @@ struct MobileRemoteGateway: Sendable {
         return (true, nil)
     }
 
-    // Mobile groups read calls by their title. Only extract a basename from
-    // a known built-in read, keeping argument JSON and tool results on the Mac.
-    private static func mobileToolTitle(_ call: VPToolCallInfo) -> String {
-        guard ["read", "read_file", "readfile"].contains(call.tool.lowercased()),
-              call.server.isEmpty, !call.hasSubagent, call.argumentsSummary.utf8.count <= 8192,
-              let input = try? JSONSerialization.jsonObject(with: Data(call.argumentsSummary.utf8)) as? [String: Any],
-              let path = (input["filePath"] ?? input["file_path"] ?? input["path"]) as? String,
-              let name = path.split(separator: "/").last, !name.isEmpty, name != ".", name != "..",
-              name.utf8.count <= 255, !name.contains("\\"),
-              name.rangeOfCharacter(from: .controlCharacters) == nil else { return call.tool }
-        return "Read \(name)"
+    // Only detail-enabled devices receive project-relative labels. Never send
+    // a workspace root or parent directories of files outside that workspace.
+    private static func fileLabel(_ path: String, workspace: String?) -> String {
+        guard let name = path.split(separator: "/").last, name != ".", name != "..",
+              name.utf8.count <= 255, !path.contains("\\"),
+              path.rangeOfCharacter(from: .controlCharacters) == nil else { return "" }
+        guard let workspace, workspace.hasPrefix("/"), workspace != "/",
+              let relative = relativeFile(path, root: workspace), relative.utf8.count <= 512,
+              !relative.hasPrefix("~"), !relative.contains(":") else { return String(name) }
+        return relative
     }
 
-    static func mobileItem(_ item: VPItem) -> VPItem {
+    private static func mobileToolTitle(_ call: VPToolCallInfo, workspace: String?) -> String {
+        let title = call.tool.lowercased()
+        let named = title.hasPrefix("read `") || title.hasPrefix("reading ")
+        guard named || ["read", "read_file", "readfile", "read file"].contains(title),
+              call.server.isEmpty, !call.hasSubagent else { return call.tool }
+        let fallback = named ? "Read" : call.tool
+        guard call.argumentsSummary.utf8.count <= 8192,
+              let input = try? JSONSerialization.jsonObject(with: Data(call.argumentsSummary.utf8)) as? [String: Any],
+              let path = ["filePath", "file_path", "path", "target_file"].compactMap({ input[$0] as? String }).first
+        else { return fallback }
+        let label = fileLabel(path, workspace: workspace)
+        return label.isEmpty ? fallback : "Read \(label)"
+    }
+
+    static func mobileItem(_ item: VPItem, workspace: String? = nil) -> VPItem {
         func basename(_ path: String) -> String { String(path.split(separator: "/").last ?? "") }
         return .with { row in
             row.id = item.id
@@ -658,8 +682,8 @@ struct MobileRemoteGateway: Sendable {
             case .fileChange:
                 row.fileChanges = item.fileChanges.map { file in
                     .with {
-                        $0.path = basename(file.path)
-                        $0.movedFrom = basename(file.movedFrom)
+                        $0.path = fileLabel(file.path, workspace: workspace)
+                        $0.movedFrom = fileLabel(file.movedFrom, workspace: workspace)
                         $0.kind = file.kind
                         $0.additions = file.additions
                         $0.deletions = file.deletions
@@ -667,7 +691,7 @@ struct MobileRemoteGateway: Sendable {
                 }
             case .toolCall:
                 row.toolCall = .with {
-                    $0.tool = mobileToolTitle(item.toolCall)
+                    $0.tool = mobileToolTitle(item.toolCall, workspace: workspace)
                     if item.toolCall.hasSubagent {
                         let child = item.toolCall.subagent
                         $0.subagent = .with {
@@ -751,20 +775,22 @@ struct MobileRemoteGateway: Sendable {
             $0.selection = mobileSelection(thread.selection)
             $0.lifecycle = thread.lifecycle
             $0.status = thread.status
-            if thread.status == .cannotRun, thread.hasStatusError {
+            if thread.hasStatusError, thread.status == .cannotRun ||
+                (thread.status == .failed && thread.statusError.code == VPErrorCode.providerModelUnavailable) {
                 $0.statusError.code = thread.statusError.code
             }
             $0.pendingRequests = thread.pendingRequests
         }
     }
 
-    static func mobileUpdate(_ update: VPThreadUpdate, visibleItems: inout Set<String>) -> VPThreadUpdate {
+    static func mobileUpdate(_ update: VPThreadUpdate, visibleItems: inout Set<String>,
+                             workspace: String? = nil) -> VPThreadUpdate {
         switch update.kind {
         case let .snapshot(snapshot):
             visibleItems = Set(snapshot.items.filter(carriesText).map(\.id))
             return .with { $0.snapshot = .with {
                 $0.thread = summary(snapshot.thread)
-                $0.items = snapshot.items.map(mobileItem)
+                $0.items = snapshot.items.map { mobileItem($0, workspace: workspace) }
                 $0.hasMoreBefore_p = snapshot.hasMoreBefore_p
             } }
         case let .delta(delta):
@@ -775,7 +801,7 @@ struct MobileRemoteGateway: Sendable {
             let appends = delta.appends.filter { visibleItems.contains($0.itemID) }
             return .with { $0.delta = .with {
                 if delta.hasThread { $0.thread = summary(delta.thread) }
-                $0.items = delta.items.map(mobileItem)
+                $0.items = delta.items.map { mobileItem($0, workspace: workspace) }
                 $0.appends = appends.map { op in
                     .with { $0.itemID = op.itemID; $0.text = op.text; $0.replace = op.replace }
                 }

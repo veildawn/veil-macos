@@ -1807,6 +1807,10 @@ public nonisolated struct VPItemBodyRequest: Sendable {
 
   public var mobileOriginalImage: Bool = false
 
+  /// A local audio/video poster request uses the same digest and zero offset.
+  /// Return duration and, for video, image_jpeg instead of file bytes.
+  public var mobileMediaPreview: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1838,6 +1842,8 @@ public nonisolated struct VPItemBodyResponse: Sendable {
 
   /// On demand, in the order of the item's file_changes. Never a phone-supplied path.
   public var mobileFiles: [VPMobileFilePreview] = []
+
+  public var mobileMediaDurationMs: UInt64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6793,7 +6799,7 @@ nonisolated extension VPRequestRespondRequest: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ItemBodyRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}item_id\0\u{3}subagent_context\0\u{3}before_step\0\u{3}mobile_thread_id\0\u{3}mobile_media_digest\0\u{3}mobile_media_offset\0\u{3}mobile_original_image\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}item_id\0\u{3}subagent_context\0\u{3}before_step\0\u{3}mobile_thread_id\0\u{3}mobile_media_digest\0\u{3}mobile_media_offset\0\u{3}mobile_original_image\0\u{3}mobile_media_preview\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6808,6 +6814,7 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
       case 5: try { try decoder.decodeSingularBytesField(value: &self.mobileMediaDigest) }()
       case 6: try { try decoder.decodeSingularUInt64Field(value: &self.mobileMediaOffset) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.mobileOriginalImage) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.mobileMediaPreview) }()
       default: break
       }
     }
@@ -6835,6 +6842,9 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if self.mobileOriginalImage != false {
       try visitor.visitSingularBoolField(value: self.mobileOriginalImage, fieldNumber: 7)
     }
+    if self.mobileMediaPreview != false {
+      try visitor.visitSingularBoolField(value: self.mobileMediaPreview, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6846,6 +6856,7 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.mobileMediaDigest != rhs.mobileMediaDigest {return false}
     if lhs.mobileMediaOffset != rhs.mobileMediaOffset {return false}
     if lhs.mobileOriginalImage != rhs.mobileOriginalImage {return false}
+    if lhs.mobileMediaPreview != rhs.mobileMediaPreview {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6853,7 +6864,7 @@ nonisolated extension VPItemBodyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ItemBodyResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}task\0\u{1}steps\0\u{3}more_steps\0\u{1}command\0\u{3}image_jpeg\0\u{1}truncated\0\u{3}media_chunk\0\u{3}media_size\0\u{3}mobile_files\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}task\0\u{1}steps\0\u{3}more_steps\0\u{1}command\0\u{3}image_jpeg\0\u{1}truncated\0\u{3}media_chunk\0\u{3}media_size\0\u{3}mobile_files\0\u{3}mobile_media_duration_ms\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6871,6 +6882,7 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
       case 8: try { try decoder.decodeSingularBytesField(value: &self.mediaChunk) }()
       case 9: try { try decoder.decodeSingularUInt64Field(value: &self.mediaSize) }()
       case 10: try { try decoder.decodeRepeatedMessageField(value: &self.mobileFiles) }()
+      case 11: try { try decoder.decodeSingularUInt64Field(value: &self.mobileMediaDurationMs) }()
       default: break
       }
     }
@@ -6907,6 +6919,9 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
     if !self.mobileFiles.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.mobileFiles, fieldNumber: 10)
     }
+    if self.mobileMediaDurationMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.mobileMediaDurationMs, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6921,6 +6936,7 @@ nonisolated extension VPItemBodyResponse: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.mediaChunk != rhs.mediaChunk {return false}
     if lhs.mediaSize != rhs.mediaSize {return false}
     if lhs.mobileFiles != rhs.mobileFiles {return false}
+    if lhs.mobileMediaDurationMs != rhs.mobileMediaDurationMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
