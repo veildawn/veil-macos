@@ -53,6 +53,7 @@ let package = Package(
         // Persistent hash maps for the engine's resident projections.
         .package(url: "https://github.com/facebook/zstd.git", exact: "1.5.7"),
         .package(url: "https://github.com/apple/swift-collections.git", .upToNextMinor(from: "1.7.7")),
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", .upToNextMinor(from: "0.9.0")),
     ],
     targets: [
         // MARK: VeilKit
@@ -80,7 +81,8 @@ let package = Package(
         .target(name: "VeilSurfaces", dependencies: ["CVeilFile", "VeilEngine", "VeilSystem", "VeilProtocol"], path: "\(hostKit)/Sources/VeilSurfaces"),
         .target(
             name: "VeilHostServices",
-            dependencies: ["llama", .product(name: "libzstd", package: "zstd"), "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain", "VeilSystem", "VeilSurfaces",
+            dependencies: ["llama", .product(name: "libzstd", package: "zstd"), .product(name: "Markdown", package: "swift-markdown"),
+                           "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain", "VeilSystem", "VeilSurfaces",
                            "VeilProtocol", "VeilTransport", protobuf, grdb],
             path: "\(hostKit)/Sources/VeilHostServices"
         ),
