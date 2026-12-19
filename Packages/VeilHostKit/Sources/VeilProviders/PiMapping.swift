@@ -216,8 +216,9 @@ enum PiMapping {
                                          durationMillis: durationMs,
                                          outputSummary: output.map { ProviderMapping.summarize($0) },
                                          outputBytes: output.map { UInt64($0.utf8.count) })
-            return AgentItem(nativeID: toolCallID, kind: .command, status: status, command: details,
-                             commandFullOutput: completed ? output : nil)
+            return AgentItem(nativeID: toolCallID, kind: .command, status: status,
+                             text: ProviderMapping.commandCaption(args, command: command),
+                             command: details, commandFullOutput: completed ? output : nil)
         case "write":
             var changes: [FileChangeRecord] = []
             if let path = toolFilePath(args), !path.isEmpty {

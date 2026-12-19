@@ -1262,7 +1262,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "操作了浏览器 %lld 次"
+            "value" : "已操作浏览器 %lld 次"
           }
         },
         "zh-Hant" : {
@@ -1449,7 +1449,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了代码 %lld 次"
+            "value" : "已搜索代码 %lld 次"
           }
         },
         "zh-Hant" : {
@@ -1496,7 +1496,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "运行了 %lld 条命令"
+            "value" : "已运行 %lld 条命令"
           }
         },
         "zh-Hant" : {
@@ -1543,7 +1543,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拒绝了 %lld 项"
+            "value" : "已拒绝 %lld 项"
           }
         },
         "zh-Hant" : {
@@ -1672,7 +1672,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了文件"
+            "value" : "已搜索文件"
           }
         },
         "zh-Hant" : {
@@ -1754,7 +1754,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "编辑了 %lld 个文件"
+            "value" : "已编辑 %lld 个文件"
           }
         },
         "zh-Hant" : {
@@ -1801,7 +1801,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了 %lld 个文件"
+            "value" : "已读取 %lld 个文件"
           }
         },
         "zh-Hant" : {
@@ -1913,6 +1913,391 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "思考過程"
+          }
+        }
+      }
+    },
+    "activity.command.swift_test" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run Swift tests"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swift テストを実行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swift 테스트 실행"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行 Swift 测试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行 Swift 測試"
+          }
+        }
+      }
+    },
+    "activity.command.build" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build the project"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロジェクトをビルド"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 빌드"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "构建项目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建置專案"
+          }
+        }
+      }
+    },
+    "activity.command.logs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review logs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログを確認"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그 확인"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看日志"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢視記錄"
+          }
+        }
+      }
+    },
+    "activity.command.list" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listed files"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルを一覧表示しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 목록을 표시함"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已列出文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已列出檔案"
+          }
+        }
+      }
+    },
+    "activity.command.list.running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listing files"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルを一覧表示中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 목록 표시 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在列出文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在列出檔案"
+          }
+        }
+      }
+    },
+    "activity.command.stopped %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を停止しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 중지됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停止 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停止 %@"
+          }
+        }
+      }
+    },
+    "activity.command.failed %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to run %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の実行に失敗しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 실행 실패"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行失败 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行失敗 %@"
+          }
+        }
+      }
+    },
+    "activity.command.declined %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Declined %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を拒否しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 거부됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拒绝执行 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拒絕執行 %@"
+          }
+        }
+      }
+    },
+    "command.detail.shell" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell"
+          }
+        }
+      }
+    },
+    "command.detail.success" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Success"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "성공"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功"
+          }
+        }
+      }
+    },
+    "activity.ran.command %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ran %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を実行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 실행함"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已运行 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行了 %@"
           }
         }
       }
@@ -2245,7 +2630,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了 %lld 次网页"
+            "value" : "已搜索 %lld 次网页"
           }
         },
         "zh-Hant" : {
@@ -2327,7 +2712,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "调用了 %lld 次工具"
+            "value" : "已调用 %lld 次工具"
           }
         },
         "zh-Hant" : {
@@ -2374,7 +2759,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用了 %lld 次联网工具"
+            "value" : "已使用 %lld 次联网工具"
           }
         },
         "zh-Hant" : {
@@ -23872,7 +24257,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "操作了浏览器"
+            "value" : "已操作浏览器"
           }
         },
         "zh-Hant" : {
@@ -24934,7 +25319,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "执行了 %lld 步浏览器操作"
+            "value" : "已执行 %lld 步浏览器操作"
           }
         },
         "zh-Hant" : {
@@ -25308,7 +25693,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了页面资源"
+            "value" : "已读取页面资源"
           }
         },
         "zh-Hant" : {
@@ -25448,7 +25833,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了浏览器控制台"
+            "value" : "已读取浏览器控制台"
           }
         },
         "zh-Hant" : {
@@ -25728,7 +26113,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "检查了页面元素"
+            "value" : "已检查页面元素"
           }
         },
         "zh-Hant" : {
@@ -26148,7 +26533,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开了浏览器页面"
+            "value" : "已打开浏览器页面"
           }
         },
         "zh-Hant" : {
@@ -26708,7 +27093,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了页面快照"
+            "value" : "已读取页面快照"
           }
         },
         "zh-Hant" : {
@@ -26743,7 +27128,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "检查了页面变化"
+            "value" : "已检查页面变化"
           }
         },
         "zh-Hant" : {
@@ -26918,7 +27303,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "调用了页面 WebMCP 工具"
+            "value" : "已调用页面 WebMCP 工具"
           }
         },
         "zh-Hant" : {
@@ -27443,7 +27828,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了审阅卡片"
+            "value" : "已读取审阅卡片"
           }
         },
         "zh-Hant" : {
@@ -27548,7 +27933,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建了看板任务"
+            "value" : "已创建看板任务"
           }
         },
         "zh-Hant" : {
@@ -27618,7 +28003,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了看板任务"
+            "value" : "已读取看板任务"
           }
         },
         "zh-Hant" : {
@@ -27688,7 +28073,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "检查了任务槽位"
+            "value" : "已检查任务槽位"
           }
         },
         "zh-Hant" : {
@@ -27758,7 +28143,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更新了看板任务"
+            "value" : "已更新看板任务"
           }
         },
         "zh-Hant" : {
@@ -27828,7 +28213,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了线程记录"
+            "value" : "已读取线程记录"
           }
         },
         "zh-Hant" : {
@@ -27968,7 +28353,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看了后台等待"
+            "value" : "已查看后台等待"
           }
         },
         "zh-Hant" : {
@@ -28178,7 +28563,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "执行了调度命令"
+            "value" : "已执行调度命令"
           }
         },
         "zh-Hant" : {
@@ -28318,7 +28703,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看了图片"
+            "value" : "已查看图片"
           }
         },
         "zh-Hant" : {
@@ -28353,7 +28738,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看了图片 %@"
+            "value" : "已查看图片 %@"
           }
         },
         "zh-Hant" : {
@@ -28458,7 +28843,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看了 MCP 工具"
+            "value" : "已查看 MCP 工具"
           }
         },
         "zh-Hant" : {
@@ -28528,7 +28913,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看了 %@ 的工具"
+            "value" : "已查看 %@ 的工具"
           }
         },
         "zh-Hant" : {
@@ -28738,7 +29123,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了文件"
+            "value" : "已读取文件"
           }
         },
         "zh-Hant" : {
@@ -28773,7 +29158,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了 %@"
+            "value" : "已读取 %@"
           }
         },
         "zh-Hant" : {
@@ -28948,7 +29333,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了代码"
+            "value" : "已搜索代码"
           }
         },
         "zh-Hant" : {
@@ -28983,7 +29368,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了 %@"
+            "value" : "已搜索 %@"
           }
         },
         "zh-Hant" : {
@@ -29088,7 +29473,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了文件"
+            "value" : "已搜索文件"
           }
         },
         "zh-Hant" : {
@@ -29123,7 +29508,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了文件 %@"
+            "value" : "已搜索文件 %@"
           }
         },
         "zh-Hant" : {
@@ -29228,7 +29613,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了终端输出"
+            "value" : "已读取终端输出"
           }
         },
         "zh-Hant" : {
@@ -29438,7 +29823,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "加载了技能"
+            "value" : "已加载技能"
           }
         },
         "zh-Hant" : {
@@ -29473,7 +29858,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "加载了技能 %@"
+            "value" : "已加载技能 %@"
           }
         },
         "zh-Hant" : {
@@ -29613,7 +29998,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看了任务列表"
+            "value" : "已查看任务列表"
           }
         },
         "zh-Hant" : {
@@ -29683,7 +30068,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更新了任务列表"
+            "value" : "已更新任务列表"
           }
         },
         "zh-Hant" : {
@@ -29823,7 +30208,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了网页"
+            "value" : "已读取网页"
           }
         },
         "zh-Hant" : {
@@ -29858,7 +30243,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取了 %@"
+            "value" : "已读取 %@"
           }
         },
         "zh-Hant" : {
@@ -29963,7 +30348,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了网页"
+            "value" : "已搜索网页"
           }
         },
         "zh-Hant" : {
@@ -29998,7 +30383,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索了 %@"
+            "value" : "已搜索 %@"
           }
         },
         "zh-Hant" : {

@@ -578,13 +578,8 @@ public final class VeilHost: Sendable {
             let savedID = (try store.setting(key, as: String.self)).flatMap(InstanceID.init(validating:))
             let existingForDriver = known.values.filter { $0.driver == kind }.sorted { $0.id < $1.id }
             if existingForDriver.isEmpty {
-                let id: InstanceID
-                if let savedID {
-                    id = savedID
-                } else {
-                    id = InstanceID.make()
-                    try store.setSetting(key, id.rawValue)
-                }
+                let id = savedID ?? InstanceID.make()
+                if savedID == nil { try store.setSetting(key, id.rawValue) }
                 var capabilities = Capabilities()
                 capabilities.isSynthetic = synthetic
                 initial.append(InstanceRecord(id: id, driver: kind, authMode: .vendorCLI, state: .checking,
@@ -615,7 +610,10 @@ public final class VeilHost: Sendable {
                 }
             }
         }
-        if !initial.isEmpty { try await processor.submit(.upsertInstances(initial)) }
+        let retired = known.values.filter { $0.capabilities.isSynthetic && drivers[$0.driver] == nil }.map(\.id)
+        if !initial.isEmpty || !retired.isEmpty {
+            try await processor.submit(.upsertInstances(initial, removingSynthetic: retired))
+        }
         let library = try AgentLibrary(store: store, environment: AgentEnvironment(
             data: URL(fileURLWithPath: configuration.dataDirectory).resolvingSymlinksInPath(), base: { environment.current }),
             drivers: drivers,

@@ -82,6 +82,30 @@ private func replayInstance(_ client: VPClient) async throws -> String {
 }
 
 @Suite(.serialized) struct EndToEndTests {
+    @Test func restartWithoutReplayRetiresOnlyTheFixtureAndKeepsItsThread() async throws {
+        let fixture = Fixture()
+        let account = ReplayDriver(kind: "other", isSynthetic: false)
+        let original = try await fixture.start(others: [account])
+        let client = try await fixture.client()
+        let replay = try await replayInstance(client)
+        let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = replay
+            $0.runtimeMode = .supervised
+            $0.title = "Example"
+        })
+        client.close()
+        await original.shutdown()
+
+        var configuration = fixture.configuration()
+        configuration.drivers = [account]
+        let upgraded = try await VeilHost.start(configuration)
+        defer { Task { await upgraded.shutdown() } }
+        let snapshot = try upgraded.context.store.shellSnapshot()
+        #expect(snapshot.instances.map(\.driver) == ["other"])
+        #expect(snapshot.threads.first { $0.id.rawValue == created.threadID }?.selection.instance.rawValue == replay)
+    }
+
     @Test func hostAcceptsOnlyItsOwnSchema() async throws {
         let fixture = Fixture()
         let host = try await fixture.start()

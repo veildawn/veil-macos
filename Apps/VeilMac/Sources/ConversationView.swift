@@ -98,11 +98,7 @@ struct ThreadPageContent: View, Equatable {
     private var bottomLiveStatus: BottomLiveStatus? {
         guard !awaitingUser, let thread else { return nil }
         if let activeTurn = store.activeTurn {
-            if store.timeline.retryingTurnID == activeTurn.id
-                || store.timeline.activeCompactionTurns.contains(activeTurn.id)
-                || (chat == nil && (store.timeline.runningTurns.contains(activeTurn.id)
-                    || store.timeline.liveTrailingActivityRowID != nil))
-                || store.timeline.streamingReplyTurns.contains(activeTurn.id) {
+            if store.timeline.showsInlineProgress(in: activeTurn.id) {
                 return nil
             }
             if chat != nil, let activity = store.timeline.chatActivity(in: activeTurn.id) {
@@ -483,7 +479,9 @@ struct ThreadPageContent: View, Equatable {
 
     private func timelineScroll(viewportHeight: CGFloat, inset: CGFloat, proxy: ScrollViewProxy) -> some View {
         let imported = store.timeline.rows.first?.turnID.isEmpty == true
-        let rowSpacing: CGFloat = chat == nil ? (imported ? 18 : 12) : ChatLayout.rowGap
+        // Keep adjacent work steps close while preserving the space between messages.
+        let compactSteps = chat == nil && !imported
+        let rowSpacing: CGFloat = chat == nil ? (imported ? 18 : 6) : ChatLayout.rowGap
         let approvals = Set(store.openRequests.compactMap { request -> String? in
             guard request.kind == .commandApproval || request.kind == .fileChangeApproval,
                   !request.itemID.isEmpty else { return nil }
@@ -524,7 +522,7 @@ struct ThreadPageContent: View, Equatable {
                                      measurements: chat == nil ? historyMeasurements : nil) { row in
                         if let gap = timeLeads[row.id] { ChatTimeSeparator(gap: gap) }
                         if store.timeline.workingAnchorRowID == row.id, let workingHeader {
-                            WorkingHeaderRowView(workingHeader)
+                            WorkingHeaderRowView(workingHeader, awaitingUser: awaitingUser)
                                 .id("working-header")
                         }
                         if let fold = store.timeline.turnFoldsByAnchor[row.id] {
@@ -599,6 +597,7 @@ struct ThreadPageContent: View, Equatable {
                             .equatable()
                             .environment(\.veilChatActivity, chat != nil)
                             .padding(.leading, chat != nil && row.isActivity ? ChatLayout.gutter : 0)
+                            .padding(.vertical, compactSteps && !row.isActivity ? 3 : 0)
                             .contextMenu {
                                 if chat == nil, let info = rowForkRollbackInfo(row) {
                                     Button("thread.action.fork_from_here") {
@@ -622,7 +621,7 @@ struct ThreadPageContent: View, Equatable {
                         }
                     }
                     if store.timeline.workingAnchorRowID == nil, let workingHeader {
-                        WorkingHeaderRowView(workingHeader)
+                        WorkingHeaderRowView(workingHeader, awaitingUser: awaitingUser)
                             .id("working-header")
                     }
                     if let bottomLiveStatus {
@@ -640,7 +639,7 @@ struct ThreadPageContent: View, Equatable {
                             .buttonStyle(.plain)
                             .padding(.leading, ChatLayout.gutter)
                         } else {
-                            BottomLiveStatusView(bottomLiveStatus)
+                            BottomLiveStatusView(bottomLiveStatus, showsOrb: chat != nil)
                                 .padding(.leading, chat == nil ? 0 : ChatLayout.gutter)
                         }
                     }

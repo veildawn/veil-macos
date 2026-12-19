@@ -79,8 +79,7 @@ struct AgentsEngineList: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    section("agents.section.engines", groups: filteredGroups.filter { !$0.isSynthetic })
-                    section("agents.section.examples", groups: filteredGroups.filter(\.isSynthetic))
+                    section("agents.section.engines", groups: filteredGroups)
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 10)
@@ -107,7 +106,7 @@ struct AgentsEngineList: View {
 
     private var filterBar: some View {
         HStack(spacing: 2) {
-            filterTab(.all, label: "agents.filter.all", count: allGroups.filter { !$0.isSynthetic }.count)
+            filterTab(.all, label: "agents.filter.all", count: allGroups.count)
             filterTab(.attention, label: "agents.filter.attention", count: allGroups.filter(\.inAttentionFilter).count)
             filterTab(.updatable, label: "agents.filter.updatable", count: allGroups.filter(\.hasUpdate).count)
         }
@@ -173,7 +172,7 @@ struct AgentsEngineList: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(VeilTheme.primaryText)
                         Spacer(minLength: 0)
-                        if !group.isSynthetic && group.accounts.count > 1 {
+                        if group.accounts.count > 1 {
                             HStack(spacing: 4) {
                                 Image(systemName: "person.2")
                                 Text(verbatim: String(group.accounts.count))
@@ -254,7 +253,7 @@ struct AgentsEngineList: View {
             return (text, "arrow.up.circle.fill", VeilTheme.link)
         }
         if primary.state == .ready {
-            let text = primary.updateFromVersion.isEmpty || group.isSynthetic ? VeilLabels.provider(.ready)
+            let text = primary.updateFromVersion.isEmpty ? VeilLabels.provider(.ready)
                 : String(localized: "agents.version \(primary.updateFromVersion)")
             return (text, "checkmark.circle.fill", VeilTheme.added)
         }

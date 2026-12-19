@@ -250,7 +250,6 @@ struct GuideMemberPicker: View {
     private struct Editor: Identifiable {
         var target: MemberEditorTarget = .create
         var template: TeamPresets.Member?
-        var agent: VPProviderInstance?
         var id: String { target.id }
     }
 
@@ -292,8 +291,7 @@ struct GuideMemberPicker: View {
         }
         .disabled(!host.isConnected || creating)
         .sheet(item: $editor) { edit in
-            MemberEditor(target: edit.target, members: host.team.members, template: edit.template,
-                         initialSelection: edit.agent.map(AgentsDirectory.defaultSelection) ?? VPModelSelection()) { member in
+            MemberEditor(target: edit.target, members: host.team.members, template: edit.template) { member in
                 if available(member) { choose(member) }
             }
             .environment(host)
@@ -302,18 +300,17 @@ struct GuideMemberPicker: View {
 
     private var newTeam: some View {
         let hasAgent = host.shell.providers.values.contains { $0.isReady && !$0.isSynthetic }
-        let replay = host.shell.providers.values.first { $0.isReady && $0.isSynthetic }
         let presets = presetAvailable
         let hint: LocalizedStringKey = if hasAgent {
             presets ? "guide.team.presets" : "guide.team.manual"
         } else {
-            replay == nil ? "guide.team.setup" : "guide.team.no_agent"
+            "guide.team.setup"
         }
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 ForEach(TeamPresets.all) { preset in
                     Button {
-                        editor = Editor(template: preset, agent: hasAgent ? nil : replay)
+                        editor = Editor(template: preset)
                     } label: {
                         memberLabel(
                             author: MessageAuthor(name: "", glyph: preset.glyph, color: preset.color),
@@ -321,8 +318,8 @@ struct GuideMemberPicker: View {
                         )
                     }
                     .buttonStyle(HoverHighlightStyle())
-                    .disabled(!hasAgent && replay == nil)
-                    .help(Text(hasAgent ? "team.action.new_member" : "guide.practice.help"))
+                    .disabled(!hasAgent)
+                    .help(Text("team.action.new_member"))
                     .accessibilityHint(Text("team.action.new_member"))
                 }
             }
@@ -343,13 +340,6 @@ struct GuideMemberPicker: View {
                             .help(Text("team.welcome.preset_explain"))
                     }
                 } else {
-                    if let replay {
-                        Button("guide.practice") {
-                            editor = Editor(template: TeamPresets.all.first { $0.id == "tester" }, agent: replay)
-                        }
-                        .buttonStyle(SecondaryCapsuleStyle())
-                        .help(Text("guide.practice.help"))
-                    }
                     Button("guide.agent", action: setUpAgent)
                         .buttonStyle(PrimaryCapsuleStyle())
                 }

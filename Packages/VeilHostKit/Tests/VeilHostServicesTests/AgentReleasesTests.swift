@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import VeilEngine
 import VeilProtocol
@@ -124,6 +125,29 @@ struct AgentReleasesTests {
         #expect(releases.latest("kimi") == nil)
         #expect(AgentReleases.parse(Data(#"{"version":"1.5.30,1234"}"#.utf8), format: .cask)?.description == "1.5.30")
         #expect(ReleaseSource.resolve("zcode", ownership: .homebrew(prefix: "/opt/homebrew"))?.bundleID == "dev.zcode.app")
+    }
+
+    @Test func prefetchedLookupsAreReusedAndStaleOnesIgnored() async throws {
+        let brew = try #require(AgentReleases.Target("kimi", path: "/opt/homebrew/Cellar/kimi-code/2.9.1/bin/kimi"))
+        let codex = try #require(AgentReleases.Target("codex"))
+        let grok = try #require(AgentReleases.Target("grok"))
+        let requests = OSAllocatedUnfairLock(initialState: [String]())
+        let fetch: @Sendable (URL) async throws -> Data = { url in
+            requests.withLock { $0.append(url.host ?? "") }
+            if url.host == "x.ai" { return Data("1.2.3".utf8) }
+            if url.host == "formulae.brew.sh" { throw URLError(.timedOut) }
+            return Data(#"{"version":"0.180.0"}"#.utf8)
+        }
+        let releases = AgentReleases()
+        // The probe then finds kimi gone and grok newly installed.
+        let prefetch = releases.prefetch([brew, codex], fetch: fetch)
+        let failures = await releases.refresh([codex, grok], after: prefetch, fetch: fetch)
+        #expect(failures.isEmpty)
+        #expect(requests.withLock { $0.sorted() } == ["formulae.brew.sh", "registry.npmjs.org", "x.ai"])
+        #expect(releases.latest("codex")?.description == "0.180.0")
+        #expect(releases.latest("grok")?.description == "1.2.3")
+        let confirmed = await releases.refresh([brew], after: releases.prefetch([brew], fetch: fetch), fetch: fetch)
+        #expect(confirmed == ["kimi"])
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_RELEASES_LIVE"] == "1"))

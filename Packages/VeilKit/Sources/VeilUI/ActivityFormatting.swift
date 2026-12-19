@@ -88,6 +88,67 @@ public enum CommandPresentation {
         return HiddenControlVisuals.visualize(collapseSpaces(joined))
     }
 
+    /// Only simple reads, directory listings and searches get a semantic
+    /// detail label. Compound commands keep the full line for inspection.
+    private static func fileAction(_ words: [String], running: Bool) -> String? {
+        guard let program = words.first else { return nil }
+        let args = words.dropFirst()
+        switch (program as NSString).lastPathComponent {
+        case "cat" where args.count == 1:
+            guard let file = args.first, !file.hasPrefix("-"), !file.isEmpty else { return nil }
+            let target = (file as NSString).lastPathComponent
+            return running ? VeilLabels.string("tool.read.file.running \(target)") : VeilLabels.string("tool.read.file \(target)")
+        case "ls":
+            return running ? VeilLabels.string("activity.command.list.running") : VeilLabels.string("activity.command.list")
+        case "rg", "grep", "ag":
+            if args.contains("--files") {
+                return running ? VeilLabels.string("tool.search.files.running") : VeilLabels.string("tool.search.files")
+            }
+            let flags = ["-n", "-i", "-l", "-F", "-r", "--line-number", "--ignore-case"]
+            if let query = args.drop(while: { flags.contains($0) }).first, !query.hasPrefix("-"), !query.isEmpty {
+                return running ? VeilLabels.string("tool.search.code.query.running \(query)") : VeilLabels.string("tool.search.code.query \(query)")
+            }
+            return running ? VeilLabels.string("tool.search.code.running") : VeilLabels.string("tool.search.code")
+        default: return nil
+        }
+    }
+
+    /// Prefer the provider's intent. Neither this label nor the detail
+    /// summary is used for approvals or the copy action.
+    static func title(_ item: VPItem, workspaceRoot: String?) -> String {
+        if let caption = item.commandCaption { return caption }
+        let text = displayText(item.command.command, workspaceRoot: workspaceRoot)
+        let words = OperationPreview.commandWords(text)
+        let name = words.first.map { ($0 as NSString).lastPathComponent } ?? ""
+        let running = item.status == .inProgress
+        let args = words.dropFirst()
+        switch name {
+        case "swift" where args.first == "test":
+            return VeilLabels.string("activity.command.swift_test")
+        case "swift" where args.first == "build", "make" where args.first == "app" || args.first == "build":
+            return VeilLabels.string("activity.command.build")
+        case "cat", "tail", "head":
+            if args.last?.hasSuffix(".log") == true { return VeilLabels.string("activity.command.logs") }
+        default: break
+        }
+        if let label = fileAction(words, running: running) { return label }
+        guard !name.isEmpty, name.count <= 64,
+              name.allSatisfy({ $0.isLetter || $0.isNumber || "._+-".contains($0) }) else {
+            return running ? VeilLabels.string("activity.running.commands \(1)") : VeilLabels.string("activity.commands \(1)")
+        }
+        return running ? VeilLabels.string("activity.running.command \(name)") : VeilLabels.string("activity.ran.command \(name)")
+    }
+
+    static func detailLabel(_ item: VPItem, workspaceRoot: String?) -> String {
+        let command = displayText(item.command.command, workspaceRoot: workspaceRoot)
+        if item.status == .declined { return VeilLabels.string("activity.command.declined \(command)") }
+        if item.status == .interrupted { return VeilLabels.string("activity.command.stopped \(command)") }
+        if item.isEffectivelyFailed { return VeilLabels.string("activity.command.failed \(command)") }
+        let running = item.status == .inProgress
+        if let label = fileAction(OperationPreview.commandWords(command), running: running) { return label }
+        return running ? VeilLabels.string("activity.running.command \(command)") : VeilLabels.string("activity.ran.command \(command)")
+    }
+
     private static func unwrapQuotes(_ text: String) -> String {
         guard text.count >= 2 else { return text }
         if text.first == "'", text.last == "'" {
@@ -664,16 +725,24 @@ private struct RollbackTurnShape: Shape {
 }
 
 extension ActivityGroupView {
-    static func liveHeadline(for group: ActivityGroup, workspaceRoot: String? = nil) -> String {
-        group.current.map { Self.running($0, workspaceRoot: workspaceRoot) } ?? VeilLabels.string("activity.running.processing")
+    static func liveHeadline(for group: ActivityGroup, trailing: Bool = false, workspaceRoot: String? = nil) -> String {
+        group.liveItem(trailing: trailing).map { activityLabel($0, workspaceRoot: workspaceRoot) }
+            ?? VeilLabels.string("activity.running.processing")
+    }
+
+    static func activityLabel(_ item: VPItem, workspaceRoot: String?) -> String {
+        if item.status == .inProgress { return running(item, workspaceRoot: workspaceRoot) }
+        if item.kind == .command { return CommandPresentation.title(item, workspaceRoot: workspaceRoot) }
+        if item.kind == .toolCall {
+            return ToolCallPresentation.label(for: item.toolCall, status: item.status, workspaceRoot: workspaceRoot)
+        }
+        return summary(ActivityGroup(items: [item]))
     }
 
     static func running(_ item: VPItem, workspaceRoot: String? = nil) -> String {
         switch item.kind {
         case .command:
-            if let caption = item.commandCaption { return caption }
-            let display = CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
-            return VeilLabels.string("activity.running.command \(display)")
+            return CommandPresentation.title(item, workspaceRoot: workspaceRoot)
         case .fileChange:
             return VeilLabels.string("activity.running.edit \(item.fileChanges.first.map { Self.fileName($0.path) } ?? "")")
         case .toolCall:

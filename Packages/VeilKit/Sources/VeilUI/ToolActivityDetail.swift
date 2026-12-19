@@ -33,7 +33,6 @@ extension ActivityGroup {
     /// history, browser controls and custom tool cards on their usual path.
     var directTool: VPItem? {
         guard items.count == 1, let item = items.first, !item.turnID.isEmpty else { return nil }
-        if item.kind == .command { return item }
         guard item.kind == .toolCall else { return nil }
         switch ToolCallPresentation.category(for: item.toolCall) {
         case .read, .codeSearch, .fileSearch: return item
@@ -59,11 +58,9 @@ struct CommandActivityDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                TimelineText(HiddenControlVisuals.visualize(item.command.command))
-                    .font(.system(size: 12.5, design: .monospaced))
-                    .foregroundStyle(VeilTheme.primaryText)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("command.detail.shell", bundle: .module)
+                    .font(.system(size: 12))
+                    .foregroundStyle(VeilTheme.secondaryText)
                 Spacer(minLength: 0)
                 Button {
                     NSPasteboard.general.clearContents()
@@ -84,10 +81,27 @@ struct CommandActivityDetail: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            Divider()
+            TimelineText("$ " + HiddenControlVisuals.visualize(item.command.command))
+                .font(.system(size: 12.5, design: .monospaced))
+                .foregroundStyle(VeilTheme.primaryText)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
             CommandOutputView(item: item, subscribe: subscribe)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
+            if item.status == .completed && !item.isEffectivelyFailed {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark")
+                    Text("command.detail.success", bundle: .module)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 7)
+            }
         }
         .background(VeilTheme.codeBackground, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(VeilTheme.separator))

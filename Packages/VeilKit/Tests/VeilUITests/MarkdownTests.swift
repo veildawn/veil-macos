@@ -110,6 +110,7 @@ import VeilProtocol
         var last = item("last", .command, status: .inProgress)
         last.ordinal = 3
         let view = TimelinePresentation([first, reply, last], activeTurnID: "t1", chat: .init())
+        #expect(!view.showsInlineProgress(in: "t1"))
         #expect(view.chatActivity(in: "t1")?.status == .runningCommands(2))
         #expect(view.chatActivity(in: "t2") == nil)
         last.status = .completed
@@ -237,7 +238,7 @@ import VeilProtocol
         #expect(explicitRows.map(\.id) == ["c1", "p1", "c2", "n1"])
     }
 
-    @Test @MainActor func nativeReasoningAndEditsStayInSequenceWithoutSplittingHistoryOrChat() {
+    @Test @MainActor func nativeReasoningFoldsWithToolsAndKeepsInlineEditsSeparate() {
         var thought = item("thought", .reasoning)
         thought.text = String(repeating: "Check the daily report. ", count: 300)
         let items = [
@@ -251,8 +252,8 @@ import VeilProtocol
             guard case let .activity(group) = row.value else { return nil }
             return group
         }
-        #expect(groups.map { $0.items.map(\.id) } == [["read", "test"], ["thought"], ["edit", "editTests"], ["verify"]])
-        #expect(groups.last?.directTool?.id == "verify")
+        #expect(groups.map { $0.items.map(\.id) } == [["read", "test", "thought"], ["edit", "editTests"], ["verify"]])
+        #expect(groups.last?.directTool == nil)
         #expect(timeline.fileItems.map(\.id) == ["edit", "editTests"])
         #expect(ThoughtPreview.liveLine(thought.text) == "Check the daily report.")
         let chatItems = items.enumerated().map { index, value in
@@ -279,12 +280,8 @@ import VeilProtocol
             return
         }
         #expect(group.items.first?.status == .completed)
-        #expect(group.current == nil)
-        guard case let .activity(next) = view.rows.last?.value else {
-            Issue.record("expected independent command row")
-            return
-        }
-        #expect(next.current?.id == "c1")
+        #expect(view.rows.count == 1)
+        #expect(group.current?.id == "c1")
 
         var silentThought = item("r2", .reasoning, status: .inProgress)
         silentThought.text = "steps"
@@ -310,6 +307,40 @@ import VeilProtocol
         compaction.notice = .with { $0.code = "compaction" }
         let compactView = TimelinePresentation([compaction])
         #expect(compactView.runningTurns == ["t1"])
+    }
+
+    @Test @MainActor func successfulTailKeepsItsOwnProgressUntilTheNextMessage() {
+        var command = item("command", .command, status: .inProgress)
+        let timeline = TimelinePresentation([command], activeTurnID: "t1")
+        #expect(timeline.showsInlineProgress(in: "t1"))
+        command.status = .completed
+        command.command.exitCode = 0
+        #expect(timeline.patch(.with { $0.items = [command] }, items: [command.id: command]))
+        #expect(timeline.showsInlineProgress(in: "t1"))
+        #expect(timeline.liveTrailingActivityRowID == command.id)
+
+        var thought = item("thought", .reasoning, status: .inProgress)
+        thought.text = "Checking results."
+        #expect(TimelinePresentation([command, thought], activeTurnID: "t1").showsInlineProgress(in: "t1"))
+        thought.status = .completed
+        #expect(TimelinePresentation([command, thought], activeTurnID: "t1").showsInlineProgress(in: "t1"))
+        var reply = item("reply", .assistantMessage, status: .inProgress)
+        reply.text = "Done"
+        #expect(TimelinePresentation([command, thought, reply], activeTurnID: "t1").showsInlineProgress(in: "t1"))
+    }
+
+    @Test func streamingThoughtFollowsNewTextPastTheFirstSentenceAndHeading() {
+        let start = "**检查更新**\n\n读取配置。"
+        let next = start + "正在检查 `settings.json`"
+        #expect(ThoughtPreview.liveLine(start, streaming: true) == "读取配置。")
+        #expect(ThoughtPreview.liveLine(next, streaming: true) == "正在检查 settings.json")
+        #expect(ThoughtPreview.liveLine("First step. Next step.\n", streaming: true) == "Next step.")
+        #expect(ThoughtPreview.liveLine(next) == "检查更新")
+        let long = start + String(repeating: "more ", count: 1_000) + "最新内容"
+        let line = ThoughtPreview.liveLine(long, streaming: true)
+        #expect(line?.hasSuffix("最新内容") == true)
+        #expect((line?.count ?? 0) <= 280)
+        #expect(ThoughtPreview.liveLine("  \n", streaming: true) == nil)
     }
 
     @Test func thoughtPreviewExtractsLatestBoldHeadingAndSentences() {
@@ -346,7 +377,7 @@ import VeilProtocol
         // Completed turn with failed activity -> ordinary tool failure folds into turn fold; top-level error stays visible
         let t4 = turn("t4", ordinal: 4, status: .completed)
         let t4Err = turn("t4e", ordinal: 5, status: .completed)
-        // Active turn with completed trailing activity (no failure) -> liveTrailingActivityRowID set
+        // The most recent successful tool keeps the live indicator.
         let t5 = turn("t5", ordinal: 6, status: .running, start: 10_000, end: 0)
 
         var errItem = item("e4", .error, turn: "t4e", status: .failed)
@@ -377,9 +408,8 @@ import VeilProtocol
 
         let fold1 = view.turnFoldsByAnchor["r1"]
         #expect(fold1 != nil)
-        #expect(fold1?.hiddenRowIDs == ["r1", "c1", "m1a"])
-        #expect(view.isRowHidden("c1", expandedTurns: []))
-        #expect(!view.isRowHidden("c1", expandedTurns: ["t1"]))
+        #expect(fold1?.hiddenRowIDs == ["r1", "m1a"])
+        #expect(view.scrollRowID(for: "c1") == "r1")
         #expect(fold1?.interrupted == false)
         #expect(view.isRowHidden("r1", expandedTurns: []))
         #expect(view.isRowHidden("m1a", expandedTurns: []))
@@ -556,7 +586,7 @@ import VeilProtocol
             activeTurnID: "t2",
             reusing: initial
         )
-        #expect(rebuilt.rows.map(\.id) == ["u1", "r1", "a1", "u2", "r2", "c2", "a2"])
+        #expect(rebuilt.rows.map(\.id) == ["u1", "r1", "a1", "u2", "r2", "a2"])
         #expect(rebuilt.rows[0] === initial.rows[0])
         #expect(rebuilt.rows[1] === initial.rows[1])
         #expect(rebuilt.rows[2] === initial.rows[2])

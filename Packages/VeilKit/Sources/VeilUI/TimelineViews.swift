@@ -110,14 +110,12 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         var omittedWebCount = 0
         var summaryIcon = "globe"
         var hasDetails = false
-        var latestOutcomeFailed = false
         var latestToolFailed = false
         var editedPaths: [String] = []
         var incompleteEditCount = 0
         var declinedCount = 0
         var historyFailureCount = 0
         var hasFailure = false
-        var lastItemEffectiveFailure = false
 
         init(_ items: [VPItem]) {
             var seenHosts: Set<String> = []
@@ -139,7 +137,6 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 if historyFailure { historyFailureCount += 1 }
                 let failed = historyFailure || item.isEffectivelyFailed
                 if failed { hasFailure = true }
-                lastItemEffectiveFailure = failed
 
                 if item.kind != .webSearch { allWebSearch = false }
                 if item.kind != .reasoning {
@@ -227,23 +224,11 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
             } else {
                 summaryIcon = "hammer"
             }
-
-            if !isInProgress, let last = items.last {
-                latestOutcomeFailed = lastItemEffectiveFailure || last.status == .declined
-            }
         }
 
         mutating func refreshReasoningDynamic(_ items: [VPItem]) {
             isInProgress = items.contains { $0.status == .inProgress }
             hasDetails = items.contains(where: \.hasActivityDetail)
-            if let last = items.last {
-                if last.kind == .reasoning {
-                    lastItemEffectiveFailure = last.status == .failed
-                }
-                latestOutcomeFailed = !isInProgress && (lastItemEffectiveFailure || last.status == .declined)
-            } else {
-                latestOutcomeFailed = false
-            }
         }
     }
 
@@ -304,11 +289,10 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
     var detailItems: [VPItem] { items.filter(\.hasActivityDetail) }
     public var latestThoughtLine: String? {
         for item in items.reversed() where item.kind == .reasoning {
-            if let line = ThoughtPreview.liveLine(item.text) { return line }
+            if let line = ThoughtPreview.liveLine(item.text, streaming: item.status == .inProgress) { return line }
         }
         return nil
     }
-    var latestOutcomeFailed: Bool { digest.latestOutcomeFailed }
     public var latestToolFailed: Bool { digest.latestToolFailed }
     public var editedPaths: [String] { digest.editedPaths }
     var incompleteEditCount: Int { digest.incompleteEditCount }
@@ -322,7 +306,18 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
     }
     public var hasFailure: Bool { digest.hasFailure }
     /// The step the agent reports as running right now, if any.
-    public var current: VPItem? { items.last { $0.status == .inProgress } }
+    public var current: VPItem? { isInProgress ? items.last { $0.status == .inProgress } : nil }
+
+    /// Older groups stay live for unfinished work. Only the last group may
+    /// carry the animation across the gap after a successful result.
+    func liveItem(trailing: Bool) -> VPItem? {
+        if let current { return current }
+        guard trailing, let last = items.last(where: { $0.kind != .reasoning || $0.hasActivityDetail }),
+              last.status == .completed, !last.isEffectivelyFailed else { return nil }
+        // Standalone applied edits render as file cards with no live heading.
+        if last.isAppliedFileChange && items.allSatisfy(\.isAppliedFileChange) { return nil }
+        return last
+    }
 }
 
 public enum TimelineLayout {
@@ -355,12 +350,12 @@ public enum TimelineLayout {
             }
             if item.joinsActivity {
                 if let first = activity.first {
-                    // Native reasoning, edits and tool runs have independent disclosures.
-                    // Keep a row stable while its tool status and text stream in.
-                    if first.turnID != item.turnID || (separateSteps && !item.turnID.isEmpty && (
-                        first.kind == .reasoning || item.kind == .reasoning ||
-                        (first.kind == .fileChange) != (item.kind == .fileChange)
-                    )) { flush() }
+                    // Keep the inline diff separate. Interleaved reasoning and tools
+                    // share a disclosure until the next message or turn boundary.
+                    let editBoundary = (first.kind == .fileChange) != (item.kind == .fileChange)
+                    if first.turnID != item.turnID || (separateSteps && !item.turnID.isEmpty && editBoundary) {
+                        flush()
+                    }
                 }
                 activity.append(item)
                 continue
@@ -724,8 +719,7 @@ public struct AssistantMessageView: View {
     }
 }
 
-/// Extracts a clean, single-sentence or bold-heading live preview from
-/// streaming reasoning Markdown.
+/// Follow incoming text while streaming, then settle on a readable heading or sentence.
 public enum ThoughtPreview {
     private static let maxSourceLength = 4096
     private static let maxPreviewLength = 280
@@ -738,7 +732,21 @@ public enum ThoughtPreview {
     private static let italicUnderscoreRegex = try! NSRegularExpression(pattern: #"(^|\W)_(?![\s_])((?:[^_\n]|(?<=\w)_(?=\w))+)(?<![\s_])_(?!\w)"#)
     private static let sentenceEndRegex = try! NSRegularExpression(pattern: #"[.?!]["'”’)]?(?=\s)|[。！？]["'”’）」』]?"#)
 
-    public static func liveLine(_ markdown: String) -> String? {
+    public static func liveLine(_ markdown: String, streaming: Bool = false) -> String? {
+        if streaming {
+            // Bound Markdown cleanup independently of the length of the turn.
+            let tail = markdown.suffix(768)
+            guard let line = tail.split(whereSeparator: \.isNewline).last(where: {
+                $0.contains { !$0.isWhitespace }
+            }) else { return nil }
+            let recent = clean(String(line), clipSentence: false)
+            guard !recent.isEmpty else { return nil }
+            // A final period belongs to the preview until the next sentence starts.
+            let ns = recent as NSString
+            let endings = sentenceEndRegex.matches(in: recent, range: NSRange(location: 0, length: ns.length))
+            let start = endings.last { NSMaxRange($0.range) < ns.length }.map { NSMaxRange($0.range) } ?? 0
+            return String(ns.substring(from: start).trimmingCharacters(in: .whitespaces).suffix(maxPreviewLength))
+        }
         guard markdown.contains(where: { !$0.isWhitespace }) else { return nil }
         let tail = String(markdown.suffix(maxSourceLength))
         let tailNS = tail as NSString

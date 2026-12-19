@@ -75,7 +75,28 @@ final class AgentReleases: Sendable {
         return data
     }
 
-    func refresh(_ targets: Set<Target>, fetch: @Sendable @escaping (URL) async throws -> Data = AgentReleases.fetch) async -> [String] {
+    /// Release lookups started before the local probes finish, so a check costs
+    /// the slower of the two instead of their sum.
+    struct Prefetch: Sendable {
+        let targets: Set<Target>
+        let failed: Task<Set<Target>, Never>
+    }
+
+    func prefetch(_ targets: Set<Target>, fetch: @Sendable @escaping (URL) async throws -> Data = AgentReleases.fetch) -> Prefetch {
+        Prefetch(targets: targets, failed: Task { await self.failed(targets, fetch: fetch) })
+    }
+
+    /// Drivers whose latest version could not be read. Targets already covered
+    /// by `prefetch` are not fetched again, and prefetched targets the probes no
+    /// longer confirm are never reported.
+    func refresh(_ targets: Set<Target>, after prefetch: Prefetch? = nil,
+                 fetch: @Sendable @escaping (URL) async throws -> Data = AgentReleases.fetch) async -> [String] {
+        async let rest = failed(targets.subtracting(prefetch?.targets ?? []), fetch: fetch)
+        let early = await prefetch?.failed.value ?? []
+        return Set(await rest.union(early.intersection(targets)).map(\.driver)).sorted()
+    }
+
+    private func failed(_ targets: Set<Target>, fetch: @Sendable @escaping (URL) async throws -> Data) async -> Set<Target> {
         await withTaskGroup(of: (Target, SemanticVersion?).self) { group in
             for target in targets {
                 group.addTask {
@@ -89,12 +110,12 @@ final class AgentReleases: Sendable {
                     return (target, Self.parse(backup, format: .cask))
                 }
             }
-            var failures = [String]()
+            var failures = Set<Target>()
             for await (target, version) in group {
                 if let version { versions.withLock { $0[target.source] = version } }
-                else { failures.append(target.driver) }
+                else { failures.insert(target) }
             }
-            return failures.sorted()
+            return failures
         }
     }
 

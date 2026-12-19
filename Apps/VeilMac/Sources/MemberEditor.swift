@@ -29,7 +29,7 @@ struct MemberEditor: View {
     @State private var nameTouched = false
 
     init(target: MemberEditorTarget, members: [VPTeamMember], template: TeamPresets.Member? = nil,
-         initialSelection: VPModelSelection = VPModelSelection(), saved: @escaping (VPTeamMember) -> Void = { _ in }) {
+         saved: @escaping (VPTeamMember) -> Void = { _ in }) {
         self.saved = saved
         self.target = target
         existing = members
@@ -41,7 +41,7 @@ struct MemberEditor: View {
             handbook = template.map { String(localized: $0.handbook) } ?? ""
             glyph = template?.glyph ?? look.glyph
             color = template?.color ?? look.color
-            selection = initialSelection
+            selection = VPModelSelection()
             fallbacks = []
             ceiling = TeamPlan.presetCeiling
             canDelegate = true

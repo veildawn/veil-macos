@@ -23,7 +23,6 @@ struct OnboardingView: View {
     let dismiss: () -> Void
     @AppStorage(Onboarding.stepKey) private var stepRaw = 0
     @AppStorage(Onboarding.doneKey) private var done = false
-    @State private var starting = false
     @State private var loginItemError = false
     @State private var registeringLoginItem = false
     @State private var showingSetupAll = false
@@ -296,12 +295,6 @@ struct OnboardingView: View {
             if step != .welcome {
                 Button("onboarding.back") { if let previous = OnboardingStep(rawValue: step.rawValue - 1) { go(previous) } }
             }
-            if step == .project, selectedMember == nil,
-               let replay = host.shell.providers.values.first(where: { $0.isSynthetic && $0.isReady }) {
-                Button { openExample(replay) } label: { Label("onboarding.project.example", systemImage: "play.circle") }
-                    .buttonStyle(.link)
-                    .help(Text("onboarding.project.example.note"))
-            }
             Spacer(minLength: 4)
             switch step {
             case .welcome:
@@ -332,7 +325,7 @@ struct OnboardingView: View {
             }
         }
         .controlSize(.large)
-        .disabled(starting || choosingProject)
+        .disabled(choosingProject)
     }
 
     private func go(_ next: OnboardingStep) {
@@ -359,28 +352,6 @@ struct OnboardingView: View {
         }
         .padding(14)
         .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    /// The built-in example: the replay agent, no subscription used (ONB-12).
-    private func openExample(_ replay: VPProviderInstance) {
-        starting = true
-        Task {
-            defer { starting = false }
-            guard case var .success(request) = LaunchPlan.buildThreadRequest(
-                text: String(localized: "onboarding.example.message"),
-                projectID: "",
-                provider: replay,
-                mode: .supervised,
-                workspaceMode: .scratch,
-                projects: host.shell.projects,
-                selection: .with { $0.instanceID = replay.id }
-            ) else { return }
-            request.title = String(localized: "onboarding.example.title")
-            request.initialMessage.clientMessageID = UUID().uuidString
-            guard let id = await host.createThread(request) else { return }
-            finish()
-            window.go(.thread(id))
-        }
     }
 
     private func prepareAssignment(useSample: Bool) {

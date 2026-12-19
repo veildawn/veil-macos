@@ -56,11 +56,13 @@ private let instance = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bd")
     @Test func commandItemKeepsOnlyAnOutputSummary() throws {
         let output = (1...30).map { "line \($0)" }.joined(separator: "\n")
         let value: JSONValue = ["id": "c1", "type": "commandExecution", "command": "pnpm test", "cwd": "/w", "status": "completed",
-                                "exitCode": 1, "durationMs": 840, "aggregatedOutput": .string(output), "commandActions": []]
+                                "exitCode": 1, "durationMs": 840, "aggregatedOutput": .string(output), "commandActions": [], "description": "Run unit tests"]
         let item = try #require(CodexMapping.item(value, completed: true))
         #expect(item.kind == .command)
         #expect(item.command?.exitCode == 1)
         #expect(item.command?.outputBytes == UInt64(output.utf8.count))
+        #expect(item.text == "Run unit tests")
+        #expect(item.command?.command == "pnpm test")
         #expect(item.command?.outputSummary == "line 1\nline 2\nline 3\nline 4\nline 5\n…\nline 26\nline 27\nline 28\nline 29\nline 30")
     }
 

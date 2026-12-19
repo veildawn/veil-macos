@@ -428,7 +428,12 @@ struct DecisionContext {
                 state.instances[id]?.environmentRevision = value
                 touch(.instance(id))
             }
-        case let .upsertInstances(records):
+        case let .upsertInstances(records, removingSynthetic):
+            // Keep historical selections intact. Never redirect a scripted turn to a live account.
+            for id in removingSynthetic.sorted() where state.instances[id]?.capabilities.isSynthetic == true {
+                state.instances[id] = nil
+                touch(.instanceDeleted(id))
+            }
             for var record in records {
                 // A slow probe or catalog harvest must not undo a settings change.
                 record.environmentRevision = state.instances[record.id]?.environmentRevision ?? record.environmentRevision

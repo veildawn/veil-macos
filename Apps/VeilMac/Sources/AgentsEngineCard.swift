@@ -63,9 +63,7 @@ struct AgentEngineHeaderCard: View {
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(VeilTheme.primaryText)
                 HStack(spacing: 6) {
-                    if group.isSynthetic {
-                        Text("agents.engine.builtin")
-                    } else if setup.isRunning && setup.isInstall {
+                    if setup.isRunning && setup.isInstall {
                         Text("install.versionPending")
                     } else if setup.isRunning && !setup.progress.current.isEmpty {
                         Text(verbatim: String(localized: "agents.version \(setup.progress.current)"))
@@ -92,13 +90,11 @@ struct AgentEngineHeaderCard: View {
 
     private var actions: some View {
         HStack(spacing: 8) {
-            if !group.isSynthetic {
-                Button(action: onDiagnostics) {
-                    Label("agents.diagnostics", systemImage: "stethoscope")
-                }
-                .buttonStyle(SecondaryCapsuleStyle())
-                .disabled(host.connection != .connected)
+            Button(action: onDiagnostics) {
+                Label("agents.diagnostics", systemImage: "stethoscope")
             }
+            .buttonStyle(SecondaryCapsuleStyle())
+            .disabled(host.connection != .connected)
             engineActionControl
         }
     }
@@ -124,8 +120,6 @@ struct AgentEngineHeaderCard: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .overlay(Capsule().strokeBorder(VeilTheme.border))
-        } else if group.isSynthetic {
-            EmptyView()
         } else if let appUpdateURL {
             Button("agents.open_for_update \(VeilLabels.driver(group.driver))") {
                 Task {

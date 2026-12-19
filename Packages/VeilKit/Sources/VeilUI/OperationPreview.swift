@@ -12,6 +12,11 @@ public struct OperationPreview: Identifiable, Sendable, Equatable {
     public let running: Bool
     public let revision: String?
 
+    static func commandWords(_ command: String) -> [String] {
+        guard let tokens = tokenizeSimple(command) else { return [] }
+        return stripLeadingEnv(tokens)
+    }
+
     public init?(item: VPItem) {
         guard item.kind == .command, let parsed = Self.parseCommand(item.command.command) else { return nil }
 

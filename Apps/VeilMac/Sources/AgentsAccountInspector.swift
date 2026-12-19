@@ -27,7 +27,6 @@ struct AgentAccountInspector: View {
         host.agentLibrary.catalog.environments.first { $0.instanceID == provider.id }
     }
 
-    var isSynthetic: Bool { provider.isSynthetic }
     private var usageRecord: UsageRecord? { host.usage.record(for: provider) }
     private var liveUsage: VPProviderUsageResponse? { usageRecord?.response }
     private var loadingUsage: Bool { usageRecord?.loading == true }
@@ -46,10 +45,8 @@ struct AgentAccountInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !isSynthetic {
-                inspectorHeader
-                    .padding(.bottom, 12)
-            }
+            inspectorHeader
+                .padding(.bottom, 12)
             tabBar
             Divider()
             tabBody
@@ -197,54 +194,48 @@ struct AgentAccountInspector: View {
     }
 
     @ViewBuilder private var configTab: some View {
-        if isSynthetic {
-            Text("agents.config.replay_note")
-                .font(.system(size: 12.5))
-                .foregroundStyle(VeilTheme.secondaryText)
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                if setup.providerStatus(for: provider) == nil {
-                    if let login = setup.loginProgress, login != .verified {
-                        HStack {
-                            Text(login.title)
-                            Spacer()
-                            Button("login.details", action: onShowOutput)
-                                .buttonStyle(PrimaryCapsuleStyle())
-                        }
-                        .padding(14)
-                        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10))
-                    } else if setup.isRunning, setup.setupStage == nil, let flow = setup.flow {
-                        setupProgressCard(flow)
-                    } else if let outcome = setupOutcome {
-                        setupOutcomeCard(outcome)
+        VStack(alignment: .leading, spacing: 14) {
+            if setup.providerStatus(for: provider) == nil {
+                if let login = setup.loginProgress, login != .verified {
+                    HStack {
+                        Text(login.title)
+                        Spacer()
+                        Button("login.details", action: onShowOutput)
+                            .buttonStyle(PrimaryCapsuleStyle())
                     }
+                    .padding(14)
+                    .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+                } else if setup.isRunning, setup.setupStage == nil, let flow = setup.flow {
+                    setupProgressCard(flow)
+                } else if let outcome = setupOutcome {
+                    setupOutcomeCard(outcome)
                 }
+            }
 
-                if provider.usesModelProviders {
-                    ModelProvidersPanel(provider: provider, onAddAccount: onAddAccount, onShowOutput: onShowOutput) { targetProvider, target, plan in
-                        window.providerSetup = .login(targetProvider, target, plan)
-                    }
-                } else if provider.state == .notLoggedIn && !setup.isRunning {
-                    notLoggedInBanner
+            if provider.usesModelProviders {
+                ModelProvidersPanel(provider: provider, onAddAccount: onAddAccount, onShowOutput: onShowOutput) { targetProvider, target, plan in
+                    window.providerSetup = .login(targetProvider, target, plan)
                 }
+            } else if provider.state == .notLoggedIn && !setup.isRunning {
+                notLoggedInBanner
+            }
 
-                if provider.state != .notLoggedIn && provider.state != .loggingIn {
-                    if provider.usesModelProviders { Divider() }
-                    defaultModelAndOptionsSection
+            if provider.state != .notLoggedIn && provider.state != .loggingIn {
+                if provider.usesModelProviders { Divider() }
+                defaultModelAndOptionsSection
+                Divider()
+                defaultRuntimeModeSection
+                if provider.capabilities.accountUsage || provider.hasAccount || liveUsage != nil {
                     Divider()
-                    defaultRuntimeModeSection
-                    if provider.capabilities.accountUsage || provider.hasAccount || liveUsage != nil {
-                        Divider()
-                        usageSection
-                    }
-                    if !provider.usesModelProviders && !setup.isRunning {
-                        if !provider.capabilities.accountLoginTargets.isEmpty { loginTargetsSection }
-                        if !provider.capabilities.apiKeyEnvVar.isEmpty { apiKeyAuthSection }
-                        if !provider.capabilities.cloudProviders.isEmpty { cloudAuthSection }
-                    }
-                    Divider()
-                    AgentsSwitchPolicyCard(provider: provider)
+                    usageSection
                 }
+                if !provider.usesModelProviders && !setup.isRunning {
+                    if !provider.capabilities.accountLoginTargets.isEmpty { loginTargetsSection }
+                    if !provider.capabilities.apiKeyEnvVar.isEmpty { apiKeyAuthSection }
+                    if !provider.capabilities.cloudProviders.isEmpty { cloudAuthSection }
+                }
+                Divider()
+                AgentsSwitchPolicyCard(provider: provider)
             }
         }
     }

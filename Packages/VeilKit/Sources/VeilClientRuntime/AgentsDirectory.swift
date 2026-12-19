@@ -75,12 +75,10 @@ public struct AgentEngineGroup: Identifiable, Equatable, Sendable {
 
 /// Pure engine-grouping and per-account preference resolution rules.
 public enum AgentsDirectory {
-    /// Groups provider instances by driver. Runnable engines appear first,
-    /// unsupported next, and `replay` last. Within each engine, the default
-    /// account appears first.
+    /// Exclude test fixtures. List unsupported engines last and each engine's default account first.
     public static func groups(from providers: some Sequence<VPProviderInstance>,
                               driverName: (String) -> String = { $0 }) -> [AgentEngineGroup] {
-        let grouped = Dictionary(grouping: providers, by: \.driver)
+        let grouped = Dictionary(grouping: providers.filter { !$0.isSynthetic }, by: \.driver)
         return grouped.compactMap { driver, items -> AgentEngineGroup? in
             guard !items.isEmpty else { return nil }
             let sortedAccounts = items.sorted {
@@ -96,7 +94,6 @@ public enum AgentsDirectory {
     }
 
     private static func rank(_ group: AgentEngineGroup) -> Int {
-        if group.isSynthetic { return 2 }
         if group.isUnsupported { return 1 }
         return 0
     }

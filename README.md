@@ -67,7 +67,7 @@ DeepSeek Harness requires `dsh` 0.3.0-rc.2 or later. Veil detects the Mac app in
 
 For Pi and DeepSeek Harness, open **Model Providers → Add custom provider**. Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain and the configuration applies only to this Veil instance. Listing a model does not verify chat access.
 
-Model options, permissions and tools vary by CLI. For offline demos and tests, use the built-in Replay driver.
+Model options, permissions and tools vary by CLI. For offline tests, start a development host with `--replay-agents 1` to enable Replay.
 
 **Full access** skips Veil’s built-in command guardrails. Recursive deletion, force pushes, and hard resets may run without confirmation. Explicit global and project rules still apply, and Codex managed network requests still require approval.
 

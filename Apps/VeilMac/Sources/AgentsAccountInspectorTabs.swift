@@ -44,19 +44,17 @@ extension AgentAccountInspector {
                     .font(.system(size: 12))
                 }
                 Spacer(minLength: 8)
-                if !isSynthetic {
-                    Button {
-                        refreshCatalog()
-                    } label: {
-                        HStack(spacing: 5) {
-                            if refreshingCatalog { ProgressView().controlSize(.mini) }
-                            else { Image(systemName: "arrow.clockwise") }
-                            Text("picker.catalog.refresh")
-                        }
+                Button {
+                    refreshCatalog()
+                } label: {
+                    HStack(spacing: 5) {
+                        if refreshingCatalog { ProgressView().controlSize(.mini) }
+                        else { Image(systemName: "arrow.clockwise") }
+                        Text("picker.catalog.refresh")
                     }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(refreshingCatalog || host.connection != .connected)
                 }
+                .buttonStyle(SecondaryCapsuleStyle())
+                .disabled(refreshingCatalog || host.connection != .connected)
             }
 
             if list.isEmpty {
@@ -110,7 +108,7 @@ extension AgentAccountInspector {
                 }
             }
             Spacer(minLength: 8)
-            if !isSynthetic && !isConfiguredDefault {
+            if !isConfiguredDefault {
                 Button("agents.models.set_default") {
                     chooseDefaultModel(model.id)
                 }
@@ -133,11 +131,7 @@ extension AgentAccountInspector {
 
     @ViewBuilder var isolationTab: some View {
         let library = host.agentLibrary
-        if isSynthetic {
-            Text("agents.isolation.replay_note")
-                .font(.system(size: 12.5))
-                .foregroundStyle(VeilTheme.secondaryText)
-        } else if let error = library.error {
+        if let error = library.error {
             Text(verbatim: error).font(.system(size: 12.5)).foregroundStyle(VeilTheme.danger)
         } else if let row = environment {
             if row.isolated {
@@ -195,11 +189,7 @@ extension AgentAccountInspector {
 
     @ViewBuilder func resourcesTab(_ section: AgentLibrarySection) -> some View {
         let library = host.agentLibrary
-        if isSynthetic {
-            Text("agents.resources.replay_note")
-                .font(.system(size: 12.5))
-                .foregroundStyle(VeilTheme.secondaryText)
-        } else if !library.loaded {
+        if !library.loaded {
             ProgressView().frame(maxWidth: .infinity, minHeight: 120)
         } else {
             VStack(alignment: .leading, spacing: 14) {

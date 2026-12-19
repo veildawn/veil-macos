@@ -111,25 +111,23 @@ struct MembersWelcome: View {
     var body: some View {
         let providers = host.shell.providers.values
         let hasAgent = providers.contains { $0.isReady && !$0.isSynthetic }
-        let canEdit = hasAgent || providers.contains { $0.isReady }
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 44) {
-                introduction(hasAgent: hasAgent, canEdit: canEdit, compact: false)
+                introduction(hasAgent: hasAgent, compact: false)
                     .frame(minWidth: 250 * scale)
-                templates(canEdit: canEdit)
+                templates(canEdit: hasAgent)
                     .frame(minWidth: 300 * scale)
             }
             VStack(spacing: 26) {
-                introduction(hasAgent: hasAgent, canEdit: canEdit, compact: true)
-                templates(canEdit: canEdit)
+                introduction(hasAgent: hasAgent, compact: true)
+                templates(canEdit: hasAgent)
             }
         }
         .disabled(creating || !host.isConnected)
     }
 
-    private func introduction(hasAgent: Bool, canEdit: Bool, compact: Bool) -> some View {
-        let description: LocalizedStringKey = hasAgent ? "team.welcome.body"
-            : (canEdit ? "guide.team.no_agent" : "guide.team.setup")
+    private func introduction(hasAgent: Bool, compact: Bool) -> some View {
+        let description: LocalizedStringKey = hasAgent ? "team.welcome.body" : "guide.team.setup"
         return VStack(spacing: 0) {
             Image(.membersWelcome)
                 .resizable()
@@ -160,12 +158,6 @@ struct MembersWelcome: View {
                 }
                 .buttonStyle(WelcomeActionStyle())
                 .padding(.top, compact ? 16 : 24)
-                if canEdit {
-                    Button("guide.practice") { create(nil) }
-                        .buttonStyle(.link)
-                        .help(Text("guide.practice.help"))
-                        .padding(.top, 12)
-                }
             }
         }
         .multilineTextAlignment(.center)

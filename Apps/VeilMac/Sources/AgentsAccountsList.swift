@@ -28,16 +28,14 @@ struct AgentAccountsSection: View {
                             .foregroundStyle(VeilTheme.secondaryText)
                     }
                     Spacer(minLength: 12)
-                    if !group.isSynthetic {
-                        Button(action: onAddAccount) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "plus")
-                                Text("agents.accounts.add")
-                            }
+                    Button(action: onAddAccount) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "plus")
+                            Text("agents.accounts.add")
                         }
-                        .buttonStyle(SecondaryCapsuleStyle())
-                        .disabled(host.connection != .connected)
                     }
+                    .buttonStyle(SecondaryCapsuleStyle())
+                    .disabled(host.connection != .connected)
                 }
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: 12, alignment: .top)], spacing: 12) {
@@ -240,7 +238,6 @@ private struct AgentAccountCard: View {
         if provider.state == .notLoggedIn {
             return String(localized: provider.usesModelProviders ? "agents.providers.hint" : "agents.log_in_hint")
         }
-        if provider.isSynthetic { return String(localized: "agents.account.replay_subtitle") }
         return VeilLabels.driver(provider.driver)
     }
 

@@ -9,7 +9,11 @@ public enum WorkingHeader: Equatable, Sendable {
 
 public struct WorkingHeaderRowView: View {
     let header: WorkingHeader
-    public init(_ header: WorkingHeader) { self.header = header }
+    let awaitingUser: Bool
+    public init(_ header: WorkingHeader, awaitingUser: Bool = false) {
+        self.header = header
+        self.awaitingUser = awaitingUser
+    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -32,6 +36,10 @@ public struct WorkingHeaderRowView: View {
                             .modifier(LiveShimmer(active: true))
                     }
                 case let .working(startedAtMs):
+                    // Keep one orb alive across step changes and outside the timer's updates.
+                    if !awaitingUser {
+                        ThinkingOrbView(size: 18)
+                    }
                     if startedAtMs > 0 {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(verbatim: VeilLabels.string("turn.working \(elapsed(from: startedAtMs, now: context.date))"))
@@ -173,7 +181,15 @@ public enum BottomLiveStatus: Equatable, Sendable {
 
 public struct BottomLiveStatusView: View {
     let status: BottomLiveStatus
-    public init(_ status: BottomLiveStatus) { self.status = status }
+    let showsOrb: Bool
+    public init(_ status: BottomLiveStatus, showsOrb: Bool = true) {
+        self.status = status
+        self.showsOrb = showsOrb
+    }
+
+    @ViewBuilder private var orb: some View {
+        if showsOrb { ThinkingOrbView(size: 18).frame(width: 16, height: 16) }
+    }
 
     public var body: some View {
         HStack(spacing: 7) {
@@ -191,18 +207,20 @@ public struct BottomLiveStatusView: View {
                     .font(.system(size: 11))
                 Text(verbatim: VeilLabels.status(.queued))
             case let .runningCommands(count):
-                ThinkingOrbView(size: 18).frame(width: 16, height: 16)
+                orb
                 Text(verbatim: VeilLabels.string("activity.running.commands \(count)"))
                     .modifier(LiveShimmer(active: true))
             case .processing:
-                ThinkingOrbView(size: 18)
-                    .frame(width: 16, height: 16)
+                orb
                 Text(verbatim: VeilLabels.string("activity.running.processing"))
+                    .foregroundStyle(VeilTheme.primaryText.opacity(0.8))
                     .modifier(LiveShimmer(active: true))
             }
         }
         .font(.system(size: 13))
         .foregroundStyle(VeilTheme.secondaryText)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
     }
 }
 
@@ -244,7 +262,13 @@ public struct ActivityGroupView: View {
     }
 
     private var pending: VPItem? { group.pendingApproval(in: approvals) }
-    private var isLive: Bool { !chatActivity && turnActive && (group.isInProgress || isLiveTrailing) && pending == nil }
+    @State private var hovered = false
+    @FocusState private var focused: Bool
+    private var liveItem: VPItem? {
+        guard !chatActivity, turnActive, pending == nil else { return nil }
+        return group.liveItem(trailing: isLiveTrailing)
+    }
+    private var isLive: Bool { liveItem != nil }
     private var isGroupExpanded: Bool {
         isExpanded ?? (toolDensity == .detailed ? !expanded : expanded)
     }
@@ -252,10 +276,10 @@ public struct ActivityGroupView: View {
     public var body: some View {
         if !chatActivity, !group.turnID.isEmpty, group.items.count == 1,
            let item = group.items.first, item.kind == .reasoning {
-            ReasoningDisclosure(item: item, live: turnActive && item.status == .inProgress,
+            ReasoningDisclosure(item: item, live: isLive,
                                 expanded: isGroupExpanded, preview: toolDensity != .minimal,
                                 toggle: toggleExpansion, loadFullText: loadFullText)
-        } else if toolDensity == .standard, !chatActivity, pending == nil, let item = group.directTool {
+        } else if toolDensity == .standard, !chatActivity, !isLive, pending == nil, let item = group.directTool {
             ActivityEntryView(item: item, active: turnActive, workspaceRoot: workspaceRoot,
                               watchCommandOutput: watchCommandOutput, directExpansion: isGroupExpanded,
                               onToggle: toggleExpansion)
@@ -325,7 +349,7 @@ public struct ActivityGroupView: View {
     @ViewBuilder
     private func headerSection(expandable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            if toolDensity != .minimal, isLive, !isGroupExpanded, let thoughtLine = group.latestThoughtLine {
+            if toolDensity != .minimal, isLiveTrailing, isLive, !isGroupExpanded, let thoughtLine = group.latestThoughtLine {
                 if expandable {
                     Button(action: toggleExpansion) {
                         thoughtPreview(thoughtLine)
@@ -343,6 +367,8 @@ public struct ActivityGroupView: View {
                         heading(expandable: true)
                     }
                     .buttonStyle(.plain)
+                    .focused($focused)
+                    .onHover { hovered = $0 }
                     .accessibilityHint(Text("activity.toggle", bundle: .module))
                 } else {
                     heading(expandable: false)
@@ -365,6 +391,7 @@ public struct ActivityGroupView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(VeilTheme.secondaryText)
                 .lineLimit(4)
+                .truncationMode(group.current?.kind == .reasoning ? .head : .tail)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -392,20 +419,17 @@ public struct ActivityGroupView: View {
     }
 
     private func heading(expandable: Bool) -> some View {
-        HStack(alignment: .center, spacing: 7) {
+        let native = !chatActivity && !group.turnID.isEmpty
+        let command = liveItem.map { $0.kind == .command } ?? (group.summaryIcon == "terminal")
+        return HStack(alignment: .center, spacing: 7) {
             if pending != nil {
                 Image(systemName: "hand.raised").foregroundStyle(VeilTheme.warning)
-            } else if isLive {
-                if usesOrbIndicator {
-                    ThinkingOrbView(size: 18)
-                        .frame(width: 16, height: 16)
-                } else {
-                    ProgressView().controlSize(.mini)
-                }
             } else {
-                Image(systemName: group.summaryIcon)
-                    .font(.system(size: 11))
-                    .foregroundStyle(group.latestToolFailed ? VeilTheme.danger : VeilTheme.secondaryText)
+                let icon = liveItem?.kind == .reasoning ? "brain" : group.summaryIcon
+                Image(systemName: native && command ? "terminal" : icon)
+                    .font(.system(size: 12))
+                    .frame(width: 16)
+                    .foregroundStyle(!isLive && group.latestToolFailed ? VeilTheme.danger : VeilTheme.secondaryText)
             }
             headingText
                 .lineLimit(1)
@@ -413,13 +437,24 @@ public struct ActivityGroupView: View {
                 .modifier(LiveShimmer(active: isLive))
             if expandable {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: native ? 10 : 9, weight: native ? .medium : .semibold))
                     .rotationEffect(.degrees(isGroupExpanded ? 90 : 0))
-                    .foregroundStyle(VeilTheme.tertiaryText)
+                    .foregroundStyle(native ? VeilTheme.secondaryText : VeilTheme.tertiaryText)
+            }
+            if native {
+                Spacer(minLength: 0)
+                if !isLive, hovered || focused, let ms = group.items.first?.createdAtMs, ms > 0 {
+                    Text(Date(timeIntervalSince1970: Double(ms) / 1000), style: .time)
+                        .font(.system(size: 12))
+                        .fixedSize()
+                }
             }
         }
         .font(.system(size: 13))
         .foregroundStyle(VeilTheme.secondaryText)
+        .padding(.horizontal, native ? 4 : 0)
+        .frame(minHeight: native ? 24 : nil)
+        .background(hovered && native ? VeilTheme.rowHover : .clear, in: RoundedRectangle(cornerRadius: 5))
         .contentShape(Rectangle())
     }
 
@@ -436,20 +471,6 @@ public struct ActivityGroupView: View {
         }
     }
 
-    private var usesOrbIndicator: Bool {
-        guard let current = group.current else { return true }
-        switch current.kind {
-        case .command, .fileChange, .toolCall, .webSearch:
-            return false
-        default:
-            return true
-        }
-    }
-
-    private var liveHeadline: String {
-        Self.liveHeadline(for: group, workspaceRoot: workspaceRoot)
-    }
-
     private var headline: String {
         if chatActivity, turnActive, group.isInProgress {
             let count = group.items.filter { $0.kind == .command && $0.status == .inProgress }.count
@@ -457,7 +478,19 @@ public struct ActivityGroupView: View {
                 return Self.summary(group) + " · " + VeilLabels.string("activity.running.commands \(count)")
             }
         }
-        return isLive ? liveHeadline : Self.summary(group)
+        if isLive { return Self.liveHeadline(for: group, trailing: isLiveTrailing, workspaceRoot: workspaceRoot) }
+        if !chatActivity, !group.turnID.isEmpty, group.summaryIcon == "terminal",
+           !group.hasFailure, group.declinedCount == 0,
+           let command = group.items.last(where: { $0.kind == .command }), command.status == .completed {
+            if group.commandCount == 1 {
+                return CommandPresentation.title(command, workspaceRoot: workspaceRoot)
+            }
+            if let caption = command.commandCaption,
+               group.items.allSatisfy({ $0.kind != .command || $0.commandCaption == caption }) {
+                return caption
+            }
+        }
+        return Self.summary(group)
     }
 
 
@@ -507,10 +540,13 @@ struct ActivityEntryView: View {
                 }
             }
         case .command:
-            let caption = item.commandCaption
-            let expandable = caption != nil || item.status == .inProgress || !item.command.outputSummary.isEmpty || item.command.outputBytes > 0
-            let summaryOnly = item.turnID.isEmpty && !expandable
-            let displayed = CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
+            let history = item.turnID.isEmpty
+            let expandable = !history || item.commandCaption != nil || item.status == .inProgress
+                || !item.command.outputSummary.isEmpty || item.command.outputBytes > 0
+            let summaryOnly = history && !expandable
+            let displayed = history
+                ? item.commandCaption ?? CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
+                : CommandPresentation.detailLabel(item, workspaceRoot: workspaceRoot)
             let rawCommand = item.command.command.trimmingCharacters(in: .whitespacesAndNewlines)
             VStack(alignment: .leading, spacing: 6) {
                 if summaryOnly {
@@ -527,22 +563,23 @@ struct ActivityEntryView: View {
                     Button(action: toggleOutput) {
                         HStack(spacing: 7) {
                             Image(systemName: "terminal")
-                                .frame(width: 15)
-                                .foregroundStyle(VeilTheme.tertiaryText)
-                            TimelineText(caption ?? displayed)
-                                .font(.system(size: caption == nil ? 12.5 : 13, design: caption == nil ? .monospaced : .default))
-                                .foregroundStyle(directExpansion == nil ? VeilTheme.primaryText : VeilTheme.secondaryText)
+                                .font(.system(size: 12))
+                                .frame(width: 16)
+                                .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
+                            TimelineText(displayed)
+                                .font(.system(size: 13))
+                                .foregroundStyle(history ? VeilTheme.primaryText : VeilTheme.secondaryText)
                                 .multilineTextAlignment(.leading)
-                                .lineLimit(2)
-                                .truncationMode(.middle)
+                                .lineLimit(history ? 2 : 1)
+                                .truncationMode(history ? .middle : .tail)
                             if expandable {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 9, weight: .semibold))
                                     .rotationEffect(.degrees(showOutput ? 90 : 0))
                                     .foregroundStyle(VeilTheme.tertiaryText)
                             }
-                            Spacer(minLength: 8)
-                            outcome
+                            Spacer(minLength: 0)
+                            if history || item.isEffectivelyFailed || item.status == .inProgress { outcome }
                         }
                         .timelineRowHover(enabled: expandable)
                         .contentShape(Rectangle())
@@ -592,7 +629,8 @@ struct ActivityEntryView: View {
             let isBuiltIn = ToolCallPresentation.category(for: item.toolCall) != .external
             let label = HStack(spacing: 7) {
                 Image(systemName: ToolCallPresentation.icon(for: item.toolCall))
-                    .frame(width: 15)
+                    .font(.system(size: 12))
+                    .frame(width: 16)
                     .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
                 TimelineText(ToolCallPresentation.label(for: item.toolCall, status: item.status, workspaceRoot: workspaceRoot))
                     .font(.system(size: 13, design: isBuiltIn ? .default : .monospaced))

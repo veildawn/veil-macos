@@ -140,12 +140,13 @@ private final class FakePiRPCServer: Sendable {
     }
 
     @Test func toolItemsMapBuiltinsAndMCP() {
-        let bash = PiMapping.toolItem(toolCallID: "t1", toolName: "bash", args: ["command": "ls -la"],
+        let bash = PiMapping.toolItem(toolCallID: "t1", toolName: "bash", args: ["command": "ls -la", "description": "List project files"],
                                       result: ["content": [["type": "text", "text": "file.swift"]]],
                                       isError: false, completed: true, durationMs: 42, cwd: "/repo")
         #expect(bash.kind == .command)
         #expect(bash.status == .completed)
         #expect(bash.command?.command == "ls -la")
+        #expect(bash.text == "List project files")
         #expect(bash.command?.exitCode == 0)
         #expect(bash.command?.durationMillis == 42)
         #expect(bash.command?.outputSummary == "file.swift")

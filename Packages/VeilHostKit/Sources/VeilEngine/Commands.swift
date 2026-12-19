@@ -181,7 +181,7 @@ public enum Command: Sendable {
 
     // System.
     case recoverAfterRestart
-    case upsertInstances([InstanceRecord])
+    case upsertInstances([InstanceRecord], removingSynthetic: [InstanceID] = [])
     case updateInstances([InstanceRecord])
     case createInstance(driver: String, displayName: String?)
     case updateInstance(id: InstanceID, displayName: String??, isDefault: Bool?, preferences: InstancePreferences? = nil)

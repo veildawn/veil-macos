@@ -53,7 +53,7 @@ var mobileIntegrationFixture = false
 #endif
 var replayScript: ReplayScript?
 var replayPace: Duration = .milliseconds(25)
-var replayAgents = 1
+var replayAgents = 0
 var browserApp: String?
 while let argument = arguments.popFirst() {
     switch argument {
@@ -83,8 +83,7 @@ while let argument = arguments.popFirst() {
             exit(64)
         }
         browserApp = value
-    // Development: further replay agents ("replay2", "replay3", …), so a team can
-    // be filled and shown without any subscription. Each plays the same script.
+    // Replay fixtures are opt-in. A script or pace alone requests one agent.
     case "--replay-agents":
         guard let value = arguments.popFirst(), let count = Int(value), (1...8).contains(count) else {
             FileHandle.standardError.write(Data("veild: --replay-agents needs a count from 1 to 8\n".utf8))
@@ -100,12 +99,14 @@ while let argument = arguments.popFirst() {
             exit(64)
         }
         replayScript = script
+        replayAgents = max(1, replayAgents)
     case "--replay-pace-ms":
         guard let value = arguments.popFirst(), let ms = Int(value), ms >= 0 else {
             FileHandle.standardError.write(Data("usage: veild [--data-dir PATH] [--socket PATH] [--no-login-shell] [--trace] [--replay-script PATH] [--replay-pace-ms N] [--replay-agents N] [--browser PATH]\n".utf8))
             exit(64)
         }
         replayPace = .milliseconds(ms)
+        replayAgents = max(1, replayAgents)
     case "--version":
         print(appVersion)
         exit(0)

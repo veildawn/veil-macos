@@ -43,11 +43,10 @@ struct AgentsPage: View {
     private var hasSupportedDriver: Bool {
         providers.contains { !$0.isSynthetic && $0.state != .unsupported }
     }
-    private var realGroups: [AgentEngineGroup] { groups.filter { !$0.isSynthetic } }
-    private var installedEnginesCount: Int { realGroups.filter(\.isInstalled).count }
-    private var totalAccountsCount: Int { realGroups.reduce(0) { $0 + $1.accounts.count } }
+    private var installedEnginesCount: Int { groups.filter(\.isInstalled).count }
+    private var totalAccountsCount: Int { groups.reduce(0) { $0 + $1.accounts.count } }
 
-    private var updateCount: Int { realGroups.filter(\.hasUpdate).count }
+    private var updateCount: Int { groups.filter(\.hasUpdate).count }
 
     /// Installs Veil may update by itself (ONB-05); deduplicate by driver so
     /// multiple accounts sharing one CLI update once.
@@ -63,9 +62,9 @@ struct AgentsPage: View {
             TopBar {
                 HStack(spacing: 10) {
                     GlobalPageTitle(image: .agent, title: "agents.title")
-                    if !realGroups.isEmpty {
+                    if !groups.isEmpty {
                         HStack(spacing: 6) {
-                            summaryPill(String(localized: "agents.summary.installed \(installedEnginesCount) \(realGroups.count)"))
+                            summaryPill(String(localized: "agents.summary.installed \(installedEnginesCount) \(groups.count)"))
                             summaryPill(String(localized: "agents.summary.accounts \(totalAccountsCount)"))
                             if updateCount > 0 {
                                 summaryPill(String(localized: "agents.summary.updatable \(updateCount)"), accent: true)

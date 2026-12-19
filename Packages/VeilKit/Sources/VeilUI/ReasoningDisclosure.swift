@@ -15,24 +15,27 @@ struct ReasoningDisclosure: View {
     @State private var textHeight: CGFloat = 24
 
     var body: some View {
-        let line = preview && !expanded ? ThoughtPreview.liveLine(item.text) : nil
+        let line = preview && !expanded ? ThoughtPreview.liveLine(item.text, streaming: live) : nil
         let available = item.textTruncated || !item.text.isEmpty
         VStack(alignment: .leading, spacing: 6) {
             Button(action: toggle) {
                 HStack(spacing: 7) {
-                    if live {
-                        ThinkingOrbView(size: 16).frame(width: 15, height: 16)
-                    } else {
-                        Image(systemName: "brain").frame(width: 15)
-                            .foregroundStyle(VeilTheme.tertiaryText)
+                    Image(systemName: "brain")
+                        .font(.system(size: 12))
+                        .frame(width: 16)
+                        .foregroundStyle(VeilTheme.tertiaryText)
+                        .accessibilityLabel(Text("item.reasoning", bundle: .module))
+                        .accessibilityHidden(live || line == nil)
+                    if live || line == nil {
+                        Text(live ? "activity.running.reasoning" : "item.reasoning", bundle: .module)
+                            .foregroundStyle(live ? VeilTheme.primaryText.opacity(0.8) : VeilTheme.secondaryText)
+                            .modifier(LiveShimmer(active: live))
+                            .fixedSize()
                     }
-                    Text(live ? "activity.running.reasoning" : "item.reasoning", bundle: .module)
-                        .modifier(LiveShimmer(active: live))
-                        .fixedSize()
                     if let line {
                         TimelineText(line)
                             .lineLimit(1)
-                            .truncationMode(.tail)
+                            .truncationMode(live ? .head : .tail)
                             .foregroundStyle(VeilTheme.secondaryText)
                     }
                     if available {

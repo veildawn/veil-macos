@@ -3757,40 +3757,6 @@
         }
       }
     },
-    "agents.account.replay_subtitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built-in replay fixture · No login needed"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵リプレイデータ・ログイン不要"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내장 리플레이 데이터 · 로그인 불필요"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内置回放数据 · 无需登录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "內置回放數據 · 無需登錄"
-          }
-        }
-      }
-    },
     "agents.account.save" : {
       "localizations" : {
         "en" : {
@@ -6488,40 +6454,6 @@
         }
       }
     },
-    "agents.config.replay_note" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built-in replay fixtures run locally without instances, configuration, or subscriptions."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵リプレイデータは、インスタンスや設定、サブスクリプションなしでローカル実行されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내장 리플레이 데이터는 인스턴스, 구성 또는 구독 없이 로컬에서 실행됩니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内置回放智能体仅用于本地演示时间线与审批，无需配置或订阅。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "內置回放智能體僅用於本地演示時間線與審批，無需配置或訂閱。"
-          }
-        }
-      }
-    },
     "agents.config.reset_mode" : {
       "localizations" : {
         "en" : {
@@ -7144,40 +7076,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暫無智能體"
-          }
-        }
-      }
-    },
-    "agents.engine.builtin" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built-in"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내장"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "随应用内置"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隨應用內置"
           }
         }
       }
@@ -8184,40 +8082,6 @@
         }
       }
     },
-    "agents.isolation.replay_note" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Replay fixtures do not access local Git, SSH, or npm configurations."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リプレイフィクスチャはローカルの Git、SSH、npm 設定にアクセスしません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "리플레이 픽스처는 로컬 Git, SSH 또는 npm 구성에 액세스하지 않습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例回放实例仅使用只读内置数据，不访问本机 Git、SSH 或 npm 配置。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例回放實例僅使用只讀內置數據，不訪問本機 Git、SSH 或 npm 配置。"
-          }
-        }
-      }
-    },
     "agents.log_in_hint" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8819,40 +8683,6 @@
         }
       }
     },
-    "agents.resources.replay_note" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Replay fixtures do not load Skills or MCP servers."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リプレイフィクスチャはスキルや MCP サーバーを読み込みません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "리플레이 픽스처는 스킬이나 MCP 서버를 로드하지 않습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例实例不加载外部技能或 MCP 服务。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例實例不加載外部技能或 MCP 服務。"
-          }
-        }
-      }
-    },
     "agents.resources.transport_http" : {
       "localizations" : {
         "en" : {
@@ -8986,40 +8816,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "智能體引擎"
-          }
-        }
-      }
-    },
-    "agents.section.examples" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Examples"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンプル"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "예제"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内置示例"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "內置示例"
           }
         }
       }
@@ -21595,76 +21391,6 @@
         }
       }
     },
-    "guide.practice" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a Replay member…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リプレイ用メンバーを作成…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "리플레이 멤버 만들기…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "创建回放成员…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "建立回放成員…"
-          }
-        }
-      }
-    },
-    "guide.practice.help" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose Replay in the member editor to practice without calling a live model."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メンバーの編集画面でリプレイを選ぶと実際のモデルを使わずに練習できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "멤버 편집기에서 리플레이를 선택하면 실제 모델을 호출하지 않고 연습할 수 있습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在成员编辑器中选择回放智能体。它只演示流程，不调用真实模型。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在成員編輯器中選擇回放智能體。它只示範流程，不呼叫真實模型。"
-          }
-        }
-      }
-    },
     "guide.project" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22186,41 +21912,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建成員時，可以從這些角色範本開始。"
-          }
-        }
-      }
-    },
-    "guide.team.no_agent" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Members run on agents. Set one up or practice with Replay."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メンバーにはエージェントが必要です。設定するか、リプレイで練習できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "멤버는 에이전트로 작업합니다. 에이전트를 설정하거나 리플레이로 연습하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配置智能体，或先用回放练习。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定智能體，或先用回放練習。"
           }
         }
       }
@@ -53794,76 +53485,6 @@
         }
       }
     },
-    "onboarding.example.message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tidy up the README and list the next steps."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "README を整理して、次のステップを一覧にしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "README를 정리하고 다음 단계를 나열해 주세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "整理一下 README，并列出接下来的步骤。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "整理一下 README，並列出接下來的步驟。"
-          }
-        }
-      }
-    },
-    "onboarding.example.title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Example: tidy up a README"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "例: README を整理する"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "예시: README 정리하기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例：整理 README"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例：整理 README"
-          }
-        }
-      }
-    },
     "onboarding.finish" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -54281,76 +53902,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇文件夾…"
-          }
-        }
-      }
-    },
-    "onboarding.project.example" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try a sample thread"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンプルスレッドを試す"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "예시 스레드 체험"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "体验示例线程"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "體驗範例線程"
-          }
-        }
-      }
-    },
-    "onboarding.project.example.note" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The example is played back by a built-in agent: it streams, asks for an approval and finishes, without using any subscription."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このサンプルは内蔵エージェントによって再生されます。サブスクリプションを消費せずに、ストリーミング出力、承認リクエスト、完了までを体験できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 예시는 내장 에이전트로 재생됩니다. 구독을 사용하지 않고도 스트리밍, 승인 요청 및 완료 과정을 확인할 수 있습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例由内置的回放智能体演示：流式输出、请求一次审批并完成，不消耗任何订阅额度。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例由內置的回放智能體演示：流式輸出、請求一次審批並完成，不消耗任何訂閱額度。"
           }
         }
       }

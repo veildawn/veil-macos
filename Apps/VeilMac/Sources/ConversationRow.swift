@@ -596,7 +596,9 @@ struct ConversationRow: View, Equatable {
     var body: some View {
         let value = row.value
         VStack(alignment: .leading, spacing: 10) {
-            if case let .activity(group) = value { OperationCards(items: group.items) }
+            if case let .activity(group) = value, chat != nil || group.turnID.isEmpty || isActivityExpanded {
+                OperationCards(items: group.items)
+            }
             if let chat, case let .assistant(item) = value {
                 let metadata = isTerminalAssistant ? meta(for: item) : nil
                 ChatMessageRow(chat: chat, item: item, store: store, metadata: metadata) {
@@ -643,7 +645,12 @@ struct ConversationRow: View, Equatable {
             }
 
             if case let .activity(group) = value, !group.turnID.isEmpty || isActivityExpanded {
-                WorkResultCards(items: group.items, inlineDiff: chat == nil, turnActive: turnActive, workspaceRoot: workspaceRoot,
+                // Command cards belong inside the disclosure. Preserve inline
+                // files, generated media and failure reports while collapsed.
+                let items = chat == nil && !isActivityExpanded && group.commandCount > 0
+                    ? group.items.filter { $0.kind != .command || $0.isEffectivelyFailed }
+                    : group.items
+                WorkResultCards(items: items, inlineDiff: chat == nil, turnActive: turnActive, workspaceRoot: workspaceRoot,
                                 openFileDiff: openFileDiff, onExpandDiff: onInspectActivity, openLog: toggleActivity)
             }
 

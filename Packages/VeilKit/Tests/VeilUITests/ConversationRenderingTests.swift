@@ -10,7 +10,8 @@ import VeilProtocol
             $0.command.command = "python3 -m unittest"; $0.text = "Check daily totals"
         }
         let group = ActivityGroup(items: [command])
-        #expect(group.directTool?.commandCaption == "Check daily totals")
+        #expect(group.directTool == nil)
+        #expect(command.commandCaption == "Check daily totals")
         #expect(ActivityGroupView.running(command) == command.text)
         #expect(ActivityGroupView.approvalHeadline(command, workspaceRoot: nil).contains("python3 -m unittest"))
         for query in ["daily totals", "unittest"] {
@@ -23,6 +24,91 @@ import VeilProtocol
         #expect(ActivityGroup(items: [read, command]).directTool == nil)
         command.turnID = ""
         #expect(ActivityGroup(items: [command]).directTool == nil)
+    }
+
+    @Test func commandLabelsKeepIntentSeparateFromOperationsAndFailures() {
+        var item = VPItem.with {
+            $0.kind = .command
+            $0.status = .completed
+            $0.text = "Check the release notes"
+            $0.command.command = "/bin/zsh -lc 'cat /repo/Notes.md'"
+        }
+        func detail() -> String { CommandPresentation.detailLabel(item, workspaceRoot: "/repo") }
+        #expect(CommandPresentation.title(item, workspaceRoot: "/repo") == item.text)
+        #expect(detail() == VeilLabels.string("tool.read.file \("Notes.md")"))
+        item.command.command = "rg -n 'release date' Sources"
+        #expect(detail() == VeilLabels.string("tool.search.code.query \("release date")"))
+        item.command.command = "ls Sources"
+        #expect(detail() == VeilLabels.string("activity.command.list"))
+        item.command.command = "cat Notes.md && make build"
+        #expect(detail() == VeilLabels.string("activity.ran.command \(item.command.command)"))
+        item.status = .interrupted
+        #expect(detail() == VeilLabels.string("activity.command.stopped \(item.command.command)"))
+        item.status = .declined
+        #expect(detail() == VeilLabels.string("activity.command.declined \(item.command.command)"))
+        item.status = .completed
+        item.command.exitCode = 1
+        #expect(detail() == VeilLabels.string("activity.command.failed \(item.command.command)"))
+    }
+
+    @Test @MainActor func backgroundCommandAndTrailingGroupShineIndependently() {
+        func message(_ id: String) -> VPItem {
+            .with { $0.id = id; $0.turnID = "t"; $0.kind = .assistantMessage; $0.text = id; $0.status = .completed }
+        }
+        func command(_ id: String, _ text: String) -> VPItem {
+            .with {
+                $0.id = id; $0.turnID = "t"; $0.kind = .command
+                $0.command.command = text; $0.status = .inProgress
+            }
+        }
+        var background = command("build", "/bin/zsh -lc 'swift test --filter ExampleTests'")
+        var tail = command("read", "/bin/cat Sources/Example.swift")
+        var items = [message("first"), background, message("second")]
+        for index in 0..<8 {
+            items.append(.with {
+                $0.id = "thought-\(index)"; $0.turnID = "t"; $0.kind = .reasoning
+                $0.text = "Check step \(index)"; $0.status = .completed
+            })
+            var step = command("step-\(index)", "ls Sources")
+            step.status = .completed
+            items.append(step)
+        }
+        items += [message("third"), tail]
+        let timeline = TimelinePresentation(items, activeTurnID: "t")
+        #expect(timeline.rows.map(\.id) == ["first", "build", "second", "thought-0", "third", "read"])
+        #expect(timeline.scrollRowID(for: "step-7") == "thought-0")
+        guard case let .activity(middle) = timeline.rows[3].value else {
+            Issue.record("Missing work between messages")
+            return
+        }
+        #expect(middle.detailItems.count == 16)
+        #expect(middle.commandCount == 8)
+        #expect(TimelineSearch.matches(.activity(middle), needle: "step 7"))
+        func activeLabels() -> [String] {
+            timeline.rows.compactMap { row in
+                guard case let .activity(group) = row.value,
+                      let live = group.liveItem(trailing: row.id == timeline.liveTrailingActivityRowID) else { return nil }
+                return ActivityGroupView.activityLabel(live, workspaceRoot: nil)
+            }
+        }
+
+        let swift = VeilLabels.string("activity.command.swift_test")
+        #expect(activeLabels() == [swift, VeilLabels.string("tool.read.file.running \("Example.swift")")])
+        tail.status = .completed
+        tail.command.exitCode = 0
+        #expect(timeline.patch(.with { $0.items = [tail] }, items: [tail.id: tail]))
+        let ran = VeilLabels.string("tool.read.file \("Example.swift")")
+        #expect(activeLabels() == [swift, ran])
+        background.status = .completed
+        #expect(timeline.patch(.with { $0.items = [background] }, items: [background.id: background]))
+        #expect(activeLabels() == [ran])
+        #expect(timeline.runningTurns.isEmpty)
+        #expect(timeline.showsInlineProgress(in: "t"))
+
+        tail.command.exitCode = 1
+        #expect(timeline.patch(.with { $0.items = [tail] }, items: [tail.id: tail]))
+        #expect(activeLabels().isEmpty)
+        #expect(!timeline.showsInlineProgress(in: "t"))
     }
 
     @Test @MainActor func detailsStayLocalToEachThreadAndEdit() {
@@ -130,6 +216,7 @@ import VeilProtocol
             let expected = TimelinePresentation(items, activeTurnID: "t")
             #expect(presentation.rows.map(\.value) == expected.rows.map(\.value))
             #expect(presentation.runningTurns == expected.runningTurns)
+            #expect(presentation.showsInlineProgress(in: "t") == expected.showsInlineProgress(in: "t"))
             #expect(presentation.liveTrailingActivityRowID == expected.liveTrailingActivityRowID)
             #expect(presentation.settledWorkCount == expected.settledWorkCount)
             #expect(presentation.fileItems == expected.fileItems)

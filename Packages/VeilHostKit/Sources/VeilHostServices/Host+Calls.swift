@@ -284,6 +284,12 @@ extension HostContext {
             }
             if !checking.isEmpty { try await processor.submit(.updateInstances(checking)) }
         }
+        // The last known install location almost always still holds, so the
+        // release lookups run alongside the probes rather than after them.
+        let prefetch = checkUpdates ? releases.prefetch(Set(instances.compactMap { record in
+            guard drivers[record.driver] != nil, record.state != .notInstalled, let path = record.executablePath else { return nil }
+            return AgentReleases.Target(record.driver, path: path)
+        })) : nil
         let results = await withTaskGroup(of: (InstanceID, ProbeResult)?.self) { group in
             for record in instances {
                 guard let driver = drivers[record.driver] else { continue }
@@ -295,7 +301,10 @@ extension HostContext {
             for await pair in group { if let pair { pairs.append(pair) } }
             return pairs
         }
-        guard !results.isEmpty else { return [] }
+        guard !results.isEmpty else {
+            prefetch?.failed.cancel()
+            return []
+        }
         let before = Dictionary(instances.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var failures = Set<String>()
         if checkUpdates {
@@ -310,7 +319,7 @@ extension HostContext {
                 else { failures.insert(kind); continue }
                 targets.insert(target)
             }
-            failures.formUnion(await releases.refresh(targets))
+            failures.formUnion(await releases.refresh(targets, after: prefetch))
         }
         let freshMap = await processor.read { $0.instances }
         var pending: [InstanceRecord] = []

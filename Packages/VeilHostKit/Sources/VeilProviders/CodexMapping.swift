@@ -71,6 +71,7 @@ enum CodexMapping {
                                          exitCode: value["exitCode"]?.int.map { Int32(clamping: $0) }, durationMillis: value["durationMs"]?.int,
                                          outputSummary: output.map { ProviderMapping.summarize($0) }, outputBytes: output.map { UInt64($0.utf8.count) })
             return AgentItem(nativeID: id, kind: .command, status: status(value["status"]) ?? defaultStatus,
+                             text: ProviderMapping.commandCaption(value, command: details.command),
                              command: details, commandFullOutput: completed ? output : nil)
         case "fileChange":
             let changes = (value["changes"]?.array ?? []).compactMap(fileChange)

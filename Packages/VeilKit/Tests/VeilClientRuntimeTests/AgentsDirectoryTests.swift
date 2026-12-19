@@ -71,7 +71,7 @@ private func makeProvider(_ id: String, driver: String, displayName: String = ""
         #expect(!group.isAutoUpdatable)
     }
 
-    @Test func groupsOrderRunnableUnsupportedReplayAndDefaultAccountFirst() {
+    @Test func groupsExcludeSyntheticAndOrderSupportedEnginesAndDefaultAccountsFirst() {
         let replay = makeProvider("pin_replay", driver: "replay", isSynthetic: true)
         let future = makeProvider("pin_future", driver: "future", state: .unsupported)
         let codexWork = makeProvider("pin_cw", driver: "codex", displayName: "Work", isDefault: false, state: .notLoggedIn)
@@ -79,7 +79,7 @@ private func makeProvider(_ id: String, driver: String, displayName: String = ""
         let claude = makeProvider("pin_cl", driver: "claude", isDefault: true, state: .ready)
 
         let groups = AgentsDirectory.groups(from: [replay, future, codexWork, claude, codexPersonal]) { $0.capitalized }
-        #expect(groups.map(\.driver) == ["claude", "codex", "future", "replay"])
+        #expect(groups.map(\.driver) == ["claude", "codex", "future"])
         #expect(groups[1].accounts.map(\.id) == ["pin_cp", "pin_cw"])
         #expect(groups[1].primary.id == "pin_cp")
         #expect(groups[1].needsAttention)
@@ -87,7 +87,7 @@ private func makeProvider(_ id: String, driver: String, displayName: String = ""
         #expect(groups[1].isAutoUpdatable)
         #expect(groups[1].unloggedInCount == 1)
 
-        #expect(AgentsDirectory.filtered(groups, by: .all).count == 4)
+        #expect(AgentsDirectory.filtered(groups, by: .all).count == 3)
         #expect(AgentsDirectory.filtered(groups, by: .attention).map(\.driver) == ["codex"])
         #expect(AgentsDirectory.filtered(groups, by: .updatable).map(\.driver) == ["codex"])
     }

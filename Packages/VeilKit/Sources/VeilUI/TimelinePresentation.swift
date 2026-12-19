@@ -111,6 +111,7 @@ public final class TimelinePresentation {
     public let foldedActivityRows: [String: [Row]]
     public let turnFoldsByAnchor: [String: TurnFold]
     public let workingAnchorRowID: String?
+    private let trailingActivityID: String?
     public private(set) var liveTrailingActivityRowID: String?
     public let retryingTurnID: String?
     public let activeCompactionTurns: Set<String>
@@ -121,11 +122,19 @@ public final class TimelinePresentation {
     private let hiddenActiveCompactionRowIDs: Set<String>
     private let foldTurnByHiddenRowID: [String: String]
     @ObservationIgnored private var runningCounts: [String: Int] = [:]
-    @ObservationIgnored private var activeTailID: String?
     @ObservationIgnored private var listIndices: [String: Int] = [:]
     @ObservationIgnored private var streams: [String: (row: Row, offset: Int?)] = [:]
     // Only unfinished chat steps, so streaming updates never scan the history.
     private var chatSteps: [String: (turn: String, row: String, ordinal: UInt64, kind: VPItemKind)] = [:]
+
+    /// Only suppress the footer while another row actually shows progress.
+    /// Chat displays its running steps in the footer itself.
+    public func showsInlineProgress(in turnID: String) -> Bool {
+        retryingTurnID == turnID || activeCompactionTurns.contains(turnID)
+            || streamingReplyTurns.contains(turnID)
+            || (chatRules == nil && (runningTurns.contains(turnID)
+                || (turnID == layoutActiveTurnID && liveTrailingActivityRowID != nil)))
+    }
 
     public func chatActivity(in turnID: String) -> (rowID: String, status: BottomLiveStatus)? {
         let steps = chatSteps.values.filter { $0.turn == turnID }
@@ -226,11 +235,11 @@ public final class TimelinePresentation {
         turnFoldsByAnchor = folds
         foldTurnByHiddenRowID = hidden
         workingAnchorRowID = suffix.workingAnchorRowID
+        trailingActivityID = suffix.trailingActivityID
         liveTrailingActivityRowID = suffix.liveTrailingActivityRowID
         retryingTurnID = suffix.retryingTurnID
         activeCompactionTurns = suffix.activeCompactionTurns
         hiddenActiveCompactionRowIDs = suffix.hiddenActiveCompactionRowIDs
-        activeTailID = suffix.activeTailID
         runningCounts = suffix.runningCounts.merging(prefix.runningCounts, uniquingKeysWith: +)
         chatSteps = suffix.chatSteps.merging(prefix.chatSteps) { old, _ in old }
         streams = suffix.streams.merging(prefix.streams) { old, _ in old }
@@ -360,17 +369,15 @@ public final class TimelinePresentation {
         }
 
         var workingAnchor: String?
-        var liveTrailingID: String?
+        var trailing: ActivityGroup?
         if let activeTurnID, let activeIndices = rowIndicesByTurn[activeTurnID] {
             let activeRows = activeIndices.map { computedRows[$0] }
             let lastUserOffset = activeRows.lastIndex { if case .user = $0.value { true } else { false } }
             let afterUser = lastUserOffset.map { activeRows.dropFirst($0 + 1) } ?? activeRows[...]
-            workingAnchor = afterUser.first { if case .user = $0.value { false } else { true } }?.id
-            activeTailID = activeRows.last?.id
-            if let lastRow = activeRows.last, case let .activity(group) = lastRow.value,
-               group.isInProgress || !group.latestOutcomeFailed {
-                liveTrailingID = lastRow.id
+            if rules == nil, case let .activity(group)? = afterUser.last?.value {
+                trailing = group
             }
+            workingAnchor = afterUser.first { if case .user = $0.value { false } else { true } }?.id
         }
 
         let latestTurnID = turnOrder.last ?? turns.values.max { $0.ordinal < $1.ordinal }?.id
@@ -466,7 +473,8 @@ public final class TimelinePresentation {
         foldedActivityRows = foldedRows
         turnFoldsByAnchor = folds
         workingAnchorRowID = workingAnchor
-        liveTrailingActivityRowID = liveTrailingID
+        trailingActivityID = trailing?.id
+        liveTrailingActivityRowID = trailing?.liveItem(trailing: true) == nil ? nil : trailing?.id
         retryingTurnID = retryingTurn
         activeCompactionTurns = compactionTurns
         terminalAssistantItemIDs = terminalAssistants
@@ -590,9 +598,9 @@ public final class TimelinePresentation {
                         else { sources[sources.count - 1 - index] = item }
                     }
                 }
-                if slot.row.id == activeTailID {
-                    let live = group.isInProgress || !group.latestOutcomeFailed ? slot.row.id : nil
-                    if live != liveTrailingActivityRowID { liveTrailingActivityRowID = live }
+                if group.id == trailingActivityID {
+                    let liveID = group.liveItem(trailing: true) == nil ? nil : group.id
+                    if liveID != liveTrailingActivityRowID { liveTrailingActivityRowID = liveID }
                 }
                 slot.row.update(.activity(group))
             } else if item.kind == .userMessage, let index = listIndices[id] {
