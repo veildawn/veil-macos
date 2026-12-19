@@ -328,6 +328,7 @@ extension VPThreadStatus {
 struct ConversationRow: View, Equatable {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
+    @Environment(\.isSecondarySplitPane) private var isSecondarySplitPane
     @State private var pendingModeChange: ModeChangeConfirmation?
     let store: ThreadStore
     let row: TimelinePresentation.Row
@@ -377,7 +378,7 @@ struct ConversationRow: View, Equatable {
             let text = await store.ensureFullText(itemID: item.id) ?? item.text
             let draft = host.draft(for: store.threadID)
             draft.text = TeamPlan.quote(text, draft: draft.text)
-            window.focusComposer()
+            if !isSecondarySplitPane { window.focusComposer() }
         }
     }
 
