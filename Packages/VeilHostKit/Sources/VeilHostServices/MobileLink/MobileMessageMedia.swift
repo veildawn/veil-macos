@@ -1,7 +1,34 @@
 import CryptoKit
 import Foundation
 import ImageIO
+import Markdown
 import VeilProtocol
+
+private struct MediaReferenceWalker: MarkupWalker {
+    var references: [String] = []
+
+    mutating func visitImage(_ image: Image) {
+        if let source = image.source { references.append(source) }
+        descendInto(image)
+    }
+
+    mutating func visitLink(_ link: Link) {
+        if let destination = link.destination { references.append(destination) }
+        descendInto(link)
+    }
+
+    mutating func visitInlineHTML(_ html: InlineHTML) {
+        references.append(contentsOf: htmlMediaSources(html.rawHTML))
+    }
+
+    mutating func visitHTMLBlock(_ html: HTMLBlock) {
+        references.append(contentsOf: htmlMediaSources(html.rawHTML))
+    }
+
+    private func htmlMediaSources(_ html: String) -> [String] {
+        html.matches(of: /(?i)<(?:img|video|audio|source)\b[^>]*?\ssrc\s*=\s*["']([^"'<>]+)["']/).map { String($0.1) }
+    }
+}
 
 extension MobileRemoteGateway {
     // Resolve only links in the stored reply. The phone never supplies a path
@@ -9,31 +36,34 @@ extension MobileRemoteGateway {
     static func messageMedia(_ text: String, request: VPItemBodyRequest, workspace: String?, sentAt: Date) -> VPItemBodyResponse? {
         let limit = 128 << 20
         guard request.mobileMediaDigest.count == 32, request.mobileMediaOffset < limit,
-              text.utf8.count <= 400_000, let document = try? AttributedString(markdown: text) else { return nil }
+              text.utf8.count <= 400_000 else { return nil }
 
-        func matches(_ url: URL) -> String? {
-            guard url.scheme == nil || url.isFileURL, url.host?.isEmpty != false,
-                  let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-            let path = parts.path
-            guard !path.hasPrefix("//"), !path.contains("\\"), !path.contains(":"),
-                  Data(SHA256.hash(data: Data(path.utf8))) == request.mobileMediaDigest else { return nil }
-            return path
-        }
-
-        for run in document.runs {
-            var urls = [run.imageURL, run.link].compactMap { $0 }
-            if run.inlinePresentationIntent?.contains(.inlineHTML) == true {
-                let html = String(document.characters[run.range])
-                for match in html.matches(of: /(?i)<(?:img|video|audio|source)\b[^>]*?\ssrc\s*=\s*["']([^"'<>]+)["']/) {
-                    if let url = URL(string: String(match.1)) { urls.append(url) }
-                }
-            }
-            for url in urls {
-                guard let path = matches(url) else { continue }
-                return mediaChunk(path, workspace: workspace, sentAt: sentAt, limit: limit, offset: Int(request.mobileMediaOffset))
-            }
+        var walker = MediaReferenceWalker()
+        walker.visit(Document(parsing: text))
+        for reference in walker.references {
+            guard let path = mediaPath(reference),
+                  Data(SHA256.hash(data: Data(path.utf8))) == request.mobileMediaDigest else { continue }
+            return mediaChunk(path, workspace: workspace, sentAt: sentAt, limit: limit, offset: Int(request.mobileMediaOffset))
         }
         return nil
+    }
+
+    // Hash the same local path the phone derives from the markdown href. Keep
+    // the source text rather than Foundation's URL normalization: it encodes
+    // non-ASCII input while double-encoding existing percent escapes.
+    private static func mediaPath(_ source: String) -> String? {
+        var raw = source
+        if raw.range(of: "^file:///", options: [.caseInsensitive, .regularExpression]) != nil {
+            raw = "/" + String(raw.dropFirst("file:///".count))
+        } else if raw.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) != nil {
+            return nil
+        }
+        if let end = raw.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+            raw = String(raw[..<end])
+        }
+        guard let path = raw.removingPercentEncoding else { return nil }
+        guard !path.hasPrefix("//"), !path.contains("\\"), !path.contains(":") else { return nil }
+        return path
     }
 
     static func verifiedImage(_ data: Data) -> CGImageSource? {

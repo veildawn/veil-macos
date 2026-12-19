@@ -29,9 +29,14 @@ struct MobileMediaTests {
         }
         #expect(read("![](./图%20片.png?v=2#preview)", "./" + path)?.mediaChunk == png)
         #expect(read("**[example](<图 片.png>)**", path)?.mediaChunk == png)
+        #expect(read("![](\(file.absoluteString))", file.path)?.mediaChunk == png)
+        let percentPath = "图%20片.png"
+        try png.write(to: dir.appendingPathComponent(percentPath))
+        #expect(read("![](./%E5%9B%BE%2520%E7%89%87.png)", "./" + percentPath)?.mediaChunk == png)
         #expect(read("![x](other.png)", path) == nil)
         #expect(read("![x](<图 片.png>)", path, sent: .distantPast) == nil)
         #expect(read("`![x](<图 片.png>)`", path) == nil)
+        #expect(read("```\n![x](<图 片.png>)\n```", path) == nil)
         #expect(read("![x](../secret.png)", "../secret.png") == nil)
         try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("link.png"), withDestinationURL: file)
         #expect(read("![](link.png)", "link.png") == nil)
