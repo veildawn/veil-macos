@@ -102,6 +102,7 @@ enum ProviderFailureClassifier {
     ])
 
     private static let modelUnavailable = regex([
+        #"\bthe model '[^'\n]{1,128}' is not available\b"#,
         #"invalidmodelerror"#, #"model[ _]not[ _]found"#, #"\bunknown model\b"#, #"\bmodel unavailable\b"#,
     ])
 

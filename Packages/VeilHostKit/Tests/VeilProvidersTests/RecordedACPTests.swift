@@ -291,6 +291,26 @@ import VeilProtocol
         await session.close()
     }
 
+    @Test func kiroKeepsNativeDefaultWhenAutoIsUnavailable() async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentCapabilities": [:]],
+            "session/new": ["sessionId": "s", "configOptions": [
+                ["id": "model", "type": "select", "currentValue": "native", "options": [["value": "native"]]]
+            ]],
+            "session/prompt": ["stopReason": "end_turn"],
+        ])
+        let rpc = JSONRPCConnection(input: server.toClient, writer: { server.receive($0) }, includeVersion: true)
+        let instance = InstanceID("pin_example")
+        let selection = ModelSelection(instance: instance)
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: instance, workspacePath: "/example",
+                                     selection: selection, runtimeMode: .supervised, environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: .kiro, request: request)
+        try await session.startTurn(TurnStart(turnID: .make(), input: [], selection: selection, runtimeMode: .supervised))
+        let calls = await server.waitForRequests(3)
+        #expect(calls.map { $0["method"]?.string } == ["initialize", "session/new", "session/prompt"])
+        await session.close()
+    }
+
     @Test func kiroWaitsForTheRequestedModelAndOnlyWritesALiveEffort() async throws {
         let stale: JSONValue = [
             ["id": "model", "type": "select", "currentValue": "auto", "options": [["value": "auto"]]],
@@ -1092,6 +1112,16 @@ import VeilProtocol
             == ["outcome": ["outcome": "cancelled"]])
     }
 
+    @Test func editPreviewSeparatesChangesWithoutCopyingUnrelatedLines() {
+        let record = FileChangeRecord(path: "sample.txt", kind: .modify)
+        let edit = record.previewing(old: "private\nbefore\ncontext\nold\ntail", new: "private\nafter\ncontext\nnew\ntail")
+        #expect(edit.preview == "-before\n+after\n@@\n-old\n+new")
+        #expect(record.previewing(old: "abc", new: "abc").preview == nil)
+        #expect(record.previewing("A\0B").preview == nil)
+        #expect(record.previewing(String(repeating: "x", count: 40000)).previewTruncated == true)
+        #expect(record.previewing(input: ["old_string": "abc", "new_string": "def"]).preview == "-abc\n+def")
+    }
+
     @Test func acpAndKiroAuditRegressions() async throws {
         // 1. Auth word boundary & mid-turn -32000 InvalidModelError vs session setup.
         let instance = InstanceID("pin_acp")
@@ -1145,7 +1175,7 @@ import VeilProtocol
             "toolCallId": "fs-1", "kind": "edit", "status": "completed",
             "content": [["type": "diff", "path": "file:///w/hello.txt", "oldText": "", "newText": "hi\n"]],
         ], workspace: "/w", driver: "kiro"))
-        #expect(kiroEdit.fileChanges == [FileChangeRecord(path: "hello.txt", kind: .add, additions: 1, deletions: 0)])
+        #expect(kiroEdit.fileChanges == [FileChangeRecord(path: "hello.txt", kind: .add, additions: 1, deletions: 0).previewing("+hi")])
 
         let turnApproval = try #require(ACPKiroSupport.approvalRequest(
             native: "ka-1",

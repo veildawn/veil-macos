@@ -13,6 +13,17 @@ import Testing
         )
     }
 
+    @Test func initialScrollFractionIsBoundedWhileSwitchingDuringOverscroll() {
+        var tracker = AutoScrollTracker(following: true)
+        #expect(tracker.scrollFraction == 1)
+        tracker.reset(following: false)
+        #expect(tracker.scrollFraction == 0)
+        for (offset, fraction) in [(-12.0, 0.0), (450.0, 0.75), (612.0, 1.0)] {
+            _ = tracker.handleMetrics(metrics(content: 1000, viewport: 400, minY: offset), now: 1)
+            #expect(tracker.scrollFraction == CGFloat(fraction))
+        }
+    }
+
     @Test func contentGrowthWhileFollowingTriggersNonAnimatedScroll() {
         var tracker = AutoScrollTracker(following: true)
         #expect(tracker.handleMetrics(metrics(content: 1000, viewport: 400, minY: 600), now: 1.0) == .none)
@@ -116,6 +127,21 @@ import Testing
         #expect(!gesture.isFollowing)
 
         #expect(tracker.handleMetrics(growing, now: 2) == .none)
+        #expect(!tracker.isFollowing)
+    }
+
+    @Test func toolReplacementDoesNotImitateAWheelGestureWhenPhasesAreAvailable() {
+        var tracker = AutoScrollTracker()
+        _ = tracker.handleMetrics(metrics(content: 2211, viewport: 833, minY: 1378), now: 1)
+        let replacement = metrics(content: 2261, viewport: 833, minY: 1271)
+        var reader = tracker
+        _ = reader.handleScrollPhase(interacting: true, now: 2)
+        #expect(reader.handleMetrics(replacement, observesScrollPhases: true, now: 2.1) == .none)
+        #expect(!reader.isFollowing)
+        #expect(tracker.handleMetrics(replacement, observesScrollPhases: true, now: 2.1) == .scrollToBottom(animated: false))
+        #expect(tracker.isFollowing)
+        let wheel = metrics(content: 2261, viewport: 833, minY: 1251)
+        #expect(tracker.handleMetrics(wheel, observesScrollPhases: true, now: 2.2) == .none)
         #expect(!tracker.isFollowing)
     }
 

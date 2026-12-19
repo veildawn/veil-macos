@@ -221,7 +221,7 @@ enum PiMapping {
         case "write":
             var changes: [FileChangeRecord] = []
             if let path = toolFilePath(args), !path.isEmpty {
-                changes = [FileChangeRecord(path: path, kind: .add)]
+                changes = [FileChangeRecord(path: path, kind: .add).previewing(input: args, write: true)]
             }
             return AgentItem(nativeID: toolCallID, kind: .fileChange, status: status, fileChanges: changes)
         case "edit":
@@ -229,14 +229,17 @@ enum PiMapping {
             if let path = toolFilePath(args), !path.isEmpty {
                 let patch = result?["details"]?["patch"]?.string ?? result?["details"]?["diff"]?.string
                 let counts = patchCounts(patch)
-                changes = [FileChangeRecord(path: path, kind: .modify, additions: counts.additions, deletions: counts.deletions)]
+                changes = [FileChangeRecord(path: path, kind: .modify, additions: counts.additions, deletions: counts.deletions)
+                    .previewing(input: args).previewing(patch)]
             }
             return AgentItem(nativeID: toolCallID, kind: .fileChange, status: status, fileChanges: changes)
         default:
             let parsed = parseMCPToolName(toolName)
             let details = ToolCallDetails(server: parsed.server, tool: parsed.tool,
                                           argumentsSummary: args.flatMap(ProviderMapping.compactJSON),
-                                          resultSummary: output.map { ProviderMapping.summarize($0, keep: 3) })
+                                          resultSummary: output.map {
+                                              toolName == "read" ? ProviderMapping.readPreview($0) : ProviderMapping.summarize($0, keep: 3)
+                                          })
             return AgentItem(nativeID: toolCallID, kind: .toolCall, status: status, toolCall: details)
         }
     }

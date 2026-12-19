@@ -66,7 +66,7 @@ actor MobileRemoteAccess {
     private var sidecarPID: Int32?
     private var ready: VMLinkReady?
     private var pendingReply: PendingReply?
-    private var connections: [UUID: (id: String, transport: FramedConnection)] = [:]
+    private var connections: [UUID: (id: String, transport: FramedConnection, client: UUID?)] = [:]
     private var configuring = false
     private var windowInProgress = false
     private var deciding = false
@@ -440,11 +440,13 @@ actor MobileRemoteAccess {
             guard let grant = state.devices[id]?.grant, let generation = gate.generation(id),
                   let transport = try? socket.adopt(peerID: id) else { return }
             let session = UUID()
-            connections[session] = (id, transport)
+            connections[session] = (id, transport, nil)
             let gate = self.gate
             let connection = MobileRemoteGateway(transport: transport, host: host, deviceID: id, grant: grant,
                                                  permitted: { gate.generation(id) == generation })
-            await connection.run()
+            await connection.run { client in
+                await self.registerClient(client, session: session)
+            }
             connections.removeValue(forKey: session)
         default: break
         }
@@ -486,6 +488,17 @@ actor MobileRemoteAccess {
         pendingReply = nil
         pending.timer.cancel()
         pending.continuation.resume(returning: reply)
+    }
+
+    // A force-quit can leave a subscription alive until QUIC times out.
+    // Retire only stale connections of this already authenticated device,
+    // preserving the current launch's concurrent subscription and request.
+    private func registerClient(_ client: UUID, session: UUID) {
+        guard let id = connections[session]?.id else { return }
+        connections[session]?.client = client
+        for other in connections.values where other.id == id && other.client != nil && other.client != client {
+            other.transport.close()
+        }
     }
 
     private func closeSessions(for id: String) {

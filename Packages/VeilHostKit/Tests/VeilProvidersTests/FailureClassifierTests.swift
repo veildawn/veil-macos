@@ -47,6 +47,7 @@ struct FailureClassifierTests {
     @Test func earlierKindsWinOverLaterOnes() {
         #expect(ProviderFailureClassifier.classify("Quota exceeded. Check your plan and API key.") == .rateLimited)
         #expect(ProviderFailureClassifier.classify("Invalid API key") == .authentication)
+        #expect(ProviderFailureClassifier.classify("The model 'auto' is not available. Please select a different model.") == .modelUnavailable)
         #expect(ProviderFailureClassifier.classify("InvalidModelError: rate limit tier unavailable") == .modelUnavailable)
         #expect(ProviderFailureClassifier.classify("This model's maximum context length is 200000 tokens") == .contextOverflow)
     }

@@ -5,6 +5,15 @@ import VeilProtocol
 @testable import VeilUI
 
 @Suite struct MarkdownParserTests {
+    @Test @MainActor func initialHistoryReplyIsReadyForLayoutWithinTheSizeBudget() async {
+        let reply = String(repeating: "Example paragraph.\n\n", count: 120)
+        await MarkdownView.prepareHistoryText(reply)
+        #expect(MarkdownRenderingCache.shared.cachedBlocks(reply) == MarkdownParser.blocks(reply))
+        let large = String(repeating: reply, count: 8)
+        await MarkdownView.prepareHistoryText(large)
+        #expect(MarkdownRenderingCache.shared.cachedBlocks(large) == nil)
+    }
+
     @Test func paragraphsHeadingsAndRules() {
         let blocks = MarkdownParser.blocks("# Title\n\nFirst line\nsecond line\n\n---\nAfter ## not a heading")
         #expect(blocks == [.heading(level: 1, text: "Title"), .paragraph("First line\nsecond line"), .rule, .paragraph("After ## not a heading")])
@@ -228,6 +237,38 @@ import VeilProtocol
         #expect(explicitRows.map(\.id) == ["c1", "p1", "c2", "n1"])
     }
 
+    @Test @MainActor func nativeReasoningAndEditsStayInSequenceWithoutSplittingHistoryOrChat() {
+        var thought = item("thought", .reasoning)
+        thought.text = String(repeating: "Check the daily report. ", count: 300)
+        let items = [
+            item("read", .toolCall), item("test", .command), thought,
+            item("edit", .fileChange, files: ["report.py"]),
+            item("editTests", .fileChange, files: ["test_report.py"]),
+            item("verify", .command)
+        ]
+        let timeline = TimelinePresentation(items)
+        let groups = timeline.rows.compactMap { row -> ActivityGroup? in
+            guard case let .activity(group) = row.value else { return nil }
+            return group
+        }
+        #expect(groups.map { $0.items.map(\.id) } == [["read", "test"], ["thought"], ["edit", "editTests"], ["verify"]])
+        #expect(groups.last?.directTool?.id == "verify")
+        #expect(timeline.fileItems.map(\.id) == ["edit", "editTests"])
+        #expect(ThoughtPreview.liveLine(thought.text) == "Check the daily report.")
+        let chatItems = items.enumerated().map { index, value in
+            var item = value
+            item.ordinal = UInt64(index + 1)
+            return item
+        }
+        #expect(TimelinePresentation(chatItems, chat: .init()).rows.count == 1)
+        let history = items.map { item in
+            var imported = item
+            imported.turnID = ""
+            return imported
+        }
+        #expect(TimelinePresentation(history).rows.count == 1)
+    }
+
     @Test @MainActor func supersededReasoningIsSettledAndEmptyReasoningIsFiltered() {
         var thought = item("r1", .reasoning, status: .inProgress)
         thought.text = "thinking"
@@ -238,7 +279,12 @@ import VeilProtocol
             return
         }
         #expect(group.items.first?.status == .completed)
-        #expect(group.current?.id == "c1")
+        #expect(group.current == nil)
+        guard case let .activity(next) = view.rows.last?.value else {
+            Issue.record("expected independent command row")
+            return
+        }
+        #expect(next.current?.id == "c1")
 
         var silentThought = item("r2", .reasoning, status: .inProgress)
         silentThought.text = "steps"
@@ -258,7 +304,7 @@ import VeilProtocol
         textThought.text = "reason"
         #expect(ActivityGroup(items: [textThought]).summaryIcon == "brain")
         #expect(ActivityGroup(items: [item("w1", .webSearch)]).summaryIcon == "globe")
-        #expect(ActivityGroup(items: [textThought, item("c3", .command)]).summaryIcon == "hammer")
+        #expect(ActivityGroup(items: [textThought, item("c3", .command)]).summaryIcon == "terminal")
 
         var compaction = item("n1", .notice, status: .inProgress)
         compaction.notice = .with { $0.code = "compaction" }
@@ -331,7 +377,9 @@ import VeilProtocol
 
         let fold1 = view.turnFoldsByAnchor["r1"]
         #expect(fold1 != nil)
-        #expect(fold1?.hiddenRowIDs == ["r1", "m1a"])
+        #expect(fold1?.hiddenRowIDs == ["r1", "c1", "m1a"])
+        #expect(view.isRowHidden("c1", expandedTurns: []))
+        #expect(!view.isRowHidden("c1", expandedTurns: ["t1"]))
         #expect(fold1?.interrupted == false)
         #expect(view.isRowHidden("r1", expandedTurns: []))
         #expect(view.isRowHidden("m1a", expandedTurns: []))
@@ -508,7 +556,7 @@ import VeilProtocol
             activeTurnID: "t2",
             reusing: initial
         )
-        #expect(rebuilt.rows.count == 6)
+        #expect(rebuilt.rows.map(\.id) == ["u1", "r1", "a1", "u2", "r2", "c2", "a2"])
         #expect(rebuilt.rows[0] === initial.rows[0])
         #expect(rebuilt.rows[1] === initial.rows[1])
         #expect(rebuilt.rows[2] === initial.rows[2])

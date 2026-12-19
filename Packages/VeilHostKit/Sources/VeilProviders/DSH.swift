@@ -119,3 +119,76 @@ public struct DSHDriver: ProviderDriver {
         }
     }
 }
+
+extension DSHDriver {
+    /// The ACP profile labels native tools as "other". Only classify known input
+    /// shapes for display, leaving permission requests on their original path.
+    static func displayKind(_ call: JSONValue) -> String? {
+        guard call["kind"]?.string == "other", let input = call["rawInput"],
+              input["ServerName"] == nil, input["ToolName"] == nil else { return nil }
+        if call["title"]?.string == "bash", input["command"]?.string?.isEmpty == false { return "execute" }
+        guard input["file_path"]?.string?.isEmpty == false else { return nil }
+        switch call["title"]?.string {
+        case "read": return "read"
+        case "edit", "write": return "edit"
+        default: return nil
+        }
+    }
+
+    /// A single apply_patch can change several files. Only unprefixed headers
+    /// delimit files; a header inside added/removed source is a regular line.
+    static func patchChanges(_ call: JSONValue, workspace: String) -> [FileChangeRecord]? {
+        guard call["kind"]?.string == "other", call["title"]?.string == "apply_patch",
+              let patch = call["rawInput"]?["input"]?.string else { return nil }
+        let lines = patch.split(whereSeparator: \.isNewline)
+        guard lines.first == "*** Begin Patch", lines.last == "*** End Patch" else { return nil }
+        var files: [FileChangeRecord] = []
+        var bodies = [[Substring]]()
+        for line in lines.dropFirst().dropLast() {
+            if let header = line.prefixMatch(of: /\*\*\* (Add File|Update File|Delete File|Move to):\s+/) {
+                let path = String(line[header.range.upperBound...]).trimmingCharacters(in: .whitespaces)
+                guard !path.isEmpty else { return nil }
+                let relative = ACPMapping.relative(path, workspace)
+                if header.1 == "Move to" {
+                    guard let from = files.last, from.kind == .modify else { return nil }
+                    files[files.count - 1] = FileChangeRecord(path: relative, kind: .move, movedFrom: from.path)
+                } else {
+                    let kind: FileChangeKind = header.1 == "Add File" ? .add : (header.1 == "Delete File" ? .delete : .modify)
+                    files.append(FileChangeRecord(path: relative, kind: kind))
+                    bodies.append([])
+                }
+            } else if let index = files.indices.last {
+                bodies[index].append(line)
+                if line.first == "+" { files[index].additions = (files[index].additions ?? 0) + 1 }
+                if line.first == "-" { files[index].deletions = (files[index].deletions ?? 0) + 1 }
+            }
+        }
+        return files.isEmpty ? nil : zip(files, bodies).map { $0.previewing($1.joined(separator: "\n")) }
+    }
+
+    /// A failed command can still have a completed ACP status.
+    static func exitCode(_ output: String?) -> Int32? {
+        guard let last = output?.split(separator: "\n").last,
+              let match = last.wholeMatch(of: /\[exit code: (-?[0-9]+)\]/) else { return nil }
+        return Int32(match.1)
+    }
+
+    /// Unwrap only a file result with consecutive line numbers. Remove transport
+    /// markup before applying the preview limit so long files still start at code.
+    static func readSource(_ output: String) -> String {
+        guard let header = output.firstMatch(of: /^<path>[^\r\n]+<\/path>\n<type>file<\/type>\n<content>\n/),
+              let footer = output.firstMatch(of: /\n\n\(End of file - total [0-9]+ lines?\)\n<\/content>\s*$/),
+              header.range.upperBound <= footer.range.lowerBound else { return output }
+        let body = output[header.range.upperBound..<footer.range.lowerBound]
+        var lines: [Substring] = []
+        var next: Int?
+        for line in body.split(separator: "\n", omittingEmptySubsequences: false) {
+            guard let prefix = line.prefixMatch(of: /([0-9]+):\x20/),
+                  let number = Int(prefix.1), number > 0, number < Int.max,
+                  next == nil || number == next else { return output }
+            next = number + 1
+            lines.append(line[prefix.range.upperBound...])
+        }
+        return lines.joined(separator: "\n")
+    }
+}

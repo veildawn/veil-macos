@@ -61,6 +61,23 @@ extension VPItem {
         }
     }
 
+    // Claude history stores failed tool results as single-name alert cards.
+    // Keep their original text and identity for search and history synchronization.
+    var isHistoryToolFailure: Bool {
+        let prefix = "> [!ERROR]\n> "
+        guard kind == .assistantMessage, turnID.isEmpty, status == .completed,
+              attachments.isEmpty, text.hasPrefix(prefix) else { return false }
+        let name = text.dropFirst(prefix.count)
+        switch name {
+        case "Bash", "Read", "Write", "Edit", "Grep", "Glob", "Agent", "Task", "WebFetch", "WebSearch":
+            return true
+        default:
+            return name.hasPrefix("mcp__") && !name.contains(where: \.isWhitespace)
+        }
+    }
+
+    var joinsActivity: Bool { TimelineLayout.activityKinds.contains(kind) || isHistoryToolFailure }
+
     public var isEffectivelyFailed: Bool {
         if status == .failed { return true }
         if kind == .command, command.hasExitCode, command.exitCode != 0 { return true }
@@ -71,10 +88,15 @@ extension VPItem {
     }
 }
 
+extension EnvironmentValues {
+    @Entry public var timelineApprovalItemIDs: Set<String> = []
+}
+
 public struct ActivityGroup: Identifiable, Equatable, Sendable {
     private struct Digest: Sendable {
         var isInProgress = false
         var commandCount = 0
+        var failedCommandCount = 0
         var toolCount = 0
         var browserActionCount = 0
         var browserHosts: [String] = []
@@ -93,6 +115,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         var editedPaths: [String] = []
         var incompleteEditCount = 0
         var declinedCount = 0
+        var historyFailureCount = 0
         var hasFailure = false
         var lastItemEffectiveFailure = false
 
@@ -112,7 +135,9 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 if item.status == .declined { declinedCount += 1 }
                 let itemHasDetail = item.hasActivityDetail
                 if itemHasDetail { hasDetails = true }
-                let failed = item.isEffectivelyFailed
+                let historyFailure = item.isHistoryToolFailure
+                if historyFailure { historyFailureCount += 1 }
+                let failed = historyFailure || item.isEffectivelyFailed
                 if failed { hasFailure = true }
                 lastItemEffectiveFailure = failed
 
@@ -126,6 +151,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 switch item.kind {
                 case .command:
                     commandCount += 1
+                    if failed { failedCommandCount += 1 }
                     nonReasoningAllWebOrBrowser = false
                     nonReasoningAllRead = false
                     nonReasoningAllSearch = false
@@ -188,6 +214,8 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
 
             if allWebSearch {
                 summaryIcon = "globe"
+            } else if commandCount > 0 && items.allSatisfy({ $0.kind == .command || $0.kind == .reasoning }) {
+                summaryIcon = "terminal"
             } else if allReasoning {
                 summaryIcon = "brain"
             } else if hasNonReasoning && nonReasoningAllWebOrBrowser {
@@ -285,6 +313,13 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
     public var editedPaths: [String] { digest.editedPaths }
     var incompleteEditCount: Int { digest.incompleteEditCount }
     public var declinedCount: Int { digest.declinedCount }
+    var historyFailureCount: Int { digest.historyFailureCount }
+    var failedCommandCount: Int { digest.failedCommandCount }
+
+    func pendingApproval(in ids: Set<String>) -> VPItem? {
+        guard !ids.isEmpty else { return nil }
+        return items.last { ids.contains($0.id) && ($0.kind == .command || $0.kind == .fileChange) }
+    }
     public var hasFailure: Bool { digest.hasFailure }
     /// The step the agent reports as running right now, if any.
     public var current: VPItem? { items.last { $0.status == .inProgress } }
@@ -293,7 +328,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
 public enum TimelineLayout {
     static let activityKinds: Set<VPItemKind> = [.reasoning, .command, .fileChange, .toolCall, .webSearch]
 
-    public static func rows(_ items: [VPItem], includePlans: Bool = false) -> [TimelineRow] {
+    public static func rows(_ items: [VPItem], includePlans: Bool = false, separateSteps: Bool = false) -> [TimelineRow] {
         var lastIndexByTurn: [String: Int] = [:]
         for (index, item) in items.enumerated() where !item.turnID.isEmpty {
             lastIndexByTurn[item.turnID] = index
@@ -318,8 +353,15 @@ public enum TimelineLayout {
             if item.kind == .plan, !includePlans {
                 continue
             }
-            if activityKinds.contains(item.kind) {
-                if let first = activity.first, first.turnID != item.turnID { flush() }
+            if item.joinsActivity {
+                if let first = activity.first {
+                    // Native reasoning, edits and tool runs have independent disclosures.
+                    // Keep a row stable while its tool status and text stream in.
+                    if first.turnID != item.turnID || (separateSteps && !item.turnID.isEmpty && (
+                        first.kind == .reasoning || item.kind == .reasoning ||
+                        (first.kind == .fileChange) != (item.kind == .fileChange)
+                    )) { flush() }
+                }
                 activity.append(item)
                 continue
             }
@@ -358,6 +400,7 @@ public struct UserMessageBubble: View {
     var threadTitle: (String) -> String? = { _ in nil }
     var loadFullText: ((String) -> Void)? = nil
     var onEditResend: (() -> Void)? = nil
+    @Environment(\.timelineFindQuery) private var query
     @State private var expanded = false
     @State private var copied = false
     @State private var hovered = false
@@ -373,7 +416,8 @@ public struct UserMessageBubble: View {
 
     private var hasText: Bool { !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var isLong: Bool {
-        item.text.count > 600 || item.text.split(separator: "\n", omittingEmptySubsequences: false).count > 10
+        if !query.isEmpty, item.text.localizedCaseInsensitiveContains(query) { return false }
+        return item.text.count > 600 || item.text.split(separator: "\n", omittingEmptySubsequences: false).count > 10
     }
 
     public var body: some View {
@@ -398,13 +442,13 @@ public struct UserMessageBubble: View {
                                     ForEach(Array(item.historyAnswers.enumerated()), id: \.offset) { pair in
                                         if pair.offset > 0 { Divider() }
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Text(verbatim: pair.element.question)
+                                            TimelineText(pair.element.question)
                                                 .font(.subheadline)
                                                 .foregroundStyle(VeilTheme.userBubbleText.opacity(0.78))
                                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                                 Image(systemName: "checkmark.circle.fill")
                                                     .foregroundStyle(VeilTheme.link)
-                                                Text(verbatim: pair.element.answer).fontWeight(.semibold)
+                                                TimelineText(pair.element.answer).fontWeight(.semibold)
                                             }
                                         }
                                     }
@@ -417,7 +461,7 @@ public struct UserMessageBubble: View {
                             }
                         }
                             .font(.system(size: 14))
-                            .lineSpacing(3)
+                            .lineSpacing(5)
                             .foregroundStyle(VeilTheme.userBubbleText)
                             .lineLimit(isLong && !expanded ? 8 : nil)
                             .textSelection(.enabled)
@@ -447,7 +491,7 @@ public struct UserMessageBubble: View {
                 }
                 if !inlineCopy, hasText || onEditResend != nil { actions }
             }
-            .frame(maxWidth: 560, alignment: .trailing)
+            .frame(maxWidth: 592, alignment: .trailing)
         }
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
@@ -597,11 +641,26 @@ public struct AssistantMessageView: View {
         self.retryActions = retryActions
     }
 
+    /// Some Claude-compatible gateways append an incomplete tool delimiter
+    /// as its own paragraph. Keep the source intact, including code examples.
+    static func displayText(_ text: String) -> String {
+        let marker = "<｜DSML｜function_calls"
+        guard text.hasSuffix(marker), !text.contains("```"), !text.contains("~~~") else { return text }
+        var remaining = text[...]
+        while remaining.hasSuffix(marker) {
+            var paragraph = remaining
+            repeat { paragraph = paragraph.dropLast(marker.count) } while paragraph.hasSuffix(marker)
+            guard paragraph.hasSuffix("\n\n") else { break }
+            remaining = paragraph.dropLast(2)
+        }
+        return String(remaining)
+    }
+
     /// Chats show this same action set in a popover instead of beneath every bubble.
     public var footer: some View { messageActions }
 
     private var messageActions: AssistantMessageFooter {
-        AssistantMessageFooter(text: item.text, meta: meta, onFork: onFork, onQuote: onQuote,
+        AssistantMessageFooter(text: Self.displayText(item.text), meta: meta, onFork: onFork, onQuote: onQuote,
                                onOpenTurnDiff: onOpenTurnDiff, onRollbackTurn: onRollbackTurn,
                                retryActions: retryActions)
     }
@@ -617,7 +676,9 @@ public struct AssistantMessageView: View {
     }
 
     public var body: some View {
-        if let card = standaloneCard {
+        if !item.text.isEmpty, Self.displayText(item.text).isEmpty, !item.textTruncated {
+            EmptyView()
+        } else if let card = standaloneCard {
             MarkdownCalloutView(callout: card, size: 14 * fontScale * VeilDynamicType.multiplier(for: dynamicTypeSize),
                                 muted: false, actions: messageActions)
         } else {
@@ -625,9 +686,25 @@ public struct AssistantMessageView: View {
         }
     }
 
+    @State private var hovering = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
     private var message: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            MarkdownView(item.text).equatable()
+        // Progress updates have only copy/quote. Keep these next to the text
+        // so finishing a sentence never inserts an invisible footer row.
+        let inline = !item.turnID.isEmpty && meta == nil && onFork == nil && retryActions == nil && onRollbackTurn == nil
+        let hasActions = item.status != .inProgress && !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 6) {
+            if inline {
+                HStack(alignment: .top, spacing: 8) {
+                    MarkdownView(Self.displayText(item.text)).equatable()
+                    footer.fixedSize()
+                        .opacity(hasActions && (hovering || voiceOver) ? 1 : 0)
+                        .disabled(!hasActions)
+                }
+            } else {
+                MarkdownView(Self.displayText(item.text)).equatable()
+            }
             if item.textTruncated, let loadFullText {
                 Button { loadFullText(item.id) } label: {
                     Text("timeline.show_full", bundle: .module)
@@ -636,11 +713,14 @@ public struct AssistantMessageView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if item.status != .inProgress, !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !inline, hasActions {
                 footer
                     .padding(.top, 2)
+                    .opacity(hovering || voiceOver ? 1 : 0)
             }
         }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
     }
 }
 

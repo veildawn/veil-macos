@@ -208,8 +208,23 @@ public final class TimelinePresentation {
         sessionBoundaryTurnIDs = suffix.sessionBoundaryTurnIDs.union(prefix.sessionBoundaryTurnIDs)
         sessionBoundaryTurnOrdinals = suffix.sessionBoundaryTurnOrdinals.union(prefix.sessionBoundaryTurnOrdinals)
         foldedActivityRows = suffix.foldedActivityRows.merging(prefix.foldedActivityRows) { old, _ in old }
-        turnFoldsByAnchor = suffix.turnFoldsByAnchor.merging(prefix.turnFoldsByAnchor) { old, _ in old }
-        foldTurnByHiddenRowID = suffix.foldTurnByHiddenRowID.merging(prefix.foldTurnByHiddenRowID) { old, _ in old }
+        var folds = suffix.turnFoldsByAnchor.merging(prefix.turnFoldsByAnchor) { old, _ in old }
+        var hidden = suffix.foldTurnByHiddenRowID.merging(prefix.foldTurnByHiddenRowID) { old, _ in old }
+        // The last prompt on the older page may now have a later final reply.
+        // Only that prompt spans the seam. Preserve row identity on both sides.
+        if prefix.chatRules == nil, prefix.rows.last?.turnID.isEmpty == true,
+           let start = prefix.rows.lastIndex(where: { $0.startsHistoryPrompt }) {
+            let end = rows[prefix.rows.count...].firstIndex { $0.startsHistoryPrompt || !$0.turnID.isEmpty } ?? rows.endIndex
+            let span = rows[start..<end]
+            for row in span {
+                if let old = folds.removeValue(forKey: row.id) {
+                    for id in old.hiddenRowIDs { hidden.removeValue(forKey: id) }
+                }
+            }
+            Self.foldHistory(span, folds: &folds, hidden: &hidden)
+        }
+        turnFoldsByAnchor = folds
+        foldTurnByHiddenRowID = hidden
         workingAnchorRowID = suffix.workingAnchorRowID
         liveTrailingActivityRowID = suffix.liveTrailingActivityRowID
         retryingTurnID = suffix.retryingTurnID
@@ -255,7 +270,7 @@ public final class TimelinePresentation {
             return item
         }
         leadingItem = visible.first(where: { $0.kind != .plan }).map {
-            ($0.id, $0.turnID.isEmpty && TimelineLayout.activityKinds.contains($0.kind))
+            ($0.id, $0.turnID.isEmpty && $0.joinsActivity)
         }
         layoutActiveTurnID = activeTurnID
         layoutTurnIDs = Set(visible.map(\.turnID))
@@ -266,7 +281,7 @@ public final class TimelinePresentation {
                 reusableRows[existing.id] = existing
             }
         }
-        let computedRows: [Row] = TimelineLayout.rows(visible).map { rowValue in
+        let computedRows: [Row] = TimelineLayout.rows(visible, separateSteps: rules == nil).map { rowValue in
             if let existing = reusableRows.removeValue(forKey: rowValue.id) {
                 existing.update(rowValue)
                 return existing
@@ -416,6 +431,10 @@ public final class TimelinePresentation {
             for rowID in hidden { hiddenToTurn[rowID] = turnID }
         }
 
+        if rules == nil {
+            Self.foldHistory(computedRows[...], folds: &folds, hidden: &hiddenToTurn)
+        }
+
         var terminalAssistants = Set<String>()
         for turnID in turnOrder {
             if let lastID = rowIndicesByTurn[turnID]?.last(where: {
@@ -464,12 +483,15 @@ public final class TimelinePresentation {
     /// A page may extend a group backwards. Its former first item still
     /// exists but the scroll target is now the group's new first item.
     public func scrollRowID(for itemID: String) -> String? {
-        streams[itemID]?.row.id ?? rows.first(where: { $0.id == itemID })?.id
+        if let row = streams[itemID]?.row.id { return row }
+        if itemID.hasPrefix("turn-fold:"), let fold = turnFoldsByAnchor.values.first(where: { $0.id == itemID }) {
+            return fold.anchorRowID
+        }
+        return rows.first(where: { $0.id == itemID })?.id
     }
 
     func stackRows(expandedTurns: Set<String>) -> [Row] {
-        // Imported histories have no foldable turns. Share the original
-        // array instead of copying it on every viewport update.
+        // Share the original array when nothing is folded.
         if hiddenActiveCompactionRowIDs.isEmpty && foldTurnByHiddenRowID.isEmpty { return rows }
         return rows.filter { row in
             turnFoldsByAnchor[row.id] != nil || row.id == workingAnchorRowID
@@ -524,14 +546,14 @@ public final class TimelinePresentation {
                 guard item.kind == .userMessage, item.status == old.status,
                       item.turnID == old.turnID, item.ordinal == old.ordinal else { return nil }
             case let .assistant(old):
-                guard item.kind == .assistantMessage,
+                guard item.kind == .assistantMessage, !item.joinsActivity,
                       old.turnID == item.turnID,
                       old.ordinal == item.ordinal,
                       old.status == item.status,
                       old.text.contains(where: { !$0.isWhitespace }) == item.text.contains(where: { !$0.isWhitespace })
                 else { return nil }
             case let .activity(group):
-                guard let offset = slot.offset,
+                guard let offset = slot.offset, item.joinsActivity,
                       item.kind == group.items[offset].kind, group.turnID == item.turnID,
                       group.items[offset].ordinal == item.ordinal else { return nil }
                 // Layout completes non-trailing thoughts and hides empty reasoning groups.

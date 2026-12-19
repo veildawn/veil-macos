@@ -131,6 +131,17 @@ extension DecisionContext {
         destination.importedThroughOrdinal = destination.nextItemOrdinal - 1 + UInt64(change.messages.count)
         put(destination)
         for message in change.messages { appendImported(message, to: destination.id) }
+        // Import order must not replace the original order in the recent threads list.
+        if change.create != nil {
+            let dates = change.messages.compactMap(\.recordedAt).filter { $0 <= now }
+            if let start = dates.min(), let end = dates.max() {
+                var imported = try thread(destination.id)
+                imported.createdAt = start
+                imported.updatedAt = end
+                put(imported, bump: false)
+                bumped.remove(imported.id)
+            }
+        }
         result = .thread(destination.id, turn: nil)
     }
 
@@ -141,6 +152,10 @@ extension DecisionContext {
     }
 
     private mutating func writeImported(_ message: ImportedMessage, item: inout ItemRecord) {
+        if let date = message.recordedAt, date <= now {
+            item.createdAt = date
+            item.updatedAt = date
+        }
         item.kind = switch message.speaker {
         case .user: .userMessage
         case .assistant: .assistantMessage

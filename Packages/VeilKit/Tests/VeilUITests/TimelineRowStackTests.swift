@@ -114,6 +114,71 @@ import VeilProtocol
         try #require(ready(), sourceLocation: location)
     }
 
+    @Test func historyMeasurementsRespectVisibilityStyleAndContentChanges() throws {
+        var item = VPItem.with { $0.kind = .assistantMessage; $0.id = "reply"; $0.text = "Short" }
+        let timeline = TimelinePresentation([item])
+        let row = try #require(timeline.rows.first)
+        let cache = TimelineHistoryMeasurements()
+        let style = TimelineHistoryMeasurements.Style(fontScale: 1, typeSize: .medium, density: .standard, locale: .current)
+        let large = TimelineHistoryMeasurements.Style(fontScale: 2, typeSize: .medium, density: .standard, locale: .current)
+        let size = CGSize(width: 600, height: 72)
+        cache.record(row, target: row.id, style: style, size: size, visible: true)
+        #expect(cache.placeholder(row, target: row.id, style: style) == nil)
+        cache.record(row, target: row.id, style: style, size: size, visible: false)
+        #expect(cache.placeholder(row, target: row.id, style: style) == size)
+        #expect(cache.placeholder(row, target: "fold", style: style) == nil)
+        #expect(cache.placeholder(row, target: row.id, style: large) == nil)
+        item.text = "Longer reply"
+        let changed = TimelinePresentation([item], reusing: timeline)
+        #expect(changed.rows.first === row)
+        #expect(cache.placeholder(row, target: row.id, style: style) == nil)
+    }
+
+    @Test func repeatedImportSwitchesKeepDocumentHeightAndMountScrollDestinations() async throws {
+        let items = (0..<48).map { index in
+            VPItem.with {
+                $0.id = "row-\(index)"
+                $0.kind = .userMessage
+                $0.text = "Question"
+            }
+        }
+        let timeline = TimelinePresentation(items)
+        let cache = TimelineHistoryMeasurements()
+        var appeared = Set<String>()
+        func conversation(_ generation: Int) -> some View {
+            ScrollView {
+                VStack(spacing: 10) {
+                    TimelineRowStack(timeline, expandedTurns: [], spacing: 10, measurements: cache) { row in
+                        Color.clear.frame(height: 76).onAppear { appeared.insert(row.id) }
+                    }
+                }
+            }
+            .id(generation)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 500),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: conversation(0))
+        window.contentView = host
+        window.orderBack(nil)
+        let height = CGFloat(items.count * 86 - 10)
+        try await settle { appeared.count == items.count && findScrollView(host)?.documentView?.frame.height == height }
+        for generation in 1...8 {
+            appeared.removeAll()
+            host.rootView = conversation(generation)
+            host.layoutSubtreeIfNeeded()
+            try await settle { appeared.contains("row-0") && findScrollView(host)?.documentView?.frame.height == height }
+            #expect(appeared.count < items.count / 2)
+        }
+        let scroll = try #require(findScrollView(host))
+        let document = try #require(scroll.documentView)
+        document.scroll(NSPoint(x: 0, y: height))
+        try await settle { appeared.contains("row-47") && scroll.documentVisibleRect.maxY == height }
+        #expect(document.frame.height == height)
+        window.setContentSize(NSSize(width: 680, height: 500))
+        try await settle { appeared.count == items.count }
+    }
+
     @Test func foldingAtBottomRestoresPreviousTurnsInTheSameViewport() async throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 900),
                               styleMask: [.borderless], backing: .buffered, defer: false)

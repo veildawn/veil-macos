@@ -4,22 +4,43 @@ import VeilProtocol
 import VeilUI
 
 struct WorkResultCards: View {
+    @Environment(\.timelineApprovalItemIDs) private var approvals
     let items: [VPItem]
+    let inlineDiff: Bool
+    let turnActive: Bool
+    let filesSummarized: Bool
+    let workspaceRoot: String?
     let openFileDiff: ((String) -> Void)?
+    let onExpandDiff: () -> Void
     let openLog: () -> Void
 
     init(
         items: [VPItem],
+        filesSummarized: Bool = false,
+        inlineDiff: Bool = false,
+        turnActive: Bool = false,
+        workspaceRoot: String? = nil,
         openFileDiff: ((String) -> Void)? = nil,
+        onExpandDiff: @escaping () -> Void = {},
         openLog: @escaping () -> Void
     ) {
         self.items = items
+        self.filesSummarized = filesSummarized
+        self.inlineDiff = inlineDiff
+        self.turnActive = turnActive
+        self.workspaceRoot = workspaceRoot
         self.openFileDiff = openFileDiff
+        self.onExpandDiff = onExpandDiff
         self.openLog = openLog
     }
 
     var body: some View {
-        let cards = WorkResultCardBuilder.build(from: items)
+        // The folded turn already links to its diff. Keep exceptions visible.
+        let started = approvals.isEmpty ? items : items.filter { !approvals.contains($0.id) }
+        let cards = WorkResultCardBuilder.build(from: started).filter { card in
+            guard filesSummarized, case .fileChange(let model) = card else { return true }
+            return model.hasWarning || model.hasFailure
+        }
         if !cards.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(cards) { card in
@@ -29,7 +50,11 @@ struct WorkResultCards: View {
                     case .fileChange(let model):
                         FileChangeResultCard(
                             model: model,
-                            openFileDiff: openFileDiff
+                            source: inlineDiff ? items.first : nil,
+                            turnActive: turnActive,
+                            workspaceRoot: workspaceRoot,
+                            openFileDiff: openFileDiff,
+                            onExpandDiff: onExpandDiff
                         )
                     case .testRun(let model):
                         TestRunResultCard(
@@ -54,17 +79,32 @@ struct WorkResultCards: View {
 private struct FileChangeResultCard: View {
     @Environment(\.veilOpenFileLink) private var openFile
     let model: FileChangeCardModel
+    let source: VPItem?
+    let turnActive: Bool
+    @Environment(\.timelineDetails) private var details
+    @State private var expandedPaths: Set<String> = []
+    let workspaceRoot: String?
     let openFileDiff: ((String) -> Void)?
 
+    let onExpandDiff: () -> Void
+    @State private var hoveredPath: String?
     @State private var isExpanded = false
 
     private let collapsedLimit = 3
 
     var body: some View {
+        if model.entries.count == 1, let entry = model.entries.first, !model.hasFailure, !model.hasWarning {
+            fileRow(entry)
+        } else {
+            groupedFiles
+        }
+    }
+
+    private var groupedFiles: some View {
         let visibleEntries = isExpanded ? model.entries : Array(model.entries.prefix(collapsedLimit))
         let hiddenCount = max(0, model.entries.count - collapsedLimit)
 
-        CardContainer(borderTint: model.hasFailure ? .red : (model.hasWarning ? .orange : nil)) {
+        return CardContainer(borderTint: model.hasFailure ? .red : (model.hasWarning ? .orange : nil)) {
             HStack(spacing: 6) {
                 Image(systemName: model.hasFailure ? "xmark.circle.fill" : "doc.text.magnifyingglass")
                     .font(.callout.weight(.semibold))
@@ -117,7 +157,15 @@ private struct FileChangeResultCard: View {
 
     @ViewBuilder
     private func fileRow(_ entry: FileChangeEntry) -> some View {
-        let content = HStack(spacing: 6) {
+        let path = ActivityPathFormatter.relative(entry.path, workspaceRoot: workspaceRoot)
+        let canExpand = openFileDiff != nil && source?.turnID.isEmpty == false &&
+            source?.threadID.isEmpty == false && !model.hasFailure && !entry.isSensitive &&
+            !path.hasPrefix("/") && !path.hasPrefix("~/") && !path.split(separator: "/").contains("..")
+        let expanded = canExpand && (source.flatMap { details?.isExpanded($0.id, path: entry.path) }
+                                     ?? expandedPaths.contains(entry.path))
+        let name = (path as NSString).lastPathComponent
+        let directory = String(path.dropLast(name.count))
+        let content = HStack(spacing: 7) {
             if entry.isSensitive || entry.isDeleted {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.caption)
@@ -128,46 +176,84 @@ private struct FileChangeResultCard: View {
                     .foregroundStyle(.secondary)
             }
 
-            Text((entry.path as NSString).lastPathComponent).help(entry.path)
-                .font(.subheadline.monospaced())
+            (Text(verbatim: HiddenControlVisuals.visualize(directory)).foregroundColor(.secondary)
+                + Text(verbatim: HiddenControlVisuals.visualize(name)).fontWeight(.medium))
+                .font(.system(size: 13))
                 .foregroundStyle(entry.isDeleted ? .secondary : .primary)
                 .strikethrough(entry.isDeleted, color: .red.opacity(0.7))
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .truncationMode(.head)
 
             Spacer(minLength: 4)
 
             DiffStatBadge(additions: UInt64(entry.additions), deletions: UInt64(entry.deletions))
 
-            if openFileDiff != nil {
+            if canExpand {
                 Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .foregroundStyle(.secondary)
+            } else if openFileDiff != nil {
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
             }
         }
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .padding(.vertical, 2)
 
-        if let openFile, !entry.isDeleted && !entry.isSensitive {
-            HStack {
-                Button { openFile(.init(path: entry.path)) } label: { content }
-                if let openFileDiff {
+        HStack(spacing: 8) {
+            if let openFileDiff {
+                if canExpand {
+                    Button {
+                        if !expanded { onExpandDiff() }
+                        if let details, let source {
+                            details.toggle(source.id, path: entry.path)
+                        } else if !expandedPaths.insert(entry.path).inserted {
+                            expandedPaths.remove(entry.path)
+                        }
+                    } label: { content }
+                    .help(Text(expanded ? "result.file.collapse" : "result.file.inline"))
+                    .accessibilityHint(Text(expanded ? "result.file.collapse" : "result.file.inline"))
                     Button { openFileDiff(entry.path) } label: {
-                        Image(systemName: "plus.forwardslash.minus")
+                        Image(systemName: "arrow.up.right")
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                     }
-                    .help(Text("inspector.changes"))
+                    .foregroundStyle(.secondary)
+                    .help(Text("result.file.sidebar"))
+                    .accessibilityLabel(Text("result.file.sidebar"))
+                } else {
+                    Button { openFileDiff(entry.path) } label: { content }
+                        .help(Text("result.file.diff"))
+                        .accessibilityHint(Text("result.file.diff"))
                 }
-            }
-            .buttonStyle(.plain)
-        } else if let openFileDiff {
-            Button {
-                openFileDiff(entry.path)
-            } label: {
+                if let openFile, !entry.isDeleted && !entry.isSensitive {
+                    Button { openFile(.init(path: entry.path)) } label: {
+                        Image(systemName: "doc.text.magnifyingglass")
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.secondary)
+                    .help(Text("result.file.preview"))
+                    .accessibilityLabel(Text("result.file.preview"))
+                }
+            } else if let openFile, !entry.isDeleted && !entry.isSensitive {
+                Button { openFile(.init(path: entry.path)) } label: { content }
+                    .help(Text(verbatim: entry.path))
+            } else {
                 content
             }
-            .buttonStyle(.plain)
-        } else {
-            content
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 5)
+        .background(hoveredPath == entry.path ? Color.primary.opacity(0.045) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .onHover { inside in hoveredPath = inside ? entry.path : nil }
+
+        if expanded, let source, let openFileDiff {
+            InlineTurnDiff(threadID: source.threadID, turnID: source.turnID, path: path,
+                           turnActive: turnActive, openReview: { openFileDiff(entry.path) })
+                .id(entry.path)
         }
     }
 }

@@ -5,6 +5,39 @@ import VeilProtocol
 @testable import VeilUI
 
 @Suite @MainActor struct TimelinePagingTests {
+    @Test func partialImportStartsAtPromptAndEarlierPageRestoresAllSteps() {
+        let items = (1...150).map { index in
+            VPItem.with {
+                $0.id = "item-\(index)"
+                $0.ordinal = UInt64(index)
+                $0.kind = index == 1 || index == 125 ? .userMessage : .assistantMessage
+                $0.text = "Message"
+            }
+        }
+        var page = VPThreadPageResponse.with { $0.items = Array(items.dropFirst(10)) }
+        let original = page.items
+        TimelinePresentation.alignHistoryPage(&page)
+        #expect(page.items == original)
+        page.hasMoreBefore_p = true
+        page.items[0].turnID = "live"
+        TimelinePresentation.alignHistoryPage(&page)
+        #expect(page.items.count == original.count)
+        page.items = Array(original.prefix(80))
+        page.items[0].kind = .userMessage
+        page.items[0].historyAnswers = [VPHistoryAnswer()]
+        #expect(!TimelinePresentation.alignHistoryPage(&page))
+        #expect(page.items.count == 80)
+        page.items = original
+        #expect(TimelinePresentation.alignHistoryPage(&page))
+        #expect(page.items.first?.ordinal == 125)
+        var model = ThreadModel()
+        model.prepend(page)
+        #expect(model.hasMoreBefore)
+        model.prepend(.with { $0.items = Array(items.prefix(124)) })
+        #expect(model.order == items.map(\.id))
+        #expect(!model.hasMoreBefore)
+    }
+
     private func makePage(_ index: Int) -> VPThreadPageResponse {
         let kinds: [VPItemKind] = [.userMessage, .agentSwitch, .command, .fileChange, .webSearch,
                                    .toolCall, .notice, .reasoning, .plan, .assistantMessage]
@@ -105,6 +138,80 @@ import VeilProtocol
                 if kind == .toolCall { $0.toolCall.tool = "read" }
             }
         }
+    }
+
+    @Test func importedToolFailuresStaySearchableAcrossPages() throws {
+        var rows = imported([.userMessage, .command] + Array(repeating: .assistantMessage, count: 502))
+        for i in 2..<502 { rows[i].text = "> [!ERROR]\n> Bash" }
+        rows[501].text = "> [!ERROR]\n> mcp__example__lookup"
+        rows[502].text = "> [!ERROR]\n> Check the configuration"
+        rows[503].text = "Final reply"
+        let base = TimelinePresentation(Array(rows[205...]))
+        let view = try #require(base.prepending(Array(rows[..<205]), turns: [:], activeTurnID: nil, chat: nil))
+        #expect(view.rows.map(\.value) == TimelinePresentation(rows).rows.map(\.value))
+        #expect(view.rows.count == 4)
+        guard case let .activity(group) = view.rows[1].value else { Issue.record("Missing activity group"); return }
+        #expect(group.historyFailureCount == 500)
+        #expect(group.detailItems.count == 501)
+        #expect(view.scrollRowID(for: rows[501].id) == rows[1].id)
+        #expect(TimelineSearch.matchingRowIDs(in: view.rows.map(\.value), query: "lookup") == [rows[1].id])
+        #expect(!view.isRowHidden(rows[502].id, expandedTurns: []))
+        rows[2].turnID = "live"
+        #expect(!rows[2].joinsActivity)
+    }
+
+    @Test func importedRepliesFoldAcrossEveryPageBoundary() throws {
+        var rows = imported([.userMessage, .assistantMessage, .command, .assistantMessage, .toolCall,
+                             .assistantMessage, .userMessage, .assistantMessage])
+        rows[0].createdAtMs = 1000
+        rows[3].text = "> [!PLAN]\n> A plan"
+        rows[5].createdAtMs = 5500
+        rows[5].text = "Final"
+        let view = TimelinePresentation(rows)
+        let fold = try #require(view.turnFoldsByAnchor[rows[1].id])
+        #expect(fold.completedAtMs - fold.startedAtMs == 4500)
+        #expect(fold.hiddenRowIDs == [rows[1].id, rows[2].id, rows[4].id])
+        #expect(view.answerPreview(after: rows[0].id) == "Final")
+        #expect(view.isRowHidden(rows[2].id, expandedTurns: []))
+        #expect(!view.isRowHidden(rows[2].id, expandedTurns: [fold.turnID]))
+        for split in 1..<rows.count {
+            let base = TimelinePresentation(Array(rows[split...]))
+            let joined = try #require(base.prepending(Array(rows[..<split]), turns: [:], activeTurnID: nil, chat: nil))
+            #expect(joined.turnFoldsByAnchor == view.turnFoldsByAnchor)
+            #expect(joined.stackRows(expandedTurns: []).map(\.id) == view.stackRows(expandedTurns: []).map(\.id))
+        }
+    }
+
+    @Test func screenshotsAndTypedAnswersStayAccessibleWithinOneExchange() throws {
+        var rows = imported([.userMessage, .toolCall, .userMessage, .command, .assistantMessage])
+        rows[1].attachments = [.with { $0.fileName = "demo.png" }]
+        rows[2].historyAnswers = [.with { $0.answer = "Yes" }]
+        let view = TimelinePresentation(rows)
+        let fold = try #require(view.turnFoldsByAnchor[rows[1].id])
+        #expect(!view.isRowHidden(rows[2].id, expandedTurns: []))
+        #expect(view.readingRowID(for: rows[1].id, expandedTurns: []) == fold.id)
+        #expect(view.readingRowID(for: fold.id, expandedTurns: []) == fold.id)
+        #expect(view.readingRowID(for: fold.id, expandedTurns: [fold.turnID]) == rows[1].id)
+        #expect(view.readingRowID(for: rows[1].id, expandedTurns: [fold.turnID]) == rows[1].id)
+        let base = TimelinePresentation(Array(rows.suffix(2)))
+        let joined = try #require(base.prepending(Array(rows.prefix(3)), turns: [:], activeTurnID: nil, chat: nil))
+        #expect(joined.turnFoldsByAnchor == view.turnFoldsByAnchor)
+    }
+
+    @Test func railCoversBothEdgesAndSearchPreservesLinks() throws {
+        let scale = TimelineScale(count: 1000, availableHeight: 316)
+        #expect(scale.marks == 61)
+        #expect(scale.index(at: -2) == 0)
+        #expect(scale.index(at: scale.height + 12) == 999)
+        #expect(scale.mark(for: 999) == scale.marks - 1)
+        #expect(TimelineScale(count: 0, availableHeight: 0).index(at: 1) == 0)
+        var input = AttributedString("🌲 BlueBERRY 蓝莓 blueberry")
+        input.link = URL(string: "https://example.com")
+        let result = TimelineHighlight.apply(to: input, query: " blueberry ")
+        #expect(result.runs.filter { $0.backgroundColor != nil }.count == 2)
+        #expect(result.link == input.link)
+        #expect(input.backgroundColor == nil)
+        #expect(TimelineHighlight.ranges(in: String(input.characters), query: "蓝莓").count == 1)
     }
 
     @Test func importedActivityCrossingPagesKeepsAnchorsAndPatchOffsets() throws {

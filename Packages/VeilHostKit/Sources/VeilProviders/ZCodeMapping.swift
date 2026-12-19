@@ -237,9 +237,9 @@ enum ZCodeMapping {
         switch normalizedTool {
         case "bash":
             let command = input?["command"]?.string ?? ""
-            let exitCode: Int32? = completed
-                ? (result?["perf"]?["exitCode"]?.int.map { Int32(clamping: $0) } ?? ((error != nil || resultFailed) ? 1 : 0))
-                : nil
+            // A non-interactive permission failure can occur before Bash runs.
+            // Keep the failure state without inventing a process exit code.
+            let exitCode = completed ? result?["perf"]?["exitCode"]?.int.map { Int32(clamping: $0) } : nil
             let failed = error != nil || resultFailed || (completed && (exitCode ?? 0) != 0)
             let status: ItemStatus = failed ? .failed : (completed ? .completed : .inProgress)
             let output = resolvedText(result) ?? error?["message"]?.string ?? error?["detail"]?.string
@@ -248,13 +248,14 @@ enum ZCodeMapping {
                                          durationMillis: durationMs,
                                          outputSummary: output.map { ProviderMapping.summarize($0) },
                                          outputBytes: output.map { UInt64($0.utf8.count) })
-            return AgentItem(nativeID: toolCallID, kind: .command, status: status, command: details,
-                             commandFullOutput: completed ? output : nil)
+            return AgentItem(nativeID: toolCallID, kind: .command, status: status, text: ProviderMapping.commandCaption(input, command: command),
+                             command: details, commandFullOutput: completed ? output : nil)
         case "write", "edit", "multiedit", "notebookedit":
             let status: ItemStatus = (error != nil || resultFailed) ? .failed : (completed ? .completed : .inProgress)
             var paths: [FileChangeRecord] = []
             if let path = input?["file_path"]?.string ?? input?["path"]?.string ?? input?["notebook_path"]?.string {
-                paths = [FileChangeRecord(path: path, kind: normalizedTool == "write" ? .add : .modify)]
+                paths = [FileChangeRecord(path: path, kind: normalizedTool == "write" ? .add : .modify)
+                    .previewing(input: input, write: normalizedTool == "write")]
             }
             return AgentItem(nativeID: toolCallID, kind: .fileChange, status: status, fileChanges: paths)
         default:
@@ -262,7 +263,10 @@ enum ZCodeMapping {
             let output = resolvedText(result) ?? error?["message"]?.string ?? error?["detail"]?.string
             let details = ToolCallDetails(server: nil, tool: tool,
                                           argumentsSummary: input.flatMap(ProviderMapping.compactJSON),
-                                          resultSummary: output.map { ProviderMapping.summarize($0, keep: 3) })
+                                          resultSummary: output.map {
+                                              normalizedTool == "read" && status == .completed
+                                                  ? ProviderMapping.readPreview($0) : ProviderMapping.summarize($0, keep: 3)
+                                          })
             return AgentItem(nativeID: toolCallID, kind: .toolCall, status: status, toolCall: details)
         }
     }

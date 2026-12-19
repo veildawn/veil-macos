@@ -70,11 +70,11 @@ private extension HistorySource {
     var name: String { VeilLabels.driver(driver) }
 }
 
-private func projectName(_ path: String) -> Text {
+func projectName(_ path: String) -> Text {
     path.isEmpty ? Text("history.import.scratch") : Text(verbatim: (path as NSString).lastPathComponent)
 }
 
-private func shortPath(_ path: String) -> String {
+func shortPath(_ path: String) -> String {
     (path as NSString).abbreviatingWithTildeInPath
 }
 
@@ -97,6 +97,7 @@ struct HistoryImportSheet: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
     @State private var picker = HistoryImportSelection()
+    @State private var projectMode = true
     @State private var projectSearch = ""
     @State private var expandedID: String?
     @State private var scanning = true
@@ -121,6 +122,35 @@ struct HistoryImportSheet: View {
         let projects = picker.projects
         let visible = picker.visible
         let drivers = ready
+        VStack(spacing: 0) {
+            if projectMode && !projects.isEmpty {
+                HistoryProjectPicker(projects: projects, drivers: drivers, selected: picker.selected,
+                                     toggle: toggle, browse: browseSessions)
+                    .disabled(busy)
+                Divider()
+                footer(drivers: drivers)
+            } else {
+                sessionBrowser(projects, visible, drivers: drivers, width: width)
+            }
+        }
+        .background(VeilTheme.background)
+        .frame(width: width, height: height)
+        .accessibilityIdentifier("history.import.browser")
+        .interactiveDismissDisabled(importTotal > 0)
+        .onChange(of: picker.scope) { expandedID = nil }
+        .onChange(of: picker.status) { expandedID = nil }
+        .onChange(of: picker.filter) { expandedID = nil }
+        .task { await scan() }
+    }
+
+    private func browseSessions(_ scope: Scope) {
+        projectMode = false
+        picker.browse(scope)
+        picker.filter = .all
+    }
+
+    private func sessionBrowser(_ projects: [HistoryImportSelection.Project], _ visible: [Candidate],
+                                drivers: Set<String>, width: CGFloat) -> some View {
         HStack(spacing: 0) {
             sidebar(projects, drivers: drivers)
                 .frame(width: width < 1000 ? 204 : 234)
@@ -147,13 +177,6 @@ struct HistoryImportSheet: View {
             }
             .background(VeilTheme.background)
         }
-        .frame(width: width, height: height)
-        .accessibilityIdentifier("history.import.browser")
-        .interactiveDismissDisabled(importTotal > 0)
-        .onChange(of: picker.scope) { expandedID = nil }
-        .onChange(of: picker.status) { expandedID = nil }
-        .onChange(of: picker.filter) { expandedID = nil }
-        .task { await scan() }
     }
 
     // MARK: Project navigation
@@ -170,6 +193,11 @@ struct HistoryImportSheet: View {
             .padding(.bottom, 19)
 
             VStack(spacing: 3) {
+                Button { projectMode = true } label: {
+                    Label("history.import.byProject", systemImage: "folder")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 36)
+                }
+                .buttonStyle(HoverHighlightStyle())
                 navigation(.all, icon: "bubble.left.and.bubble.right", title: Text("history.import.everything"),
                            count: picker.sessions.count)
                 navigation(.selected, icon: "checkmark.circle", title: Text("history.import.selected"),
@@ -454,7 +482,7 @@ struct HistoryImportSheet: View {
                     ProgressView(value: Double(imported), total: Double(importTotal)).frame(width: 132)
                     Text("history.import.progress \(String(imported)) \(String(importTotal))")
                 } else if !queued.isEmpty {
-                    Button { picker.browse(.selected) } label: {
+                    Button { browseSessions(.selected) } label: {
                         if updates > 0 {
                             Text("history.import.counts \(String(queued.count - updates)) \(String(updates))")
                                 .fontWeight(.medium)
@@ -569,6 +597,7 @@ struct HistoryImportSheet: View {
         } catch { report(error) }
         do {
             try await reload()
+            if projectMode && imported > 0 { browseSessions(.all) }
             if picker.visible.isEmpty && picker.status != .all { picker.status = .all }
         } catch { report(error) }
     }
@@ -584,7 +613,7 @@ struct HistoryImportSheet: View {
 
 // MARK: Browser controls
 
-private struct ImportSearch: View {
+struct ImportSearch: View {
     @Environment(\.displayScale) private var displayScale
     @Binding var text: String
     let placeholder: LocalizedStringKey
@@ -744,7 +773,7 @@ private struct ImportProviderPicker: View {
     }
 }
 
-private struct ImportCheck: View {
+struct ImportCheck: View {
     let checked: Bool
     var mixed = false
 

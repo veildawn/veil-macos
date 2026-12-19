@@ -215,7 +215,7 @@ struct ThreadPageContent: View, Equatable {
                                     Button("host.retry") { host.retryThread(store) }.disabled(!host.isConnected)
                                 }
                                 .padding(.bottom, dockHeight)
-                            } else {
+                            } else if store.snapshotGeneration > 0 {
                                 timeline(viewportSize: size, inset: inset)
                                     .animation(nil, value: size.width)
                             }
@@ -228,7 +228,7 @@ struct ThreadPageContent: View, Equatable {
                             RightPanel(thread: thread, items: store.timeline.sources, project: project, missingPath: missingWorkspacePath)
                         }
                     }
-                    .transaction(value: showsOverview) { viewport.trackOverviewTransition(&$0) }
+                    .transaction(value: threadRightPane) { viewport.trackPanelTransition(&$0) }
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -273,12 +273,13 @@ struct ThreadPageContent: View, Equatable {
         }
         .onDisappear {
             saveViewState(for: store.threadID)
+            viewport.navigationEpoch &+= 1
             detachFindObserver()
             host.threadDisappeared(store.threadID)
         }
         .onChange(of: hidesConversation) { _, hidden in
             if hidden {
-                viewport.hiddenScrollAnchor = store.timeline.rows.first { viewport.visibleRowIDs.contains($0.id) }?.id
+                viewport.hiddenScrollAnchor = viewport.readingAnchor
             }
         }
         .onChange(of: store.threadID) { oldID, _ in
@@ -287,7 +288,7 @@ struct ThreadPageContent: View, Equatable {
             viewport.restoredThreadID = nil
             detachFindObserver()
             find.close()
-            viewport.visibleRowIDs.removeAll()
+            viewport.clearMeasurements()
         }
         .onChange(of: store.browserSpace) { _, space in
             applyBrowserPresentation(space)
@@ -337,7 +338,8 @@ struct ThreadPageContent: View, Equatable {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { window.togglePane(pane, for: store.threadID) }
     }
 
-    private func openFileDiff(_ path: String) {
+    private func openFileDiff(_ path: String, turnID: String) {
+        focusDiffTurnID = turnID.isEmpty ? nil : turnID
         focusDiffPath = path
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
             window.openTool(.changes, for: store.threadID)
@@ -353,8 +355,8 @@ struct ThreadPageContent: View, Equatable {
     }
 
     private func isActivityExpanded(_ rowID: String) -> Bool {
-        let contains = expandedActivityGroups.contains(rowID)
-        return toolDensity == .detailed ? !contains : contains
+        let detailed = toolDensity == .detailed || store.timeline.isHistoryStep(rowID)
+        return detailed != expandedActivityGroups.contains(rowID)
     }
 
     private func toggleActivityExpanded(_ rowID: String) {
@@ -363,13 +365,21 @@ struct ThreadPageContent: View, Equatable {
         }
     }
 
+    private var historyMeasurements: TimelineHistoryMeasurements {
+        window.threadViewStates[store.threadID]?.historyMeasurements ?? viewport.historyMeasurements
+    }
+
     private func saveViewState(for threadID: String) {
-        let anchor = viewport.pendingRestore ?? store.timeline.rows.first { viewport.visibleRowIDs.contains($0.id) }?.id ?? viewport.hiddenScrollAnchor
+        guard viewport.restoredThreadID == threadID else { return }
+        let anchor = viewport.pendingRestore ?? viewport.readingAnchor ?? viewport.hiddenScrollAnchor
         window.threadViewStates[threadID] = WindowModel.ThreadViewMemory(
             expandedTurns: expandedTurns,
             expandedActivityGroups: expandedActivityGroups,
             atBottom: viewport.atBottom,
-            anchorRowID: anchor
+            anchor: anchor,
+            scrollFraction: viewport.scrollTracker.scrollFraction,
+            historyMeasurements: historyMeasurements,
+            details: window.threadViewStates[threadID]?.details ?? viewport.details
         )
         if window.threadViewStates.count > 64,
            let oldest = window.threadViewStates.keys.first(where: { $0 != threadID }) {
@@ -385,7 +395,7 @@ struct ThreadPageContent: View, Equatable {
             viewport.scrollTracker.reset(following: saved.atBottom)
             let shouldShow = viewport.scrollTracker.shouldShowJumpToBottom
             if showsScrollToBottom != shouldShow { showsScrollToBottom = shouldShow }
-            if !saved.atBottom, let anchor = saved.anchorRowID {
+            if !saved.atBottom, let anchor = saved.anchor {
                 viewport.pendingRestore = anchor
             } else {
                 viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
@@ -403,22 +413,26 @@ struct ThreadPageContent: View, Equatable {
         guard store.snapshotGeneration > 0 else { return }
         let epoch = viewport.navigationEpoch
         if let anchor = viewport.pendingRestore {
-            while store.timeline.scrollRowID(for: anchor) == nil, store.hasMoreBefore {
+            while store.timeline.scrollRowID(for: anchor.id) == nil, store.hasMoreBefore {
                 guard !Task.isCancelled, viewport.navigationEpoch == epoch, await store.loadEarlier(quietly: true) else { return }
             }
             await Task.yield()
             guard !Task.isCancelled, viewport.navigationEpoch == epoch, viewport.pendingRestore == anchor else { return }
-            viewport.pendingRestore = nil
-            if let target = store.timeline.scrollRowID(for: anchor) { proxy.scrollTo(target, anchor: .top) }
+            if let target = store.timeline.readingRowID(for: anchor.id, expandedTurns: expandedTurns) {
+                await viewport.settle(.init(id: target, offset: anchor.offset), proxy: proxy, epoch: epoch)
+            }
+            if viewport.navigationEpoch == epoch { viewport.pendingRestore = nil }
             return
         }
         // Render the small first snapshot before backfilling. Avoid moving
         // history under a reader, or eagerly paging through large tool output.
-        guard viewport.atBottom, store.hasMoreBefore, store.model.order.count < 200 else { return }
+        guard viewport.atBottom, store.historyBackfillLimit > 0 else { return }
         do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
         while viewport.navigationEpoch == epoch, viewport.atBottom, !find.isOpen,
-              !Task.isCancelled, store.hasMoreBefore, store.model.order.count < 200 {
-            guard await store.loadEarlier(limit: min(80, 200 - store.model.order.count), quietly: true) else { return }
+              !Task.isCancelled, store.historyBackfillLimit > 0 {
+            guard await store.loadEarlier(limit: store.historyBackfillLimit, quietly: true, purpose: .backfill, shouldApply: {
+                viewport.navigationEpoch == epoch && viewport.atBottom && !find.isOpen
+            }) else { return }
             await Task.yield()
         }
     }
@@ -431,7 +445,7 @@ struct ThreadPageContent: View, Equatable {
         }
         if let matched = store.timeline.rows.first(where: { $0.id == rowID }),
            case .activity = matched.unobservedValue {
-            if toolDensity == .detailed {
+            if toolDensity == .detailed || store.timeline.isHistoryStep(rowID) {
                 expandedActivityGroups.remove(rowID)
             } else {
                 expandedActivityGroups.insert(rowID)
@@ -468,7 +482,13 @@ struct ThreadPageContent: View, Equatable {
     // MARK: Timeline
 
     private func timelineScroll(viewportHeight: CGFloat, inset: CGFloat, proxy: ScrollViewProxy) -> some View {
-        let rowSpacing: CGFloat = chat == nil ? 18 : ChatLayout.rowGap
+        let imported = store.timeline.rows.first?.turnID.isEmpty == true
+        let rowSpacing: CGFloat = chat == nil ? (imported ? 18 : 12) : ChatLayout.rowGap
+        let approvals = Set(store.openRequests.compactMap { request -> String? in
+            guard request.kind == .commandApproval || request.kind == .fileChangeApproval,
+                  !request.itemID.isEmpty else { return nil }
+            return request.itemID
+        })
         let activeTurn = store.activeTurn?.id
         let awaitingUser = awaitingUser
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
@@ -493,26 +513,15 @@ struct ThreadPageContent: View, Equatable {
                 VStack(alignment: .leading, spacing: rowSpacing) {
                     if store.hasMoreBefore {
                         Button("conversation.load_earlier") {
-                            viewport.scrollTracker.pauseFollowing()
-                            let anchor = store.timeline.rows.first?.id
-                            Task {
-                                let epoch = viewport.navigationEpoch
-                                guard await store.loadEarlier(), viewport.navigationEpoch == epoch else { return }
-                                if let anchor {
-                                    DispatchQueue.main.async {
-                                        guard viewport.navigationEpoch == epoch,
-                                              let target = store.timeline.scrollRowID(for: anchor) else { return }
-                                        proxy.scrollTo(target, anchor: .top)
-                                    }
-                                }
-                            }
+                            Task { await viewport.loadEarlier(store: store, expandedTurns: expandedTurns, proxy: proxy) }
                         }
                             .buttonStyle(.plain)
                             .font(.system(size: 12))
                             .foregroundStyle(VeilTheme.secondaryText)
                             .frame(maxWidth: .infinity)
                     }
-                    TimelineRowStack(store.timeline, expandedTurns: expandedTurns, spacing: rowSpacing) { row in
+                    TimelineRowStack(store.timeline, expandedTurns: expandedTurns, spacing: rowSpacing,
+                                     measurements: chat == nil ? historyMeasurements : nil) { row in
                         if let gap = timeLeads[row.id] { ChatTimeSeparator(gap: gap) }
                         if store.timeline.workingAnchorRowID == row.id, let workingHeader {
                             WorkingHeaderRowView(workingHeader)
@@ -533,11 +542,15 @@ struct ThreadPageContent: View, Equatable {
                             }
                             .equatable()
                             .id(fold.id)
+                            .trackTimelineOffset(fold.id, viewport: viewport)
                             if !expandedTurns.contains(fold.turnID) {
                                 ForEach(store.timeline.foldedActivityRows[fold.anchorRowID] ?? [], id: \.id) { row in
                                     if case let .activity(group) = row.unobservedValue {
                                         OperationCards(items: group.items)
-                                        WorkResultCards(items: group.items, openFileDiff: isGit ? { openFileDiff($0) } : nil, openLog: {
+                                        WorkResultCards(items: group.items,
+                                                        filesSummarized: chat == nil && isGit && (fold.changeStats?.files ?? 0) > 0,
+                                                        workspaceRoot: workspaceRoot,
+                                                        openFileDiff: isGit ? { openFileDiff($0, turnID: row.turnID) } : nil, openLog: {
                                             expandedTurns.insert(fold.turnID)
                                             if !isActivityExpanded(row.id) { toggleActivityExpanded(row.id) }
                                         })
@@ -558,7 +571,8 @@ struct ThreadPageContent: View, Equatable {
                                 isLiveTrailing: row.id == store.timeline.liveTrailingActivityRowID,
                                 workspaceRoot: workspaceRoot,
                                 currentSelection: currentSelection,
-                                isTerminalAssistant: store.timeline.terminalAssistantItemIDs.contains(row.id),
+                                isTerminalAssistant: (chat != nil || row.turnID != activeTurn)
+                                    && store.timeline.terminalAssistantItemIDs.contains(row.id),
                                 isActivityExpanded: isActivityExpanded(row.id),
                                 isGit: isGit,
                                 canRollback: cachedCanRollback(row.turnID),
@@ -568,7 +582,11 @@ struct ThreadPageContent: View, Equatable {
                                 scheduleRevision: row.isActivity ? scheduleRevision : 0,
                                 planThreadStatus: row.id == store.timeline.latestPlan?.id ? planThreadStatus : nil,
                                 onToggleActivityExpanded: { toggleActivityExpanded(row.id) },
-                                openFileDiff: isGit ? { openFileDiff($0) } : nil,
+                                onInspectActivity: {
+                                    // A turn finishing should not close a detail the reader just opened.
+                                    if chat == nil, row.turnID == store.activeTurn?.id { expandedTurns.insert(row.turnID) }
+                                },
+                                openFileDiff: isGit ? { openFileDiff($0, turnID: row.turnID) } : nil,
                                 openTurnDiff: isGit ? { openTurnDiff($0) } : nil,
                                 onRollbackTurn: { turnID in
                                     postRollbackAction = nil
@@ -600,23 +618,7 @@ struct ThreadPageContent: View, Equatable {
                                 }
                             }
                             .id(row.id)
-                            // The measured end of the timeline stays mounted offscreen.
-                            .onGeometryChange(for: Bool.self) { geometry in
-                                guard let bounds = geometry.bounds(of: .scrollView) else { return false }
-                                return bounds.intersects(CGRect(origin: .zero, size: geometry.size))
-                            } action: { visible in
-                                if visible {
-                                    viewport.visibleRowIDs.insert(row.id)
-                                    if row.isUserMessage { visibleMessages.insert(row.id) }
-                                } else {
-                                    viewport.visibleRowIDs.remove(row.id)
-                                    if row.isUserMessage { visibleMessages.remove(row.id) }
-                                }
-                            }
-                            .onDisappear {
-                                viewport.visibleRowIDs.remove(row.id)
-                                if row.isUserMessage { visibleMessages.remove(row.id) }
-                            }
+                            .trackTimelineOffset(row.id, viewport: viewport, messages: row.isUserMessage ? visibleMessages : nil)
                         }
                     }
                     if store.timeline.workingAnchorRowID == nil, let workingHeader {
@@ -659,7 +661,9 @@ struct ThreadPageContent: View, Equatable {
                 .padding(.horizontal, inset)
                 .padding(.top, chat == nil ? 20 : 8)
                 .frame(maxWidth: .infinity, minHeight: chat == nil ? nil : viewportHeight, alignment: .bottom)
-                .veilTimelineScroller()
+                .environment(\.timelineApprovalItemIDs, approvals)
+                .environment(\.timelineDetails, window.threadViewStates[store.threadID]?.details ?? viewport.details)
+                .veilTimelineScroller { [weak viewport] in viewport?.scrollView = $0 }
                 .modifier(ChatReadMarker(chatID: chat?.chatID, store: store))
                 .onGeometryChange(for: ScrollViewportMetrics?.self) { geometry in
                     guard let visible = geometry.bounds(of: .scrollView) else { return nil }
@@ -679,6 +683,7 @@ struct ThreadPageContent: View, Equatable {
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         return ScrollViewReader { proxy in
             timelineScroll(viewportHeight: viewportSize.height, inset: inset, proxy: proxy)
+            .initialTimelinePosition(window.threadViewStates[store.threadID], following: viewport.atBottom && !showsScrollToBottom)
             .overlay(alignment: .top) {
                 if chat != nil {
                     LinearGradient(colors: [VeilTheme.background, VeilTheme.background.opacity(0)],
@@ -705,6 +710,7 @@ struct ThreadPageContent: View, Equatable {
                 }
                 viewport.syncScrollPhase(interacting: interacting, proxy: proxy, reduceMotion: reduceMotion, showsScrollToBottom: &showsScrollToBottom)
             }
+            .environment(\.timelineFindQuery, find.query.trimmingCharacters(in: .whitespacesAndNewlines))
             .environment(\.veilToolDensity, toolDensity)
             .environment(\.veilMarkdownMedia, MarkdownMediaContext(
                 workspaceRoot: workspaceRoot,
@@ -718,7 +724,13 @@ struct ThreadPageContent: View, Equatable {
             .contentMargins(.bottom, dockHeight + 8, for: .scrollIndicators)
             // Follow new output only when the reader is already at the bottom;
             // agent activity never moves someone's reading position (§5.10).
-            .task(id: store.snapshotGeneration) { await prepareHistory(proxy: proxy) }
+            .task(id: store.snapshotGeneration) {
+                if viewport.restoredThreadID != store.threadID {
+                    viewport.restoredThreadID = store.threadID
+                    restoreViewState(for: store.threadID, proxy: proxy)
+                }
+                await prepareHistory(proxy: proxy)
+            }
             .onChange(of: store.timelineRevision) {
                 viewport.perform(viewport.handleContentSignal(), proxy: proxy, reduceMotion: reduceMotion)
             }
@@ -734,9 +746,8 @@ struct ThreadPageContent: View, Equatable {
                         viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
                     } else if let anchor = viewport.hiddenScrollAnchor {
                         viewport.scrollTracker.pauseFollowing()
-                        DispatchQueue.main.async {
-                            if let target = store.timeline.scrollRowID(for: anchor) { proxy.scrollTo(target, anchor: .top) }
-                        }
+                        let epoch = viewport.navigationEpoch
+                        Task { await viewport.settle(anchor, proxy: proxy, epoch: epoch) }
                     }
                 } else {
                     viewport.restoredThreadID = store.threadID
@@ -755,8 +766,8 @@ struct ThreadPageContent: View, Equatable {
             .overlay(alignment: .topTrailing) {
                 if find.isOpen {
                     TimelineFindOverlay(
-                        find: find,
-                        store: store,
+                        find: find, store: store, viewport: viewport, proxy: proxy,
+                        expandedTurns: expandedTurns, focusRequest: window.findRequest,
                         workspaceRoot: workspaceRoot,
                         revealRow: { revealMatchedRow($0, proxy: proxy) },
                         onClose: {
@@ -772,11 +783,13 @@ struct ThreadPageContent: View, Equatable {
             }
             .overlay(alignment: .leading) {
                 if chat == nil, messages.count > 1 {
-                    TurnScrubber(messages: messages, visibleMessages: visibleMessages) { id in
+                    TurnScrubber(timeline: store.timeline, visibleMessages: visibleMessages) { id in
+                        viewport.navigationEpoch &+= 1
+                        viewport.pendingRestore = nil
                         viewport.scrollTracker.pauseFollowing()
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .top) }
                     }
-                    .padding(.leading, max(0, inset - 22))
+                    .padding(.leading, max(0, inset - 26))
                     .padding(.bottom, dockHeight)
                 }
             }

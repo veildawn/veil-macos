@@ -257,20 +257,75 @@ final class ThreadStore {
         }
     }
 
+    /// A single imported reply can span hundreds of tools. Count the
+    /// conversation separately, with a hard cap on background paging.
+    var historyBackfillLimit: Int {
+        let count = model.order.count
+        guard count < 1_000, hasMoreBefore else { return 0 }
+        guard let first = model.order.first, model.items[first]?.turnID.isEmpty == true else {
+            return min(80, max(0, 200 - count))
+        }
+        // Bound the mounted window by the rendered rows, not the number
+        // of calls inside a single folded activity. Page deeper on demand.
+        var visible = 0
+        for row in timeline.rows where timeline.turnFoldsByAnchor[row.id] != nil
+            || !timeline.isRowHidden(row.id, expandedTurns: []) {
+            visible += 1
+            if visible >= 32 { return 0 }
+        }
+        // A sparse window often ends inside one long exchange. Reach farther
+        // for the preceding prompt so the next page can fold immediately.
+        return min(visible < 8 && count >= 80 ? 500 : 200, 1_000 - count)
+    }
+
+    private func earlierPage(_ client: VPClient, before ordinal: UInt64, limit: Int) async throws -> VPThreadPageResponse {
+        try await client.call(.threadPage, VPThreadPageRequest.with {
+            $0.threadID = threadID
+            $0.beforeOrdinal = ordinal
+            $0.limit = UInt32(clamping: limit)
+        })
+    }
+
+    private func prepareHistoryReplies(_ items: [VPItem]) async {
+        let replies = items.reversed().lazy.filter {
+            $0.turnID.isEmpty && $0.kind == .assistantMessage && $0.text.utf8.count >= 2048
+        }
+        for reply in replies.prefix(4) {
+            await MarkdownView.prepareHistoryText(reply.text)
+        }
+    }
+
+    enum PagePurpose { case lookup, backfill, reading }
+
     /// Pages in older items (`thread.page`) ahead of the current window.
     @discardableResult
-    func loadEarlier(limit: Int = 100, quietly: Bool = false) async -> Bool {
-        if let earlierTask { return await earlierTask.value }
+    func loadEarlier(limit: Int = 100, quietly: Bool = false, purpose: PagePurpose = .lookup,
+                     shouldApply: @escaping @MainActor () -> Bool = { true }) async -> Bool {
+        if let earlierTask {
+            // A foreground page request can outlive a discarded background read.
+            if await earlierTask.value { return true }
+            guard !quietly, !Task.isCancelled, self.earlierTask == nil else { return false }
+        }
         guard hasMoreBefore, let client, let id = model.order.first, let first = model.items[id] else { return false }
         let read = Task {
             defer { if !Task.isCancelled { earlierTask = nil } }
             do {
-                let page: VPThreadPageResponse = try await client.call(.threadPage, VPThreadPageRequest.with {
-                    $0.threadID = threadID
-                    $0.beforeOrdinal = first.ordinal
-                    $0.limit = UInt32(clamping: limit)
-                })
-                guard !Task.isCancelled, model.order.first == id else { return false }
+                var page = try await earlierPage(client, before: first.ordinal, limit: limit)
+                if purpose != .lookup, !TimelinePresentation.alignHistoryPage(&page) {
+                    guard purpose == .reading, let boundary = page.items.first,
+                          !Task.isCancelled, shouldApply() else { return false }
+                    // The requested page is entirely inside one imported exchange.
+                    // Try once to include its prompt before laying out the steps.
+                    // If that fails, the requested items are still readable.
+                    if var prefix = try? await earlierPage(client, before: boundary.ordinal, limit: 500),
+                       TimelinePresentation.alignHistoryPage(&prefix) {
+                        page.items.insert(contentsOf: prefix.items, at: 0)
+                        page.turns.insert(contentsOf: prefix.turns, at: 0)
+                        page.hasMoreBefore_p = prefix.hasMoreBefore_p
+                    }
+                }
+                await prepareHistoryReplies(page.items)
+                guard !Task.isCancelled, model.order.first == id, shouldApply() else { return false }
                 flushPendingStreamUpdates()
                 let older = model.prepend(page)
                 publishMetadata(prepending: older)
@@ -311,6 +366,21 @@ final class ThreadStore {
                         continue
                     }
 
+                    var initialPage: VPThreadPageResponse?
+                    if case let .snapshot(snapshot) = update.kind, snapshotGeneration == 0,
+                       let first = snapshot.items.first, snapshot.items.allSatisfy({ $0.turnID.isEmpty }) {
+                        // Include enough context for the last exchange to fold
+                        // before first layout, even if the tail is mostly tools.
+                        let prompts = snapshot.items.filter { $0.kind == .userMessage && $0.historyAnswers.isEmpty }
+                        if snapshot.hasMoreBefore_p, prompts.count < 2,
+                           var page = try? await earlierPage(client, before: first.ordinal, limit: 200) {
+                            TimelinePresentation.alignHistoryPage(&page)
+                            await prepareHistoryReplies(page.items)
+                            initialPage = page
+                        }
+                        await prepareHistoryReplies(snapshot.items)
+                        guard !Task.isCancelled else { break }
+                    }
                     let drainedStreamIDs = pendingStreamItemIDs
                     cancelPendingStreamFlush()
                     if case .snapshot = update.kind {
@@ -333,6 +403,7 @@ final class ThreadStore {
                     }
                     let previousLifecycle = model.thread?.lifecycle
                     model.apply(update, seq: item.seq)
+                    if let initialPage { model.prepend(initialPage) }
                     publishMetadata(for: update)
                     if ThreadDismissal.didDeactivate(previousLifecycle: previousLifecycle,
                                                       update: update,

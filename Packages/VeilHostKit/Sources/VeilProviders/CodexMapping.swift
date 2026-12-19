@@ -567,7 +567,7 @@ struct CodexSkillEntry: Sendable, Equatable {
 extension FileChangeRecord {
     func withStats(_ diff: String?) -> FileChangeRecord {
         guard let diff else { return self }
-        var copy = self
+        var copy = previewing(diff)
         if (kind == .add || kind == .delete)
             && !diff.hasPrefix("--- ") && !diff.hasPrefix("+++ ") && !diff.hasPrefix("@@ ") {
             if diff.isEmpty {

@@ -2,6 +2,49 @@ import Observation
 import SwiftUI
 import VeilProtocol
 
+public extension EnvironmentValues {
+    @Entry var timelineFindQuery = ""
+}
+
+/// Apply to a copy of the rendered text, keeping cached Markdown and links intact.
+enum TimelineHighlight {
+    static func ranges(in text: String, query: String) -> [Range<String.Index>] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        var result: [Range<String.Index>] = []
+        var start = text.startIndex
+        while start < text.endIndex, let range = text.range(of: needle, options: .caseInsensitive,
+                                                           range: start..<text.endIndex, locale: .current),
+              range.upperBound > start {
+            result.append(range)
+            start = range.upperBound
+        }
+        return result
+    }
+
+    static func apply(to source: AttributedString, query: String) -> AttributedString {
+        guard !query.isEmpty else { return source }
+        let text = String(source.characters)
+        var result = source
+        for range in ranges(in: text, query: query) {
+            if let span = Range(range, in: result) {
+                result[span].backgroundColor = Color.orange.opacity(0.55)
+            }
+        }
+        return result
+    }
+}
+
+struct TimelineText: View {
+    @Environment(\.timelineFindQuery) private var query
+    let value: String
+    init(_ value: String) { self.value = value }
+    var body: some View {
+        if query.isEmpty { Text(verbatim: value) }
+        else { Text(TimelineHighlight.apply(to: AttributedString(value), query: query)) }
+    }
+}
+
 /// Case-insensitive in-thread search across timeline messages, tool calls, commands, plans, and notices.
 public enum TimelineSearch {
     public static func matchingRowIDs(in rows: [TimelineRow], query: String, workspaceRoot: String? = nil) -> [String] {
@@ -35,12 +78,13 @@ public enum TimelineSearch {
         }
     }
 
-    private static func itemMatches(_ item: VPItem, needle: String, workspaceRoot: String?, locale: Locale) -> Bool {
+    static func itemMatches(_ item: VPItem, needle: String, workspaceRoot: String?, locale: Locale) -> Bool {
         switch item.kind {
-        case .reasoning:
+        case .reasoning, .assistantMessage:
             return contains(item.text, needle, locale: locale)
         case .command:
-            return contains(item.command.command, needle, locale: locale)
+            return contains(item.text, needle, locale: locale)
+                || contains(item.command.command, needle, locale: locale)
                 || contains(item.command.outputSummary, needle, locale: locale)
         case .fileChange:
             return item.fileChanges.contains { contains($0.path, needle, locale: locale) }
@@ -327,15 +371,19 @@ public final class TimelineFindController {
 public struct TimelineFindBar: View {
     @Binding var query: String
     let matchCount: Int
+    let searching: Bool
+    let hasEarlier: Bool
     let currentIndex: Int
     let onPrevious: () -> Void
     let onNext: () -> Void
     let onClose: () -> Void
     @FocusState private var focused: Bool
 
-    public init(query: Binding<String>, matchCount: Int, currentIndex: Int,
+    public init(query: Binding<String>, matchCount: Int, currentIndex: Int, searching: Bool = false, hasEarlier: Bool = false,
                 onPrevious: @escaping () -> Void, onNext: @escaping () -> Void, onClose: @escaping () -> Void) {
         _query = query
+        self.searching = searching
+        self.hasEarlier = hasEarlier
         self.matchCount = matchCount
         self.currentIndex = currentIndex
         self.onPrevious = onPrevious
@@ -346,7 +394,8 @@ public struct TimelineFindBar: View {
     private var hasQuery: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var counterText: String {
         guard hasQuery else { return "" }
-        return matchCount > 0 ? "\(currentIndex + 1)/\(matchCount)" : "0/0"
+        if searching { return "…" }
+        return matchCount > 0 ? "\(currentIndex + 1)/\(matchCount)" + (hasEarlier ? "+" : "") : "0/0"
     }
 
     public var body: some View {
@@ -359,7 +408,11 @@ public struct TimelineFindBar: View {
                 .font(.system(size: 12.5))
                 .frame(width: 170)
                 .focused($focused)
-                .onSubmit { onNext() }
+                .onKeyPress(.return, phases: .down) { key in
+                    guard !searching else { return .handled }
+                    if key.modifiers.contains(.shift) { onPrevious() } else { onNext() }
+                    return .handled
+                }
             if !counterText.isEmpty {
                 Text(verbatim: counterText)
                     .font(.system(size: 11, design: .monospaced))
@@ -373,7 +426,7 @@ public struct TimelineFindBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(matchCount == 0)
+            .disabled(searching || matchCount == 0)
             .help(Text("timeline.find.previous", bundle: .module))
             .accessibilityLabel(Text("timeline.find.previous", bundle: .module))
 
@@ -384,7 +437,7 @@ public struct TimelineFindBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(matchCount == 0)
+            .disabled(searching || matchCount == 0)
             .help(Text("timeline.find.next", bundle: .module))
             .accessibilityLabel(Text("timeline.find.next", bundle: .module))
 
@@ -404,7 +457,7 @@ public struct TimelineFindBar: View {
         .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
         .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
-        .onAppear { focused = true }
+        .task { await Task.yield(); focused = true }
         .onExitCommand { onClose() }
     }
 }

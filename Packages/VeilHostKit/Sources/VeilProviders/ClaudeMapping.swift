@@ -77,8 +77,9 @@ enum ClaudeMapping {
 
         if tool == "Bash" {
             let cmd = input["command"]?.string ?? input["cmd"]?.string ?? input["script"]?.string
+            let reason = (cleanReason == cmd || cleanReason == tool) ? commandCaption(input) ?? cleanReason : cleanReason
             return AgentRequest(nativeID: id, kind: .commandApproval, nativeItemID: itemID,
-                                command: cmd, cwd: workspace, reason: cleanReason,
+                                command: cmd, cwd: workspace, reason: reason,
                                 options: options, autoApproveAfterGuardrails: true,
                                 builtinVeilMCP: isBuiltinVeilMCP)
         }
@@ -253,17 +254,25 @@ enum ClaudeMapping {
         return nil
     }
 
+    // Keep the provider's user-facing caption separate from the executable
+    // command. Approval, risk classification and replay use the latter.
+    static func commandCaption(_ input: JSONValue) -> String? {
+        ProviderMapping.commandCaption(input, command: input["command"]?.string ?? "")
+    }
+
     static func toolItem(id: String, block: JSONValue, status: ItemStatus, meta: JSONValue? = nil) -> AgentItem {
         let tool = block["name"]?.string ?? "tool"
         let input = block["input"] ?? .object([:])
         if tool == "Bash" {
             let cmd = input["command"]?.string ?? input["cmd"]?.string ?? input["script"]?.string ?? ""
-            return AgentItem(nativeID: id, kind: .command, status: status, command: CommandDetails(command: cmd))
+            return AgentItem(nativeID: id, kind: .command, status: status,
+                             text: commandCaption(input), command: CommandDetails(command: cmd))
         }
         if ["Edit", "Write", "NotebookEdit", "MultiEdit"].contains(tool) {
             let path = input["file_path"]?.string ?? input["notebook_path"]?.string
                 ?? input["path"]?.string ?? input["filename"]?.string ?? input["fileName"]?.string ?? ""
-            return AgentItem(nativeID: id, kind: .fileChange, status: status, fileChanges: [FileChangeRecord(path: path, kind: .modify)])
+            let change = FileChangeRecord(path: path, kind: .modify).previewing(input: input, write: tool == "Write")
+            return AgentItem(nativeID: id, kind: .fileChange, status: status, fileChanges: [change])
         }
         if tool == "WebSearch" || tool == "WebFetch" || tool == "web_search" || tool == "web_fetch" {
             let text = input["query"]?.string ?? input["url"]?.string ?? summarize(input)
@@ -387,7 +396,12 @@ enum ClaudeMapping {
             additions = 0
             deletions = 0
         }
+        let lines = result?["structuredPatch"]?.array?.compactMap { hunk -> String? in
+            guard let text = hunk["lines"]?.array?.compactMap(\.string), !text.isEmpty else { return nil }
+            return text.joined(separator: "\n")
+        }
         return FileChangeRecord(path: path, kind: kind, additions: additions, deletions: deletions)
+            .previewing(lines?.joined(separator: "\n@@\n"))
     }
 
     static func context(_ frame: JSONValue) -> ContextUsage? {

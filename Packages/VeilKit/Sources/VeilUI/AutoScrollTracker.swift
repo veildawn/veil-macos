@@ -87,6 +87,12 @@ public struct AutoScrollTracker: Sendable {
         self.programmaticGuardDuration = programmaticGuardDuration
     }
 
+    /// A starting estimate for a new scroll view, bounded during rubber-banding.
+    public var scrollFraction: CGFloat {
+        guard scrollRange > 0 else { return isFollowing ? 1 : 0 }
+        return max(0, min(1, 1 - distanceFromBottom / scrollRange))
+    }
+
     /// Whether the viewport is within `bottomThreshold` points of the bottom.
     public var isNearBottom: Bool {
         distanceFromBottom <= bottomThreshold
@@ -170,6 +176,7 @@ public struct AutoScrollTracker: Sendable {
         _ metrics: ScrollViewportMetrics,
         autoFollowEnabled: Bool = true,
         isResizing: Bool = false,
+        observesScrollPhases: Bool = false,
         now: TimeInterval
     ) -> Action {
         let previous = lastMetrics
@@ -200,7 +207,11 @@ public struct AutoScrollTracker: Sendable {
             // Keep ordinary in-bounds wheel scrolling responsive on macOS 14.
             let staleOffset = previous.visibleMinY > previous.scrollRange + 1
             let settling = reflowDeadline.map { now < $0 } ?? false
-            let reflow = resizing || (settling && (heightChanged || staleOffset))
+            // Lazy rows can change both origin and extent in a single frame
+            // even without a resize (e.g. when a tool result replaces a spinner).
+            // With explicit gesture phases, distinguish that from a wheel step.
+            let layoutCorrection = observesScrollPhases && !isUserInteracting && heightChanged
+            let reflow = resizing || layoutCorrection || (settling && (heightChanged || staleOffset))
             contentOrRangeChanged = reflow || heightChanged
             // A whole wheel interaction can be just one quantized point. Applying
             // the layout tolerance to it would snap back at the end of every step.

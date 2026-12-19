@@ -12,6 +12,7 @@ extension MobileRemoteGateway {
         let original = request.mobileOriginalImage
         guard permitted(), !(media && original), grant.permits(request.mobileThreadID),
               media || original || request.mobileMediaOffset == 0,
+              !request.mobileMediaPreview || (media && request.mobileMediaOffset == 0),
               !request.subagentContext, request.beforeStep == 0,
               let id = ItemID(validating: request.itemID), let record = try host.store.item(id),
               record.item.threadID.rawValue == request.mobileThreadID
@@ -21,11 +22,18 @@ extension MobileRemoteGateway {
         if media {
             guard item.kind == .assistantMessage, item.status == .completed,
                   let thread = try host.store.thread(item.threadID),
-                  item.ordinal > (thread.importedThroughOrdinal ?? 0),
-                  let chunk = Self.messageMedia(record.text, request: request, workspace: thread.workspace.path,
-                                                sentAt: item.updatedAt)
+                  item.ordinal > (thread.importedThroughOrdinal ?? 0)
             else { throw MobilePairingWire.Failure.unauthorized }
-            reply = chunk
+            let workspace = thread.workspace.path
+            let result = request.mobileMediaPreview
+                ? await Self.messagePreview(record.text, request: request, workspace: workspace, sentAt: item.updatedAt)
+                : Self.messageMedia(record.text, request: request, workspace: workspace, sentAt: item.updatedAt)
+            guard let result else { throw MobilePairingWire.Failure.unauthorized }
+            reply = result
+        } else if !original, grant.canViewDetails, item.kind == .fileChange,
+                  let thread = try host.store.thread(item.threadID),
+                  item.ordinal > (thread.importedThroughOrdinal ?? 0) {
+            reply.mobileFiles = await filePreviews(item, thread: thread)
         } else if !original, item.kind == .command, let command = item.command {
             let limit = 256 * 1024
             reply.command = command.command
@@ -60,6 +68,50 @@ extension MobileRemoteGateway {
         return reply
     }
 
+    static func relativeFile(_ path: String, root: String?) -> String? {
+        var value = path
+        if value.hasPrefix("/") {
+            guard let root, root != "/", value.hasPrefix(root + "/") else { return nil }
+            value.removeFirst(root.count + 1)
+        }
+        if value.hasPrefix("./") { value.removeFirst(2) }
+        guard !value.isEmpty, !value.hasPrefix("/"), !value.utf8.contains(0),
+              !value.split(separator: "/").contains("..") else { return nil }
+        return value
+    }
+
+    private func filePreviews(_ item: ItemRecord, thread: ThreadRecord) async -> [VPMobileFilePreview] {
+        let changes = item.fileChanges ?? []
+        let paths = changes.map { Self.relativeFile($0.path, root: thread.workspace.path) }
+        var files = zip(changes, paths).map { change, path in
+            VPMobileFilePreview.with {
+                $0.path = path ?? String(change.path.split(separator: "/").last ?? "")
+                $0.patch = change.preview ?? ""
+                $0.truncated = change.previewTruncated == true
+            }
+        }
+        // The final net diff may differ from a sequence of proposals. Never
+        // fall back to HEAD, the working tree, or a path supplied by the phone.
+        guard item.status == .completed, let id = item.turnID, let root = thread.workspace.path,
+              let turn = try? host.store.turns(in: thread.id).first(where: { $0.id == id }),
+              turn.status.isTerminal, let before = turn.checkpointBefore, let after = turn.checkpointAfter,
+              !before.isEmpty, !after.isEmpty, permitted() else { return files }
+        var allowed = Set(paths.compactMap { $0 })
+        if thread.workspaceMode == .main { allowed.formIntersection(turn.attributedPaths ?? []) }
+        guard !allowed.isEmpty,
+              let diff = try? await host.workspace().diff(workspace: root, .revisions(from: before, to: after),
+                  allowedPaths: allowed, limits: .init(totalLines: 2000, maxBodyBytes: 256 * 1024)) else { return files }
+        let net = VPMap.diff(diff, source: .turn, turnID: id)
+        var seen = Set<String>()
+        for i in files.indices {
+            guard let path = paths[i], allowed.contains(path), seen.insert(path).inserted,
+                  let match = net.files.first(where: { $0.path == path }),
+                  match.oldPath.isEmpty || allowed.contains(match.oldPath) else { continue }
+            files[i].turnFile = match
+        }
+        return files
+    }
+
     // Only render the recorded image inside this workspace or a local temporary
     // directory. The original and thumbnail use the same file checks.
     static func imageData(_ argument: String, workspace: String?, viewedAt: Date) -> (Data, CGImageSource)? {
@@ -82,9 +134,13 @@ extension MobileRemoteGateway {
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                        kCGImageSourceCreateThumbnailWithTransform: true,
                        kCGImageSourceThumbnailMaxPixelSize: 384] as [CFString: Any]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return jpeg(image)
+    }
+
+    static func jpeg(_ image: CGImage) -> Data? {
         let bytes = NSMutableData()
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-              let destination = CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil) else { return nil }
+        guard let destination = CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
         guard CGImageDestinationFinalize(destination), bytes.length <= 2 << 20 else { return nil }
         return bytes as Data

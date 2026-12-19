@@ -1991,11 +1991,24 @@ public nonisolated struct VPCommandInfo: Sendable {
 
   public var outputBytes: UInt64 = 0
 
+  /// Derived from known test runners. No shell arguments or output in the list.
+  public var testRun: Bool = false
+
+  public var passedTests: UInt32 {
+    get {_passedTests ?? 0}
+    set {_passedTests = newValue}
+  }
+  /// Returns true if `passedTests` has been explicitly set.
+  public var hasPassedTests: Bool {self._passedTests != nil}
+  /// Clears the value of `passedTests`. Subsequent reads from it will return its default value.
+  public mutating func clearPassedTests() {self._passedTests = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _exitCode: Int32? = nil
+  fileprivate var _passedTests: UInt32? = nil
 }
 
 public nonisolated struct VPFileChange: Sendable {
@@ -4551,7 +4564,7 @@ nonisolated extension VPAttachment: SwiftProtobuf.Message, SwiftProtobuf._Messag
 
 nonisolated extension VPCommandInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CommandInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}command\0\u{1}cwd\0\u{3}exit_code\0\u{3}duration_ms\0\u{3}output_summary\0\u{3}output_bytes\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}command\0\u{1}cwd\0\u{3}exit_code\0\u{3}duration_ms\0\u{3}output_summary\0\u{3}output_bytes\0\u{3}test_run\0\u{3}passed_tests\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4565,6 +4578,8 @@ nonisolated extension VPCommandInfo: SwiftProtobuf.Message, SwiftProtobuf._Messa
       case 4: try { try decoder.decodeSingularInt64Field(value: &self.durationMs) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.outputSummary) }()
       case 6: try { try decoder.decodeSingularUInt64Field(value: &self.outputBytes) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.testRun) }()
+      case 8: try { try decoder.decodeSingularUInt32Field(value: &self._passedTests) }()
       default: break
       }
     }
@@ -4593,6 +4608,12 @@ nonisolated extension VPCommandInfo: SwiftProtobuf.Message, SwiftProtobuf._Messa
     if self.outputBytes != 0 {
       try visitor.visitSingularUInt64Field(value: self.outputBytes, fieldNumber: 6)
     }
+    if self.testRun != false {
+      try visitor.visitSingularBoolField(value: self.testRun, fieldNumber: 7)
+    }
+    try { if let v = self._passedTests {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 8)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -4603,6 +4624,8 @@ nonisolated extension VPCommandInfo: SwiftProtobuf.Message, SwiftProtobuf._Messa
     if lhs.durationMs != rhs.durationMs {return false}
     if lhs.outputSummary != rhs.outputSummary {return false}
     if lhs.outputBytes != rhs.outputBytes {return false}
+    if lhs.testRun != rhs.testRun {return false}
+    if lhs._passedTests != rhs._passedTests {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

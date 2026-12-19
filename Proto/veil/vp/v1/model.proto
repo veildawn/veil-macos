@@ -310,6 +310,9 @@ message CommandInfo {
   // First and last lines only; the full output is fetched on demand (§6.4).
   string output_summary = 5;
   uint64 output_bytes = 6;
+  // Derived from known test runners. No shell arguments or output in the list.
+  bool test_run = 7;
+  optional uint32 passed_tests = 8;
 }
 
 enum FileChangeKind {

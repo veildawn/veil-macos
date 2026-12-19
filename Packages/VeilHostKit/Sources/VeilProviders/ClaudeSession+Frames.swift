@@ -122,7 +122,13 @@ extension ClaudeSession {
                     permissionSuggestions: request["permission_suggestions"]?.array
                 )
             }
-            emit(.requestOpened(ClaudeMapping.approval(id: id, request: request, workspace: workspace)), turn: state.withLock(\.turn))
+            let mapped = ClaudeMapping.approval(id: id, request: request, workspace: workspace)
+            let turn = state.withLock(\.turn)
+            if mapped.kind == .fileChangeApproval, let native = mapped.nativeItemID {
+                let item = ClaudeMapping.toolItem(id: native, block: ["name": .string(toolName), "input": input], status: .inProgress)
+                if item.fileChanges?.first?.preview != nil { emit(.itemUpdated(item), turn: turn) }
+            }
+            emit(.requestOpened(mapped), turn: turn)
         case "elicitation":
             if let mapped = ClaudeMapping.elicitationRequest(id: id, request: request) {
                 let props = request["requested_schema"]?["properties"]?.object
@@ -411,7 +417,9 @@ extension ClaudeSession {
             let failed = itemStatus == .failed || itemStatus == .interrupted || itemStatus == .declined
             let tool = state.withLock { $0.tools[id] }
             let fullText = ClaudeMapping.fullResultText(block["content"]) ?? ClaudeMapping.fullStructuredResult(frameResult)
-            let text = fullText.map { ProviderMapping.summarize($0) }
+            let text = fullText.map {
+                tool?.name == "Read" ? ProviderMapping.readPreview($0) : ProviderMapping.summarize($0)
+            }
             if let origin = state.withLock({ $0.childTurns[id] }) {
                 let rawDelivery = frameResult?["content"]?.string ?? ACPMapping.text(frameResult?["content"])
                     ?? block["content"]?.string ?? ACPMapping.text(block["content"]) ?? text
@@ -425,6 +433,7 @@ extension ClaudeSession {
             var item = AgentItem(nativeID: id, kind: kind, status: itemStatus)
             switch kind {
             case .command:
+                item.text = tool.flatMap { ClaudeMapping.commandCaption($0.input) }
                 item.command = CommandDetails(command: tool?.command ?? "", outputSummary: text,
                                               outputBytes: fullText.map { UInt64($0.utf8.count) })
                 item.commandFullOutput = fullText

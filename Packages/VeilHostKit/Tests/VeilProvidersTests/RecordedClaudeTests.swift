@@ -139,6 +139,18 @@ final class RecordedClaudeServer: Sendable {
 }
 
 @Suite struct RecordedClaudeTests {
+    @Test func bashPreservesCaptionSeparatelyFromCommandAndPermission() {
+        let input: JSONValue = ["description": "  Check daily totals  ", "command": "python3 -B -m unittest"]
+        let item = ClaudeMapping.toolItem(id: "cmd", block: ["name": "Bash", "input": input], status: .inProgress)
+        #expect(item.text == "Check daily totals")
+        #expect(item.command?.command == "python3 -B -m unittest")
+        let approval = ClaudeMapping.approval(id: "request", request: ["tool_name": "Bash", "input": input], workspace: "/w")
+        #expect(approval.command == item.command?.command)
+        #expect(approval.reason == item.text)
+        #expect(ClaudeMapping.commandCaption(["description": "  "]) == nil)
+        #expect(ClaudeMapping.commandCaption(["description": "pwd", "command": "pwd"]) == nil)
+    }
+
     @Test func contextIncludesCacheOnceAndUsesTheNativeCompactionPolicy() {
         let frame: JSONValue = ["message": ["usage": [
             "input_tokens": 100, "cache_creation_input_tokens": 800, "cache_read_input_tokens": 6000,

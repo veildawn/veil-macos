@@ -60,6 +60,36 @@ struct MobileMediaTests {
         #expect(read("[voice](voice.wav)", "voice.wav") == nil)
     }
 
+    @Test func audioPreviewRequiresTheRecordedReferenceAndNeverSendsAudioBytes() async throws {
+        let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // One second of mono PCM silence at 8 kHz.
+        var wav = Data("RIFF".utf8)
+        wav.append(contentsOf: [0xa4, 0x3e, 0, 0])
+        wav.append(Data("WAVEfmt ".utf8))
+        wav.append(contentsOf: [16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1f, 0, 0, 0x80, 0x3e, 0, 0, 2, 0, 16, 0])
+        wav.append(Data("data".utf8))
+        wav.append(contentsOf: [0x80, 0x3e, 0, 0])
+        wav.append(Data(repeating: 0, count: 16000))
+        try wav.write(to: dir.appendingPathComponent("example.wav"))
+        func preview(_ text: String, offset: UInt64 = 0) async -> VPItemBodyResponse? {
+            let request = VPItemBodyRequest.with {
+                $0.mobileMediaDigest = digest("./example.wav")
+                $0.mobileMediaPreview = true
+                $0.mobileMediaOffset = offset
+            }
+            return await MobileRemoteGateway.messagePreview(text, request: request, workspace: dir.path, sentAt: Date())
+        }
+        let result = try #require(await preview("[Sound](./example.wav)"))
+        #expect(result.mobileMediaDurationMs == 1000)
+        #expect(result.mediaSize == wav.count)
+        #expect(result.mediaChunk.isEmpty && result.imageJpeg.isEmpty)
+        #expect(await preview("[Other](./other.wav)") == nil)
+        #expect(await preview("`[Sound](./example.wav)`") == nil)
+        #expect(await preview("[Sound](./example.wav)", offset: 1) == nil)
+    }
+
     @Test func temporaryScreenshotUpdatedAfterReply() throws {
         let dir = URL(fileURLWithPath: "/tmp/mobile-media-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

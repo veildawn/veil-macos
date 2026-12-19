@@ -517,6 +517,23 @@ private extension JSONValue {
         #expect(planDecline == ["action": "decline", "reason": "Keep step 1 smaller"])
     }
 
+    @Test func readAndCommandDetailsRetainSourceAndDescription() throws {
+        let source = (1...13).map { "\($0)\t    line \($0)" }.joined(separator: "\n")
+        let read = try #require(ZCodeMapping.toolItem(
+            toolCallID: "read", toolName: "Read", input: ["file_path": "main.py"],
+            result: ["content": .string(source)], error: nil, completed: true, durationMs: 2
+        ))
+        #expect(read.toolCall?.resultSummary == source)
+        for done in [false, true] {
+            let item = try #require(ZCodeMapping.toolItem(
+                toolCallID: "run", toolName: "Bash", input: ["command": "test", "description": "  Run tests  "],
+                result: done ? ["content": "ok"] : nil, error: nil, completed: done, durationMs: nil
+            ))
+            #expect(item.text == "Run tests")
+            #expect(item.command?.command == "test")
+        }
+    }
+
     @Test func toolSuccessFalseBashExitCodeProgressAndBatch() {
         let events = ZCodeEvents()
         var stream: [AgentEvent] = []
@@ -543,6 +560,12 @@ private extension JSONValue {
         #expect(bashDone?.status == .failed)
         #expect(bashDone?.command?.exitCode == 127)
         #expect(bashDone?.commandFullOutput == "command not found")
+
+        let denied = ZCodeMapping.toolItem(toolCallID: "b2", toolName: "Bash", input: ["command": "test"],
+                                           result: ["success": false, "content": "failed"], error: nil,
+                                           completed: true, durationMs: nil)
+        #expect(denied?.status == .failed)
+        #expect(denied?.command?.exitCode == nil)
 
         // Generic tool with success:false in result still fails cleanly.
         let genericFail = ZCodeMapping.toolItem(

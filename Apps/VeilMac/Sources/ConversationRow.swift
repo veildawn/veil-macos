@@ -22,30 +22,155 @@ final class VisibleMessages {
     }
 }
 
+extension View {
+    func trackTimelineOffset(_ id: String, viewport: ConversationViewport, messages: VisibleMessages? = nil) -> some View {
+        onGeometryChange(for: CGFloat?.self) { geometry in
+            guard let bounds = geometry.bounds(of: .scrollView),
+                  bounds.intersects(CGRect(origin: .zero, size: geometry.size)) else { return nil }
+            return -bounds.minY.rounded()
+        } action: { offset in
+            viewport.measure(id, offset: offset)
+            if offset != nil { messages?.insert(id) }
+            else { messages?.remove(id) }
+        }
+        .onDisappear {
+            viewport.unmount(id)
+            messages?.remove(id)
+        }
+    }
+
+    @ViewBuilder
+    func initialTimelinePosition(_ memory: WindowModel.ThreadViewMemory?, following: Bool) -> some View {
+        if #available(macOS 15, *) {
+            // Start near the saved row before ScrollViewReader refines its
+            // position. Keep the tail anchored during background prepends.
+            let y = memory?.atBottom == false ? memory?.scrollFraction ?? 0 : 1
+            defaultScrollAnchor(UnitPoint(x: 0.5, y: y), for: .initialOffset)
+                .defaultScrollAnchor(following ? .bottom : nil, for: .sizeChanges)
+        } else {
+            self
+        }
+    }
+}
+
+struct TimelineAnchor: Equatable {
+    var id: String
+    var offset: CGFloat
+}
+
 /// Non-observable scroll, visibility, and action coordinator for `ThreadPageContent`.
 /// Keeping scroll range, visible row tracking, and environment action tokens out of
 /// SwiftUI `@State` prevents scroll/layout feedback loops and preserves `.equatable()`
 /// barriers across all descendant `InlineText` and `ActivityGroupView` subtrees.
 @MainActor
 final class ConversationViewport {
+    let historyMeasurements = TimelineHistoryMeasurements()
+    let details = TimelineDetails()
     var scrollTracker = AutoScrollTracker(following: true)
     var atBottom: Bool { scrollTracker.isFollowing }
     var scrollRange: CGFloat { scrollTracker.scrollRange }
-    var visibleRowIDs: Set<String> = []
-    var hiddenScrollAnchor: String?
-    var restoredThreadID: String?
-    var pendingRestore: String?
-    var navigationEpoch = 0
-    private var overviewTransitions = 0
+    private var visibleOffsets: [String: CGFloat] = [:]
+    // Child disappearance can precede the page's onDisappear. Keep the
+    // last measured reading position independently of the mounted views.
+    private var lastAnchor: TimelineAnchor?
+    private var anchorUpdateScheduled = false
+    var readingAnchor: TimelineAnchor? { currentAnchor ?? lastAnchor }
+    private var currentAnchor: TimelineAnchor? {
+        visibleOffsets.min(by: { $0.value < $1.value }).map { TimelineAnchor(id: $0.key, offset: $0.value) }
+    }
+    var hiddenScrollAnchor: TimelineAnchor?
+    weak var scrollView: NSScrollView?
 
-    func trackOverviewTransition(_ transaction: inout Transaction) {
+    func measure(_ id: String, offset: CGFloat?) {
+        visibleOffsets[id] = offset
+        // Commit only after all geometry and disappearance callbacks for
+        // this pass. The last callback may belong to an offscreen lazy row.
+        guard !anchorUpdateScheduled else { return }
+        anchorUpdateScheduled = true
+        DispatchQueue.main.async {
+            self.anchorUpdateScheduled = false
+            if let anchor = self.currentAnchor { self.lastAnchor = anchor }
+        }
+    }
+
+    func unmount(_ id: String) { visibleOffsets.removeValue(forKey: id) }
+
+    func clearMeasurements() {
+        visibleOffsets.removeAll()
+        lastAnchor = nil
+    }
+
+    func settle(_ anchor: TimelineAnchor, proxy: ScrollViewProxy, epoch: Int) async {
+        // SwiftUI estimates a lazy stack's row heights on the first jump.
+        // Reconcile the actual row offset as text and code are measured.
+        var stable = 0
+        for frame in 0..<24 {
+            guard !Task.isCancelled, navigationEpoch == epoch else { return }
+            if let y = visibleOffsets[anchor.id], let scrollView {
+                let delta = y - anchor.offset
+                if abs(delta) <= 1 {
+                    stable += 1
+                    if stable >= 4 { return }
+                } else {
+                    stable = 0
+                    let clip = scrollView.contentView
+                    let next = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: delta))
+                    if abs(next.minY - clip.bounds.minY) > 0.5 {
+                        clip.scroll(to: next.origin)
+                        scrollView.reflectScrolledClipView(clip)
+                    }
+                }
+            } else if frame % 4 == 0 {
+                proxy.scrollTo(anchor.id, anchor: .top)
+            }
+            do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+        }
+    }
+    var restoredThreadID: String?
+    var pendingRestore: TimelineAnchor?
+    private var prependPosition: (epoch: Int, distance: CGFloat)?
+
+    func loadEarlier(store: ThreadStore, expandedTurns: Set<String>, proxy: ScrollViewProxy) async {
+        guard prependPosition == nil else { return }
+        scrollTracker.pauseFollowing()
+        let epoch = navigationEpoch
+        let anchor = readingAnchor
+        prependPosition = (epoch, scrollTracker.distanceFromBottom)
+        // SwiftUI can publish the new range before AppKit has resized its
+        // document. Correct the offset as soon as the new range is usable.
+        let observer = scrollView?.documentView.map { document in
+            NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
+                                                   object: document, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.restorePrependPosition() }
+            }
+        }
+        defer {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            prependPosition = nil
+        }
+        let limit = store.timeline.rows.first?.turnID.isEmpty == true ? 300 : 100
+        guard await store.loadEarlier(limit: limit, purpose: .reading, shouldApply: { self.navigationEpoch == epoch }),
+              navigationEpoch == epoch, let anchor,
+              let id = store.timeline.readingRowID(for: anchor.id, expandedTurns: expandedTurns) else { return }
+        // Let row geometry reflect the new clip origin before refining it.
+        do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+        await settle(.init(id: id, offset: anchor.offset), proxy: proxy, epoch: epoch)
+    }
+
+    var navigationEpoch = 0
+    private var panelTransitions = 0
+
+    func trackPanelTransition(_ transaction: inout Transaction) {
         guard transaction.animation != nil else { return }
-        overviewTransitions += 1
-        transaction.addAnimationCompletion(criteria: .removed) { self.overviewTransitions -= 1 }
+        panelTransitions += 1
+        transaction.addAnimationCompletion(criteria: .removed) { self.panelTransitions -= 1 }
     }
 
     func handleMetrics(_ metrics: ScrollViewportMetrics) -> AutoScrollTracker.Action {
-        scrollTracker.handleMetrics(metrics, isResizing: overviewTransitions > 0, now: ProcessInfo.processInfo.systemUptime)
+        let observesPhases: Bool
+        if #available(macOS 15, *) { observesPhases = true } else { observesPhases = false }
+        return scrollTracker.handleMetrics(metrics, isResizing: panelTransitions > 0,
+                                           observesScrollPhases: observesPhases, now: ProcessInfo.processInfo.systemUptime)
     }
 
     func handleScrollPhase(interacting: Bool) -> AutoScrollTracker.Action {
@@ -75,8 +200,26 @@ final class ConversationViewport {
         }
     }
 
+    private func restorePrependPosition() {
+        guard let position = prependPosition, position.epoch == navigationEpoch, let scrollView else { return }
+        let clip = scrollView.contentView
+        var bounds = clip.bounds
+        bounds.origin.y = scrollRange - position.distance
+        let origin = clip.constrainBoundsRect(bounds).origin
+        if abs(origin.y - bounds.origin.y) <= 1, abs(origin.y - clip.bounds.minY) > 0.5 {
+            clip.scroll(to: origin)
+            scrollView.reflectScrolledClipView(clip)
+        }
+    }
+
     func syncMetrics(_ metrics: ScrollViewportMetrics, proxy: ScrollViewProxy, reduceMotion: Bool, showsScrollToBottom: inout Bool) {
-        perform(handleMetrics(metrics), proxy: proxy, reduceMotion: reduceMotion)
+        // Apply the height delta in the layout pass that inserts the page.
+        // The saved row then only needs refinement if grouping also changed.
+        let previousRange = scrollRange
+        let action = handleMetrics(metrics)
+        if metrics.scrollRange != previousRange { restorePrependPosition() }
+        if pendingRestore != nil { scrollTracker.pauseFollowing() }
+        else { perform(action, proxy: proxy, reduceMotion: reduceMotion) }
         let shouldShow = scrollTracker.shouldShowJumpToBottom
         if showsScrollToBottom != shouldShow { showsScrollToBottom = shouldShow }
     }
@@ -182,35 +325,90 @@ final class ConversationViewport {
     }
 }
 
-/// Ticks for each of the user's messages; click one to jump to it.
+/// Pointer and keyboard navigation share the same user-message order.
 struct TurnScrubber: View {
-    let messages: [VPItem]
+    let timeline: TimelinePresentation
     let visibleMessages: VisibleMessages
     let jump: (String) -> Void
+    @State private var hovered: Int?
+    @FocusState private var focused: Bool
+
+    private var messages: [VPItem] { timeline.userMessages }
 
     var body: some View {
-        let recent = messages.suffix(40)
-        let current = messages.first { visibleMessages.ids.contains($0.id) }?.id
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(recent, id: \.id) { message in
-                    Button { jump(message.id) } label: {
-                        Capsule()
-                            .fill(message.id == current ? VeilTheme.tickActive : VeilTheme.tick)
-                            .frame(width: message.id == current ? 12 : 8, height: 2)
-                            .frame(width: 16, height: 11, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: String(message.text.prefix(120))))
-                    .help(Text(verbatim: String(message.text.prefix(120))))
+        GeometryReader { geometry in
+            let scale = TimelineScale(count: messages.count, availableHeight: geometry.size.height)
+            let visible = visibleMessages.ids
+            let current = messages.firstIndex { visible.contains($0.id) }
+            let active = hovered.flatMap { messages.indices.contains($0) ? $0 : nil }
+            let selected = active.map { scale.mark(for: $0) }
+            let top = (geometry.size.height - scale.height) / 2
+            let highlighted = Set(messages.indices.compactMap { visible.contains(messages[$0].id) ? scale.mark(for: $0) : nil })
+            Canvas { context, _ in
+                for mark in 0..<scale.marks {
+                    let hot = selected == mark
+                    let lit = highlighted.contains(mark)
+                    let rect = CGRect(x: 2, y: 7 + scale.y(for: mark), width: hot ? 24 : lit ? 12 : 8, height: 2)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 1),
+                                 with: .color(hot ? VeilTheme.primaryText : lit ? VeilTheme.tickActive : VeilTheme.tick))
                 }
             }
+            .frame(width: 24, height: scale.height + 16)
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case let .active(point): hovered = scale.index(at: point.y - 8)
+                case .ended: hovered = nil
+                }
+            }
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { hovered = scale.index(at: $0.location.y - 8) }
+                .onEnded { event in
+                    let index = scale.index(at: event.location.y - 8)
+                    if messages.indices.contains(index) { jump(messages[index].id) }
+                })
+            .focusable()
+            .focused($focused)
+            .onChange(of: focused) { hovered = focused ? (current ?? 0) : nil }
+            .onKeyPress(.upArrow) { hovered = max(0, (active ?? current ?? 0) - 1); return .handled }
+            .onKeyPress(.downArrow) { hovered = min(messages.count - 1, (active ?? current ?? 0) + 1); return .handled }
+            .onKeyPress(.return) { if let active { jump(messages[active].id) }; return .handled }
+            .onKeyPress(.escape) { hovered = nil; focused = false; return .handled }
+            .accessibilityRepresentation {
+                ForEach(messages, id: \.id) { message in
+                    Button { jump(message.id) } label: { Text(verbatim: String(message.text.prefix(120))) }
+                }
+            }
+            .offset(y: top - 8)
+
+            if let active, let selected {
+                let item = messages[active]
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: preview(item.text.isEmpty ? item.attachments.first?.fileName ?? "" : item.text))
+                        .font(.system(size: 13, weight: .semibold)).lineLimit(2)
+                    if let answer = timeline.answerPreview(after: item.id) {
+                        Text(verbatim: preview(answer)).font(.system(size: 12))
+                            .foregroundStyle(VeilTheme.secondaryText).lineLimit(3)
+                    }
+                }
+                .frame(width: 282, alignment: .leading)
+                .padding(12)
+                .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(VeilTheme.separator))
+                .shadow(color: .black.opacity(0.15), radius: 10, y: 5)
+                .fixedSize()
+                .position(x: 186, y: min(max(60, top + scale.y(for: selected)), max(60, geometry.size.height - 60)))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.never)
-        .frame(width: 16)
-        .frame(maxHeight: CGFloat(recent.count) * 11)
+        .frame(width: 24)
+        .padding(.vertical, 18)
+    }
+
+    private func preview(_ text: String) -> String {
+        let source = String(text.prefix(480)).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return (try? AttributedString(markdown: source)).map { String($0.characters) } ?? source
     }
 }
 
@@ -347,6 +545,7 @@ struct ConversationRow: View, Equatable {
     let scheduleRevision: Int
     var planThreadStatus: VPThreadStatus? = nil
     let onToggleActivityExpanded: () -> Void
+    let onInspectActivity: () -> Void
     let openFileDiff: ((String) -> Void)?
     let openTurnDiff: ((String) -> Void)?
     let onRollbackTurn: ((String) -> Void)?
@@ -389,6 +588,11 @@ struct ConversationRow: View, Equatable {
         }
     }
 
+    private func toggleActivity() {
+        if !isActivityExpanded { onInspectActivity() }
+        onToggleActivityExpanded()
+    }
+
     var body: some View {
         let value = row.value
         VStack(alignment: .leading, spacing: 10) {
@@ -404,6 +608,15 @@ struct ConversationRow: View, Equatable {
                 }
             } else if let chat, case let .user(item) = value {
                 ChatMessageRow(chat: chat, item: item, store: store, edit: canRollback ? onEditResend : nil) { EmptyView() }
+            } else if case let .activity(group) = value, chat == nil,
+                      !group.turnID.isEmpty, group.items.allSatisfy({ item in
+                          item.isAppliedFileChange && item.fileChanges.contains {
+                              !$0.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                          }
+                      }) {
+                // WorkResultCards already renders each applied file, its stats
+                // and both actions. Avoid a second disclosure above it.
+                EmptyView()
             } else {
                 TimelineRowView(
                     value,
@@ -416,7 +629,7 @@ struct ConversationRow: View, Equatable {
                     onOpenTurnDiff: isTerminalAssistant ? openTurnDiff : nil,
                     onRollbackTurn: (isTerminalAssistant && canRollback) ? onRollbackTurn : nil,
                     isActivityExpanded: isActivityExpanded,
-                    onToggleActivityExpanded: onToggleActivityExpanded,
+                    onToggleActivityExpanded: toggleActivity,
                     loadFullText: { id in Task { await store.loadFullText(itemID: id) } },
                     onFork: isTerminalAssistant ? { fork(from: $0) } : nil,
                     onQuote: quoteItems,
@@ -429,8 +642,9 @@ struct ConversationRow: View, Equatable {
                 .confirmModeChange($pendingModeChange)
             }
 
-            if case let .activity(group) = value {
-                WorkResultCards(items: group.items, openFileDiff: openFileDiff, openLog: onToggleActivityExpanded)
+            if case let .activity(group) = value, !group.turnID.isEmpty || isActivityExpanded {
+                WorkResultCards(items: group.items, inlineDiff: chat == nil, turnActive: turnActive, workspaceRoot: workspaceRoot,
+                                openFileDiff: openFileDiff, onExpandDiff: onInspectActivity, openLog: toggleActivity)
             }
 
             if case let .activity(group) = value, group.otherToolCount > 0 {
@@ -561,68 +775,97 @@ struct ConversationRow: View, Equatable {
 struct TimelineFindOverlay: View {
     let find: TimelineFindController
     let store: ThreadStore
+    let viewport: ConversationViewport
+    let proxy: ScrollViewProxy
+    let expandedTurns: Set<String>
+    let focusRequest: Int
     let workspaceRoot: String?
     let revealRow: (String) -> Void
     let onClose: () -> Void
     @State private var searchID: UUID?
+    @State private var stepAfterSearch: Int?
+    @State private var failed = false
+
+    private var hasEarlier: Bool { store.hasMoreBefore || !store.searchablePreviews.isEmpty }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            bar
-            if searchID != nil {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text("conversation.searching_earlier")
-                    Button("action.cancel") { searchID = nil }
-                }
-                .padding(6)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-            } else if (store.hasMoreBefore || !store.searchablePreviews.isEmpty),
-                      !find.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            bar.id(focusRequest)
+            if failed {
                 Button("conversation.search_earlier") { searchID = UUID() }
             }
         }
         .font(.system(size: 12))
-        .onChange(of: find.query) { searchID = nil }
         .task(id: searchID) {
             guard let id = searchID else { return }
-            defer { if searchID == id { searchID = nil } }
+            defer { if searchID == id { searchID = nil; stepAfterSearch = nil } }
+            failed = false
             let query = find.query
-            let known = Set(find.matches)
             let generation = store.snapshotGeneration
-            while !Task.isCancelled, find.query == query, store.snapshotGeneration == generation {
-                if let preview = store.searchablePreviews.first {
-                    guard await store.ensureFullText(itemID: preview) != nil else { return }
-                } else {
-                    guard store.hasMoreBefore, await store.loadEarlier() else { return }
-                }
-                guard !Task.isCancelled, searchID == id, store.snapshotGeneration == generation else { return }
-                if let match = await find.selectNewMatch(excluding: known, query: query) {
+            let step = stepAfterSearch
+            if step == nil {
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                if let match = await find.selectNewMatch(excluding: [], query: query) {
                     revealRow(match)
                     return
                 }
             }
+            let known = Set(find.matches)
+            let position = viewport.atBottom ? nil : viewport.readingAnchor
+            let epoch = viewport.navigationEpoch
+            var paged = false
+            while !Task.isCancelled, find.query == query, store.snapshotGeneration == generation, hasEarlier {
+                if let preview = store.searchablePreviews.first {
+                    guard await store.ensureFullText(itemID: preview) != nil else { failed = !Task.isCancelled; return }
+                } else {
+                    guard await store.loadEarlier(limit: 300) else { failed = !Task.isCancelled && hasEarlier; return }
+                }
+                guard !Task.isCancelled, searchID == id, store.snapshotGeneration == generation else { return }
+                paged = true
+                if let match = await find.selectNewMatch(excluding: known, query: query) {
+                    if step == 1 {
+                        // Wrapping forward takes the oldest match, including pages not yet loaded.
+                        continue
+                    }
+                    revealRow(match)
+                    return
+                }
+            }
+            guard !Task.isCancelled, searchID == id, store.snapshotGeneration == generation else { return }
+            if let step, let row = find.step(step == 1 ? -find.currentIndex : step) {
+                revealRow(row)
+            } else if paged, let position,
+                      let id = store.timeline.readingRowID(for: position.id, expandedTurns: expandedTurns) {
+                await viewport.settle(.init(id: id, offset: position.offset), proxy: proxy, epoch: epoch)
+            }
         }
+    }
+
+    private func move(_ step: Int) {
+        guard searchID == nil, !find.matches.isEmpty else { return }
+        if hasEarlier && (step < 0 ? find.currentIndex == 0 : find.currentIndex == find.matches.count - 1) {
+            stepAfterSearch = step
+            searchID = UUID()
+        } else if let row = find.step(step) { revealRow(row) }
     }
 
     private var bar: some View {
         TimelineFindBar(
             query: Binding(
                 get: { find.query },
-                set: { newValue in
-                    find.setQuery(newValue, presentation: store.timeline, workspaceRoot: workspaceRoot) { firstID in
-                        revealRow(firstID)
-                    }
+                set: { value in
+                    stepAfterSearch = nil
+                    failed = false
+                    find.setQuery(value, presentation: store.timeline, workspaceRoot: workspaceRoot)
+                    searchID = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : UUID()
                 }
             ),
             matchCount: find.matches.count,
-            currentIndex: find.matches.isEmpty ? 0 : min(find.currentIndex, find.matches.count - 1),
-            onPrevious: {
-                if let rowID = find.step(-1) { revealRow(rowID) }
-            },
-            onNext: {
-                if let rowID = find.step(1) { revealRow(rowID) }
-            },
+            currentIndex: find.currentIndex,
+            searching: searchID != nil,
+            hasEarlier: hasEarlier,
+            onPrevious: { move(-1) },
+            onNext: { move(1) },
             onClose: onClose
         )
     }

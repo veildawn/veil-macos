@@ -45,7 +45,11 @@ Markdown previews render common README markup, including centered headings, coll
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
-Preview local conversations from Codex, Claude Code, Devin, or Antigravity and select which ones to import. The provider dropdown opens on the first provider with local history. Codex supports both JSONL and compressed JSONL (.jsonl.zst). Imports restore available user images, tool screenshots and Antigravity patches as local attachments. Historical commands and tools appear as read-only summaries. Plans, answers and activity use shared read-only views. Syncing an unchanged, linked text-only Codex import can restore richer content in place if you have not continued the conversation locally.
+Import local conversations from Codex, Claude Code, Pi, Devin, and Antigravity by project, or open **All sessions** to preview, filter, and select individual conversations. Project selection includes new sessions from ready agents. Review updates to existing sessions separately. Pi imports the active branch from `~/.pi/agent/sessions`.
+
+Imports preserve original message times when available. Click a work duration to inspect intermediate steps. Hover over the marks along the left edge of the conversation to preview questions and answers, then click to jump. ⌘F automatically searches earlier messages.
+
+Codex supports both JSONL and compressed JSONL (.jsonl.zst). Imports restore available user images, tool screenshots and Antigravity patches as local attachments. Historical commands and tools appear as read-only summaries. Plans, answers and activity use shared read-only views. Syncing an unchanged, linked text-only Codex import can restore richer content in place if you have not continued the conversation locally.
 
 Antigravity requires local JSONL transcripts. Antigravity imports include read-only plans, questions, activity summaries, errors, and links to local artifacts. HTML previews start with scripts disabled. You can enable isolated interaction for supported local visualizations. If a previous text-only import shows **Original history changed**, choose **Keep both** to restore the expanded history in a new thread.
 
@@ -85,7 +89,9 @@ Open **Settings → Host → Phone Access** and show the pairing code. Newly app
 
 New phones default to **All features**, including sending messages, assigning tasks, answering questions and approving agent actions. Update both apps to handle requests on the phone. After pairing, go to **Phone Access → Paired devices** to select **Read only**, restore **All features** or revoke access. Changes take effect on reconnect without scanning a new code. Existing read-only devices stay read-only. Devices that could send messages gain all actions. Older single-conversation pairings keep their original scope.
 
-Both levels include conversations, full commands, terminal output, thumbnails, original images and media linked in replies. These may contain private information. Pair only trusted devices. Phones with send access can also attach files, start conversations in existing projects, pin, rename and archive conversations, and grant agents full access to this Mac.
+Update the Mac host and the iOS native app together. An approval can preview edits supplied by the agent. Tap a file in the conversation or under **Changes** to inspect it. The Mac can also show the net change between saved turn checkpoints for that file. If no preview is available, review the change on the Mac.
+
+Both levels include conversations, recorded file changes, full commands, terminal output, thumbnails, original images and media linked in replies. These may contain private information. Pair only trusted devices. Phones with send access can also attach files, start conversations in existing projects, pin, rename and archive conversations, and grant agents full access to this Mac.
 
 The Mac resolves relative links in the conversation’s workspace. Only files inside the workspace or temporary directories are eligible. The file must have been created by the time it was referenced. Edits in place are visible on the phone. Original files may include private metadata.
 

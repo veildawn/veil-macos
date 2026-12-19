@@ -513,6 +513,7 @@ enum OpenCodeMapping {
                 nativeID: callID,
                 kind: .command,
                 status: itemStatus,
+                text: ProviderMapping.commandCaption(input, command: cmd),
                 command: details,
                 commandFullOutput: (statusText == "completed" || statusText == "error") ? outputText : nil
             )
@@ -534,12 +535,18 @@ enum OpenCodeMapping {
                     changes.append(FileChangeRecord(
                         path: (movePath?.isEmpty == false ? movePath! : path),
                         kind: kind,
+                        additions: file["additions"]?.int.map { Int(UInt32(clamping: $0)) },
+                        deletions: file["deletions"]?.int.map { Int(UInt32(clamping: $0)) },
                         movedFrom: (movePath?.isEmpty == false ? path : nil)
-                    ))
+                    ).previewing(file["diff"]?.string))
                 }
             } else if let path = input?["filePath"]?.string ?? input?["path"]?.string ?? input?["file"]?.string, !path.isEmpty {
                 let kind: FileChangeKind = normalized.contains("write") ? .add : .modify
-                changes = [FileChangeRecord(path: path, kind: kind)]
+                let diff = metadata?["filediff"]
+                changes = [FileChangeRecord(path: path, kind: kind,
+                                            additions: diff?["additions"]?.int.map { Int(UInt32(clamping: $0)) },
+                                            deletions: diff?["deletions"]?.int.map { Int(UInt32(clamping: $0)) })
+                    .previewing(input: input, write: kind == .add).previewing(metadata?["diff"]?.string)]
             }
             return AgentItem(nativeID: callID, kind: .fileChange, status: itemStatus, fileChanges: changes)
         }
@@ -560,7 +567,9 @@ enum OpenCodeMapping {
             server: parsed.server,
             tool: parsed.tool,
             argumentsSummary: input.flatMap(ProviderMapping.compactJSON),
-            resultSummary: cleanedOutput.map { ProviderMapping.summarize($0, keep: 3) }
+            resultSummary: cleanedOutput.map {
+                normalized == "read" ? ProviderMapping.readPreview($0) : ProviderMapping.summarize($0, keep: 3)
+            }
         )
         return AgentItem(nativeID: callID, kind: .toolCall, status: itemStatus, toolCall: details)
     }

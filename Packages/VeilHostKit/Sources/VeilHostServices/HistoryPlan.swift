@@ -30,7 +30,7 @@ private func excerpts(_ rows: [ImportedMessage]) -> [VPHistoryImportExcerpt] {
         .with {
             $0.fromUser = row.speaker == .user
             let text = EngineStore.truncateUTF8(row.text, maxBytes: 480)
-            $0.text = text + (text.utf8.count < row.text.utf8.count ? "…" : "")
+            $0.text = HistoryActivity.safePreview(text) + (text.utf8.count < row.text.utf8.count ? "…" : "")
         }
     }
 }
@@ -98,10 +98,10 @@ private struct LegacyImport {
         let clipped = messages.reduce(0) { $0 + $1.text.count } == 12_000
         return (messages.count...item.messageCount).filter { end in
             let slice = item.messages[(end - messages.count)..<end]
-            if slice.elementsEqual(messages) { return true }
+            if slice.elementsEqual(messages, by: { $0.sameContent(as: $1) }) { return true }
             guard clipped, let first = slice.first, let saved = messages.first,
                   first.speaker == saved.speaker, first.text.hasPrefix(saved.text) else { return false }
-            return slice.dropFirst().elementsEqual(messages.dropFirst())
+            return slice.dropFirst().elementsEqual(messages.dropFirst(), by: { $0.sameContent(as: $1) })
         }
     }
 }

@@ -22,7 +22,7 @@ struct HistoryImportSelectionTests {
         picker.load(sessions + [other])
         #expect(picker.projects.map(\.path) == ["/home/demo", "/work/demo"])
         picker.browse(.project("/home/demo"))
-        #expect(picker.providers == [.provider("codex"), .provider("claude"), .provider("antigravity"), .provider("devin")])
+        #expect(picker.providers == [.provider("codex"), .provider("claude"), .provider("pi"), .provider("antigravity"), .provider("devin")])
         #expect(picker.filter == .provider("codex"))
         for filter in picker.providers {
             picker.filter = filter

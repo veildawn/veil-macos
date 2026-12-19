@@ -899,6 +899,13 @@ final class ACPSession: ProviderSession {
             }
             return rpc.respond(id: id, result: ["outcome": ["outcome": "selected", "optionId": allow]])
         }
+        // Some ACP clients first supply the diff with the permission request.
+        if request.kind == .fileChangeApproval,
+           var proposal = ACPMapping.item(call, workspace: workspace, driver: profile.kind),
+           proposal.kind == .fileChange, proposal.fileChanges?.contains(where: { $0.preview != nil }) == true {
+            proposal.status = .inProgress
+            emit(.itemUpdated(proposal), turn: turn)
+        }
         state.withLock { $0.pending[native] = Pending(id: id, options: options) }
         emit(.requestOpened(request), turn: turn)
     }

@@ -20,6 +20,23 @@ final class DiffStore {
     private(set) var loading = false
     private(set) var collapsed: Set<String> = []
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var requestedOverview: String?
+
+    func focusTurn(_ target: String) {
+        source = .turn
+        turnID = target
+        requestedOverview = target
+        applyOverviewIfReady()
+    }
+
+    // A turn link opens a file index. A file link expands the chosen row
+    // after the index loads. Never reset manual disclosure on live updates.
+    private func applyOverviewIfReady() {
+        guard let target = requestedOverview, source == .turn, turnID == target,
+              response?.source == .turn, response?.turnID == target else { return }
+        requestedOverview = nil
+        setAllCollapsed(files.count > 1)
+    }
 
     init(threadID: String) { self.threadID = threadID }
 
@@ -39,6 +56,7 @@ final class DiffStore {
             let result = try await host.readDiff(query)
             guard mine == generation, query == request(path: "") else { return }
             response = result
+            applyOverviewIfReady()
         } catch let failure as VPRemoteError {
             guard mine == generation, query == request(path: "") else { return }
             if source == .thread, failure.error.code == VPErrorCode.invalidArgument, failure.error.args["field"] == "source" {
@@ -160,9 +178,16 @@ struct ReviewPanel: View {
                 applyFocusedTurn()
                 scrollToFocusedFile(proxy)
             }
-            .onChange(of: focusTurnID) { applyFocusedTurn() }
+            .onChange(of: focusTurnID) {
+                applyFocusedTurn()
+                scrollToFocusedFile(proxy)
+            }
             .onChange(of: focusFilePath) { scrollToFocusedFile(proxy) }
             .onChange(of: store.files.map(\.path)) { scrollToFocusedFile(proxy) }
+            .onChange(of: store.response?.turnID) { scrollToFocusedFile(proxy) }
+            .onChange(of: store.source) {
+                if store.source != .turn { focusFilePath = nil }
+            }
         }
         .background(VeilTheme.background)
         .task(id: reloadKey) {
@@ -182,21 +207,22 @@ struct ReviewPanel: View {
 
     private func applyFocusedTurn() {
         guard let target = focusTurnID, !target.isEmpty else { return }
-        store.source = .turn
-        store.turnID = target
+        store.focusTurn(target)
         focusTurnID = nil
     }
 
     private func scrollToFocusedFile(_ proxy: ScrollViewProxy) {
         guard let target = focusFilePath, !target.isEmpty, !store.files.isEmpty else { return }
+        // The previous scope can still be visible while loading a different
+        // turn, even when the two responses contain identical file names.
+        guard focusTurnID == nil, store.response?.source == store.source,
+              store.source != .turn || store.turnID.isEmpty || store.response?.turnID == store.turnID else { return }
         let rel = ActivityPathFormatter.relative(target, workspaceRoot: thread.workspacePath)
-        guard let index = store.files.firstIndex(where: { file in
-            file.path == target || file.path == rel || target.hasSuffix("/" + file.path) || file.path.hasSuffix("/" + rel)
-        }) else { return }
+        guard let index = store.files.firstIndex(where: { $0.path == target || $0.path == rel }) else { return }
         if store.collapsed.contains(store.files[index].path) {
             store.toggle(store.files[index].path)
         }
-        withAnimation { proxy.scrollTo("f\(index)", anchor: .top) }
+        withAnimation(.easeOut(duration: 0.16)) { proxy.scrollTo("f\(index)", anchor: .top) }
         focusFilePath = nil
     }
 
@@ -204,65 +230,81 @@ struct ReviewPanel: View {
 
     private func header(_ proxy: ScrollViewProxy) -> some View {
         @Bindable var store = store
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Picker("review.title", selection: $store.source) {
-                    if store.supportsThreadDiff { Text("review.source.thread").tag(VPDiffSource.thread) }
-                    Text("review.source.turn").tag(VPDiffSource.turn)
-                    Text("review.source.uncommitted").tag(VPDiffSource.uncommitted)
-                    if hasBase { Text("review.source.base").tag(VPDiffSource.base) }
-                    Text("review.source.commits").tag(VPDiffSource.commit)
-                }
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityIdentifier("review.source")
-                if store.loading { ProgressView().controlSize(.mini) }
-                Spacer(minLength: 4)
-                if store.files.count > 1 { fileMenu(proxy) }
-                Picker(selection: $layoutRaw) {
-                    Image(systemName: "rectangle.grid.1x2").help(Text("review.layout.unified")).tag(DiffLayout.unified.rawValue)
-                    Image(systemName: "rectangle.split.2x1").help(Text("review.layout.split")).tag(DiffLayout.split.rawValue)
-                } label: { EmptyView() }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .fixedSize()
-                .help(Text("review.layout"))
-                ChromeButton(store.collapsed.isEmpty ? "rectangle.compress.vertical" : "rectangle.expand.vertical",
-                             help: store.collapsed.isEmpty ? "review.collapse_all" : "review.expand_all") {
-                    store.setAllCollapsed(store.collapsed.isEmpty)
-                }
-                .disabled(store.files.isEmpty)
-                ChromeButton("arrow.clockwise", help: "review.refresh") { refreshes += 1 }
+        let source = HStack(spacing: 6) {
+            Picker("review.title", selection: $store.source) {
+                if store.supportsThreadDiff { Text("review.source.thread").tag(VPDiffSource.thread) }
+                Text("review.source.turn").tag(VPDiffSource.turn)
+                Text("review.source.uncommitted").tag(VPDiffSource.uncommitted)
+                if hasBase { Text("review.source.base").tag(VPDiffSource.base) }
+                Text("review.source.commits").tag(VPDiffSource.commit)
             }
-            let stats = store.response?.stats
-            let hasStats = (stats?.files ?? 0) > 0
-            if store.source != .thread || hasStats {
-                HStack(spacing: 8) {
-                    switch store.source {
-                    case .turn: turnMenu
-                    case .commit: commitMenu
-                    case .base:
-                        if let ref = store.response?.baseRef, !ref.isEmpty {
-                            Label { Text("review.base \(ref)") } icon: { Image(systemName: "arrow.triangle.branch") }
-                                .font(.system(size: 12))
-                                .foregroundStyle(VeilTheme.secondaryText)
-                                .lineLimit(1)
-                        }
-                    default: EmptyView()
-                    }
-                    if store.source != .thread { Spacer(minLength: 6) }
-                    if let stats, stats.files > 0 {
-                        Text("review.files \(Int(stats.files))").font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
-                        ChangeCounts(additions: Int(stats.additions), deletions: Int(stats.deletions))
-                    }
-                    if store.source == .thread { Spacer(minLength: 0) }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier("review.source")
+            if store.loading { ProgressView().controlSize(.mini) }
+        }
+        let tools = HStack(spacing: 6) {
+            if store.files.count > 1 { fileMenu(proxy) }
+            Picker(selection: $layoutRaw) {
+                Image(systemName: "rectangle.grid.1x2").help(Text("review.layout.unified")).tag(DiffLayout.unified.rawValue)
+                Image(systemName: "rectangle.split.2x1").help(Text("review.layout.split")).tag(DiffLayout.split.rawValue)
+            } label: { EmptyView() }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .fixedSize()
+            .help(Text("review.layout"))
+            ChromeButton(store.collapsed.isEmpty ? "rectangle.compress.vertical" : "rectangle.expand.vertical",
+                         help: store.collapsed.isEmpty ? "review.collapse_all" : "review.expand_all") {
+                store.setAllCollapsed(store.collapsed.isEmpty)
+            }
+            .disabled(store.files.isEmpty)
+            ChromeButton("arrow.clockwise", help: "review.refresh") { refreshes += 1 }
+        }
+        let scope = HStack(spacing: 6) {
+            switch store.source {
+            case .turn: turnMenu
+            case .commit: commitMenu
+            case .base:
+                if let ref = store.response?.baseRef, !ref.isEmpty {
+                    Label { Text("review.base \(ref)") } icon: { Image(systemName: "arrow.triangle.branch") }
+                        .font(.system(size: 12))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .lineLimit(1)
+                }
+            default: EmptyView()
+            }
+        }
+        let stats = HStack(spacing: 5) {
+            if let stats = store.response?.stats, stats.files > 0 {
+                Text("review.files \(Int(stats.files))").font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
+                ChangeCounts(additions: Int(stats.additions), deletions: Int(stats.deletions))
+            }
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                source
+                scope
+                Spacer(minLength: 6)
+                stats
+                tools
+            }
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    source
+                    Spacer(minLength: 4)
+                    tools
+                }
+                HStack(spacing: 6) {
+                    scope
+                    Spacer(minLength: 4)
+                    stats
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private func fileMenu(_ proxy: ScrollViewProxy) -> some View {

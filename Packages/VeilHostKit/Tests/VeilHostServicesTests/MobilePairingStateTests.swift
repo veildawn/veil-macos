@@ -9,6 +9,69 @@ import VeilTestSupport
 @testable import VeilHostServices
 
 struct MobilePairingStateTests {
+    @Test func testSummaryDoesNotLeakArgumentsOrFailedCounts() {
+        var input = VPItem.with {
+            $0.kind = .command
+            $0.status = .completed
+            $0.command.command = "python3 -B -m unittest discover -s tests"
+            $0.command.outputSummary = "sensitive\nRan 5 tests in 0.09s\n\nOK\n"
+            $0.command.exitCode = 0
+        }
+        let projected = MobileRemoteGateway.mobileItem(input)
+        #expect(projected.command.testRun && projected.command.passedTests == 5)
+        #expect(projected.command.command == "python3" && projected.command.outputSummary.isEmpty)
+        input.command.command = "cd /example/project && python3 -m unittest"
+        let wrapped = MobileRemoteGateway.mobileItem(input).command
+        #expect(wrapped.command == "python3" && wrapped.testRun && wrapped.passedTests == 5)
+        input.command.exitCode = 1
+        #expect(!MobileRemoteGateway.mobileItem(input).command.hasPassedTests)
+        input.command.command = "echo python3 -m unittest"
+        #expect(!MobileRemoteGateway.mobileItem(input).command.testRun)
+    }
+
+    @Test func readToolTitleOnlyRevealsFileName() {
+        var item = VPItem.with {
+            $0.kind = .toolCall
+            $0.toolCall.tool = "read"
+            $0.toolCall.argumentsSummary = #"{"filePath":"/example/src/prices.py","other":"private"}"#
+            $0.toolCall.resultSummary = "private"
+        }
+        let projected = MobileRemoteGateway.mobileItem(item).toolCall
+        #expect(projected.tool == "Read prices.py")
+        #expect(projected.argumentsSummary.isEmpty && projected.resultSummary.isEmpty)
+        item.toolCall.server = "example"
+        #expect(MobileRemoteGateway.mobileItem(item).toolCall.tool == "read")
+        item.toolCall.server = ""
+        item.toolCall.argumentsSummary = #"{"file_path":"a\nb"}"#
+        #expect(MobileRemoteGateway.mobileItem(item).toolCall.tool == "read")
+    }
+
+    @Test func projectLabelsDistinguishFilesWithoutExposingParentPaths() {
+        let item = VPItem.with {
+            $0.kind = .fileChange
+            $0.fileChanges = ["/example/a/orders.py", "./b/orders.py", "../other/out.py",
+                              "/example2/private/out.py", "~/private/home.py"].map { path in
+                .with { $0.path = path }
+            }
+        }
+        #expect(MobileRemoteGateway.mobileItem(item).fileChanges.first?.path == "orders.py")
+        let projected = MobileRemoteGateway.mobileItem(item, workspace: "/example")
+        #expect(projected.fileChanges.map(\.path) == ["a/orders.py", "b/orders.py", "out.py", "out.py", "home.py"])
+        let read = VPItem.with {
+            $0.kind = .toolCall
+            $0.toolCall.tool = "Read `/example/a/orders.py`"
+            $0.toolCall.argumentsSummary = #"{"target_file":"/example/a/orders.py"}"#
+        }
+        #expect(MobileRemoteGateway.mobileItem(read).toolCall.tool == "Read orders.py")
+        #expect(MobileRemoteGateway.mobileItem(read, workspace: "/example").toolCall.tool == "Read a/orders.py")
+    }
+
+    @Test func previewPathsDoNotCrossWorkspaceBoundary() {
+        #expect(MobileRemoteGateway.relativeFile("/example/src/main.swift", root: "/example") == "src/main.swift")
+        #expect(MobileRemoteGateway.relativeFile("/examples/main.swift", root: "/example") == nil)
+        #expect(MobileRemoteGateway.relativeFile("src/../other", root: "/example") == nil)
+    }
+
     private static let host = String(repeating: "a", count: 64)
     private static let phone = String(repeating: "b", count: 64)
     private static let other = String(repeating: "c", count: 64)
@@ -158,6 +221,34 @@ struct MobilePairingStateTests {
         record.threadID = thread
         record.status = .resolved
         #expect(!MobileRemoteGateway.canRespond(to: record, grant: writable, decision: accept))
+    }
+
+    @Test func mobileApprovalPreservesDifferentTargetsAndPatterns() throws {
+        let thread = ThreadID.make().rawValue
+        let grant = MobilePairingWire.Grant(threadID: "*", canSend: true)
+        let request = VPRuntimeRequest.with {
+            $0.threadID = thread
+            $0.presentThreadID = thread
+            $0.status = .open
+            $0.kind = .fileChangeApproval
+            $0.paths = ["/example/prices.py", "prices.py", "sub/prices.py", "*.py"]
+        }
+        let row = try #require(MobileRemoteGateway.mobileRequest(request, presenter: thread, grant: grant, workspace: "/example"))
+        #expect(row.paths == ["/example/prices.py", "sub/prices.py", "*.py"])
+        let other = try #require(MobileRemoteGateway.mobileRequest(request, presenter: thread, grant: grant, workspace: "/other"))
+        #expect(other.paths == request.paths)
+    }
+
+    @Test func blockedThreadProvidesJustTheErrorCode() {
+        var visible = Set<String>()
+        let snapshot = VPThreadUpdate.with {
+            $0.snapshot.thread.status = .cannotRun
+            $0.snapshot.thread.statusError.code = "provider.not_logged_in"
+            $0.snapshot.thread.statusError.args = ["private": "omitted"]
+        }
+        let row = MobileRemoteGateway.mobileUpdate(snapshot, visibleItems: &visible).snapshot.thread
+        #expect(row.statusError.code == "provider.not_logged_in")
+        #expect(row.statusError.args.isEmpty)
     }
 
     @Test func phoneQuestionsNeverEchoSecretsOrResolvedContent() throws {

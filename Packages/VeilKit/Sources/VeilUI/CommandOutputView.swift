@@ -118,8 +118,9 @@ struct CommandOutputView: View {
             }
             if hasText {
                 AutoFollowingScrollView(isLive: !done && item.status == .inProgress) {
-                    Text(verbatim: displayedText)
-                        .font(.system(size: 11.5, design: .monospaced))
+                    TimelineText(HiddenControlVisuals.visualize(displayedText))
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .lineSpacing(3)
                         .foregroundStyle(VeilTheme.secondaryText)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -623,6 +623,9 @@ public struct FileChangeRecord: Codable, Sendable, Equatable {
     public var additions: Int?
     public var deletions: Int?
     public var movedFrom: String?
+    /// Provider-supplied edit only. Never populated from a live workspace read.
+    public var preview: String?
+    public var previewTruncated: Bool?
 
     public init(path: String, kind: FileChangeKind, additions: Int? = nil, deletions: Int? = nil, movedFrom: String? = nil) {
         self.path = path
@@ -630,6 +633,15 @@ public struct FileChangeRecord: Codable, Sendable, Equatable {
         self.additions = additions
         self.deletions = deletions
         self.movedFrom = movedFrom
+    }
+
+    public func previewing(_ patch: String?) -> Self {
+        guard let patch, !patch.isEmpty, !patch.utf8.contains(0) else { return self }
+        var change = self
+        let limit = 32 * 1024
+        change.preview = String(decoding: patch.utf8.prefix(limit), as: UTF8.self)
+        if patch.utf8.count > limit { change.previewTruncated = true }
+        return change
     }
 }
 

@@ -14,8 +14,10 @@ public struct CodeBlockView: View {
     }
 
     @Environment(\.insideChatBubble) private var insideChatBubble
+    @Environment(\.timelineFindQuery) private var query
     let language: String?
     let code: String
+    private var file: String?
     @State private var wrap = false
     @State private var copied = false
     @State private var highlighted: Highlighted?
@@ -23,6 +25,13 @@ public struct CodeBlockView: View {
     public init(language: String?, code: String) {
         self.language = language
         self.code = code
+    }
+
+    init(file: String, source: String) {
+        self.file = file
+        language = (file as NSString).pathExtension
+        code = source
+        _wrap = State(initialValue: true)
     }
 
     /// Trojan-Source defense for rendering only: bidi/zero-width characters are
@@ -34,7 +43,12 @@ public struct CodeBlockView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 10, weight: .semibold))
-                if let name = CodeLanguage.displayName(language) {
+                if let file {
+                    Text(verbatim: HiddenControlVisuals.visualize(file))
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .help(Text(verbatim: file))
+                } else if let name = CodeLanguage.displayName(language) {
                     Text(verbatim: name)
                 } else {
                     Text("code.language.none", bundle: .module)
@@ -56,29 +70,17 @@ public struct CodeBlockView: View {
             .padding(.top, insideChatBubble ? 6 : 10)
             .padding(.bottom, 8)
 
-            let key = HighlightKey(language: language, code: displayCode)
-            let rendered = if let highlighted, highlighted.key == key {
-                highlighted.text
-            } else {
-                AttributedString(displayCode)
-            }
-            Group {
-                if wrap {
-                    Text(rendered)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Text(rendered).fixedSize()
-                    }
+            if file != nil {
+                Divider()
+                ViewThatFits(in: .vertical) {
+                    codeBody.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { codeBody }
                 }
+                .frame(maxHeight: 248, alignment: .top)
+                .padding(.top, 8)
+            } else {
+                codeBody
             }
-            .font(.system(size: 12.5, design: .monospaced))
-            .lineSpacing(2)
-            .foregroundStyle(VeilTheme.primaryText)
-            .textSelection(.enabled)
-            .padding(.horizontal, insideChatBubble ? 0 : 14)
-            .padding(.bottom, insideChatBubble ? 2 : 12)
         }
         .background {
             if !insideChatBubble {
@@ -101,6 +103,33 @@ public struct CodeBlockView: View {
             MarkdownRenderingCache.shared.storeHighlight(result, code: display, language: language)
             highlighted = Highlighted(key: key, text: result)
         }
+    }
+
+    private var codeBody: some View {
+        let key = HighlightKey(language: language, code: displayCode)
+        let rendered = if let highlighted, highlighted.key == key {
+            highlighted.text
+        } else {
+            AttributedString(displayCode)
+        }
+        let marked = TimelineHighlight.apply(to: rendered, query: query)
+        return Group {
+            if wrap {
+                Text(marked)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(marked).fixedSize()
+                }
+            }
+        }
+        .font(.system(size: 12.5, design: .monospaced))
+        .lineSpacing(2)
+        .foregroundStyle(VeilTheme.primaryText)
+        .textSelection(.enabled)
+        .padding(.horizontal, insideChatBubble ? 0 : 14)
+        .padding(.bottom, insideChatBubble ? 2 : 12)
     }
 
     private func copy() {

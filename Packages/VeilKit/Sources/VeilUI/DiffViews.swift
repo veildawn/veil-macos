@@ -301,7 +301,7 @@ struct UnifiedDiffLine: View {
             Text(verbatim: DiffStyle.number(line.newNumber)).frame(width: DiffStyle.numberWidth(digits), alignment: .trailing)
                 .foregroundStyle(VeilTheme.tertiaryText)
             Text(verbatim: DiffStyle.marker(line.kind)).frame(width: 18).foregroundStyle(markerTint)
-            LineText(line: line)
+            LineText(path: path, line: line)
         }
         .font(DiffStyle.font)
         .padding(.vertical, 1)
@@ -344,7 +344,7 @@ struct SplitDiffSide: View {
                 .frame(width: DiffStyle.numberWidth(digits), alignment: .trailing)
                 .foregroundStyle(VeilTheme.tertiaryText)
                 .padding(.trailing, 6)
-            if let line { LineText(line: line) } else { Spacer(minLength: 0) }
+            if let line { LineText(path: path, line: line) } else { Spacer(minLength: 0) }
         }
         .font(DiffStyle.font)
         .padding(.vertical, 1)
@@ -384,11 +384,27 @@ public enum HiddenControlVisuals {
 }
 
 struct LineText: View {
+    let path: String
     let line: VPDiffLine
+
+    private var source: Text {
+        let text = line.text.isEmpty ? " " : HiddenControlVisuals.visualize(line.text)
+        let language = (path as NSString).pathExtension.lowercased()
+        // Diff rows are virtualized. Bound work per visible row and reuse the
+        // code block cache when toggling layouts or scrolling back.
+        guard text.utf8.count <= 512, !language.isEmpty,
+              !["md", "markdown", "txt", "csv", "tsv"].contains(language) else { return Text(verbatim: text) }
+        let cache = MarkdownRenderingCache.shared
+        if let cached = cache.highlight(text, language: language) { return Text(cached) }
+        let value = CodeHighlighter.highlight(text, language: language)
+        cache.storeHighlight(value, code: text, language: language)
+        return Text(value)
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: line.text.isEmpty ? " " : HiddenControlVisuals.visualize(line.text))
+            source
+                .lineSpacing(2)
                 .foregroundStyle(VeilTheme.primaryText)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

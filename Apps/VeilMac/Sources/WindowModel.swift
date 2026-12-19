@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import VeilClientRuntime
 import VeilProtocol
+import VeilUI
 
 /// What the main area shows.
 enum Route: Hashable, Sendable, WindowNavigationRoute {
@@ -196,7 +197,10 @@ final class WindowModel {
         var expandedTurns: Set<String> = []
         var expandedActivityGroups: Set<String> = []
         var atBottom: Bool = true
-        var anchorRowID: String?
+        var anchor: TimelineAnchor?
+        var scrollFraction: CGFloat = 1
+        let historyMeasurements: TimelineHistoryMeasurements
+        let details: TimelineDetails
     }
 
     struct PendingBrowserURL: Equatable {
