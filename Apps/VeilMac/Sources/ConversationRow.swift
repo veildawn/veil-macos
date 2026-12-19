@@ -380,11 +380,6 @@ struct ConversationRow: View, Equatable {
         return quote
     }
 
-    private func quoteAction(for item: VPItem) -> (() -> Void)? {
-        guard canQuote else { return nil }
-        return { quote(item) }
-    }
-
     private func quote(_ item: VPItem) {
         Task {
             let text = await store.ensureFullText(itemID: item.id) ?? item.text
@@ -403,7 +398,6 @@ struct ConversationRow: View, Equatable {
                 ChatMessageRow(chat: chat, item: item, store: store, metadata: metadata) {
                     AssistantMessageView(item, meta: metadata,
                                          onFork: isTerminalAssistant ? { fork(from: item) } : nil,
-                                         onQuote: quoteAction(for: item),
                                          onOpenTurnDiff: isTerminalAssistant ? openTurnDiff : nil,
                                          onRollbackTurn: (isTerminalAssistant && canRollback) ? onRollbackTurn : nil,
                                          retryActions: isTerminalAssistant && canRetry ? retryActions(for: item) : nil).footer
