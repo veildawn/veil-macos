@@ -381,7 +381,7 @@ public struct UserMessageBubble: View {
             Spacer(minLength: inlineCopy ? 44 : 72)
             VStack(alignment: .trailing, spacing: 6) {
                 if !item.attachments.isEmpty {
-                    HistoryAttachmentViews(item: item)
+                    HistoryAttachmentViews(item: item, foldsLargeSets: true)
                 }
                 if !item.threadRefs.isEmpty {
                     HStack(spacing: 6) {
@@ -577,11 +577,13 @@ public struct AssistantMessageView: View {
     var meta: AssistantMessageMeta? = nil
     var loadFullText: ((String) -> Void)? = nil
     var onFork: (() -> Void)? = nil
+    var onQuote: (() -> Void)? = nil
     var onOpenTurnDiff: ((String) -> Void)? = nil
     var onRollbackTurn: ((String) -> Void)? = nil
     var retryActions: AssistantRetryActions? = nil
     public init(_ item: VPItem, meta: AssistantMessageMeta? = nil,
                 loadFullText: ((String) -> Void)? = nil, onFork: (() -> Void)? = nil,
+                onQuote: (() -> Void)? = nil,
                 onOpenTurnDiff: ((String) -> Void)? = nil,
                 onRollbackTurn: ((String) -> Void)? = nil,
                 retryActions: AssistantRetryActions? = nil) {
@@ -589,6 +591,7 @@ public struct AssistantMessageView: View {
         self.meta = meta
         self.loadFullText = loadFullText
         self.onFork = onFork
+        self.onQuote = onQuote
         self.onOpenTurnDiff = onOpenTurnDiff
         self.onRollbackTurn = onRollbackTurn
         self.retryActions = retryActions
@@ -598,7 +601,7 @@ public struct AssistantMessageView: View {
     public var footer: some View { messageActions }
 
     private var messageActions: AssistantMessageFooter {
-        AssistantMessageFooter(text: item.text, meta: meta, onFork: onFork,
+        AssistantMessageFooter(text: item.text, meta: meta, onFork: onFork, onQuote: onQuote,
                                onOpenTurnDiff: onOpenTurnDiff, onRollbackTurn: onRollbackTurn,
                                retryActions: retryActions)
     }

@@ -308,6 +308,7 @@ struct AssistantMessageFooter: View {
     let text: String
     let meta: AssistantMessageMeta?
     var onFork: (() -> Void)? = nil
+    var onQuote: (() -> Void)? = nil
     var onOpenTurnDiff: ((String) -> Void)? = nil
     var onRollbackTurn: ((String) -> Void)? = nil
     var retryActions: AssistantRetryActions? = nil
@@ -339,6 +340,16 @@ struct AssistantMessageFooter: View {
                 .buttonStyle(MessageFooterIconButtonStyle(tint: copied ? VeilTheme.added : nil))
                 .help(Text(copied ? "message.copied" : "message.copy", bundle: .module))
                 .accessibilityLabel(Text(copied ? "message.copied" : "message.copy", bundle: .module))
+
+                if let onQuote {
+                    Button(action: onQuote) {
+                        Image(systemName: "quote.bubble")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .buttonStyle(MessageFooterIconButtonStyle())
+                    .help(Text("message.quote", bundle: .module))
+                    .accessibilityLabel(Text("message.quote", bundle: .module))
+                }
 
                 if let onFork {
                     Button(action: onFork) {

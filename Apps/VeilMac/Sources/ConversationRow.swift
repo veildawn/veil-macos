@@ -372,6 +372,15 @@ struct ConversationRow: View, Equatable {
         return true
     }
 
+    private func quote(_ item: VPItem) {
+        Task {
+            let text = await store.ensureFullText(itemID: item.id) ?? item.text
+            let draft = host.draft(for: store.threadID)
+            draft.text = TeamPlan.quote(text, draft: draft.text)
+            window.focusComposer()
+        }
+    }
+
     var body: some View {
         let value = row.value
         VStack(alignment: .leading, spacing: 10) {
@@ -402,6 +411,7 @@ struct ConversationRow: View, Equatable {
                     onToggleActivityExpanded: onToggleActivityExpanded,
                     loadFullText: { id in Task { await store.loadFullText(itemID: id) } },
                     onFork: isTerminalAssistant ? { fork(from: $0) } : nil,
+                    onQuote: quote,
                     onEditResend: canRollback ? onEditResend : nil,
                     retryActions: (isTerminalAssistant && canRetry) ? { retryActions(for: $0) } : nil,
                     watchCommandOutput: store.watchCommandOutput,

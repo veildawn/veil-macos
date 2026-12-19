@@ -889,6 +889,7 @@ public struct TimelineRowView: View {
     var onToggleActivityExpanded: (() -> Void)? = nil
     var loadFullText: ((String) -> Void)? = nil
     var onFork: ((VPItem) -> Void)? = nil
+    var onQuote: ((VPItem) -> Void)? = nil
     var onEditResend: ((VPItem) -> Void)? = nil
     var retryActions: ((VPItem) -> AssistantRetryActions?)? = nil
     var watchCommandOutput: ((String) -> AsyncStream<CommandOutputChunk>)? = nil
@@ -906,6 +907,7 @@ public struct TimelineRowView: View {
                 onToggleActivityExpanded: (() -> Void)? = nil,
                 loadFullText: ((String) -> Void)? = nil,
                 onFork: ((VPItem) -> Void)? = nil,
+                onQuote: ((VPItem) -> Void)? = nil,
                 onEditResend: ((VPItem) -> Void)? = nil,
                 retryActions: ((VPItem) -> AssistantRetryActions?)? = nil,
                 watchCommandOutput: ((String) -> AsyncStream<CommandOutputChunk>)? = nil,
@@ -924,6 +926,7 @@ public struct TimelineRowView: View {
         self.onToggleActivityExpanded = onToggleActivityExpanded
         self.loadFullText = loadFullText
         self.onFork = onFork
+        self.onQuote = onQuote
         self.onEditResend = onEditResend
         self.retryActions = retryActions
         self.watchCommandOutput = watchCommandOutput
@@ -943,6 +946,7 @@ public struct TimelineRowView: View {
         case let .assistant(item):
             AssistantMessageView(item, meta: assistantMeta?(item), loadFullText: loadFullText,
                                  onFork: onFork.map { fork in { fork(item) } },
+                                 onQuote: onQuote.map { quote in { quote(item) } },
                                  onOpenTurnDiff: onOpenTurnDiff,
                                  onRollbackTurn: onRollbackTurn,
                                  retryActions: retryActions?(item))

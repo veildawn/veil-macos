@@ -281,22 +281,44 @@ extension MarkdownMediaContext {
 
 struct HistoryAttachmentViews: View {
     let item: VPItem
+    var foldsLargeSets = false
     @Environment(\.veilMarkdownMedia) private var media
     @State private var preview: URL?
+    @State private var expanded = false
+
+    private let foldAt = 4
+
+    private var attachments: [VPAttachment] {
+        guard foldsLargeSets, !expanded, item.attachments.count > foldAt else { return item.attachments }
+        return Array(item.attachments.prefix(foldAt - 1))
+    }
 
     var body: some View {
-        ForEach(Array(item.attachments.enumerated()), id: \.offset) { _, attachment in
-            if item.turnID.isEmpty, let url = media?.importedImage(attachment) {
-                LocalMediaCard(generatedImage: url).id(url)
-            } else if item.turnID.isEmpty, let root = media?.blobRoot,
-                      attachment.mediaType == "text/x-patch",
-                      attachment.blobID.wholeMatch(of: #/[a-f0-9]{64}/#) != nil,
-                      attachment.fileName.wholeMatch(of: #/attachment-[0-9]+\.patch/#) != nil {
-                Button {
-                    preview = root.appendingPathComponent(attachment.blobID).appendingPathComponent(attachment.fileName)
-                } label: { AttachmentChip(attachment: attachment) }.buttonStyle(.plain)
-            } else {
-                AttachmentChip(attachment: attachment)
+        Group {
+            ForEach(Array(attachments.enumerated()), id: \.offset) { _, attachment in
+                if item.turnID.isEmpty, let url = media?.importedImage(attachment) {
+                    LocalMediaCard(generatedImage: url).id(url)
+                } else if item.turnID.isEmpty, let root = media?.blobRoot,
+                          attachment.mediaType == "text/x-patch",
+                          attachment.blobID.wholeMatch(of: #/[a-f0-9]{64}/#) != nil,
+                          attachment.fileName.wholeMatch(of: #/attachment-[0-9]+\.patch/#) != nil {
+                    Button {
+                        preview = root.appendingPathComponent(attachment.blobID).appendingPathComponent(attachment.fileName)
+                    } label: { AttachmentChip(attachment: attachment) }.buttonStyle(.plain)
+                } else {
+                    AttachmentChip(attachment: attachment)
+                }
+            }
+            if foldsLargeSets, item.attachments.count > foldAt {
+                Button { expanded.toggle() } label: {
+                    Text(expanded ? "attachments.show_less" : "attachments.show_more \(item.attachments.count - attachments.count)", bundle: .module)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
         }
         .quickLookPreview($preview)
