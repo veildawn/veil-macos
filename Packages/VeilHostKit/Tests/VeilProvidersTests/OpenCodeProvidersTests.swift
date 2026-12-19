@@ -45,7 +45,7 @@ import VeilToolchain
         let subscriptionIDs = Set(options.filter(\.accountLogin).map(\.id))
         #expect(subscriptionIDs == Set(variants.keys))
         for id in subscriptionIDs {
-            #expect(variants[id] == "opencode auth login -p \(id)")
+            #expect(variants[id] == "opencode auth login \(id) --standalone")
         }
 
         let envRegex = /^[A-Z][A-Z0-9_]*$/

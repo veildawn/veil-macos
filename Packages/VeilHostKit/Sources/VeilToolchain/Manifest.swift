@@ -66,9 +66,9 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
     func loginCommand(for target: String, installedVersion: String?) -> String? {
         guard let variants = loginVariants, let index = variants.index(forKey: target) else { return nil }
         let (id, literal) = variants[index]
-        // A fresh install gets the current positional syntax and a private service.
-        if driver == "opencode", (installedVersion.flatMap(SemanticVersion.init)?.components.first ?? 2) >= 2 {
-            return "opencode auth login \(id) --standalone"
+        // Only an installed 1.x CLI needs the legacy provider flag.
+        if driver == "opencode", installedVersion.flatMap(SemanticVersion.init)?.components.first == 1 {
+            return "opencode auth login -p \(id)"
         }
         return literal
     }
@@ -154,11 +154,11 @@ public enum ProviderManifest {
                       updateDomains: ["opencode.ai", "github.com"], homebrewUpdateCommand: "brew upgrade opencode",
                       npmPackage: "opencode-ai", loginCommand: nil, documentID: "agents.opencode",
                       loginVariants: [
-                          "openai": "opencode auth login -p openai",
-                          "github-copilot": "opencode auth login -p github-copilot",
-                          "xai": "opencode auth login -p xai",
-                          "poe": "opencode auth login -p poe",
-                          "gitlab": "opencode auth login -p gitlab",
+                          "openai": "opencode auth login openai --standalone",
+                          "github-copilot": "opencode auth login github-copilot --standalone",
+                          "xai": "opencode auth login xai --standalone",
+                          "poe": "opencode auth login poe --standalone",
+                          "gitlab": "opencode auth login gitlab --standalone",
                       ]),
         ManifestEntry(driver: "dsh", executable: "dsh",
                       defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin",
