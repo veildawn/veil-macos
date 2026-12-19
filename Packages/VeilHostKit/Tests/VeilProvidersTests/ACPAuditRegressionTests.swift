@@ -5,6 +5,67 @@ import VeilProtocol
 @testable import VeilProviders
 
 @Suite struct ACPAuditRegressionTests {
+    @Test func grokKeepsNativeToolKindsFromFirstUpdate() throws {
+        let shell: JSONValue = [
+            "toolCallId": "shell", "title": "run_terminal_command",
+            "rawInput": ["command": "python3 -m unittest", "description": "  Verify daily totals  "],
+            "_meta": ["x.ai/tool": ["kind": "execute"]]
+        ]
+        let command = try #require(ACPMapping.item(shell, workspace: "/project", driver: "grok"))
+        #expect(command.kind == .command)
+        #expect(command.command?.command == "python3 -m unittest")
+        #expect(command.text == "Verify daily totals")
+        #expect(ACPMapping.item(shell, workspace: "/project", driver: "kimi")?.kind == .toolCall)
+        // Metadata influences presentation only, never an approval decision.
+        #expect(ACPMapping.request(native: "req", call: shell, options: [], workspace: "/project").kind == .permissionApproval)
+        let edit: JSONValue = [
+            "toolCallId": "edit", "title": "search_replace", "rawInput": ["file_path": "/project/tests.py"],
+            "_meta": ["x.ai/tool": ["kind": "edit"]]
+        ]
+        let change = try #require(ACPMapping.item(edit, workspace: "/project", driver: "grok"))
+        #expect(change.kind == .fileChange)
+        #expect(change.fileChanges?.first?.path == "tests.py")
+        let write: JSONValue = [
+            "toolCallId": "write", "title": "write", "rawInput": ["file_path": "main.py", "content": "sample"],
+            "_meta": ["x.ai/tool": ["kind": "write"]]
+        ]
+        let wholeFile = try #require(ACPMapping.item(write, workspace: "/project", driver: "grok"))
+        #expect(wholeFile.kind == .fileChange)
+        #expect(wholeFile.fileChanges?.first?.path == "main.py")
+        let done: JSONValue = [
+            "toolCallId": "shell", "kind": "execute", "status": "completed",
+            "rawInput": ["command": "python3 -m unittest"],
+            "rawOutput": ["output_for_prompt": "5 passed", "exit_code": 0]
+        ]
+        #expect(ACPMapping.item(done, workspace: "/project", driver: "grok")?.commandFullOutput == "5 passed")
+    }
+
+    @Test func kiroPlaceholderDiffKeepsTheActualApprovalPath() throws {
+        let call: JSONValue = [
+            "toolCallId": "edit", "kind": "edit", "status": "pending",
+            "content": [["type": "diff", "path": "", "oldText": "", "newText": ""]],
+            "locations": [["path": "/project/tests/test_report.py"]],
+            "rawInput": ["path": "/project/tests/test_report.py"]
+        ]
+        let request = try #require(ACPKiroSupport.approvalRequest(native: "req", params: [:], call: call, workspace: "/project"))
+        #expect(request.paths == ["tests/test_report.py"])
+        #expect(ACPMapping.item(call, workspace: "/project", driver: "kiro")?.fileChanges?.first?.path == "tests/test_report.py")
+        let inputOnly: JSONValue = [
+            "content": [["type": "diff", "path": " "]], "locations": [["path": ""]],
+            "rawInput": ["path": "/project/report.py"]
+        ]
+        #expect(ACPMapping.changes(inputOnly, workspace: "/project").map(\.path) == ["report.py"])
+    }
+
+    @Test func nativeReadKeepsTheMiddleOfShortFiles() {
+        let source = (1...24).map { "sample \($0)" }.joined(separator: "\n")
+        let call: JSONValue = [
+            "toolCallId": "read", "title": "Read File", "kind": "read", "status": "completed",
+            "content": [["type": "content", "content": ["type": "text", "text": .string(source)]]]
+        ]
+        #expect(ACPMapping.item(call, workspace: "/project", driver: "kiro")?.toolCall?.resultSummary == source)
+    }
+
     /// The complete assistant text seen on agy 1.5.28, including the surrounding
     /// newlines. The ACP frames below are synthetic so we can vary the chunking.
     private static let licenseWarning = "\n⚠ You do not have a valid license of this product. "

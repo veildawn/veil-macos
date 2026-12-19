@@ -4,6 +4,73 @@ import VeilProtocol
 @testable import VeilUI
 
 @Suite struct ConversationRenderingTests {
+    @Test @MainActor func standaloneToolsExposeCaptionAndSearchableCommand() {
+        var command = VPItem.with {
+            $0.id = "cmd"; $0.turnID = "turn"; $0.kind = .command; $0.status = .completed
+            $0.command.command = "python3 -m unittest"; $0.text = "Check daily totals"
+        }
+        let group = ActivityGroup(items: [command])
+        #expect(group.directTool?.commandCaption == "Check daily totals")
+        #expect(ActivityGroupView.running(command) == command.text)
+        #expect(ActivityGroupView.approvalHeadline(command, workspaceRoot: nil).contains("python3 -m unittest"))
+        for query in ["daily totals", "unittest"] {
+            #expect(TimelineSearch.matches(.activity(group), needle: query, workspaceRoot: nil))
+        }
+        let read = VPItem.with {
+            $0.id = "read"; $0.turnID = "turn"; $0.kind = .toolCall; $0.toolCall.tool = "Read"
+        }
+        #expect(ActivityGroup(items: [read]).directTool == read)
+        #expect(ActivityGroup(items: [read, command]).directTool == nil)
+        command.turnID = ""
+        #expect(ActivityGroup(items: [command]).directTool == nil)
+    }
+
+    @Test @MainActor func detailsStayLocalToEachThreadAndEdit() {
+        let first = TimelineDetails()
+        let second = TimelineDetails()
+        first.toggle("read")
+        first.toggle("edit", path: "report.py")
+        #expect(first.isExpanded("read"))
+        #expect(!second.isExpanded("read"))
+        #expect(first.isExpanded("edit", path: "report.py"))
+        #expect(!first.isExpanded("edit", path: "test_report.py"))
+        #expect(!first.isExpanded("later", path: "report.py"))
+        first.toggle("edit", path: "report.py")
+        #expect(!first.isExpanded("edit", path: "report.py"))
+        #expect(first.isExpanded("read"))
+    }
+
+    @Test func openCodeReadStripsOnlyAnIntactNumberedFileEnvelope() {
+        var tool = VPToolCallInfo.with {
+            $0.tool = "read"
+            $0.argumentsSummary = #"{"filePath":"report.py"}"#
+            $0.resultSummary = "1: a = 1\n2: \n3:   b = 2\n\n(End of file - total 3 lines)"
+        }
+        #expect(ToolCallPresentation.readSource(for: tool) == "a = 1\n\n  b = 2")
+        tool.argumentsSummary = #"{"path":"report.py"}"#
+        #expect(ToolCallPresentation.readSource(for: tool) == tool.resultSummary)
+        tool.argumentsSummary = #"{"filePath":"report.py"}"#
+        tool.resultSummary = "1: first\n…\n12: last\n\n(End of file - total 12 lines)"
+        #expect(ToolCallPresentation.readSource(for: tool) == tool.resultSummary)
+    }
+
+    @Test @MainActor func fileAndProgressRenderingPreserveOrdinaryContent() {
+        #expect(ToolCallPresentation.readSource("7\tone\n8\t  two\n") == "one\n  two\n")
+        for text in ["alpha\tbeta", "1\tone\n5\tfive", "1\tone\n…", "two\n\n"] {
+            #expect(ToolCallPresentation.readSource(text) == text)
+        }
+        let marker = "<｜DSML｜function_calls"
+        #expect(AssistantMessageView.displayText("Progress\n\n" + marker) == "Progress")
+        let repeated = "\n\n" + marker + "\n\n" + marker
+        #expect(AssistantMessageView.displayText("Progress" + repeated) == "Progress")
+        #expect(AssistantMessageView.displayText(repeated).isEmpty)
+        #expect(AssistantMessageView.displayText("Summary\n\n" + marker + marker) == "Summary")
+        #expect(AssistantMessageView.displayText("literal " + marker + marker) == "literal " + marker + marker)
+        for text in ["literal " + marker, "~~~\n\n" + marker, marker + "\nOther"] {
+            #expect(AssistantMessageView.displayText(text) == text)
+        }
+    }
+
     @Test @MainActor func onlyCompletedEditsContributeChangedPathsAndLineCounts() throws {
         var proposal = VPItem.with {
             $0.id = "patch"; $0.turnID = "t"; $0.kind = .fileChange; $0.status = .inProgress

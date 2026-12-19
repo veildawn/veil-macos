@@ -236,7 +236,9 @@ enum PiMapping {
             let parsed = parseMCPToolName(toolName)
             let details = ToolCallDetails(server: parsed.server, tool: parsed.tool,
                                           argumentsSummary: args.flatMap(ProviderMapping.compactJSON),
-                                          resultSummary: output.map { ProviderMapping.summarize($0, keep: 3) })
+                                          resultSummary: output.map {
+                                              toolName == "read" ? ProviderMapping.readPreview($0) : ProviderMapping.summarize($0, keep: 3)
+                                          })
             return AgentItem(nativeID: toolCallID, kind: .toolCall, status: status, toolCall: details)
         }
     }

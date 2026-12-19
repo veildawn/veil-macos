@@ -6,6 +6,18 @@ import VeilWorkspace
 
 public typealias HistoryImportSource = HistorySource
 
+extension ImportedMessage {
+    func sameContent(as other: Self) -> Bool {
+        speaker == other.speaker && text == other.text && answers == other.answers && attachments == other.attachments
+    }
+
+    func dated(_ date: Date?) -> Self {
+        var copy = self
+        copy.recordedAt = date
+        return copy
+    }
+}
+
 public struct HistorySessionCandidate: Sendable, Equatable {
     public var source: HistoryImportSource
     public var sessionID: String
@@ -25,7 +37,7 @@ public struct HistorySessionCandidate: Sendable, Equatable {
     var codexBase: CodexPageBoundary?
     var prefixPage: CodexPrefixPage?
     func starts(with other: Self) -> Bool {
-        guard messages.starts(with: other.messages) else { return false }
+        guard messages.starts(with: other.messages, by: { $0.sameContent(as: $1) }) else { return false }
         let prefixImages = imageRecords.filter { $0.key < other.messageCount }
         return prefixImages.mapValues(\.digest) == other.imageRecords.mapValues(\.digest)
     }
@@ -68,6 +80,7 @@ public enum HistoryImporter {
 
         let roots: [(HistorySource, String)] = [
             (.claudeProjects, ".claude/projects"), (.codexSessions, ".codex/sessions"),
+            (.piCLI, ".pi/agent/sessions"),
             (.antigravityDesktop, ".gemini/antigravity/brain"), (.antigravityDesktop, ".gemini/antigravity-ide/brain"),
             (.antigravityDesktop, ".gemini/antigravity-insiders/brain"), (.antigravityCLI, ".gemini/antigravity-cli/brain")
         ]
@@ -170,6 +183,9 @@ public enum HistoryImporter {
         }
         candidates += scanDevin(home: canonicalHome, limit: limit, cache: cache, next: &next)
         if Task.isCancelled { return [] }
+        for index in candidates.indices {
+            candidates[index].title = HistoryActivity.safePreview(candidates[index].title)
+        }
         cache = next
         return candidates.sorted { ($0.updatedAt, $0.selectionID) > ($1.updatedAt, $1.selectionID) }
     }
@@ -249,6 +265,7 @@ public enum HistoryImporter {
         switch source {
         case .codexSessions: return parseCodex(path: path, source: source, modifiedAt: modifiedAt)
         case .claudeProjects: return parseClaude(path: path, source: source, modifiedAt: modifiedAt)
+        case .piCLI: return parsePi(path: path, modifiedAt: modifiedAt)
         case .antigravityDesktop, .antigravityCLI: return parseAntigravity(path: path, source: source, modified: modifiedAt)
         default: return nil
         }
@@ -271,15 +288,38 @@ public enum HistoryImporter {
         }
     }
 
+    static func historyText(_ content: Any?) -> String {
+        let parts = content as? [[String: Any]] ?? []
+        let text = content as? String ?? parts.compactMap {
+            $0["type"] as? String == "text" ? $0["text"] as? String : nil
+        }.joined(separator: "\n")
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func timestamp(_ object: [String: Any]) -> Date? {
+        guard let raw = object["timestamp"] as? String else { return nil }
+        return (try? Date(raw, strategy: .iso8601.time(includingFractionalSeconds: true)))
+            ?? (try? Date(raw, strategy: .iso8601))
+    }
+
     static func cleanPrompt(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        for tag in ["environment_context", "permissions instructions", "app-context", "system-reminder", "local-command-caveat"] {
-            while text.hasPrefix("<" + tag + ">") {
-                guard let end = text.range(of: "</" + tag + ">") else { return "" }
-                text = String(text[end.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let tags = ["environment_context", "permissions instructions", "app-context", "system-reminder", "local-command-caveat"]
+        // Codex can concatenate several context blocks and a real request in one item.
+        while true {
+            let tag: String
+            if text.hasPrefix("# AGENTS.md instructions") {
+                guard text.contains("<INSTRUCTIONS>") else { return "" }
+                tag = "INSTRUCTIONS"
+            } else if let prefix = tags.first(where: { text.hasPrefix("<" + $0 + ">") }) {
+                tag = prefix
+            } else {
+                break
             }
+            guard let end = text.range(of: "</" + tag + ">") else { return "" }
+            text = String(text[end.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        if text.hasPrefix("# AGENTS.md instructions") || text.hasPrefix("<local-command-stdout>") ||
+        if text.hasPrefix("<local-command-stdout>") ||
             text.hasPrefix("<command-name>") || text.hasPrefix("<turn_aborted>") { return "" }
         if text.hasPrefix("# Files mentioned by the user:") || text.hasPrefix("# Context from my IDE setup:"),
            let start = text.range(of: "## My request"), let colon = text[start.upperBound...].firstIndex(of: ":") {

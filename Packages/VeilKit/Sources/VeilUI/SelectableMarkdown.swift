@@ -4,6 +4,7 @@ import SwiftUI
 /// Native selection and link menus for plain and styled message text alike.
 struct SelectableMarkdown: NSViewRepresentable {
     @Environment(\.openURL) private var openURL
+    @Environment(\.timelineFindQuery) private var query
     let value: AttributedString
     let size: CGFloat
     let weight: Font.Weight
@@ -47,7 +48,7 @@ struct SelectableMarkdown: NSViewRepresentable {
     func attributedText() -> NSAttributedString {
         let result = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
+        paragraph.lineSpacing = size >= 14 ? 5 : 3
         let foreground = NSColor(muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText))
         let baseWeight: NSFont.Weight = weight == .semibold ? .semibold : weight == .medium ? .medium : .regular
         var previousLink: URL?
@@ -119,6 +120,10 @@ struct SelectableMarkdown: NSViewRepresentable {
             spacer.maximumLineHeight = 10 - paragraph.lineSpacing
             let index = NSRange(gap, in: text).location + 1
             result.addAttribute(.paragraphStyle, value: spacer, range: NSRange(location: index, length: 1))
+        }
+        for range in TimelineHighlight.ranges(in: text, query: query) {
+            result.addAttribute(.backgroundColor, value: NSColor.systemOrange.withAlphaComponent(0.55),
+                                range: NSRange(range, in: text))
         }
         return result
     }

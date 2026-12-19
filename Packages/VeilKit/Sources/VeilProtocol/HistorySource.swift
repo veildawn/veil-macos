@@ -6,6 +6,7 @@ public enum HistorySource: String, Sendable, CaseIterable, Codable {
     case codexSessions = "codex_sessions"
     case codexDesktop = "codex_desktop"
     case codexCLI = "codex_cli"
+    case piCLI = "pi_cli"
     case antigravityDesktop = "antigravity_desktop"
     case antigravityCLI = "antigravity_cli"
     case devinDesktop = "devin_desktop"
@@ -21,13 +22,14 @@ public enum HistorySource: String, Sendable, CaseIterable, Codable {
         case .codexSessions, .codexDesktop, .codexCLI: "codex"
         case .antigravityDesktop, .antigravityCLI: "antigravity"
         case .devinDesktop: "devin"
+        case .piCLI: "pi"
         }
     }
 
     public var client: Client {
         switch self {
         case .claudeDesktop, .codexDesktop, .devinDesktop, .antigravityDesktop: .desktop
-        case .claudeCLI, .codexCLI, .antigravityCLI: .cli
+        case .claudeCLI, .codexCLI, .piCLI, .antigravityCLI: .cli
         default: .other
         }
     }

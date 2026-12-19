@@ -25,6 +25,43 @@ import VeilProtocol
         }
     }
 
+    @Test @MainActor func approvalTracksTheRequestedStepAndPreservesFailedCommandCount() throws {
+        let failed = VPItem.with {
+            $0.id = "test"
+            $0.kind = .command
+            $0.status = .completed
+            $0.command.exitCode = 1
+        }
+        var retry = VPItem.with {
+            $0.id = "retry"
+            $0.kind = .command
+            $0.status = .inProgress
+            $0.command.command = "/bin/zsh -lc 'python3 -m unittest -v'"
+        }
+        let group = ActivityGroup(items: [failed, retry])
+        #expect(group.pendingApproval(in: ["other"]) == nil)
+        let pending = try #require(group.pendingApproval(in: ["retry"]))
+        let title = ActivityGroupView.approvalHeadline(pending, workspaceRoot: nil)
+        #expect(title.hasPrefix(VeilLabels.status(.waitingApproval)))
+        #expect(title.hasSuffix("python3 -m unittest -v"))
+        #expect(group.summaryIcon == "terminal")
+        retry.status = .completed
+        let completed = ActivityGroup(items: [failed, retry])
+        #expect(completed.failedCommandCount == 1)
+        #expect(!completed.latestToolFailed)
+        let label = ActivityGroupView.summary(completed)
+        #expect(label.hasSuffix(" · " + VeilLabels.string("activity.failures \(1)")))
+        let edit = VPItem.with {
+            $0.id = "edit"
+            $0.kind = .fileChange
+            $0.status = .inProgress
+            $0.fileChanges = [.with { $0.path = "/project/reading.py" }]
+        }
+        let proposed = ActivityGroup(items: [edit])
+        #expect(proposed.editedPaths.isEmpty)
+        #expect(ActivityGroupView.approvalHeadline(edit, workspaceRoot: nil).hasSuffix("reading.py"))
+    }
+
     @Test @MainActor func generatedImageUsesOnlyCompletedBuiltinLocalResults() {
         let path = "/Users/test/Library/Application Support/Veil/.codex/generated_images/桃花.png"
         let image = toolItem("img", "imageGeneration", server: "", args: "桃花", result: path)
@@ -346,6 +383,25 @@ import VeilProtocol
         #expect(groups.map(\.id) == ["codex-1"])
         #expect(groups[0].choices.map(\.id) == ["codex-1:gpt-5.6-luna"])
         #expect(groups[0].choices[0].isCurrent)
+    }
+
+    @Test func acpReadsKeepSourceSeparateFromAgentFormatting() {
+        let grok = toolItem("g", "Read `/project/report.py`", server: "",
+                            args: #"{"target_file":"/project/report.py","variant":"ReadFile"}"#,
+                            result: "1→first\n2→literal\n3\n4\n5\n6\n7\n8\n9\n10→last").toolCall
+        #expect(ToolCallPresentation.category(for: grok) == .read)
+        #expect(ToolCallPresentation.readFilePath(for: grok) == "/project/report.py")
+        #expect(ToolCallPresentation.readSource(for: grok) == "first\n2→literal\n3\n4\n5\n6\n7\n8\n9\nlast")
+        let kiro = toolItem("k", "Read File", server: "",
+                            result: "<file name=\"/project/report.py\" language=\"python\" >\n<content>\nsource\n\n</content>\n</file>").toolCall
+        #expect(ToolCallPresentation.readSource(for: kiro) == "source\n")
+        let agy = toolItem("a", "File report.py", server: "", result: "Showing lines 1-2 of 2\nfirst\nsecond").toolCall
+        #expect(ToolCallPresentation.readSource(for: agy) == "first\nsecond")
+        let kimi = toolItem("m", "Reading report.py", server: "", result: "1\tfirst\n2\t    second").toolCall
+        #expect(ToolCallPresentation.readSource(for: kimi) == "first\n    second")
+        let devin = toolItem("d", "Read file", server: "", result: "12 lines").toolCall
+        #expect(ToolCallPresentation.readIsCountOnly(devin))
+        #expect(!ToolCallPresentation.readIsCountOnly(toolItem("p", "read", server: "", result: "12 lines").toolCall))
     }
 
     @Test func acpToolTitlesAndUppercasePathKeysClassifyCleanly() {

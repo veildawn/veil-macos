@@ -400,6 +400,7 @@ public enum ToolCallPresentation {
 /// Expandable details for a single `.toolCall` entry in `ActivityEntryView`.
 struct ToolCallDetailView: View {
     let item: VPItem
+    var workspaceRoot: String? = nil
 
     private var argumentsText: String { ToolCallPresentation.formattedPayload(item.toolCall.argumentsSummary) }
     private var resultText: String { ToolCallPresentation.formattedPayload(item.toolCall.resultSummary) }
@@ -410,6 +411,35 @@ struct ToolCallDetailView: View {
     }
 
     var body: some View {
+        let tool = item.toolCall
+        if item.status == .completed, !item.isEffectivelyFailed, !tool.resultSummary.isEmpty,
+           let path = ToolCallPresentation.readFilePath(for: tool) {
+            let relative = ActivityPathFormatter.relative(path, workspaceRoot: workspaceRoot)
+            let source = ToolCallPresentation.readSource(for: tool)
+            VStack(alignment: .leading, spacing: 6) {
+                if ToolCallPresentation.readIsCountOnly(tool) {
+                    Text(verbatim: source)
+                        .font(.system(size: 12))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                } else {
+                    CodeBlockView(file: relative, source: source)
+                }
+                if !argumentsText.isEmpty {
+                    DisclosureGroup {
+                        payloadText(argumentsText, color: VeilTheme.secondaryText)
+                    } label: {
+                        Text("item.tool.arguments", bundle: .module)
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(VeilTheme.secondaryText)
+                }
+            }
+        } else {
+            payload
+        }
+    }
+
+    private var payload: some View {
         VStack(alignment: .leading, spacing: 8) {
             if showRawID, !rawID.isEmpty {
                 Text(verbatim: rawID)

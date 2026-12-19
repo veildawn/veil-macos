@@ -273,6 +273,14 @@ public struct MarkdownView: View, Equatable {
         self.muted = muted
     }
 
+    /// Let the initial history layout measure the latest replies with their
+    /// parsed blocks. Very large documents still use the deferred renderer.
+    public static func prepareHistoryText(_ text: String) async {
+        guard !Task.isCancelled, (2048...16_384).contains(text.utf8.count),
+              MarkdownRenderingCache.shared.cachedBlocks(text) == nil else { return }
+        _ = await MarkdownRenderWorker.renderBlocks(text)
+    }
+
     public nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.text == rhs.text && lhs.fontSize == rhs.fontSize && lhs.muted == rhs.muted
     }
@@ -735,10 +743,9 @@ struct TableBlockView: View {
                 table.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: insideChatBubble ? 0 : 10, style: .continuous))
-        .overlay {
+        .overlay(alignment: .bottom) {
             if !insideChatBubble {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border)
+                Rectangle().fill(VeilTheme.separator).frame(height: 1)
             }
         }
     }
@@ -750,7 +757,7 @@ struct TableBlockView: View {
                 .lineLimit(nil)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, insideChatBubble ? 12 : 7).padding(.vertical, 8)
     }
 
     private var table: some View {
@@ -758,7 +765,7 @@ struct TableBlockView: View {
             HStack(spacing: 0) {
                 Color.clear.frame(width: 1, height: 1).id(EdgeID.start)
                 MarkdownTableLayout(columns: header.count, viewport: max(0, viewportWidth - 2), fontSize: fontSize - 1) {
-                    Rectangle().fill(VeilTheme.surface)
+                    Rectangle().fill(insideChatBubble ? VeilTheme.surface : Color.clear)
                     ForEach(header.indices, id: \.self) { column in
                         tableCell(header[column], weight: .semibold)
                     }

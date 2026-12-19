@@ -13,6 +13,15 @@ enum HistoryActivity {
         return (try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? Object) ?? [:]
     }
 
+    // Titles are visible outside the thread. Handle conversational labels as
+    // well as the key formats already recognized by diagnostic redaction.
+    static func safePreview(_ text: String) -> String {
+        ProcessDiagnostics.redact(text).replacingOccurrences(
+            of: #"(?i)((?:密码|密碼|密钥|金鑰|口令|\bpassword|\bpasswd|\bapi[ _-]?key)(?:\s*[:=：]\s*|\s+|是|为|為))\S+"#,
+            with: "$1[redacted]", options: .regularExpression
+        )
+    }
+
     static func command(_ value: String) -> ImportedMessage {
         let first = value.prefix(2048).prefix { !$0.isNewline }
         let safe = ProcessDiagnostics.redact(String(first))

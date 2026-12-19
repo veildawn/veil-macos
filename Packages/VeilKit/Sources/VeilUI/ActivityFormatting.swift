@@ -304,6 +304,16 @@ public enum RetryModelCatalog {
     }
 }
 
+extension ActivityGroupView {
+    static func approvalHeadline(_ item: VPItem, workspaceRoot: String?) -> String {
+        let label = VeilLabels.status(.waitingApproval)
+        let detail = item.kind == .command
+            ? CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
+            : item.fileChanges.first.map { fileName($0.path) } ?? ""
+        return detail.isEmpty ? label : label + " · " + detail
+    }
+}
+
 struct AssistantMessageFooter: View {
     let text: String
     let meta: AssistantMessageMeta?
@@ -651,4 +661,75 @@ private struct RollbackTurnShape: Shape {
         path.addLine(to: pt(3.75, 10.0))
         return path
     }
+}
+
+extension ActivityGroupView {
+    static func liveHeadline(for group: ActivityGroup, workspaceRoot: String? = nil) -> String {
+        group.current.map { Self.running($0, workspaceRoot: workspaceRoot) } ?? VeilLabels.string("activity.running.processing")
+    }
+
+    static func running(_ item: VPItem, workspaceRoot: String? = nil) -> String {
+        switch item.kind {
+        case .command:
+            if let caption = item.commandCaption { return caption }
+            let display = CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
+            return VeilLabels.string("activity.running.command \(display)")
+        case .fileChange:
+            return VeilLabels.string("activity.running.edit \(item.fileChanges.first.map { Self.fileName($0.path) } ?? "")")
+        case .toolCall:
+            return ToolCallPresentation.label(for: item.toolCall, status: .inProgress, workspaceRoot: workspaceRoot)
+        case .webSearch:
+            return item.webSearchDetail.map { VeilLabels.string("activity.running.search \($0)") } ?? VeilLabels.string("activity.running.web")
+        case .reasoning:
+            return VeilLabels.string("activity.running.reasoning")
+        default:
+            return VeilLabels.string("activity.running.processing")
+        }
+    }
+
+    static func summary(_ group: ActivityGroup) -> String {
+        if let image = group.singleGeneratedImage {
+            return ToolCallPresentation.label(for: image, status: .completed)
+        }
+        var parts: [String] = []
+        if group.historyFailureCount > 0 { parts.append(VeilLabels.string("activity.failures \(group.historyFailureCount)")) }
+        if group.commandCount > 0 { parts.append(VeilLabels.string("activity.commands \(group.commandCount)")) }
+        let edited = group.editedPaths.count
+        if edited > 0 { parts.append(VeilLabels.string("activity.files \(edited)")) }
+        if group.incompleteEditCount > 0 {
+            parts.append(VeilLabels.string("activity.edits_incomplete \(group.incompleteEditCount)"))
+        }
+        if group.readCount > 0 { parts.append(VeilLabels.string("activity.reads \(group.readCount)")) }
+        if group.fileSearchCount > 0 { parts.append(VeilLabels.string("activity.file_searches")) }
+        if group.codeSearchCount > 0 { parts.append(VeilLabels.string("activity.code_searches \(group.codeSearchCount)")) }
+        if group.browserActionCount > 0 {
+            let base = VeilLabels.string("activity.browser \(group.browserActionCount)")
+            let hosts = group.browserHosts
+            if hosts.isEmpty {
+                parts.append(base)
+            } else {
+                let hostSummary = hosts.count == 1
+                    ? hosts[0]
+                    : (hosts.count == 2 ? "\(hosts[0]), \(hosts[1])" : VeilLabels.string("activity.browser.hosts_more \(hosts[0]) \(hosts.count - 1)"))
+                parts.append(VeilLabels.string("activity.browser.hosts \(base) \(hostSummary)"))
+            }
+        }
+        if group.otherToolCount > 0 { parts.append(VeilLabels.string("activity.tools \(group.otherToolCount)")) }
+        let webTotal = group.webActionCount + group.webFetchCount
+        if webTotal > 0 {
+            parts.append(group.searchCount == webTotal
+                         ? VeilLabels.string("activity.searches \(webTotal)")
+                         : VeilLabels.string("activity.web \(webTotal)"))
+        }
+        if group.declinedCount > 0 { parts.append(VeilLabels.string("activity.declined \(group.declinedCount)")) }
+        guard !parts.isEmpty else {
+            if group.items.first?.turnID.isEmpty == true { return VeilLabels.string("activity.progress") }
+            return VeilLabels.string("activity.reasoning")
+        }
+        let sentence = VeilLabels.list(parts)
+        let summary = sentence.prefix(1).uppercased() + sentence.dropFirst()
+        return group.failedCommandCount == 0 ? summary : summary + " · " + VeilLabels.string("activity.failures \(group.failedCommandCount)")
+    }
+
+    static func fileName(_ path: String) -> String { HiddenControlVisuals.visualize((path as NSString).lastPathComponent) }
 }

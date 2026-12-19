@@ -45,7 +45,11 @@ Markdown previews render common README markup, including centered headings, coll
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
-Preview local conversations from Codex, Claude Code, Devin, or Antigravity and select which ones to import. The provider dropdown opens on the first provider with local history. Codex supports both JSONL and compressed JSONL (.jsonl.zst). Imports restore available user images, tool screenshots and Antigravity patches as local attachments. Historical commands and tools appear as read-only summaries. Plans, answers and activity use shared read-only views. Syncing an unchanged, linked text-only Codex import can restore richer content in place if you have not continued the conversation locally.
+Import local conversations from Codex, Claude Code, Pi, Devin, and Antigravity by project, or open **All sessions** to preview, filter, and select individual conversations. Project selection includes new sessions from ready agents. Review updates to existing sessions separately. Pi imports the active branch from `~/.pi/agent/sessions`.
+
+Imports preserve original message times when available. Click a work duration to inspect intermediate steps. Hover over the marks along the left edge of the conversation to preview questions and answers, then click to jump. ⌘F automatically searches earlier messages.
+
+Codex supports both JSONL and compressed JSONL (.jsonl.zst). Imports restore available user images, tool screenshots and Antigravity patches as local attachments. Historical commands and tools appear as read-only summaries. Plans, answers and activity use shared read-only views. Syncing an unchanged, linked text-only Codex import can restore richer content in place if you have not continued the conversation locally.
 
 Antigravity requires local JSONL transcripts. Antigravity imports include read-only plans, questions, activity summaries, errors, and links to local artifacts. HTML previews start with scripts disabled. You can enable isolated interaction for supported local visualizations. If a previous text-only import shows **Original history changed**, choose **Keep both** to restore the expanded history in a new thread.
 

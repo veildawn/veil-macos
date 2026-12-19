@@ -10,6 +10,7 @@ extension HistoryImporter {
         var client = source
         var sessionID = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
         var customTitle: String?
+        var suggestedTitle: String?
         var messages = [ImportedMessage]()
         var images = [Int: HistoryImageRecord]()
         var pending = [String: (name: String, questions: [String], index: Int)]()
@@ -17,7 +18,9 @@ extension HistoryImporter {
         var claudeOrdinals: [String: Int] = [:]
         do {
             try records(path, incomplete: &incomplete) { object, kind, number, _ in
-                guard object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true else { return }
+                guard object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true,
+                      object["isCompactSummary"] as? Bool != true,
+                      (object["attachment"] as? [String: Any])?["isMeta"] as? Bool != true else { return }
                 let claudeID = object["uuid"] as? String
                 if let claudeID, claudeOrdinals[claudeID] != nil { return }
                 defer { if let claudeID { claudeOrdinals[claudeID] = messages.count } }
@@ -29,13 +32,23 @@ extension HistoryImporter {
                 } else if entry == "cli", client != .claudeDesktop {
                     client = .claudeCLI
                 }
-                if kind == "custom-title" { customTitle = object["customTitle"] as? String }
-                guard kind == "assistant" || kind == "user", let body = object["message"] as? [String: Any] else { return }
+                if let title = object["customTitle"] as? String {
+                    customTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                if let title = object["aiTitle"] as? String, !title.isEmpty { suggestedTitle = title }
+                let body: [String: Any]
+                if kind == "attachment", let attachment = object["attachment"] as? [String: Any],
+                   attachment["type"] as? String == "queued_command", attachment["commandMode"] as? String == "prompt",
+                   let prompt = attachment["prompt"] {
+                    body = ["role": "user", "content": prompt]
+                } else if kind == "assistant" || kind == "user", let message = object["message"] as? [String: Any] {
+                    body = message
+                } else { return }
                 let parts = body["content"] as? [[String: Any]] ?? []
                 let user = (body["role"] as? String ?? kind) == "user"
                 let image = HistoryImageRecord(object, line: number, extract: claudeImages)
-                let raw = extractClaudeText(object: object)?.text ?? ""
-                let text = user || raw.hasPrefix("<system-reminder>") ? cleanPrompt(raw) : raw
+                let raw = historyText(body["content"])
+                let text = user ? claudeUserText(raw) : (raw.hasPrefix("<system-reminder>") ? cleanPrompt(raw) : raw)
                 let hasPrompt = user && (!text.isEmpty || parts.contains { $0["type"] as? String == "image" })
                 if hasPrompt, let parent = object["parentUuid"] as? String, let cutoff = claudeOrdinals[parent],
                    cutoff < messages.count, messages[cutoff...].contains(where: { $0.speaker == .user }) {
@@ -43,6 +56,12 @@ extension HistoryImporter {
                     images = images.filter { $0.key < cutoff }
                     pending = pending.filter { $0.value.index < cutoff }
                     claudeOrdinals = claudeOrdinals.filter { $0.value <= cutoff }
+                }
+                let start = messages.count
+                defer {
+                    if start < messages.count, let date = timestamp(object) {
+                        for i in start..<messages.count { messages[i].recordedAt = date }
+                    }
                 }
                 let calls = parts.filter { $0["type"] as? String == "tool_use" }
                 if hasPrompt {
@@ -71,7 +90,7 @@ extension HistoryImporter {
                               let answers = HistoryActivity.answers(HistoryActivity.object(result["answers"]), order: call.questions) {
                         messages.append(answers)
                     } else if call.name == "ExitPlanMode", let plan = result["plan"] as? String, !plan.isEmpty {
-                        messages[call.index] = HistoryActivity.card(.plan, plan)
+                        messages[call.index] = HistoryActivity.card(.plan, plan).dated(messages[call.index].recordedAt)
                     }
                 }
                 if user, !hasPrompt, let image {
@@ -82,7 +101,7 @@ extension HistoryImporter {
             }
         } catch { return nil }
         guard let first = messages.first(where: { $0.speaker == .user }) else { return nil }
-        let name = customTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = (customTitle?.isEmpty == false ? customTitle : suggestedTitle) ?? ""
         let title = (name.isEmpty ? first.text : name).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         return HistorySessionCandidate(
             source: client, sessionID: sessionID, filePath: path, projectPath: projectPath,
@@ -122,24 +141,22 @@ extension HistoryImporter {
         }
     }
 
-    private static func extractClaudeText(object: [String: Any]) -> (role: String, text: String)? {
-        guard let type = object["type"] as? String, type == "user" || type == "assistant",
-              let message = object["message"] as? [String: Any] else {
-            return nil
+    private static func claudeUserText(_ raw: String) -> String {
+        if raw == "[Request interrupted by user]" || raw == "[Request interrupted by user for tool use]" { return "" }
+        for tag in ["local-command-stdout", "local-command-stderr", "bash-stdout", "bash-stderr"]
+            where raw.hasPrefix("<\(tag)>") && raw.hasSuffix("</\(tag)>") { return "" }
+        if raw.hasPrefix("<command-name>") || raw.hasPrefix("<command-message>") {
+            var fields = [String: String]()
+            var rest = raw[...]
+            while let tag = ["name", "message", "args"].first(where: { rest.hasPrefix("<command-\($0)>") }),
+                  let end = rest.range(of: "</command-\(tag)>") {
+                fields[tag] = rest[..<end.lowerBound].dropFirst("<command-\(tag)>".count).trimmingCharacters(in: .whitespacesAndNewlines)
+                rest = rest[end.upperBound...].drop(while: \.isWhitespace)
+            }
+            guard rest.isEmpty else { return raw }
+            let name = fields["name"] ?? "/" + (fields["message"] ?? "")
+            return [name, fields["args"] ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
         }
-        let role = (message["role"] as? String) ?? type
-        guard role == "user" || role == "assistant" else { return nil }
-        if let stringContent = message["content"] as? String {
-            let trimmed = stringContent.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : (role, trimmed)
-        }
-        if let parts = message["content"] as? [[String: Any]] {
-            let joined = parts.compactMap { part -> String? in
-                guard (part["type"] as? String) == "text" else { return nil }
-                return part["text"] as? String
-            }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            return joined.isEmpty ? nil : (role, joined)
-        }
-        return nil
+        return cleanPrompt(raw)
     }
 }

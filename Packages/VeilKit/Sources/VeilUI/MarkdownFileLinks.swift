@@ -361,7 +361,7 @@ public struct MessageFileText: View {
                 .tint(.primary)
                 .interceptMarkdownFileLinks(openFile)
         } else {
-            Text(verbatim: text)
+            TimelineText(text)
         }
     }
 }

@@ -77,8 +77,9 @@ enum ClaudeMapping {
 
         if tool == "Bash" {
             let cmd = input["command"]?.string ?? input["cmd"]?.string ?? input["script"]?.string
+            let reason = (cleanReason == cmd || cleanReason == tool) ? commandCaption(input) ?? cleanReason : cleanReason
             return AgentRequest(nativeID: id, kind: .commandApproval, nativeItemID: itemID,
-                                command: cmd, cwd: workspace, reason: cleanReason,
+                                command: cmd, cwd: workspace, reason: reason,
                                 options: options, autoApproveAfterGuardrails: true,
                                 builtinVeilMCP: isBuiltinVeilMCP)
         }
@@ -253,12 +254,19 @@ enum ClaudeMapping {
         return nil
     }
 
+    // Keep the provider's user-facing caption separate from the executable
+    // command. Approval, risk classification and replay use the latter.
+    static func commandCaption(_ input: JSONValue) -> String? {
+        ProviderMapping.commandCaption(input, command: input["command"]?.string ?? "")
+    }
+
     static func toolItem(id: String, block: JSONValue, status: ItemStatus, meta: JSONValue? = nil) -> AgentItem {
         let tool = block["name"]?.string ?? "tool"
         let input = block["input"] ?? .object([:])
         if tool == "Bash" {
             let cmd = input["command"]?.string ?? input["cmd"]?.string ?? input["script"]?.string ?? ""
-            return AgentItem(nativeID: id, kind: .command, status: status, command: CommandDetails(command: cmd))
+            return AgentItem(nativeID: id, kind: .command, status: status,
+                             text: commandCaption(input), command: CommandDetails(command: cmd))
         }
         if ["Edit", "Write", "NotebookEdit", "MultiEdit"].contains(tool) {
             let path = input["file_path"]?.string ?? input["notebook_path"]?.string

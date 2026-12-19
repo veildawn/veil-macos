@@ -139,6 +139,9 @@ public struct TurnFoldRowView: View, Equatable {
                                 Image(systemName: "plus.forwardslash.minus")
                                     .font(.system(size: 10))
                                     .foregroundStyle(VeilTheme.tertiaryText)
+                                if !chat {
+                                    Text("message.turn_changes \(Int(stats.files))", bundle: .module).font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
+                                }
                                 ChangeCounts(additions: Int(stats.additions), deletions: Int(stats.deletions))
                             }
                             .timelineRowHover()
@@ -206,7 +209,9 @@ public struct BottomLiveStatusView: View {
 /// The work between messages, folded to one line ("Ran 2 commands and edited
 /// 3 files"). While the agent works, the line shows the step it is on.
 public struct ActivityGroupView: View {
+    @Environment(\.timelineFindQuery) private var query
     @Environment(\.veilChatActivity) private var chatActivity
+    @Environment(\.timelineApprovalItemIDs) private var approvals
     @Environment(\.veilToolDensity) private var toolDensity
     @Environment(\.veilOpenBrowser) private var openBrowser
     let group: ActivityGroup
@@ -238,20 +243,36 @@ public struct ActivityGroupView: View {
         self.watchCommandOutput = watchCommandOutput
     }
 
-    private var isLive: Bool { !chatActivity && turnActive && (group.isInProgress || isLiveTrailing) }
+    private var pending: VPItem? { group.pendingApproval(in: approvals) }
+    private var isLive: Bool { !chatActivity && turnActive && (group.isInProgress || isLiveTrailing) && pending == nil }
     private var isGroupExpanded: Bool {
         isExpanded ?? (toolDensity == .detailed ? !expanded : expanded)
     }
 
     public var body: some View {
+        if !chatActivity, !group.turnID.isEmpty, group.items.count == 1,
+           let item = group.items.first, item.kind == .reasoning {
+            ReasoningDisclosure(item: item, live: turnActive && item.status == .inProgress,
+                                expanded: isGroupExpanded, preview: toolDensity != .minimal,
+                                toggle: toggleExpansion, loadFullText: loadFullText)
+        } else if toolDensity == .standard, !chatActivity, pending == nil, let item = group.directTool {
+            ActivityEntryView(item: item, active: turnActive, workspaceRoot: workspaceRoot,
+                              watchCommandOutput: watchCommandOutput, directExpansion: isGroupExpanded,
+                              onToggle: toggleExpansion)
+        } else {
+            groupedActivity
+        }
+    }
+
+    private var groupedActivity: some View {
         let expandable = group.hasDetails
-        VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             headerSection(expandable: expandable)
 
             if expandable, isGroupExpanded {
                 let details = group.detailItems
                 let omitted = group.omittedWebCount
-                let list = VStack(alignment: .leading, spacing: 5) {
+                let list = LazyVStack(alignment: .leading, spacing: 5) {
                     ForEach(details, id: \.id) { item in
                         ActivityEntryView(item: item, active: turnActive, workspaceRoot: workspaceRoot,
                                           openFileDiff: openFileDiff, loadFullText: loadFullText,
@@ -269,10 +290,19 @@ public struct ActivityGroupView: View {
                         .frame(width: 1)
                     Group {
                         if details.count > 9 {
-                            AutoFollowingScrollView(isLive: isLive, topFadeHeight: 20) {
-                                list.padding(.trailing, 4)
+                            ScrollViewReader { proxy in
+                                AutoFollowingScrollView(isLive: isLive, topFadeHeight: 20) {
+                                    list.padding(.trailing, 4)
+                                }
+                                .frame(height: 280)
+                                .task(id: query) {
+                                    guard !query.isEmpty, let match = details.first(where: {
+                                        TimelineSearch.itemMatches($0, needle: query, workspaceRoot: workspaceRoot, locale: .current)
+                                    }) else { return }
+                                    await Task.yield()
+                                    if !Task.isCancelled { proxy.scrollTo(match.id, anchor: .center) }
+                                }
                             }
-                            .frame(height: 280)
                         } else {
                             list
                         }
@@ -363,7 +393,9 @@ public struct ActivityGroupView: View {
 
     private func heading(expandable: Bool) -> some View {
         HStack(alignment: .center, spacing: 7) {
-            if isLive {
+            if pending != nil {
+                Image(systemName: "hand.raised").foregroundStyle(VeilTheme.warning)
+            } else if isLive {
                 if usesOrbIndicator {
                     ThinkingOrbView(size: 18)
                         .frame(width: 16, height: 16)
@@ -393,7 +425,9 @@ public struct ActivityGroupView: View {
 
     @ViewBuilder private var headingText: some View {
         // Let SwiftUI resolve the count with the same locale as the history cards.
-        if !isLive, !chatActivity, group.items.first?.turnID.isEmpty == true,
+        if let pending {
+            Text(verbatim: Self.approvalHeadline(pending, workspaceRoot: workspaceRoot))
+        } else if !isLive, !chatActivity, !group.hasFailure, group.items.first?.turnID.isEmpty == true,
            group.commandCount > 0, group.declinedCount == 0,
            group.items.allSatisfy({ $0.kind == .command || $0.kind == .reasoning }) {
             Text("activity.commands \(group.commandCount)", bundle: .module)
@@ -412,10 +446,6 @@ public struct ActivityGroupView: View {
         }
     }
 
-    static func liveHeadline(for group: ActivityGroup, workspaceRoot: String? = nil) -> String {
-        group.current.map { Self.running($0, workspaceRoot: workspaceRoot) } ?? VeilLabels.string("activity.running.processing")
-    }
-
     private var liveHeadline: String {
         Self.liveHeadline(for: group, workspaceRoot: workspaceRoot)
     }
@@ -430,67 +460,7 @@ public struct ActivityGroupView: View {
         return isLive ? liveHeadline : Self.summary(group)
     }
 
-    static func running(_ item: VPItem, workspaceRoot: String? = nil) -> String {
-        switch item.kind {
-        case .command:
-            let display = CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
-            return VeilLabels.string("activity.running.command \(display)")
-        case .fileChange:
-            return VeilLabels.string("activity.running.edit \(item.fileChanges.first.map { Self.fileName($0.path) } ?? "")")
-        case .toolCall:
-            return ToolCallPresentation.label(for: item.toolCall, status: .inProgress, workspaceRoot: workspaceRoot)
-        case .webSearch:
-            return item.webSearchDetail.map { VeilLabels.string("activity.running.search \($0)") } ?? VeilLabels.string("activity.running.web")
-        case .reasoning:
-            return VeilLabels.string("activity.running.reasoning")
-        default:
-            return VeilLabels.string("activity.running.processing")
-        }
-    }
 
-    static func summary(_ group: ActivityGroup) -> String {
-        if let image = group.singleGeneratedImage {
-            return ToolCallPresentation.label(for: image, status: .completed)
-        }
-        var parts: [String] = []
-        if group.commandCount > 0 { parts.append(VeilLabels.string("activity.commands \(group.commandCount)")) }
-        let edited = group.editedPaths.count
-        if edited > 0 { parts.append(VeilLabels.string("activity.files \(edited)")) }
-        if group.incompleteEditCount > 0 {
-            parts.append(VeilLabels.string("activity.edits_incomplete \(group.incompleteEditCount)"))
-        }
-        if group.readCount > 0 { parts.append(VeilLabels.string("activity.reads \(group.readCount)")) }
-        if group.fileSearchCount > 0 { parts.append(VeilLabels.string("activity.file_searches")) }
-        if group.codeSearchCount > 0 { parts.append(VeilLabels.string("activity.code_searches \(group.codeSearchCount)")) }
-        if group.browserActionCount > 0 {
-            let base = VeilLabels.string("activity.browser \(group.browserActionCount)")
-            let hosts = group.browserHosts
-            if hosts.isEmpty {
-                parts.append(base)
-            } else {
-                let hostSummary = hosts.count == 1
-                    ? hosts[0]
-                    : (hosts.count == 2 ? "\(hosts[0]), \(hosts[1])" : VeilLabels.string("activity.browser.hosts_more \(hosts[0]) \(hosts.count - 1)"))
-                parts.append(VeilLabels.string("activity.browser.hosts \(base) \(hostSummary)"))
-            }
-        }
-        if group.otherToolCount > 0 { parts.append(VeilLabels.string("activity.tools \(group.otherToolCount)")) }
-        let webTotal = group.webActionCount + group.webFetchCount
-        if webTotal > 0 {
-            parts.append(group.searchCount == webTotal
-                         ? VeilLabels.string("activity.searches \(webTotal)")
-                         : VeilLabels.string("activity.web \(webTotal)"))
-        }
-        if group.declinedCount > 0 { parts.append(VeilLabels.string("activity.declined \(group.declinedCount)")) }
-        guard !parts.isEmpty else {
-            if group.items.first?.turnID.isEmpty == true { return VeilLabels.string("activity.progress") }
-            return VeilLabels.string("activity.reasoning")
-        }
-        let sentence = VeilLabels.list(parts)
-        return sentence.prefix(1).uppercased() + sentence.dropFirst()
-    }
-
-    static func fileName(_ path: String) -> String { HiddenControlVisuals.visualize((path as NSString).lastPathComponent) }
 }
 
 /// One step inside an expanded activity row.
@@ -501,10 +471,22 @@ struct ActivityEntryView: View {
     var openFileDiff: ((String) -> Void)? = nil
     var loadFullText: ((String) -> Void)? = nil
     var watchCommandOutput: ((String) -> AsyncStream<CommandOutputChunk>)? = nil
-    @State private var showOutput = false
+    var directExpansion: Bool? = nil
+    var onToggle: (() -> Void)? = nil
+    @State private var expanded = false
+    @Environment(\.timelineDetails) private var details
+    private var showOutput: Bool { directExpansion ?? details?.isExpanded(item.id) ?? expanded }
+
+    private func toggleOutput() {
+        if let onToggle { onToggle() }
+        else if let details { details.toggle(item.id) }
+        else { expanded.toggle() }
+    }
 
     var body: some View {
         switch item.kind {
+        case .assistantMessage:
+            MarkdownView(item.text, fontSize: 13).equatable()
         case .reasoning:
             VStack(alignment: .leading, spacing: 4) {
                 Label {
@@ -525,7 +507,8 @@ struct ActivityEntryView: View {
                 }
             }
         case .command:
-            let expandable = item.status == .inProgress || !item.command.outputSummary.isEmpty || item.command.outputBytes > 0
+            let caption = item.commandCaption
+            let expandable = caption != nil || item.status == .inProgress || !item.command.outputSummary.isEmpty || item.command.outputBytes > 0
             let summaryOnly = item.turnID.isEmpty && !expandable
             let displayed = CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
             let rawCommand = item.command.command.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -533,7 +516,7 @@ struct ActivityEntryView: View {
                 if summaryOnly {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Image(systemName: "terminal").foregroundStyle(VeilTheme.secondaryText).frame(width: 15)
-                        Text(verbatim: HiddenControlVisuals.visualize(rawCommand))
+                        TimelineText(HiddenControlVisuals.visualize(rawCommand))
                             .font(.system(size: 12.5, design: .monospaced))
                             .foregroundStyle(VeilTheme.primaryText)
                             .textSelection(.enabled)
@@ -541,14 +524,15 @@ struct ActivityEntryView: View {
                         outcome
                     }
                 } else {
-                    Button { showOutput.toggle() } label: {
+                    Button(action: toggleOutput) {
                         HStack(spacing: 7) {
                             Image(systemName: "terminal")
                                 .frame(width: 15)
                                 .foregroundStyle(VeilTheme.tertiaryText)
-                            Text(verbatim: displayed)
-                                .font(.system(size: 12.5, design: .monospaced))
-                                .foregroundStyle(VeilTheme.primaryText)
+                            TimelineText(caption ?? displayed)
+                                .font(.system(size: caption == nil ? 12.5 : 13, design: caption == nil ? .monospaced : .default))
+                                .foregroundStyle(directExpansion == nil ? VeilTheme.primaryText : VeilTheme.secondaryText)
+                                .multilineTextAlignment(.leading)
                                 .lineLimit(2)
                                 .truncationMode(.middle)
                             if expandable {
@@ -567,16 +551,8 @@ struct ActivityEntryView: View {
                     .disabled(!expandable)
                 }
                 if showOutput, expandable {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if !rawCommand.isEmpty, displayed != rawCommand {
-                            Text(verbatim: rawCommand)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(VeilTheme.tertiaryText)
-                                .textSelection(.enabled)
-                        }
-                        CommandOutputView(item: item, subscribe: watchCommandOutput)
-                    }
-                    .activityDetailInsets()
+                    CommandActivityDetail(item: item, subscribe: watchCommandOutput)
+                        .activityDetailInsets()
                 }
             }
         case .fileChange:
@@ -587,7 +563,7 @@ struct ActivityEntryView: View {
                         Image(systemName: item.isAppliedFileChange ? icon(change.kind) : "doc")
                             .frame(width: 15)
                             .foregroundStyle(VeilTheme.tertiaryText)
-                        Text(verbatim: HiddenControlVisuals.visualize(shortPath))
+                        TimelineText(HiddenControlVisuals.visualize(shortPath))
                             .font(.system(size: 12.5, design: .monospaced))
                             .foregroundStyle(VeilTheme.primaryText)
                             .lineLimit(1)
@@ -618,11 +594,12 @@ struct ActivityEntryView: View {
                 Image(systemName: ToolCallPresentation.icon(for: item.toolCall))
                     .frame(width: 15)
                     .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
-                Text(verbatim: ToolCallPresentation.label(for: item.toolCall, status: item.status, workspaceRoot: workspaceRoot))
-                    .font(.system(size: 12.5, design: isBuiltIn ? .default : .monospaced))
-                    .foregroundStyle(VeilTheme.primaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                TimelineText(ToolCallPresentation.label(for: item.toolCall, status: item.status, workspaceRoot: workspaceRoot))
+                    .font(.system(size: 13, design: isBuiltIn ? .default : .monospaced))
+                    .foregroundStyle(directExpansion == nil ? VeilTheme.primaryText : VeilTheme.secondaryText)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
                 if expandable {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
@@ -637,7 +614,7 @@ struct ActivityEntryView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if expandable {
                     Button {
-                        withAnimation(.easeOut(duration: 0.12)) { showOutput.toggle() }
+                        toggleOutput()
                     } label: { label }
                     .buttonStyle(.plain)
                 } else {
@@ -647,7 +624,7 @@ struct ActivityEntryView: View {
                     HistoryAttachmentViews(item: item)
                 }
                 if showOutput, expandable {
-                    ToolCallDetailView(item: item)
+                    ToolCallDetailView(item: item, workspaceRoot: workspaceRoot)
                         .activityDetailInsets()
                 }
             }
@@ -656,7 +633,7 @@ struct ActivityEntryView: View {
                 Image(systemName: "globe")
                     .frame(width: 15)
                     .foregroundStyle(VeilTheme.tertiaryText)
-                Text(verbatim: item.webSearchDetail ?? VeilLabels.string("item.webTool"))
+                TimelineText(item.webSearchDetail ?? VeilLabels.string("item.webTool"))
                     .font(.system(size: 13)).foregroundStyle(VeilTheme.primaryText).lineLimit(2)
                 Spacer(minLength: 8)
                 outcome
@@ -969,8 +946,7 @@ extension EnvironmentValues {
 
 private extension View {
     func activityDetailInsets() -> some View {
-        // Align with the title after the hover inset, icon and spacing.
-        padding(.leading, 4 + 15 + 7)
+        padding(.leading, 4)
             .padding(.trailing, 4)
             .padding(.bottom, 6)
     }

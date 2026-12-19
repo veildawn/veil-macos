@@ -1,0 +1,94 @@
+import SwiftUI
+import VeilProtocol
+
+/// Keep reasoning between the steps it explains. Only lay out the full Markdown
+/// when the reader opens the disclosure, including while the text streams in.
+struct ReasoningDisclosure: View {
+    let item: VPItem
+    let live: Bool
+    let expanded: Bool
+    let preview: Bool
+    let toggle: () -> Void
+    let loadFullText: ((String) -> Void)?
+
+    @Environment(\.timelineFindQuery) private var query
+    @State private var textHeight: CGFloat = 24
+
+    var body: some View {
+        let line = preview && !expanded ? ThoughtPreview.liveLine(item.text) : nil
+        let available = item.textTruncated || !item.text.isEmpty
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: toggle) {
+                HStack(spacing: 7) {
+                    if live {
+                        ThinkingOrbView(size: 16).frame(width: 15, height: 16)
+                    } else {
+                        Image(systemName: "brain").frame(width: 15)
+                            .foregroundStyle(VeilTheme.tertiaryText)
+                    }
+                    Text(live ? "activity.running.reasoning" : "item.reasoning", bundle: .module)
+                        .modifier(LiveShimmer(active: live))
+                        .fixedSize()
+                    if let line {
+                        TimelineText(line)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .foregroundStyle(VeilTheme.secondaryText)
+                    }
+                    if available {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                            .foregroundStyle(VeilTheme.tertiaryText)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .timelineRowHover(enabled: available)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!available)
+            .accessibilityHint(Text("activity.toggle", bundle: .module))
+
+            if expanded && available {
+                VStack(alignment: .leading, spacing: 6) {
+                    if query.isEmpty {
+                        AutoFollowingScrollView(isLive: live, topFadeHeight: 16) {
+                            content
+                                .padding(.trailing, 6)
+                                .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: {
+                                    textHeight = min(224, $0 + 1)
+                                }
+                        }
+                        .frame(height: textHeight)
+                    } else {
+                        content
+                    }
+                    if item.textTruncated, let loadFullText {
+                        Button { loadFullText(item.id) } label: {
+                            Text("timeline.show_full", bundle: .module)
+                                .font(.system(size: 12))
+                                .foregroundStyle(VeilTheme.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .task(id: item.id) { loadFullText(item.id) }
+                    }
+                }
+                .padding(.leading, 16)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(VeilTheme.separator).frame(width: 1)
+                }
+                .padding(.leading, 6)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var content: some View {
+        MarkdownView(item.text, fontSize: 13, muted: true).equatable()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}

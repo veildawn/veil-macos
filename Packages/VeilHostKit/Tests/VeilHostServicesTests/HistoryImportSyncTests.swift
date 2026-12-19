@@ -114,6 +114,23 @@ struct HistoryImportSyncTests {
         await host.shutdown()
     }
 
+    @Test func importRetainsTheOriginalConversationDates() async throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.write([], tail: "\n" + [
+            #"{"timestamp":"2025-01-01T00:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"Question"}}"#,
+            #"{"timestamp":"2025-01-01T00:00:09Z","type":"event_msg","payload":{"type":"agent_message","message":"Answer"}}"#
+        ].joined(separator: "\n"))
+        let host = try await box.start()
+        let result = try await box.run(host)
+        let id = try #require(result.importedThreadIds.first.flatMap(ThreadID.init(validating:)))
+        let thread = try #require(await host.context.processor.read { $0.threads[id] })
+        #expect(thread.createdAt == Date(timeIntervalSince1970: 1_735_689_600))
+        #expect(thread.updatedAt.timeIntervalSince(thread.createdAt) == 9)
+        #expect(try await box.scan(host).state == .current)
+        await host.shutdown()
+    }
+
     @Test func concurrentImportsAndRestartOnlyAppendNewRows() async throws {
         let box = try Sandbox()
         defer { box.remove() }

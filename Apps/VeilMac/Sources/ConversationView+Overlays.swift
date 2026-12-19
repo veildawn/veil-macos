@@ -12,6 +12,8 @@ extension ThreadPageContent {
 
     func bottomOverlays(proxy: ScrollViewProxy, reduceMotion: Bool) -> some View {
         func scrollToBottom() {
+            viewport.pendingRestore = nil
+            viewport.navigationEpoch &+= 1
             viewport.perform(viewport.requestScrollToBottom(animated: !reduceMotion), proxy: proxy, reduceMotion: reduceMotion)
         }
         return ZStack {

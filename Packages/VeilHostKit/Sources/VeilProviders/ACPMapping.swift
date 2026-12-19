@@ -427,6 +427,9 @@ enum ACPMapping {
     /// Extracts shell command output while filtering out Kimi's streamed raw-input JSON fragments during `inProgress`.
     static func commandOutput(_ call: JSONValue, status: ItemStatus, driver: String) -> String? {
         let rawInput = call["rawInput"] ?? call["args"]
+        if driver == "grok", let output = call["rawOutput"]?["output_for_prompt"]?.string, !output.isEmpty {
+            return output
+        }
         let structuredOut = call["rawOutput"]?["output"]?.string
             ?? call["rawOutput"]?["stdout"]?.string
             ?? call["rawOutput"]?.string
@@ -545,21 +548,35 @@ enum ACPMapping {
         default: .inProgress
         }
         let mcpTarget = mcpToolTarget(call)
-        switch call["kind"]?.string {
+        if driver == "dsh", mcpTarget == nil, let files = DSHDriver.patchChanges(call, workspace: workspace) {
+            return AgentItem(nativeID: id, kind: .fileChange, status: status, fileChanges: files)
+        }
+        // Grok sends the native kind in metadata first. Classify the first
+        // item correctly so later output and edits update the same typed row.
+        // Never infer permissions from presentation metadata.
+        let initialKind = driver == "grok" && mcpTarget == nil ? call["_meta"]?["x.ai/tool"]?["kind"]?.string : nil
+        let nativeKind = driver == "dsh" && mcpTarget == nil ? DSHDriver.displayKind(call) : nil
+        let kind = nativeKind ?? call["kind"]?.string ?? (initialKind == "write" ? "edit" : initialKind)
+        switch kind {
         case "execute" where mcpTarget == nil:
             let rawInput = call["rawInput"] ?? call["args"]
             let cwd = rawInput?["cwd"]?.string ?? rawInput?["Cwd"]?.string ?? rawInput?["workingDirectory"]?.string
             let output = commandOutput(call, status: status, driver: driver)
-            let code = exitCode(call, output: output)
-            if driver == "antigravity" || code != nil {
-                if ACPAntigravitySupport.isCommandFailure(call, exitCode: code) {
-                    status = .failed
-                }
+            let code: Int32?
+            if driver == "dsh" {
+                code = exitCode(call, output: nil) ?? DSHDriver.exitCode(output)
+                if status == .completed, let code, code != 0 { status = .failed }
+            } else {
+                code = exitCode(call, output: output)
+                if ACPAntigravitySupport.isCommandFailure(call, exitCode: code) { status = .failed }
             }
-            let details = CommandDetails(command: command(call), cwd: cwd, exitCode: code,
+            let commandLine = command(call)
+            let workdir = driver == "dsh" ? rawInput?["workdir"]?.string : nil
+            let details = CommandDetails(command: commandLine, cwd: cwd ?? workdir, exitCode: code,
                                          outputSummary: output.map { ProviderMapping.summarize($0) }, outputBytes: output.map { UInt64($0.utf8.count) })
-            return AgentItem(nativeID: id, kind: .command, status: status, command: details,
-                             commandFullOutput: status != .inProgress ? output : nil)
+            return AgentItem(nativeID: id, kind: .command, status: status,
+                             text: ProviderMapping.commandCaption(rawInput, command: commandLine),
+                             command: details, commandFullOutput: status != .inProgress ? output : nil)
         case "edit", "delete", "move":
             return AgentItem(nativeID: id, kind: .fileChange, status: status, fileChanges: changes(call, workspace: workspace))
         default:
@@ -591,8 +608,13 @@ enum ACPMapping {
                     ?? rawOut?.string
                     ?? rawOut.flatMap { ProviderMapping.compactJSON($0) }
             }
-            let resultSummary = outputText.map { ProviderMapping.summarize($0) }
             let server = mcpTarget?.server ?? ACPKiroSupport.mcpServerName(call)
+            let resultSummary = outputText.map { output in
+                guard kind == "read", server == nil, mcpTarget == nil, status == .completed else {
+                    return ProviderMapping.summarize(output)
+                }
+                return ProviderMapping.readPreview(driver == "dsh" ? DSHDriver.readSource(output) : output)
+            }
             let resolvedTool = mcpTarget?.tool
                 ?? (title.isEmpty ? (ACPKiroSupport.mcpToolID(call) ?? call["kind"]?.string ?? "tool") : title)
             return AgentItem(
@@ -688,10 +710,16 @@ enum ACPMapping {
         case "move": .move
         default: .modify
         }
+        // A pending Kiro edit can have a placeholder diff with an empty
+        // path. Let the actual location or input identify the file instead.
+        func validPath(_ path: String?) -> String? {
+            guard let path, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return path
+        }
         let diffs = (call["content"]?.array ?? []).filter { $0["type"]?.string == "diff" }
         if !diffs.isEmpty {
-            return diffs.compactMap { diff in
-                guard let path = diff["path"]?.string else { return nil }
+            let records = diffs.compactMap { diff -> FileChangeRecord? in
+                guard let path = validPath(diff["path"]?.string) else { return nil }
                 let old = diff["oldText"]?.string ?? ""
                 let new = diff["newText"]?.string ?? ""
                 let (added, removed) = lineCounts(old: old, new: new)
@@ -699,15 +727,15 @@ enum ACPMapping {
                 let change: FileChangeKind = kind == .modify && ((diff["oldText"]?.isNull ?? true) || isKiroNew) ? .add : kind
                 return FileChangeRecord(path: relative(path, workspace), kind: change, additions: added, deletions: removed)
             }
+            if !records.isEmpty { return records }
         }
-        let locationPaths = (call["locations"]?.array ?? []).compactMap { $0["path"]?.string }
+        let locationPaths = (call["locations"]?.array ?? []).compactMap { validPath($0["path"]?.string) }
         if !locationPaths.isEmpty {
             return locationPaths.map { FileChangeRecord(path: relative($0, workspace), kind: kind) }
         }
         let rawInput = call["rawInput"] ?? call["args"]
         let rawPaths = ["path", "Path", "filePath", "file_path", "TargetFile", "targetFile", "filename", "file"]
-            .compactMap { rawInput?[$0]?.string }
-            .filter { !$0.isEmpty }
+            .compactMap { validPath(rawInput?[$0]?.string) }
         var seenPaths = Set<String>()
         return rawPaths.compactMap { rawPath in
             let rel = relative(rawPath, workspace)

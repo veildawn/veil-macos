@@ -411,7 +411,9 @@ extension ClaudeSession {
             let failed = itemStatus == .failed || itemStatus == .interrupted || itemStatus == .declined
             let tool = state.withLock { $0.tools[id] }
             let fullText = ClaudeMapping.fullResultText(block["content"]) ?? ClaudeMapping.fullStructuredResult(frameResult)
-            let text = fullText.map { ProviderMapping.summarize($0) }
+            let text = fullText.map {
+                tool?.name == "Read" ? ProviderMapping.readPreview($0) : ProviderMapping.summarize($0)
+            }
             if let origin = state.withLock({ $0.childTurns[id] }) {
                 let rawDelivery = frameResult?["content"]?.string ?? ACPMapping.text(frameResult?["content"])
                     ?? block["content"]?.string ?? ACPMapping.text(block["content"]) ?? text
@@ -425,6 +427,7 @@ extension ClaudeSession {
             var item = AgentItem(nativeID: id, kind: kind, status: itemStatus)
             switch kind {
             case .command:
+                item.text = tool.flatMap { ClaudeMapping.commandCaption($0.input) }
                 item.command = CommandDetails(command: tool?.command ?? "", outputSummary: text,
                                               outputBytes: fullText.map { UInt64($0.utf8.count) })
                 item.commandFullOutput = fullText

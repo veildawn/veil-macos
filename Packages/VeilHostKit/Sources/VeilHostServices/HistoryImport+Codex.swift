@@ -35,14 +35,18 @@ extension HistoryImporter {
         let file = URL(fileURLWithPath: path)
         var sessionID = (path.hasSuffix(".jsonl.zst") ? file.deletingPathExtension() : file).deletingPathExtension().lastPathComponent
         var malformed = false
-        var messages: [(role: String, text: String, progress: Bool, image: HistoryImageRecord?)] = []
+        var messages: [(role: String, text: String, progress: Bool, image: HistoryImageRecord?, date: Date?)] = []
         var activities = [Int: [(ImportedMessage, HistoryImageRecord?)]]()
         var previousKind: String?
+        var pendingExec = false
         do {
             try records(path, prefixPage: prefixPage, incomplete: &malformed) { object, kind, lineNumber, _ in
                 guard !subagent else { return }
                 guard kind == "session_meta" || kind == "event_msg" || kind == "response_item",
                       let payload = object["payload"] as? [String: Any] else { return }
+                if kind == "response_item" {
+                    pendingExec = payload["type"] as? String == "custom_tool_call" && payload["name"] as? String == "exec"
+                }
                 projectPath = projectPath ?? payload["cwd"] as? String
                 if kind == "session_meta" {
                     // Forks can contain a second, inherited header. Identity and
@@ -77,10 +81,23 @@ extension HistoryImporter {
                     previousKind = nil
                     return
                 }
+                // New desktop logs wrap local operations in an opaque exec call.
+                // Use only its structured command summary, never the wrapper code or output.
+                if pendingExec, kind == "event_msg", payload["type"] as? String == "item_completed",
+                   let item = payload["item"] as? [String: Any], item["type"] as? String == "CommandExecution",
+                   let argv = item["command"] as? [String], !argv.isEmpty,
+                   let last = activities[messages.count]?.last, last.0.speaker == .tool("exec"), last.0.text.isEmpty {
+                    pendingExec = false
+                    let shell = argv.count == 3 && ["-lc", "-c"].contains(argv[1])
+                    let command = HistoryActivity.command(shell ? argv[2] : argv.joined(separator: " "))
+                    activities[messages.count]?.removeLast()
+                    activities[messages.count]?.append((command.dated(last.0.recordedAt ?? timestamp(object)), nil))
+                    return
+                }
                 if kind == "response_item", let type = payload["type"] as? String,
                    type == "function_call_output" || type == "custom_tool_call_output" {
                     if let record = HistoryImageRecord(object, line: lineNumber, extract: codexOutputImages) {
-                        activities[messages.count, default: []].append((HistoryActivity.tool("image"), record))
+                        activities[messages.count, default: []].append((HistoryActivity.tool("image").dated(timestamp(object)), record))
                     }
                     return
                 }
@@ -99,7 +116,7 @@ extension HistoryImporter {
                     } else {
                         activity = HistoryActivity.call(name, args: args)
                     }
-                    activities[messages.count, default: []].append((activity, nil))
+                    activities[messages.count, default: []].append((activity.dated(timestamp(object)), nil))
                     return
                 }
                 let image = HistoryImageRecord(object, line: lineNumber, extract: codexImages)
@@ -116,7 +133,7 @@ extension HistoryImporter {
                     previousKind = nil
                     return
                 }
-                messages.append((message.role, text, progress, image))
+                messages.append((message.role, text, progress, image, timestamp(object)))
                 previousKind = kind
             }
         } catch { return nil }
@@ -138,7 +155,7 @@ extension HistoryImporter {
             guard let row = CodexHistory.normalize(message.text, user: user, progress: message.progress) else { continue }
             offsets.append(legacy.count)
             if let image = message.image { images[rows.count] = image }
-            rows.append(row)
+            rows.append(row.dated(message.date))
         }
         appendActivity(messages.count)
         // Expanded timelines use the existing keep-both flow for historical

@@ -176,9 +176,9 @@ enum WorkResultCardBuilder {
             if item.kind == .fileChange {
                 flushTests()
                 flushServices()
-                if item.status == .failed {
-                    pendingFileFailed = true
-                }
+                // Proposed edits still belong to the approval, not the results.
+                guard item.isAppliedFileChange || item.status == .failed else { continue }
+                if item.status == .failed { pendingFileFailed = true }
                 for fc in item.fileChanges {
                     let path = fc.path.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !path.isEmpty else { continue }

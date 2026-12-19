@@ -64,6 +64,8 @@ public struct ImportedMessage: Sendable, Equatable {
     public let speaker: Speaker
     public let text: String
 
+    /// Transcript metadata only. Row identity and synchronization use the content.
+    public var recordedAt: Date?
     public var attachments: [AttachmentRef] = []
     public struct Answer: Codable, Sendable, Equatable {
         public let question: String

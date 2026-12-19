@@ -5,6 +5,25 @@ import VeilProtocol
 @testable import VeilProviders
 
 @Suite struct OpenCodeMappingTests {
+    @Test func preservesShortSourceAndEditCounts() throws {
+        let source = (1...24).map { "\($0): line" }.joined(separator: "\n")
+        let read: JSONValue = [
+            "callID": "read", "tool": "read",
+            "state": ["status": "completed", "input": ["filePath": "main.py"], "output": .string(source)]
+        ]
+        #expect(OpenCodeMapping.toolItem(part: read, cwd: "/workspace")?.toolCall?.resultSummary == source)
+        let preview = ProviderMapping.readPreview(String(repeating: "字", count: 4100))
+        #expect(preview.count == 4000)
+        #expect(preview.hasSuffix("\n…"))
+        let edit: JSONValue = [
+            "callID": "edit", "tool": "edit",
+            "state": ["status": "completed", "input": ["filePath": "main.py"],
+                      "metadata": ["filediff": ["additions": 12, "deletions": 3]]]
+        ]
+        let file = try #require(OpenCodeMapping.toolItem(part: edit, cwd: "/workspace")?.fileChanges?.first)
+        #expect(file.additions == 12 && file.deletions == 3)
+    }
+
     @Test func permissionRulesRespectModesAndEnvProtection() {
         let supervised = OpenCodeMapping.permissionRules(for: .supervised)
         #expect(supervised.first == ["permission": "*", "pattern": "*", "action": "deny"])
@@ -130,7 +149,7 @@ import VeilProtocol
             "tool": "bash",
             "state": [
                 "status": "completed",
-                "input": ["command": "false"],
+                "input": ["command": "false", "description": "  Verify daily report  "],
                 "output": "failed\n",
                 "metadata": ["exit": 1],
                 "time": ["start": 100, "end": 250],
@@ -138,6 +157,7 @@ import VeilProtocol
         ]
         let bashItem = try #require(OpenCodeMapping.toolItem(part: bashFailed, cwd: "/tmp/w"))
         #expect(bashItem.kind == .command)
+        #expect(bashItem.text == "Verify daily report")
         #expect(bashItem.status == .failed)
         #expect(bashItem.command?.exitCode == 1)
         #expect(bashItem.command?.durationMillis == 150)
@@ -163,7 +183,7 @@ import VeilProtocol
                 "input": ["patchText": "..."],
                 "metadata": [
                     "files": [
-                        ["type": "add", "filePath": "new.txt"],
+                        ["type": "add", "filePath": "new.txt", "additions": 3],
                         ["type": "move", "filePath": "old.txt", "movePath": "moved.txt"],
                     ],
                 ],
@@ -173,6 +193,7 @@ import VeilProtocol
         #expect(patchItem.kind == .fileChange)
         #expect(patchItem.fileChanges?.count == 2)
         #expect(patchItem.fileChanges?[0].kind == .add)
+        #expect(patchItem.fileChanges?[0].additions == 3)
         #expect(patchItem.fileChanges?[1].kind == .move)
         #expect(patchItem.fileChanges?[1].path == "moved.txt")
         #expect(patchItem.fileChanges?[1].movedFrom == "old.txt")

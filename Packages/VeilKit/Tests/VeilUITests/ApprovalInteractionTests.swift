@@ -53,6 +53,21 @@ import VeilProtocol
         }
     }
 
+    @MainActor @Test func routineApprovalWrapsOnNarrowScreensAndKeepsHighRiskOptionsSeparate() {
+        func height(_ width: CGFloat, risk: VPRisk) -> CGFloat {
+            let request = VPRuntimeRequest.with {
+                $0.kind = .commandApproval
+                $0.command = "ls"
+                $0.risk = risk
+            }
+            let card = ApprovalCardView(request: request, draft: RequestDraftState(), compact: false, respond: { _ in false })
+            return NSHostingView(rootView: card.frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
+        }
+        let normal = height(760, risk: .low)
+        #expect(height(190, risk: .low) > normal)
+        #expect(height(760, risk: .high) > normal)
+    }
+
     @MainActor @Test func narrowBoardCommandGrowsBeyondTheThreadViewport() {
         func height(_ length: Int, width: CGFloat) -> CGFloat {
             let request = VPRuntimeRequest.with {

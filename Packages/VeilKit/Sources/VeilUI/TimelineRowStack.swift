@@ -8,6 +8,9 @@ import SwiftUI
 public struct TimelineRowStack<Content: View>: View {
     private let history: ArraySlice<TimelinePresentation.Row>
     private let tail: ArraySlice<TimelinePresentation.Row>
+    private let measurements: TimelineHistoryMeasurements?
+    private let folds: [String: TurnFold]
+    private let expandedTurns: Set<String>
     private let spacing: CGFloat
     private let content: (TimelinePresentation.Row) -> Content
 
@@ -15,6 +18,7 @@ public struct TimelineRowStack<Content: View>: View {
         _ timeline: TimelinePresentation,
         expandedTurns: Set<String>,
         spacing: CGFloat,
+        measurements: TimelineHistoryMeasurements? = nil,
         @ViewBuilder content: @escaping (TimelinePresentation.Row) -> Content
     ) {
         // Remove folded rows before virtualization. A lazy ForEach whose items
@@ -23,7 +27,14 @@ public struct TimelineRowStack<Content: View>: View {
         // Keep at least a screen of recent messages mounted when the document
         // shrinks. Move the boundary in batches, not on every streaming insert.
         let batch = 16
-        let split = max(0, rows.count / batch - 1) * batch
+        // Static imports often fold hundreds of tool calls into a handful of
+        // rows. Mixing estimated and measured heights here can oscillate at
+        // the boundary, changing the visible message at a fixed scroll offset.
+        let compactHistory = rows.count <= 128 && rows.allSatisfy { $0.turnID.isEmpty }
+        self.measurements = compactHistory ? measurements : nil
+        self.expandedTurns = expandedTurns
+        self.folds = timeline.turnFoldsByAnchor
+        let split = compactHistory ? 0 : max(0, rows.count / batch - 1) * batch
         history = rows[..<split]
         tail = rows[split...]
         self.spacing = spacing
@@ -40,6 +51,16 @@ public struct TimelineRowStack<Content: View>: View {
                 }
             }
         }
-        ForEach(tail, content: content)
+        if let measurements {
+            ForEach(tail) { row in
+                let fold = folds[row.id]
+                let collapsed = fold.map { !expandedTurns.contains($0.turnID) } ?? false
+                MeasuredHistoryRow(row: row, measurements: measurements,
+                                   target: collapsed ? fold?.id ?? row.id : row.id,
+                                   spacing: spacing, content: content)
+            }
+        } else {
+            ForEach(tail, content: content)
+        }
     }
 }

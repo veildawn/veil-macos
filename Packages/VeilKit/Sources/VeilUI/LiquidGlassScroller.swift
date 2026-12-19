@@ -373,24 +373,34 @@ private final class NativeOverlayScroller: NSScroller {
 }
 
 private struct NativeScrollerAnchor: NSViewRepresentable {
+    let onAttach: @MainActor (NSScrollView) -> Void
     final class Anchor: NSView {
+        var onAttach: (@MainActor (NSScrollView) -> Void)?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let scroll = enclosingScrollView,
-                  let current = scroll.verticalScroller as? LiquidGlassScroller else { return }
+            guard let scroll = enclosingScrollView else { return }
+            onAttach?(scroll)
+            guard let current = scroll.verticalScroller as? LiquidGlassScroller else { return }
             let native = NativeOverlayScroller(frame: current.frame)
             native.controlSize = current.controlSize
             scroll.verticalScroller = native
         }
     }
 
-    func makeNSView(context: Context) -> Anchor { Anchor() }
-    func updateNSView(_ nsView: Anchor, context: Context) {}
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.onAttach = onAttach
+        return view
+    }
+    func updateNSView(_ nsView: Anchor, context: Context) {
+        nsView.onAttach = onAttach
+        if let scroll = nsView.enclosingScrollView { onAttach(scroll) }
+    }
 }
 
 public extension View {
     /// Apply to the content inside the timeline ScrollView.
-    func veilTimelineScroller() -> some View {
-        background { NativeScrollerAnchor().frame(width: 0, height: 0) }
+    func veilTimelineScroller(onAttach: @escaping @MainActor (NSScrollView) -> Void = { _ in }) -> some View {
+        background { NativeScrollerAnchor(onAttach: onAttach).frame(width: 0, height: 0) }
     }
 }

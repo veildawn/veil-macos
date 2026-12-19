@@ -279,6 +279,10 @@ extension ToolCallPresentation {
 
     static func titleEmbeddedReadPath(_ rawTool: String) -> String? {
         let trimmed = rawTool.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("Read `"), trimmed.hasSuffix("`"), trimmed.count > 7 {
+            let path = trimmed.dropFirst(6).dropLast()
+            if !path.contains("`"), !path.contains(where: \.isNewline) { return String(path) }
+        }
         for prefix in ["File ", "Reading "] where trimmed.hasPrefix(prefix) {
             let candidate = String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !candidate.isEmpty else { continue }

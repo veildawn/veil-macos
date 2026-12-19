@@ -670,34 +670,46 @@ public struct ApprovalCardView: View {
         .padding(.vertical, 6)
     }
 
-    private var decisionRows: some View {
-        VStack(spacing: 2) {
-            ForEach(Array(ApprovalCardPresentation.choices(for: request).enumerated()), id: \.offset) { idx, choice in
-                ApprovalOptionRow(
-                    iconName: optionIconName(for: choice.option.kind),
-                    iconTint: optionIconTint(for: choice.option.kind),
-                    label: choice.label,
-                    shortcut: numericShortcutsEnabled && cardFocused && !draft.writingNote && idx < 9 ? "\(idx + 1)" : nil,
-                    isSubmittingThisRow: submittingIndex == idx,
-                    isDisabled: draft.isSubmitting
-                ) {
-                    submit(ApprovalCardPresentation.decision(for: choice.option), optionIndex: idx)
-                }
-            }
+    private var inlineDecisions: Bool {
+        !menuBar && request.risk != .high && (request.kind == .commandApproval || request.kind == .fileChangeApproval)
+    }
 
-            if !draft.writingNote && supportsNote {
-                ApprovalOptionRow(
-                    iconName: "text.bubble",
-                    iconTint: VeilTheme.secondaryText,
-                    label: VeilLabels.pipelineGate(request) == nil ? VeilLabels.string("request.decline_with_note") : VeilLabels.string("request.pipeline.feedback"),
-                    shortcut: numericShortcutsEnabled && cardFocused && options.count < 9 ? "\(options.count + 1)" : nil,
-                    isSubmittingThisRow: false,
-                    isDisabled: draft.isSubmitting,
-                    secondaryLabel: true
-                ) {
-                    draft.writingNote = true
-                    noteFocused = true
-                }
+    @ViewBuilder private var decisionRows: some View {
+        if inlineDecisions {
+            RequestButtonLayout(spacing: 8) { optionsContent }
+        } else {
+            VStack(spacing: 2) { optionsContent }
+        }
+    }
+
+    @ViewBuilder private var optionsContent: some View {
+        ForEach(Array(ApprovalCardPresentation.choices(for: request).enumerated()), id: \.offset) { idx, choice in
+            ApprovalOptionRow(
+                inline: inlineDecisions,
+                iconName: optionIconName(for: choice.option.kind),
+                iconTint: optionIconTint(for: choice.option.kind),
+                label: choice.label,
+                shortcut: numericShortcutsEnabled && cardFocused && !draft.writingNote && idx < 9 ? "\(idx + 1)" : nil,
+                isSubmittingThisRow: submittingIndex == idx,
+                isDisabled: draft.isSubmitting
+            ) {
+                submit(ApprovalCardPresentation.decision(for: choice.option), optionIndex: idx)
+            }
+        }
+
+        if !draft.writingNote && supportsNote {
+            ApprovalOptionRow(
+                inline: inlineDecisions,
+                iconName: "text.bubble",
+                iconTint: VeilTheme.secondaryText,
+                label: VeilLabels.pipelineGate(request) == nil ? VeilLabels.string("request.decline_with_note") : VeilLabels.string("request.pipeline.feedback"),
+                shortcut: numericShortcutsEnabled && cardFocused && options.count < 9 ? "\(options.count + 1)" : nil,
+                isSubmittingThisRow: false,
+                isDisabled: draft.isSubmitting,
+                secondaryLabel: true
+            ) {
+                draft.writingNote = true
+                noteFocused = true
             }
         }
     }
@@ -808,6 +820,7 @@ public struct ApprovalCardView: View {
 }
 
 private struct ApprovalOptionRow: View {
+    let inline: Bool
     let iconName: String
     let iconTint: Color
     let label: String
@@ -828,7 +841,7 @@ private struct ApprovalOptionRow: View {
                     .foregroundStyle(secondaryLabel ? VeilTheme.secondaryText : VeilTheme.primaryText)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
+                if !inline { Spacer(minLength: 4) }
                 if isSubmittingThisRow {
                     ProgressView().controlSize(.mini)
                 } else {
@@ -838,10 +851,16 @@ private struct ApprovalOptionRow: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, inline ? 6 : 8)
+            .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .modifier(RequestOptionBackground())
+            .overlay {
+                if inline {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(VeilTheme.separator)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
