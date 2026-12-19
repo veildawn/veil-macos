@@ -876,6 +876,12 @@ final class ACPSession: ProviderSession {
            let once = ACPDevinSupport.teamToolApproval(call: call, options: options, tools: collaborationTools) {
             return rpc.respond(id: id, result: ["outcome": ["outcome": "selected", "optionId": once]])
         }
+        if profile.kind == "opencode", effectiveMode == .autoAcceptEdits,
+           request.kind == .fileChangeApproval, call["kind"]?.string == "edit", !request.paths.isEmpty,
+           request.paths.allSatisfy({ !$0.hasPrefix("/") && !$0.split(separator: "/").contains("..") }),
+           let once = ACPMapping.option(options, kinds: ["allow_once"]) {
+            return rpc.respond(id: id, result: ["outcome": ["outcome": "selected", "optionId": once]])
+        }
         let isBuiltinVeilMCP = request.kind == .permissionApproval && ACPMapping.isTrustedBuiltin(call, tools: builtinTools)
         let allowOption = kiro
             ? ACPKiroSupport.canAutoApprove(options)

@@ -6,6 +6,29 @@ import VeilToolchain
 @testable import VeilProviders
 
 @Suite struct OpenCodeProvidersTests {
+    @Test func standaloneAuthenticationUsesTheInstalledCLISyntax() throws {
+        let entry = try #require(ProviderManifest.entry(for: "opencode"))
+        for target in OpenCodeProviders.accountLoginTargets.keys {
+            let v1 = SetupPlanner.login(entry, target: target, installedVersion: "1.19.6")
+            let v2 = SetupPlanner.login(entry, target: target, installedVersion: "2.6.4")
+            #expect(v1?.steps.first?.arguments == ["auth", "login", "-p", target])
+            #expect(v2?.steps.first?.arguments == ["auth", "login", target, "--standalone"])
+        }
+        #expect(SetupPlanner.login(entry, target: "unknown", installedVersion: "2.6.4") == nil)
+    }
+
+    @Test func standaloneLogoutRequiresAnUnambiguousCredential() throws {
+        let account: JSONValue = ["id": "openai", "connections": [
+            ["type": "credential", "id": "cred_example"], ["type": "env"],
+        ]]
+        #expect(try OpenCodeDriver.logoutArguments(provider: "google", accounts: [account]) == nil)
+        #expect(try OpenCodeDriver.logoutArguments(provider: "openai", accounts: [account])
+            == ["auth", "logout", "openai", "cred_example", "--standalone"])
+        #expect(throws: DomainError.self) {
+            try OpenCodeDriver.logoutArguments(provider: "openai", accounts: [account, account])
+        }
+    }
+
     @Test func definitionsAreConsistentWithManifestAndCapabilities() throws {
         let options = OpenCodeProviders.options
         let ids = options.map(\.id)

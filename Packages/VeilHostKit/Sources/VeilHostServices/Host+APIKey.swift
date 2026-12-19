@@ -109,16 +109,20 @@ extension HostContext {
                 throw DomainError(VPErrorCode.providerNotInstalled, ["driver": record.driver],
                                   recovery: [.runSetup(instance: id, driver: record.driver)])
             }
+            var env = initialEnv
+            if let envVar = environmentVariables[modelProvider] { env.removeValue(forKey: envVar) }
+            let context = ProbeContext(instanceID: id, environment: env, executablePath: executable)
+            if !logoutArguments.isEmpty,
+               let arguments = try await driver.modelProviderLogoutArguments(logoutArguments, provider: modelProvider,
+                                                                             context: context) {
+                let result = try? await CommandRunner.run(executable, arguments,
+                                                         environment: env, directory: env["HOME"], timeout: .seconds(15))
+                guard result?.succeeded == true else {
+                    throw DomainError(VPErrorCode.providerProcessExited, ["driver": record.driver, "reason": "logout"])
+                }
+            }
             if let envVar = environmentVariables[modelProvider] {
                 try await library.removeAPIKey(for: id, environmentVariable: envVar)
-            }
-            // Environment-only providers have no vendor account to sign out.
-            guard !logoutArguments.isEmpty else { break }
-            let env = try await library.variables(record)
-            let result = try? await CommandRunner.run(executable, logoutArguments + [modelProvider],
-                                                     environment: env, directory: env["HOME"], timeout: .seconds(15))
-            guard result?.succeeded == true else {
-                throw DomainError(VPErrorCode.providerProcessExited, ["driver": record.driver, "reason": "logout"])
             }
         }
 

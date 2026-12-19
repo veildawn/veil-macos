@@ -78,7 +78,8 @@ actor SetupFlows {
         if !target.isEmpty {
             guard record.capabilities.accountLoginTargets[target] != nil,
                   record.state.isRunnable || record.state == .notLoggedIn || record.state == .notInstalled,
-                  let plan = SetupPlanner.login(entry, target: target, installFirst: record.state == .notInstalled) else {
+                  let plan = SetupPlanner.login(entry, target: target, installFirst: record.state == .notInstalled,
+                                                installedVersion: record.version) else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "login_target"])
             }
             return plan

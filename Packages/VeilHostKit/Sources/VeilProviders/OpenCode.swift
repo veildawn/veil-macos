@@ -3,7 +3,7 @@ import VeilEngine
 import VeilProtocol
 import VeilSystem
 
-/// OpenCode coding agent (`opencode`) over its native HTTP + SSE server (`opencode serve`).
+/// OpenCode 1.x uses HTTP/SSE. OpenCode 2.x uses a private ACP process per session.
 public struct OpenCodeDriver: ProviderDriver {
     public let kind = "opencode"
     public static let minimumVersion = SemanticVersion("1.14.19")!
@@ -72,10 +72,12 @@ public struct OpenCodeDriver: ProviderDriver {
         case let .ready(verified): cli = verified
         case let .failed(result): return result
         }
+        let usesACP = Self.usesACP(cli.version)
+        let capabilities = usesACP ? Self.acp.capabilities : Self.capabilities
         let setup = DomainError.Recovery.runSetup(instance: context.instanceID, driver: kind)
         guard let list = try? await CommandRunner.run(
             cli.path,
-            ["models"],
+            usesACP ? ["models", "--standalone"] : ["models"],
             environment: context.environment,
             timeout: .seconds(20)
         ) else {
@@ -83,7 +85,7 @@ public struct OpenCodeDriver: ProviderDriver {
                 state: .error,
                 version: cli.version.description,
                 executablePath: cli.path,
-                capabilities: Self.capabilities,
+                capabilities: capabilities,
                 error: DomainError(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "models"])
             )
         }
@@ -94,7 +96,7 @@ public struct OpenCodeDriver: ProviderDriver {
                     state: .notLoggedIn,
                     version: cli.version.description,
                     executablePath: cli.path,
-                    capabilities: Self.capabilities,
+                    capabilities: capabilities,
                     error: DomainError(VPErrorCode.providerNotLoggedIn, ["driver": kind, "need": "model_provider"], recovery: [setup])
                 )
             }
@@ -102,7 +104,7 @@ public struct OpenCodeDriver: ProviderDriver {
                 state: .error,
                 version: cli.version.description,
                 executablePath: cli.path,
-                capabilities: Self.capabilities,
+                capabilities: capabilities,
                 error: DomainError(VPErrorCode.providerProtocolError, ["driver": kind, "step": "models"])
             )
         }
@@ -111,7 +113,7 @@ public struct OpenCodeDriver: ProviderDriver {
                 state: .notLoggedIn,
                 version: cli.version.description,
                 executablePath: cli.path,
-                capabilities: Self.capabilities,
+                capabilities: capabilities,
                 error: DomainError(VPErrorCode.providerNotLoggedIn, ["driver": kind, "need": "model_provider"], recovery: [setup])
             )
         }
@@ -119,7 +121,7 @@ public struct OpenCodeDriver: ProviderDriver {
             state: .ready,
             version: cli.version.description,
             executablePath: cli.path,
-            capabilities: Self.capabilities
+            capabilities: capabilities
         )
     }
 
@@ -134,6 +136,15 @@ public struct OpenCodeDriver: ProviderDriver {
         let workspace = Self.canonicalWorkspace(context.workspacePath)
         try? FileManager.default.createDirectory(atPath: workspace, withIntermediateDirectories: true)
         do {
+            if try await usesACP(path, environment: context.environment, instance: context.instanceID) {
+                var isolated = context
+                isolated.executablePath = path
+                isolated.environment = try Self.acpEnvironment(context.environment)
+                let result = await ACPDriver(Self.acp).harvestCatalog(isolated)
+                guard result.models.isEmpty, result.error == nil else { return result }
+                return HarvestResult(models: [], error: DomainError(VPErrorCode.providerNotLoggedIn,
+                    ["driver": kind, "need": "model_provider"], recovery: [.runSetup(instance: context.instanceID, driver: kind)]))
+            }
             return try await OpenCodeServerProcess.withTemporaryServer(
                 executable: path,
                 environment: context.environment,
@@ -168,6 +179,13 @@ public struct OpenCodeDriver: ProviderDriver {
             throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": kind])
         }
         let workspace = Self.canonicalWorkspace(request.workspacePath)
+        if try await usesACP(path, environment: request.environment, instance: request.instanceID) {
+            var isolated = request
+            isolated.workspacePath = workspace
+            isolated.executablePath = path
+            isolated.environment = try Self.acpEnvironment(request.environment)
+            return try await ACPDriver(Self.acp).openSession(isolated)
+        }
         let server = try await OpenCodeServerProcess.start(
             executable: path,
             environment: request.environment,

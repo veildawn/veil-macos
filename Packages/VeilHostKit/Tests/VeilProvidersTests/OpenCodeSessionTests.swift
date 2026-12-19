@@ -129,8 +129,10 @@ private final class MockOpenCodeServer: @unchecked Sendable {
         }
         let handler = lock.withLock(\.handler)
         let (status, json) = handler?(method, path, body) ?? (200, .null)
-        let bodyData = (json == .null) ? Data() : ((try? json.serialized()) ?? Data())
-        let head = "HTTP/1.1 \(status) OK\r\nContent-Type: application/json\r\nContent-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
+        let stream = path == "/v1/chat/completions"
+        let bodyData = stream ? Data((json.string ?? "").utf8) : (json == .null ? Data() : ((try? json.serialized()) ?? Data()))
+        let contentType = stream ? "text/event-stream" : "application/json"
+        let head = "HTTP/1.1 \(status) OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
         var payload = Data(head.utf8)
         payload.append(bodyData)
         conn.send(content: payload, completion: .contentProcessed { _ in conn.cancel() })
@@ -486,6 +488,85 @@ private func makeOpenCodeSessionRequest(
         #expect(harvestResult.error == nil)
         #expect(!harvestResult.models.isEmpty)
         #expect(harvestResult.models.allSatisfy { $0.providerID != nil && $0.effortOptionsKnown })
+        guard OpenCodeDriver.usesACP(version) else { return }
+        #expect(probeResult.capabilities.resume)
+        #expect(!probeResult.capabilities.rollback)
+        #expect(probeResult.capabilities.supportsCustomModelProviders != true)
+        #expect(harvestResult.slashCommands.contains { $0.name == "compact" })
+        // Exercise the actual CLI and its permission bridge without a hosted model.
+        let server = try MockOpenCodeServer { _, path, body in
+            guard path == "/v1/chat/completions" else { return (404, .null) }
+            let shell = body?["tools"]?.array?.contains { $0["function"]?["name"]?.string == "shell" } == true
+            let replied = body?["messages"]?.array?.contains { $0["role"]?.string == "tool" } == true
+            let invoke = shell && !replied
+            let delta: JSONValue = invoke ? [
+                "role": "assistant", "tool_calls": [[
+                    "index": 0, "id": "call_123", "type": "function",
+                    "function": ["name": "shell", "arguments": #"{"command":"echo hello","description":"Print greeting"}"#],
+                ]],
+            ] : ["role": "assistant", "content": "Local check OK"]
+            func frame(_ value: JSONValue, finish: JSONValue) -> String {
+                let chunk: JSONValue = [
+                    "id": "chatcmpl-test", "object": "chat.completion.chunk", "created": 1234567890, "model": "demo",
+                    "choices": [["index": 0, "delta": value, "finish_reason": finish]],
+                ]
+                return "data: " + String(decoding: (try? chunk.serialized()) ?? Data(), as: UTF8.self) + "\n\n"
+            }
+            let end = frame([:], finish: invoke ? "tool_calls" : "stop")
+            return (200, .string(frame(delta, finish: .null) + end + "data: [DONE]\n\n"))
+        }
+        defer { server.stop() }
+        let modelConfig: JSONValue = ["providers": ["acme": [
+            "name": "Acme", "env": ["ACME_API_KEY"], "package": "@opencode/ai/providers/openai-compatible",
+            "settings": ["baseURL": .string(server.baseURL.absoluteString + "/v1")], "models": ["demo": ["name": "Demo"]],
+        ]]]
+        var request = makeOpenCodeSessionRequest()
+        request.environment = env
+        request.environment["ACME_API_KEY"] = "fixture"
+        request.environment["OPENCODE_CONFIG_CONTENT"] = String(decoding: try modelConfig.serialized(), as: UTF8.self)
+        request.executablePath = executable
+        request.workspacePath = work.path
+        request.mcp = nil
+        request.defaultModelID = "acme/demo"
+        request.selection = ModelSelection(instance: request.instanceID, model: "acme/demo")
+        let session = try await driver.openSession(request)
+        defer { Task { await session.close() } }
+        var events = session.events.makeAsyncIterator()
+        guard case let .sessionReady(id) = await events.next()?.event else {
+            Issue.record("OpenCode did not announce a session")
+            return
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(20))
+            await session.close()
+        }
+        defer { timeout.cancel() }
+        try await session.startTurn(TurnStart(turnID: TurnID("trn_1"),
+            input: [TurnInput(itemID: ItemID("itm_1"), text: "Test the local command")],
+            selection: request.selection, runtimeMode: .supervised))
+        var approved = false
+        var text = ""
+        turn: while let event = await events.next() {
+            switch event.event {
+            case let .requestOpened(prompt):
+                let expected = prompt.kind == .commandApproval && prompt.command == "echo hello" && !approved
+                try await session.respond(nativeRequestID: prompt.nativeID, kind: prompt.kind,
+                                          decision: RequestDecision(kind: expected ? .accept : .decline))
+                approved = expected
+            case let .textDelta(_, .assistantMessage, chunk): text += chunk
+            case .turnCompleted: break turn
+            default: break
+            }
+        }
+        #expect(approved)
+        #expect(text == "Local check OK")
+        await session.close()
+        request.resumeNativeSessionID = id
+        let resumed = try await driver.openSession(request)
+        var updates = resumed.events.makeAsyncIterator()
+        let first = await updates.next()
+        await resumed.close()
+        #expect(first?.event == .sessionReady(nativeSessionID: id))
     }
 
     @Test func sessionStatusRetryEmitsAndSettlesOnBusyAndError() async throws {

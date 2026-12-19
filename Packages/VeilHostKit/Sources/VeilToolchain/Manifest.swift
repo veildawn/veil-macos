@@ -62,6 +62,16 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
         self.configureArguments = configureArguments
         self.loginAcceptsTerminalInput = loginAcceptsTerminalInput
     }
+
+    func loginCommand(for target: String, installedVersion: String?) -> String? {
+        guard let variants = loginVariants, let index = variants.index(forKey: target) else { return nil }
+        let (id, literal) = variants[index]
+        // A fresh install gets the current positional syntax and a private service.
+        if driver == "opencode", (installedVersion.flatMap(SemanticVersion.init)?.components.first ?? 2) >= 2 {
+            return "opencode auth login \(id) --standalone"
+        }
+        return literal
+    }
 }
 
 public enum ProviderManifest {
@@ -138,7 +148,7 @@ public enum ProviderManifest {
                       ]),
         ManifestEntry(driver: "opencode", executable: "opencode",
                       defaultDirectories: ["~/.opencode/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin"],
-                      minimumVersion: "1.14.19", recommendedVersion: "1.19.6", knownBadVersions: [],
+                      minimumVersion: "1.14.19", recommendedVersion: "2.6.4", knownBadVersions: [],
                       installCommand: "curl -fsSL https://opencode.ai/install | bash",
                       installDomains: ["opencode.ai", "github.com"], updateCommand: "opencode upgrade --method curl",
                       updateDomains: ["opencode.ai", "github.com"], homebrewUpdateCommand: "brew upgrade opencode",

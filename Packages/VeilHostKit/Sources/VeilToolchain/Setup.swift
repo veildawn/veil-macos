@@ -67,8 +67,8 @@ public enum SetupPlanner {
     /// An explicit account choice applies to the login step of a fresh install
     /// as well as to an existing installation, including one already in use.
     /// Never splice a client string into the command.
-    public static func login(_ entry: ManifestEntry, target: String, installFirst: Bool = false) -> SetupPlan? {
-        guard let literal = entry.loginVariants?[target],
+    public static func login(_ entry: ManifestEntry, target: String, installFirst: Bool = false, installedVersion: String? = nil) -> SetupPlan? {
+        guard let literal = entry.loginCommand(for: target, installedVersion: installedVersion),
               let step = command(.login, literal, acceptsTerminalInput: entry.loginAcceptsTerminalInput) else { return nil }
         if installFirst { return installation(entry, login: step) }
         return SetupPlan(action: .login, steps: [step], domains: [], documentID: entry.documentID, manual: false)

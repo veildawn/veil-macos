@@ -60,8 +60,10 @@ Codex 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的
 
 | 接入方式 | 智能体与可执行文件 |
 | --- | --- |
-| 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`）、OpenCode（`opencode`） |
-| Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek Harness（`dsh`） |
+| 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`）、OpenCode 1.x（`opencode`） |
+| Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek Harness（`dsh`）、OpenCode 2.x（`opencode`） |
+
+Veil 通过独立的 ACP 进程接入 OpenCode 2.x，已在 2.6.4 上验证。支持切换模型和恢复会话，暂不支持在运行中插入指令或回滚。如果同一模型提供商保存了多个账号，请在 OpenCode 中选择要退出的账号。
 
 DeepSeek Harness 需要 `dsh` 0.3.0-rc.2 或更高版本。Veil 可检测「应用程序」中的桌面版或通过 `npm install -g @deepseek-ai/dsh@latest` 安装的 CLI。在「模型提供商」中添加 DeepSeek API 密钥或自定义提供商。每个实例使用独立的 `DSH_HOME` 和 ACP 配置，不导入桌面版的凭据和插件。
 

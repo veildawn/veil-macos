@@ -156,6 +156,9 @@ public protocol ProviderDriver: Sendable {
     /// Prepares the command, arguments, and environment for a setup/login/configure step.
     func prepareSetupLaunch(_ request: SetupLaunchRequest) throws -> PreparedSetupLaunch
 
+    /// Resolve noninteractive logout against this instance only. Nil means no vendor account.
+    func modelProviderLogoutArguments(_ arguments: [String], provider: String, context: ProbeContext) async throws -> [String]?
+
     /// PRV-09. A read-only lookup in the verified instance environment.
     /// A successful lookup can still return no limits for this account type.
     func accountUsage(_ context: ProbeContext) async throws -> AccountInfo?
@@ -169,6 +172,11 @@ public protocol ProviderDriver: Sendable {
 
 extension ProviderDriver {
     public var descriptor: DriverDescriptor { DriverDescriptor() }
+
+    public func modelProviderLogoutArguments(_ arguments: [String], provider: String,
+                                             context: ProbeContext) async throws -> [String]? {
+        arguments + [provider]
+    }
 
     public func verifyInstallation(_ context: ProbeContext, isolation: AgentIsolation) async throws {
         guard let path = context.executablePath else {

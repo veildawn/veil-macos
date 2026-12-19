@@ -60,8 +60,10 @@ Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries 
 
 | Integration | Agent and executable |
 | --- | --- |
-| Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`), OpenCode (`opencode`) |
-| Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek Harness (`dsh`) |
+| Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`), OpenCode 1.x (`opencode`) |
+| Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek Harness (`dsh`), OpenCode 2.x (`opencode`) |
+
+Veil uses a private ACP process for OpenCode 2.x, tested with 2.6.4. You can switch models and resume sessions. In-progress steering and rollback are unavailable on this connection. If several accounts are saved for one provider, use OpenCode to choose which account to sign out of.
 
 DeepSeek Harness requires `dsh` 0.3.0-rc.2 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
 

@@ -91,6 +91,13 @@ enum ACPMapping {
                 model.providerID = group["group"]?.string
                 model.providerName = group["name"]?.string
             }
+            if profile?.kind == "opencode", let slug = OpenCodeMapping.parseModelSlug(id) {
+                model.providerID = slug.providerID
+                if let name = model.displayName, let separator = name.range(of: " / ") {
+                    model.providerName = String(name[..<separator.lowerBound])
+                    model.displayName = String(name[separator.upperBound...])
+                }
+            }
             if let deferred = profile?.deferredSelection {
                 model.isDefault = id == (accountDefault ?? deferred.fallbackDefault)
                 guard !model.isDefault, id != deferred.fallbackDefault else {
