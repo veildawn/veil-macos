@@ -216,6 +216,10 @@ public enum Command: Sendable {
     case handoffDelivered(itemID: ItemID, manifest: [String: String], text: String)
     case decisionDelivered(requestID: RequestID, delivery: DecisionDelivery)
     case effectCompleted
+    /// A steer never reached the agent (the turn ended first, the session is
+    /// gone, or the agent refused it). `input` is what the engine issued; it
+    /// goes out again as a follow-up turn instead of being lost.
+    case steerFailed(turnID: TurnID, input: TurnInput)
 
     // Agent activity, coalesced into batches by the session layer (§6.4).
     case agentEvents([AgentEventEnvelope])
@@ -250,6 +254,7 @@ public enum Command: Sendable {
              let .attributeChangedPaths(threadID, turnID, _):
             References(turns: [turnID], tasksByThread: [threadID])
         case let .turnStartFailed(turnID, _, _, _): References(turns: [turnID])
+        case let .steerFailed(turnID, input): References(turns: [turnID], items: [input.itemID])
         case let .agentEvents(batch):
             References(turns: batch.compactMap(\.turnID), requests: batch.compactMap {
                 if case let .decisionConfirmed(id) = $0.event { return id }

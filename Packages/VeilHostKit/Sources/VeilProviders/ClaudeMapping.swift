@@ -413,6 +413,14 @@ enum ClaudeMapping {
         return ContextUsage.response(frame["message"]?["usage"])
     }
 
+    /// Lifetime of the prompt cache this response wrote: one hour on subscriptions, five minutes otherwise.
+    static func cacheTTL(_ usage: JSONValue?) -> TimeInterval? {
+        guard let creation = usage?["cache_creation"] else { return nil }
+        if (creation["ephemeral_1h_input_tokens"]?.tokenCount ?? 0) > 0 { return 3600 }
+        if (creation["ephemeral_5m_input_tokens"]?.tokenCount ?? 0) > 0 { return 300 }
+        return nil
+    }
+
     static func contextSummary(_ reply: JSONValue) -> ContextUsage? {
         guard let used = reply["totalTokens"]?.tokenCount, let window = reply["rawMaxTokens"]?.tokenCount, window > 0 else { return nil }
         let threshold = reply["isAutoCompactEnabled"]?.bool == true ? reply["autoCompactThreshold"]?.tokenCount : nil

@@ -448,6 +448,8 @@ struct BrowserSitePermissionsSheet: View {
                                         .foregroundStyle(VeilTheme.secondaryText)
                                 }
                                 .buttonStyle(.plain)
+                                .help(Text("settings.browser.site_permissions.delete"))
+                                .accessibilityLabel(Text("settings.browser.site_permissions.delete"))
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)

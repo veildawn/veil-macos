@@ -28,7 +28,7 @@ final class EnvironmentBox: Sendable {
 
     func refresh() async {
         guard useLoginShell else { return }
-        let resolved = await LoginShellEnvironment.resolve()
+        let resolved = await AgentEnvironment.loginEnvironment()
         value.withLock { $0 = resolved }
         fromLoginShell.withLock { $0 = resolved["PATH"] != nil }
     }
@@ -511,7 +511,7 @@ public final class VeilHost: Sendable {
         let base = ProcessInfo.processInfo.environment
         let environment: EnvironmentBox
         if configuration.resolveLoginShell {
-            let resolved = await LoginShellEnvironment.resolve()
+            let resolved = await AgentEnvironment.loginEnvironment()
             environment = EnvironmentBox(initial: resolved, fromLoginShell: resolved != base, useLoginShell: true)
         } else {
             environment = EnvironmentBox(initial: base, fromLoginShell: false, useLoginShell: false)

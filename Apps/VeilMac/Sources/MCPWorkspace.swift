@@ -423,6 +423,8 @@ func mcpBadge(_ key: LocalizedStringKey, tint: Color) -> some View {
                     .foregroundStyle(VeilTheme.secondaryText)
             }
             .buttonStyle(.plain)
+            .help(Text("action.clear_search"))
+            .accessibilityLabel(Text("action.clear_search"))
         }
     }
     .padding(.horizontal, 9)

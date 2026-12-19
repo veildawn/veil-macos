@@ -626,6 +626,8 @@ private struct FileMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .foregroundStyle(VeilTheme.secondaryText)
+        .help(Text("action.more"))
+        .accessibilityLabel(Text("action.more"))
     }
 }
 

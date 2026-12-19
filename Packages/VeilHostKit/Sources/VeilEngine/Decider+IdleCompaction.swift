@@ -9,6 +9,13 @@ public enum IdleCompactionAction: Sendable, Equatable {
 /// Evaluates whether an idle, high-occupancy thread should prompt for compaction,
 /// automatically compact before prompt-cache expiry, or stay untouched (THR-16).
 public enum IdleCompactionEvaluator {
+    /// Start this long before the cache lapses, leaving time to resume the session and compact.
+    public static let cacheLead: TimeInterval = 120
+    /// Past this, the cache is gone and compacting pays a full uncached read: ask instead.
+    public static let cacheGrace: TimeInterval = 600
+    /// Below this a cold read is cheap; an unattended compaction would cost more than it saves.
+    public static let minimumAutoTokens: UInt64 = 100_000
+
     public static func evaluate(
         thread: ThreadRecord,
         instance: InstanceRecord,
@@ -32,9 +39,12 @@ public enum IdleCompactionEvaluator {
         case "never":
             return .none
         case "auto":
-            guard instance.capabilities.reportsCacheExpiry == true else { return .none }
-            if let cacheExpiresAt {
-                return cacheExpiresAt.timeIntervalSince(now) <= 60 ? .autoCompact : .none
+            guard instance.capabilities.reportsCacheExpiry == true,
+                  context.usage.usedTokens >= minimumAutoTokens else { return .none }
+            if let expiry = cacheExpiresAt ?? context.usage.cacheExpiresAt {
+                let remaining = expiry.timeIntervalSince(now)
+                if remaining > cacheLead { return .none }
+                return remaining >= -cacheGrace ? .autoCompact : .ask
             }
             let lastActivity = thread.turnCompletedAt ?? thread.updatedAt
             return now.timeIntervalSince(lastActivity) >= idleThreshold ? .autoCompact : .none

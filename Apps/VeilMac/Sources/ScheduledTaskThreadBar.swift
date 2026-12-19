@@ -122,6 +122,8 @@ private struct ThreadScheduledTaskPill: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .help(Text("action.more"))
+            .accessibilityLabel(Text("action.more"))
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)

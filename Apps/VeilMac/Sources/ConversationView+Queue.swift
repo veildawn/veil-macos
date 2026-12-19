@@ -25,7 +25,8 @@ extension ThreadPageContent {
                 preview: preview,
                 attachmentCount: entry.item?.attachments.count ?? 0,
                 routeLabel: routeLabel,
-                isCompaction: entry.item?.text.trimmingCharacters(in: .whitespacesAndNewlines) == "/compact"
+                isCompaction: entry.item?.text.trimmingCharacters(in: .whitespacesAndNewlines) == "/compact",
+                steerable: entry.item?.kind == .userMessage && entry.turn.selection == store.activeTurn?.selection
             )
         }
     }

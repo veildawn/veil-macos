@@ -68,13 +68,33 @@ struct IdleCompactionTests {
             now: Date(timeIntervalSince1970: 1_800_000_400)
         ) == .none)
 
-        let (_, withCap) = makeThreadAndInstance(usedTokens: 80_000, windowTokens: 100_000, mode: "auto", reportsCacheExpiry: true)
+        let (large, withCap) = makeThreadAndInstance(usedTokens: 160_000, windowTokens: 200_000, mode: "auto", reportsCacheExpiry: true)
         #expect(IdleCompactionEvaluator.evaluate(
-            thread: thread,
+            thread: large,
             instance: withCap,
             now: Date(timeIntervalSince1970: 1_800_000_400),
             cacheExpiresAt: Date(timeIntervalSince1970: 1_800_000_445)
         ) == .autoCompact)
+    }
+
+    @Test func autoModeFollowsTheReportedCacheWindow() {
+        var (thread, instance) = makeThreadAndInstance(usedTokens: 160_000, windowTokens: 200_000, mode: "auto", reportsCacheExpiry: true)
+        let expiry = Date(timeIntervalSince1970: 1_800_003_600)
+        thread.context?.usage.cacheExpiresAt = expiry
+        func action(_ offset: TimeInterval) -> IdleCompactionAction {
+            IdleCompactionEvaluator.evaluate(thread: thread, instance: instance, now: expiry.addingTimeInterval(offset))
+        }
+        // Idle for most of an hour, but the cache is still warm: wait.
+        #expect(action(-IdleCompactionEvaluator.cacheLead - 1) == .none)
+        #expect(action(-IdleCompactionEvaluator.cacheLead) == .autoCompact)
+        #expect(action(IdleCompactionEvaluator.cacheGrace) == .autoCompact)
+        // The host was asleep through the window: a cold compaction is the user's call.
+        #expect(action(IdleCompactionEvaluator.cacheGrace + 1) == .ask)
+
+        // A small context is cheap to read cold, however full its window is.
+        let (small, _) = makeThreadAndInstance(usedTokens: 90_000, windowTokens: 100_000, mode: "auto", reportsCacheExpiry: true)
+        #expect(IdleCompactionEvaluator.evaluate(thread: small, instance: instance, now: expiry,
+                                                 cacheExpiresAt: expiry) == .none)
     }
 
     @Test func neverModeStaysUntouchedAndUpdateCoercesUnsupportedAuto() throws {
@@ -137,7 +157,7 @@ struct IdleCompactionTests {
             autoTurnID,
             .sessionReady(nativeSessionID: "k1"),
             .turnStarted(nativeTurnID: "tk1"),
-            .contextUpdated(ContextUsage(usedTokens: 85_000, windowTokens: 100_000)),
+            .contextUpdated(ContextUsage(usedTokens: 170_000, windowTokens: 200_000)),
             .turnCompleted(.completed)
         )
         harness.state.threads[autoThread]?.turnCompletedAt = harness.clock.addingTimeInterval(-600)

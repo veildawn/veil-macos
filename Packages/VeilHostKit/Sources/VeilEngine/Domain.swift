@@ -512,11 +512,15 @@ public struct ContextUsage: Codable, Sendable, Equatable {
     public var usedTokens: UInt64
     public var windowTokens: UInt64?
     public var autoCompactTokens: UInt64?
+    /// When the provider's prompt cache for this context lapses (THR-16). Nil when unreported.
+    public var cacheExpiresAt: Date?
 
-    public init(usedTokens: UInt64, windowTokens: UInt64? = nil, autoCompactTokens: UInt64? = nil) {
+    public init(usedTokens: UInt64, windowTokens: UInt64? = nil, autoCompactTokens: UInt64? = nil,
+                cacheExpiresAt: Date? = nil) {
         self.usedTokens = usedTokens
         self.windowTokens = windowTokens
         self.autoCompactTokens = autoCompactTokens
+        self.cacheExpiresAt = cacheExpiresAt
     }
 }
 
@@ -575,6 +579,9 @@ public struct TurnRecord: Codable, Sendable, Equatable {
     /// The user pressed stop before the agent acknowledged the turn (§7.10).
     public var delegationStopped: Bool?
     public var interruptRequested = false
+    /// The user pressed stop on a turn the agent had acknowledged. Messages
+    /// sent after that are queued rather than steered into a turn that is ending.
+    public var stopRequested: Bool? = nil
     /// Message bodies waiting for the turn to start; cleared once handed over.
     public var pendingInput: [TurnInput] = []
     /// The thread switched agents with this turn (MA-21): its agent-switch item.

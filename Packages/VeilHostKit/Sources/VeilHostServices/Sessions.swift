@@ -477,9 +477,16 @@ actor SessionManager {
         return .effectCompleted
     }
 
-    func steer(sessionID: SessionID, input: TurnInput) async -> Command {
-        do { try await live[sessionID]?.session.steer(input) } catch {
+    /// `issued` is the input as the engine wrote it; a steer that does not
+    /// reach the agent goes back with it so the message is sent as a turn.
+    func steer(sessionID: SessionID, turnID: TurnID, input: TurnInput, issued: TurnInput) async -> Command {
+        guard let entry = live[sessionID] else {
+            log.error("steer failed: session is not live")
+            return .steerFailed(turnID: turnID, input: issued)
+        }
+        do { try await entry.session.steer(input) } catch {
             log.error("steer failed: \(String(describing: error), privacy: .public)")
+            return .steerFailed(turnID: turnID, input: issued)
         }
         return .effectCompleted
     }

@@ -81,8 +81,8 @@ struct HostEffectExecutor: EffectExecutor {
             return await preserveRecovery(effect)
         case let .startTurn(effect):
             return await startTurn(effect)
-        case let .steerTurn(sessionID, _, input):
-            return await sessions.steer(sessionID: sessionID, input: await expanded(input, in: nil))
+        case let .steerTurn(sessionID, turnID, input):
+            return await sessions.steer(sessionID: sessionID, turnID: turnID, input: await expanded(input, in: nil), issued: input)
         case let .interruptTurn(threadID, sessionID, turnID):
             return await sessions.interrupt(threadID: threadID, sessionID: sessionID, turnID: turnID)
         case let .deliverDecision(sessionID, requestID, nativeRequestID, kind, decision):

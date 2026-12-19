@@ -513,7 +513,7 @@ final class OpenCodeSession: ProviderSession, @unchecked Sendable {
             ($0.closed, $0.nativeSessionID, $0.activeTurn, $0.currentModelSlug, $0.currentVariant)
         }
         guard !closed, let sessionID, let active, !active.interrupted else {
-            throw ProviderFailure(VPErrorCode.turnSteerUnsupported, ["driver": "opencode"])
+            throw ProviderFailure(VPErrorCode.threadNotRunning, ["driver": "opencode"])
         }
         let targetSlug = currentSlug ?? active.modelSlug
         guard let parsedModel = OpenCodeMapping.parseModelSlug(targetSlug) else {
@@ -536,7 +536,12 @@ final class OpenCodeSession: ProviderSession, @unchecked Sendable {
         ]
         if let currentVariant { body["variant"] = .string(currentVariant) }
         if let systemInstructions, !systemInstructions.isEmpty { body["system"] = .string(systemInstructions) }
-        _ = try await client.json(method: "POST", path: "/session/\(sessionID)/prompt_async", body: .object(body), timeout: 30)
+        do {
+            _ = try await client.json(method: "POST", path: "/session/\(sessionID)/prompt_async", body: .object(body), timeout: 30)
+        } catch {
+            state.withLock { _ = $0.activeTurn?.promptMessageIDs.remove(messageID) }
+            throw error
+        }
     }
 
     func setRuntimeMode(_ mode: RuntimeMode) async throws {

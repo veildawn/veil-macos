@@ -197,6 +197,8 @@ struct TeamRulesTab: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .help(Text("action.more"))
+            .accessibilityLabel(Text("action.more"))
             .accessibilityIdentifier("team.rule.menu.\(id)")
         }
         .padding(.vertical, 3)

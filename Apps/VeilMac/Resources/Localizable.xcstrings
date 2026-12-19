@@ -11556,6 +11556,146 @@
         }
       }
     },
+    "action.more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More Actions"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他の操作"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가 작업"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        }
+      }
+    },
+    "action.clear_search" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Search"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索を消去"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 지우기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜索"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜尋"
+          }
+        }
+      }
+    },
+    "action.dismiss" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "閉じる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忽略"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忽略"
+          }
+        }
+      }
+    },
+    "board.column.collapse" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse Column"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列を折りたたむ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열 접기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起此列"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合此欄"
+          }
+        }
+      }
+    },
     "board.column.done" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34733,31 +34873,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only enable what you need. Commands in this instance can use the selected settings and credentials."
+            "value" : "Changes apply on the next turn. Reopen existing terminals. Git and GitHub CLI (gh) commands and their child processes use your Mac home folder. SSH Agent signs with loaded keys. npm uses your local configuration."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "必要なものだけを有効にしてください。このインスタンス内のコマンドは、選択した設定と認証情報を使用できます。"
+            "value" : "変更は次のターンから有効です。開いているターミナルは開き直してください。Git と GitHub CLI (gh) およびその子プロセスは Mac のホームフォルダを使用します。SSH Agent は読み込み済みの鍵で署名し、npm はローカル設定を使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "필요한 항목만 활성화하세요. 이 인스턴스의 명령은 선택한 설정과 자격 증명을 사용할 수 있습니다."
+            "value" : "변경 사항은 다음 턴부터 적용됩니다. 열려 있는 터미널은 다시 여세요. Git과 GitHub CLI(gh) 및 하위 프로세스는 Mac 홈 폴더를 사용합니다. SSH Agent는 로드된 키로 서명하며 npm은 로컬 설정을 사용합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按需授权。该实例运行的命令将能使用所选配置和相关凭据。"
+            "value" : "按需授权，下一回合生效，已打开的终端需重新打开。授权后，Git、GitHub CLI（gh）及其子进程使用本机主目录，SSH Agent 可用已加载的密钥签名，npm 使用本机配置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按需授權。該實例運行的命令將能使用所選配置和相關憑據。"
+            "value" : "按需授權，下一回合生效，已開啟的終端機需重新開啟。授權後，Git、GitHub CLI（gh）及其子程序使用本機個人專屬目錄，SSH Agent 可用已載入的金鑰簽署，npm 使用本機設定。"
           }
         }
       }

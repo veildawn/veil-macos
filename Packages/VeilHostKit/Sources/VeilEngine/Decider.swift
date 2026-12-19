@@ -224,6 +224,7 @@ struct DecisionContext {
         case let .sendMessage(threadID, rawMessage, delivery, route):
             guard state.threads[threadID]?.delegation?.managed != true else { throw DomainError(VPErrorCode.threadCannotRun) }
             var message = rawMessage
+            let delivery = effectiveDelivery(delivery, in: threadID)
             let taskSend = try prepareTaskSend(threadID: threadID, message: &message, delivery: delivery)
             if let prompt = message.orchestrationPrompt, var row = state.threads[threadID],
                row.workMode == .orchestrated, row.orchestrationPrompt != prompt {
@@ -560,6 +561,8 @@ struct DecisionContext {
             recordDelivery(requestID, delivery)
         case .effectCompleted:
             break
+        case let .steerFailed(turnID, input):
+            requeueFailedSteer(turnID, input: input)
         case let .browser(command):
             try handle(command)
         case let .recordMobileControl(threadID, previous, outcome):

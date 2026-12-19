@@ -52,6 +52,7 @@ public struct ClaudeDriver: ProviderDriver {
         capabilities.accountUsage = true
         capabilities.compaction = true
         capabilities.nativeCompactWindow = true
+        capabilities.reportsCacheExpiry = true
         capabilities.toolFreeGeneration = true
         capabilities.nativeSubagents = true
         capabilities.apiKeyEnvVar = Self.descriptor.apiKeySupport?.environmentVariableLabel
@@ -308,6 +309,9 @@ final class ClaudeSession: ProviderSession {
         var isCompacting = false
         var supportsContextSummary = false
         var lastContext: (turn: String, usage: ContextUsage)?
+        /// Start of the latest main-conversation request and the cache lifetime it wrote (THR-16).
+        var cacheRequestAt: Date?
+        var cacheTTL: TimeInterval?
         var closed = false
         // CLI picker values, not resolved API names (e.g. sonnet can be an alias).
         var appliedModel: String?

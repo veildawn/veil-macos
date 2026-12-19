@@ -136,6 +136,8 @@ struct TaskBoardView: View {
                         Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
                     }
                     .buttonStyle(HoverHighlightStyle())
+                    .help(Text("action.close"))
+                    .accessibilityLabel(Text("action.close"))
                 }
                 LaunchComposerView(
                     source: .with { $0.kind = .board },
@@ -181,6 +183,8 @@ struct TaskBoardView: View {
                             .foregroundStyle(VeilTheme.tertiaryText)
                     }
                     .buttonStyle(.plain)
+                    .help(Text("action.clear_search"))
+                    .accessibilityLabel(Text("action.clear_search"))
                 }
             }
             .padding(.horizontal, 9)
@@ -428,6 +432,8 @@ struct TaskBoardView: View {
                             .foregroundStyle(VeilTheme.tertiaryText)
                     }
                     .buttonStyle(.plain)
+                    .help(Text("board.column.collapse"))
+                    .accessibilityLabel(Text("board.column.collapse"))
                 }
             }
             .frame(height: 28)

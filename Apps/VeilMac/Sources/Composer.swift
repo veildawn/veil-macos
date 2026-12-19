@@ -147,6 +147,8 @@ struct ComposerCard<Accessory: View>: View {
                             .foregroundStyle(VeilTheme.tertiaryText)
                     }
                     .buttonStyle(.plain)
+                    .help(Text("action.dismiss"))
+                    .accessibilityLabel(Text("action.dismiss"))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)

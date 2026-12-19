@@ -173,6 +173,108 @@ struct AgentLibraryTests {
         #expect(await reloaded.revision(t.b.id) == 0)
     }
 
+    @Test(arguments: AgentIsolation.profiles.keys.sorted())
+    func grantsReachEachAdapterAndRevokeOnNextLaunch(driver: String) async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let host = t.root.appendingPathComponent("login")
+        let config = host.appendingPathComponent(".config")
+        try FileManager.default.createDirectory(at: config.appendingPathComponent("gh"), withIntermediateDirectories: true)
+        // Use Git itself to invoke a local helper. No network or real account data.
+        let gitConfig = #"""
+        [credential "https://example.invalid"]
+            helper = "!f() { test -f \"$GH_CONFIG_DIR/fixture\" && test -f \"$HOME/.gitconfig\" && echo username=fixture && echo password=fixture; }; f"
+        """#
+        try gitConfig.write(to: host.appendingPathComponent(".gitconfig"), atomically: true, encoding: .utf8)
+        try "".write(to: config.appendingPathComponent("gh/fixture"), atomically: true, encoding: .utf8)
+        let gh = host.appendingPathComponent("gh")
+        try "#!/bin/sh\ntest -f \"$HOME/.gitconfig\" && test -f \"$GH_CONFIG_DIR/fixture\"".write(
+            to: gh, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: gh.path)
+        let environment = AgentEnvironment(data: t.root) {
+            ["HOME": host.path, "PATH": host.path + ":/usr/bin:/bin", "GH_TOKEN": "external", "GITHUB_TOKEN": "external",
+             "SSH_AUTH_SOCK": "/socket", "NPM_CONFIG_USERCONFIG": "/npm"]
+        }
+        let library = try AgentLibrary(store: t.store, environment: environment, drivers: t.drivers, secrets: t.secrets)
+        let record = InstanceRecord(id: .make(), driver: driver, authMode: .vendorCLI, state: .ready,
+                                    capabilities: .init(), models: [], version: AgentIsolation.profiles[driver]?.version)
+        defer { environment.remove(record.id) }
+        for enabled in [true, false] {
+            let request = VPLibraryRequest.with {
+                $0.revision = enabled ? 0 : 1
+                $0.environment.instanceID = record.id.rawValue
+                $0.environment.gitConfig = enabled
+                $0.environment.sshAgent = enabled
+                $0.environment.npmConfig = enabled
+            }
+            _ = try await library.change(.environmentPut, request: request, records: [record, t.b], command: UUID().uuidString)
+            let launch = try await library.launch(record)
+            #expect(launch.revision == request.revision + 1)
+            let shell = try await library.shellVariables(for: record)
+            let setup = try await library.variables(record)
+            for env in [launch.environment, shell, setup] {
+                #expect(env["HOME"] == environment.home(record.id).path)
+                #expect(env["XDG_CONFIG_HOME"] != config.path)
+                #expect(env["GH_TOKEN"] == nil && env["GITHUB_TOKEN"] == nil)
+                #expect(env["SSH_AUTH_SOCK"] == (enabled ? "/socket" : nil))
+                #expect(env["NPM_CONFIG_USERCONFIG"] == (enabled ? "/npm" : nil))
+                #expect(env["GH_CONFIG_DIR"] == (enabled ? config.path + "/gh" : nil))
+                #expect(env["GIT_CONFIG_GLOBAL"] == (enabled ? host.path + "/.gitconfig" : nil))
+            }
+            let other = try await library.variables(t.b)
+            #expect(other["GH_CONFIG_DIR"] == nil && other["GIT_CONFIG_GLOBAL"] == nil)
+            #expect(other["SSH_AUTH_SOCK"] == nil && other["NPM_CONFIG_USERCONFIG"] == nil)
+            if enabled {
+                let check = try await CommandRunner.run("/usr/bin/env", ["gh"], environment: launch.environment)
+                #expect(check.succeeded)
+                let verify = #"""
+                test "$HOME" != "$VEIL_GIT_HOME" &&
+                test "$(command -v git)" = "$VEIL_GIT_BIN/git" &&
+                test "$(command -v gh)" = "$VEIL_GIT_BIN/gh" && gh
+                """#
+                for executable in ["/bin/zsh", "/bin/bash"] {
+                    let login = try await CommandRunner.run(executable, ["-lc", verify], environment: launch.environment)
+                    #expect(login.succeeded)
+                }
+                var env = launch.environment
+                env["GIT_TERMINAL_PROMPT"] = "0"
+                env["GIT_CONFIG_NOSYSTEM"] = "1"
+                let output = try await CommandRunner.run("/usr/bin/env", ["git", "credential", "fill"], environment: env,
+                    standardInput: Data("protocol=https\nhost=example.invalid\n\n".utf8))
+                #expect(output.succeeded)
+                #expect(output.stdout.contains("username=fixture"))
+            } else {
+                #expect(launch.environment["VEIL_GIT_HOME"] == nil)
+                #expect(launch.environment["PATH"]?.contains("git-bin") == false)
+                #expect(launch.environment["BASH_ENV"] == nil)
+                #expect(launch.environment["ZDOTDIR"] == launch.environment["HOME"])
+            }
+        }
+    }
+
+    @Test func sshAndNpmGrantsAreIndependent() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let configured = await AgentEnvironment.sshSocket("/custom/socket") { "/launchd/socket" }
+        #expect(configured == "/custom/socket")
+        #expect(await AgentEnvironment.sshSocket(nil) { "/launchd/socket" } == "/launchd/socket")
+        #expect(await AgentEnvironment.sshSocket("") { "relative" } == nil)
+        let environment = AgentEnvironment(data: t.root) {
+            ["HOME": "/host", "SSH_AUTH_SOCK": "/custom/socket", "npm_config_userconfig": "~/custom npmrc",
+             "npm_config_globalconfig": "/global/npmrc", "GH_CONFIG_DIR": "/host/gh", "NODE_OPTIONS": "external"]
+        }
+        for ssh in [true, false] {
+            for npm in [true, false] {
+                let env = try environment.make(t.a, grants: .with { $0.sshAgent = ssh; $0.npmConfig = npm })
+                #expect(env["SSH_AUTH_SOCK"] == (ssh ? "/custom/socket" : nil))
+                #expect(env["NPM_CONFIG_USERCONFIG"] == (npm ? "/host/custom npmrc" : nil))
+                #expect(env["NPM_CONFIG_GLOBALCONFIG"] == (npm ? "/global/npmrc" : nil))
+                #expect(env["GH_CONFIG_DIR"] == nil && env["VEIL_GIT_HOME"] == nil)
+                #expect(env["HOME"] == environment.home(t.a.id).path && env["NODE_OPTIONS"] == nil)
+            }
+        }
+    }
+
     @Test func skillCopiesAreDetachedAndScoped() async throws {
         let t = try TestLibrary()
         defer { t.clean() }

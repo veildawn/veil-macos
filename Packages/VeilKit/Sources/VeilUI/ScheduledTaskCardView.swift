@@ -364,6 +364,8 @@ public struct ScheduledTaskInlineCard: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
+                    .help(Text("schedule.action.more", bundle: .module))
+                    .accessibilityLabel(Text("schedule.action.more", bundle: .module))
                 }
             }
         }

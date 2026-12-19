@@ -39,6 +39,11 @@ extension HostContext {
     }
 
     func handleLibraryChange(_ op: VPOperation, _ request: VPLibraryRequest, _ call: CallContext) async throws -> VPAgentLibrary {
+        if op == .environmentPut, request.environment.sshAgent,
+           !FileManager.default.fileExists(atPath: environment.current["SSH_AUTH_SOCK"] ?? "") {
+            // The agent may have started or changed its socket since veild launched.
+            await environment.refresh()
+        }
         let records = Array(await instanceMap().values)
         let knownProjects = Set((try? store.projects())?.map(\.id.rawValue) ?? [])
         let response = try await library.change(op, request: request, records: records, knownProjects: knownProjects, command: call.commandID)

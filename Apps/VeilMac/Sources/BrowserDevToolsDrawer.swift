@@ -71,6 +71,8 @@ struct BrowserDevToolsDrawer: View {
                                 .foregroundStyle(VeilTheme.tertiaryText)
                         }
                         .buttonStyle(.plain)
+                        .help(Text("action.clear_search"))
+                        .accessibilityLabel(Text("action.clear_search"))
                     }
                 }
                 .padding(.horizontal, 7)

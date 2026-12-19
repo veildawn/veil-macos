@@ -418,7 +418,7 @@ extension DecisionContext {
         guard accepted, resume || wasEnded else { return }
         if resume, thread.activeTurnID == nil, thread.queuedTurnIDs.isEmpty {
             resumeTurn(threadID, label: space.activeLabel)
-        } else if let activeID = thread.activeTurnID, let turn = state.turns[activeID], turn.status == .running || turn.status == .waitingRequest,
+        } else if let activeID = thread.activeTurnID, let turn = state.turns[activeID], turn.status == .running || turn.status == .waitingRequest, turn.stopRequested != true,
                   let sessionID = turn.sessionID, let session = state.sessions[sessionID],
                   state.instances[session.instanceID]?.capabilities.steer == true, !turn.compaction {
             var item = newItem(thread: threadID, turn: activeID, kind: .notice, status: .completed)

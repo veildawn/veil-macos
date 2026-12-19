@@ -7,19 +7,23 @@ public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
     public let attachmentCount: Int
     public let routeLabel: String?
     public let isCompaction: Bool
+    /// False when the message cannot join the running turn (another agent or model, a host notice).
+    public let steerable: Bool
 
     public init(
         id: String,
         preview: String,
         attachmentCount: Int = 0,
         routeLabel: String? = nil,
-        isCompaction: Bool = false
+        isCompaction: Bool = false,
+        steerable: Bool = true
     ) {
         self.id = id
         self.preview = preview
         self.attachmentCount = attachmentCount
         self.routeLabel = routeLabel
         self.isCompaction = isCompaction
+        self.steerable = steerable
     }
 }
 
@@ -62,7 +66,7 @@ public struct QueuedTurnsStrip: View {
                         QueuedTurnRowView(
                             index: idx + 1,
                             item: item,
-                            canSteer: canSteer && !item.isCompaction,
+                            canSteer: canSteer && !item.isCompaction && item.steerable,
                             onSteer: onSteer,
                             onCancel: onCancel
                         )

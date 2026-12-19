@@ -125,7 +125,11 @@ private struct PDFReader: View {
                     pdf.go(to: result)
                 }
                 Button { pdf.zoomOut(nil) } label: { Image(systemName: "minus.magnifyingglass") }
+                    .help(Text("inspector.files.image.zoom_out"))
+                    .accessibilityLabel(Text("inspector.files.image.zoom_out"))
                 Button { pdf.zoomIn(nil) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .help(Text("inspector.files.image.zoom_in"))
+                    .accessibilityLabel(Text("inspector.files.image.zoom_in"))
             }.buttonStyle(.borderless).padding(10)
             CanvasView(pdf: pdf)
         }

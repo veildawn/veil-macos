@@ -30,6 +30,7 @@ extension ClaudeSession {
                 let (turn, window) = state.withLock { state -> (String?, UInt64?) in
                     let window = state.lastContext?.usage.windowTokens
                     state.lastContext = nil
+                    state.cacheRequestAt = nil
                     state.isCompacting = false
                     return (state.turn, window)
                 }
@@ -167,6 +168,11 @@ extension ClaudeSession {
                 }
                 state.streamMessageID = id
                 state.openStreamBlocks[id] = nil
+                // The cache lifetime starts with the request. Subagents have their own caches.
+                if frame["parent_tool_use_id"]?.string == nil {
+                    state.cacheRequestAt = Date()
+                    if let ttl = ClaudeMapping.cacheTTL(msg?["usage"]) { state.cacheTTL = ttl }
+                }
                 var context: ContextUsage?
                 if let u = msg?["usage"] {
                     let snap = StreamUsageSnapshot(
@@ -273,6 +279,10 @@ extension ClaudeSession {
             }
             var updated = context
             if updated.windowTokens == nil { updated.windowTokens = prev?.windowTokens }
+            // A cache read renews the lifetime the session last wrote with.
+            if updated.cacheExpiresAt == nil, let at = state.cacheRequestAt, let ttl = state.cacheTTL {
+                updated.cacheExpiresAt = at.addingTimeInterval(ttl)
+            }
             state.lastContext = (turn, updated)
             return true
         }
@@ -301,6 +311,10 @@ extension ClaudeSession {
         // have their own windows, and result.usage adds up every model call.
         if let turn, frame["parent_tool_use_id"]?.string == nil, frame["agent_id"]?.string == nil,
            let context = ClaudeMapping.context(frame) {
+            state.withLock { state in
+                if state.cacheRequestAt == nil { state.cacheRequestAt = Date() }
+                if let ttl = ClaudeMapping.cacheTTL(frame["message"]?["usage"]) { state.cacheTTL = ttl }
+            }
             publishContextIfChanged(context, turn: turn)
         }
         let api = frame["message"]?["id"]?.string ?? frame["uuid"]?.string ?? "message"
@@ -521,8 +535,9 @@ extension ClaudeSession {
             Task { [weak self] in
                 guard let self, state.withLock({ !$0.closed && $0.lastContext?.turn == turn }),
                       let reply = try? await connection.control("get_context_usage", ["detail": "summary"], timeout: .seconds(3)),
-                      let context = ClaudeMapping.contextSummary(reply),
+                      var context = ClaudeMapping.contextSummary(reply),
                       state.withLock({ !$0.closed && $0.lastContext?.turn == turn }) else { return }
+                context.cacheExpiresAt = state.withLock { $0.lastContext?.usage.cacheExpiresAt }
                 emit(.contextUpdated(context), turn: turn)
             }
         }

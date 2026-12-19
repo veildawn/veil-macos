@@ -31,6 +31,7 @@ extension DecisionContext {
             item.threadRefs = message.threadRefs.isEmpty ? nil : message.threadRefs
             replaceText(&item, message.text)
             put(item)
+            wakeForSteer(threadID)
             if var space = state.browserSpaces[threadID], space.lifecycle == .ended {
                 reactivate(&space)
                 put(space)
@@ -569,6 +570,10 @@ extension DecisionContext {
                 turn.interruptRequested = true
                 put(turn)
             } else if let sessionID = turn.sessionID {
+                if turn.stopRequested != true {
+                    turn.stopRequested = true
+                    put(turn)
+                }
                 enqueue(.interruptTurn(threadID: threadID, sessionID: sessionID, turnID: activeID), lane: threadID)
             }
             return
@@ -606,17 +611,24 @@ extension DecisionContext {
         }
         var steerTarget: (activeID: TurnID, sessionID: SessionID)?
         if steer {
-            guard !turn.compaction, !turn.isRouted, !turn.pendingInput.isEmpty else {
+            guard !turn.compaction, !turn.isRouted, !turn.pendingInput.isEmpty,
+                  turn.inputItemIDs.allSatisfy({ state.items[$0]?.kind == .userMessage }) else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "turn_id"])
             }
             guard let activeID = thread.activeTurnID,
                   let activeTurn = state.turns[activeID],
                   activeTurn.status == .running || activeTurn.status == .waitingRequest,
+                  activeTurn.stopRequested != true,
                   let sessionID = activeTurn.sessionID,
                   let session = state.sessions[sessionID] else {
                 throw DomainError(VPErrorCode.threadNotRunning, ["thread": threadID.rawValue])
             }
             guard state.instances[session.instanceID]?.capabilities.steer == true, !activeTurn.compaction else {
+                throw DomainError(VPErrorCode.turnSteerUnsupported, ["driver": session.driver])
+            }
+            // A message queued for another agent or model must not land in
+            // the session that is running now (MA-21).
+            guard turn.selection == activeTurn.selection, turn.role == activeTurn.role, turn.handoffItemID == nil else {
                 throw DomainError(VPErrorCode.turnSteerUnsupported, ["driver": session.driver])
             }
             steerTarget = (activeID, sessionID)
@@ -644,12 +656,14 @@ extension DecisionContext {
         put(thread)
 
         if let target = steerTarget {
+            wakeForSteer(threadID)
             if var space = state.browserSpaces[threadID], space.lifecycle == .ended {
                 reactivate(&space)
                 put(space)
             }
             for input in pendingInputs {
                 var item = newItem(thread: threadID, turn: target.activeID, kind: .userMessage, status: .completed)
+                item.clientMessageID = state.items[input.itemID]?.clientMessageID
                 item.attachments = input.attachments.isEmpty ? nil : input.attachments
                 item.threadRefs = input.threadRefs.isEmpty ? nil : input.threadRefs
                 replaceText(&item, input.text)
