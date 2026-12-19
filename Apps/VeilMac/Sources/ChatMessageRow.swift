@@ -223,13 +223,16 @@ struct ChatMessageRow<Details: View>: View {
     }
 
     private func reply() {
-        let draft = host.draft(for: store.threadID)
-        var body = draft.text
-        if body.isEmpty, chat.group, let author = chat.author, !author.removed, !author.name.isEmpty {
-            body = "@\(author.name) "
+        Task {
+            let text = await store.ensureFullText(itemID: item.id) ?? item.text
+            let draft = host.draft(for: store.threadID)
+            var body = draft.text
+            if body.isEmpty, chat.group, let author = chat.author, !author.removed, !author.name.isEmpty {
+                body = "@\(author.name) "
+            }
+            draft.text = TeamPlan.quote(text, draft: body)
+            window.focusComposer()
         }
-        draft.text = TeamPlan.quote(item.text, draft: body)
-        window.focusComposer()
     }
 
     private func copy() {
