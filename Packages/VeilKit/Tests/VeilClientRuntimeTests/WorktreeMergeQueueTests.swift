@@ -83,12 +83,12 @@ import VeilProtocol
         }
 
         // Run A, B, C: A merges, B hits a rebase conflict, C is never attempted.
-        state = WorktreeMergeQueuePlan.prepareRun(
+        state = try #require(WorktreeMergeQueuePlan.prepareRun(
             state,
             members: [tree("a"), tree("b"), tree("c")],
             context: context(threads: [threadA, threadB, threadC]),
             publish: false
-        )
+        ))
         #expect(state.inFlight == ["a", "b", "c"])
         let response = VPWorkspaceIntegrateResponse.with {
             $0.results = [
@@ -100,7 +100,7 @@ import VeilProtocol
         WorktreeMergeQueueStorage.save(state, to: defaults)
 
         // Reopen after refresh / navigating back to thread B.
-        var reopened = WorktreeMergeQueueStorage.load(projectID: "proj", from: defaults)
+        let reopened = WorktreeMergeQueueStorage.load(projectID: "proj", from: defaults)
         #expect(reopened.entries.map(\.threadID) == ["b", "c"])
         #expect(reopened.entries.first?.status.failure?.conflicts == ["Sources/Search.swift"])
         #expect(reopened.completed.map(\.threadID) == ["a"])
@@ -113,7 +113,7 @@ import VeilProtocol
         #expect(!reconciled.notices.contains(.baselineChanged))
         #expect(reconciled.readyToRun)
 
-        let resume = WorktreeMergeQueuePlan.prepareRun(reconciled.state, members: members, context: ctx, publish: false)
+        let resume = try #require(WorktreeMergeQueuePlan.prepareRun(reconciled.state, members: members, context: ctx, publish: false))
         #expect(resume.inFlight == ["b", "c"])
         #expect(!resume.inFlight.contains("a"))
 
@@ -140,6 +140,7 @@ import VeilProtocol
         let result = WorktreeMergeQueuePlan.reconcile(state, members: [], context: ctx)
         #expect(result.blockers.isEmpty)
         #expect(result.notices.isEmpty)
+        #expect(!result.readyToRun)
         #expect(result.state.entries.map(\.threadID) == ["b"])
     }
 
@@ -178,21 +179,84 @@ import VeilProtocol
             WorktreeMergeQueueEntry(threadID: "a", head: "a1"),
             WorktreeMergeQueueEntry(threadID: "b", head: "b1")
         ]
-        state = WorktreeMergeQueuePlan.prepareRun(
+        state = try #require(WorktreeMergeQueuePlan.prepareRun(
             state,
             members: [tree("a"), tree("b")],
             context: context(),
             publish: true
-        )
+        ))
         // Simulate relaunch while the RPC outcome is unknown.
         WorktreeMergeQueueStorage.save(state, to: defaults)
         let persisted = WorktreeMergeQueueStorage.load(projectID: "proj", from: defaults)
         let reconciled = WorktreeMergeQueuePlan.reconcile(persisted, members: [tree("a"), tree("b")], context: context())
         #expect(reconciled.state.entries.allSatisfy { $0.status.isUnknown })
         #expect(reconciled.state.inFlight.isEmpty)
+        #expect(!reconciled.readyToRun)
+        #expect(WorktreeMergeQueuePlan.prepareRun(reconciled.state, members: [tree("a"), tree("b")], context: context(), publish: true) == nil)
         #expect(reconciled.notices.filter { if case .unknownOutcome = $0 { return true }; return false }.count == 2)
         WorktreeMergeQueueStorage.clear(projectID: "proj", from: defaults)
         #expect(WorktreeMergeQueueStorage.load(projectID: "proj", from: defaults).entries.isEmpty)
+    }
+
+    @Test func pushSucceededButCreatingPRFailedDoesNotPushAgain() throws {
+        let members = [tree("a"), tree("b"), tree("c")]
+        let ctx = context()
+        let initial = WorktreeMergeQueueState(projectID: "proj", entries: members.map {
+            WorktreeMergeQueuePlan.entry(for: $0, context: ctx)
+        })
+        let started = try #require(WorktreeMergeQueuePlan.prepareRun(initial, members: members, context: ctx, publish: true))
+        let response = VPWorkspaceIntegrateResponse.with {
+            $0.results = [
+                .with { $0.threadID = "a"; $0.step = "done"; $0.pullRequestURL = "https://example.com/pull/1" },
+                .with { $0.threadID = "b"; $0.step = "pr" }
+            ]
+        }
+        var partial = WorktreeMergeQueuePlan.apply(response: response, to: started)
+        #expect(partial.entries.map(\.threadID) == ["b", "c"])
+        partial.confirmNotExecuted("b")
+        #expect(WorktreeMergeQueuePlan.prepareRun(partial, members: members, context: ctx, publish: true) == nil)
+        partial.confirmPRHandled("b")
+        #expect(partial.completed.map(\.threadID) == ["a", "b"])
+        #expect(partial.entries.map(\.threadID) == ["c"])
+        let next = try #require(WorktreeMergeQueuePlan.prepareRun(partial, members: members, context: ctx, publish: true))
+        #expect(next.inFlight == ["c"])
+        var published = task("task-a", threadID: "a", title: "A")
+        published.integration = .prOpened
+        #expect(WorktreeMergeQueuePlan.blocker(for: tree("a"), context: context(tasks: [published])) == .existingPR)
+    }
+
+    @Test func missingResponseNeedsExplicitReviewAndFreshInputs() throws {
+        let a = tree("a")
+        let ctx = context()
+        let initial = WorktreeMergeQueueState(projectID: "proj", entries: [.init(threadID: "a")])
+        let started = try #require(WorktreeMergeQueuePlan.prepareRun(initial, members: [a], context: ctx, publish: false))
+        var unknown = WorktreeMergeQueuePlan.apply(response: VPWorkspaceIntegrateResponse(), to: started)
+        #expect(unknown.entries.first?.status.isUnknown == true)
+        #expect(!unknown.canSubmit)
+        unknown.confirmNotExecuted("a")
+        #expect(WorktreeMergeQueuePlan.prepareRun(unknown, members: [tree("a", dirty: true)], context: ctx, publish: false) == nil)
+        #expect(WorktreeMergeQueuePlan.prepareRun(unknown, members: [a], context: ctx, publish: false)?.inFlight == ["a"])
+    }
+
+    @Test func batchLimitAndCompletedItemsAreCheckedBeforeSending() {
+        var queue = WorktreeMergeQueueState(projectID: "proj")
+        queue.entries = (1...32).map { WorktreeMergeQueueEntry(threadID: String($0)) }
+        #expect(queue.canSubmit)
+        queue.entries.append(.init(threadID: "33"))
+        #expect(!queue.canSubmit)
+        queue.entries.removeLast()
+        queue.completed = [.init(threadID: "1")]
+        #expect(!queue.canSubmit)
+    }
+
+    @Test func pendingPushCannotRunUntilReviewed() {
+        let failure = WorktreeMergeFailure(step: "push", terminalID: "verification")
+        var queue = WorktreeMergeQueueState(projectID: "proj", entries: [.init(threadID: "b", status: .failed(failure))])
+        #expect(!queue.canSubmit)
+        queue.confirmPRHandled("b")
+        #expect(!queue.canSubmit)
+        queue.confirmNotExecuted("b")
+        #expect(queue.canSubmit)
     }
 
     @Test func failedRPCMarksUnknownAndKeepsCompletedHistory() {
@@ -240,6 +304,19 @@ import VeilProtocol
         }
         #expect(TaskVerificationStatus(delivery: delivery) == .expired)
         #expect(!TaskVerificationStatus(delivery: delivery).isVerified)
+    }
+
+    @Test func supersededDeliveryAndChangedCommandCannotShowGreen() {
+        let summary = VPTaskDeliverySummary.with { $0.evidenceLevel = .hostVerified; $0.superseded = true }
+        #expect(TaskVerificationStatus(summary: summary) == .expired)
+        var delivery = VPTaskDelivery.with {
+            $0.hostVerification = .with { $0.commandDigest = "old"; $0.exitCode = 0 }
+        }
+        #expect(TaskVerificationStatus(delivery: delivery, currentVerifyDigest: "old") == .passed)
+        #expect(TaskVerificationStatus(delivery: delivery, currentVerifyDigest: "new") == .expired)
+        #expect(TaskVerificationStatus(delivery: delivery, currentVerifyDigest: "") == .expired)
+        delivery.superseded = true
+        #expect(TaskVerificationStatus(delivery: delivery) == .expired)
     }
 
     @Test func deliveryDistinguishesPassedFailedAndSelfReport() {

@@ -288,12 +288,12 @@ struct HomePage: View {
                                 }
                             }
                             if task.hasCurrentDelivery {
-                                Text(TaskStageStyle.evidenceLabel(task.currentDelivery.evidenceLevel))
+                                Text(TaskStageStyle.evidenceLabel(task.currentDelivery))
                                     .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(TaskStageStyle.evidenceTint(task.currentDelivery.evidenceLevel))
+                                    .foregroundStyle(TaskStageStyle.evidenceTint(task.currentDelivery))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .background(TaskStageStyle.evidenceTint(task.currentDelivery.evidenceLevel).opacity(0.12), in: Capsule())
+                                    .background(TaskStageStyle.evidenceTint(task.currentDelivery).opacity(0.12), in: Capsule())
                             }
                             Text(verbatim: TaskStageStyle.relativeTime(fromMs: task.deliveredAtMs > 0 ? task.deliveredAtMs : task.updatedAtMs))
                                 .font(.system(size: 11.5))

@@ -32,15 +32,20 @@ struct WorktreeManagerButton: View {
 
 struct WorktreeManager: View {
     @Environment(HostStore.self) private var host
-    @Environment(WindowModel.self) private var window
+    @Environment(WindowModel.self) private var window: WindowModel?
+    // Settings and multiple main windows can open the same project's queue.
+    @MainActor private static var runningProjects: Set<String> = []
     @Environment(\.dismiss) private var dismiss
     let projectID: String
     var focus: WorktreeMergeQueueFocus? = nil
+
+    let onReturnToThread: (() -> Void)?
 
     @State private var listing: VPWorkspaceWorktreesResponse?
     @State private var verify: VPProjectAction?
     @State private var configChecked = false
     @State private var state: WorktreeMergeQueueState
+    @State private var lastSaved: WorktreeMergeQueueState
     @State private var blockers: [String: WorktreeEnqueueBlocker] = [:]
     @State private var notices: [WorktreeMergeQueuePlan.Notice] = []
     @State private var didApplyFocus = false
@@ -50,12 +55,14 @@ struct WorktreeManager: View {
     @State private var cleaning = ""
     @State private var copiedExample = false
 
-    init(projectID: String, focus: WorktreeMergeQueueFocus? = nil) {
+    init(projectID: String, focus: WorktreeMergeQueueFocus? = nil, onReturnToThread: (() -> Void)? = nil) {
+        self.onReturnToThread = onReturnToThread
         self.projectID = projectID
         self.focus = focus
         let saved = WorktreeMergeQueueStorage.load(projectID: projectID)
         _state = State(initialValue: saved)
-        _publish = State(initialValue: saved.publish)
+        _lastSaved = State(initialValue: saved)
+        _publish = State(initialValue: !saved.entries.isEmpty && saved.publish)
     }
 
     private struct QueueRow: Identifiable {
@@ -91,6 +98,7 @@ struct WorktreeManager: View {
     private var focusedBlocker: WorktreeEnqueueBlocker? {
         guard let focus else { return nil }
         if state.entries.contains(where: { $0.threadID == focus.threadID }) { return nil }
+        if state.completed.contains(where: { $0.threadID == focus.threadID }) { return .alreadyIntegrated }
         return blockers[focus.threadID] ?? (listing != nil ? WorktreeMergeQueuePlan.blocker(for: members.first { $0.threadID == focus.threadID }, context: makeContext()) : nil)
     }
 
@@ -145,13 +153,13 @@ struct WorktreeManager: View {
         .frame(width: 640, height: 620)
         .task { await load() }
         .onChange(of: host.taskRevision) { _, _ in
-            if !running { reconcile(advanceOwnBaseline: false) }
+            if !running, !Self.runningProjects.contains(projectID) { reconcile() }
         }
         .interactiveDismissDisabled(running)
         .confirmationDialog("trees.confirm", isPresented: $confirming, titleVisibility: .visible) {
             Button(publish ? "trees.push" : "trees.merge") { Task { await integrate() } }
         } message: {
-            confirmationMessage
+            Text(verbatim: confirmationMessage)
         }
         .confirmationDialog("trees.clean_confirm", isPresented: Binding(get: { !cleaning.isEmpty }, set: { if !$0 { cleaning = "" } }),
                             titleVisibility: .visible, presenting: cleaning) { id in
@@ -213,10 +221,9 @@ struct WorktreeManager: View {
                     copiedExample = NSPasteboard.general.setString(verifyExample, forType: .string)
                 }
                 .buttonStyle(.borderless)
-                if !projectRoot.isEmpty, FileManager.default.fileExists(atPath: "\(projectRoot)/.veil/project.json") {
-                    Button("settings.projects.open_config") {
-                        let url = URL(fileURLWithPath: projectRoot).appendingPathComponent(".veil/project.json")
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                if !projectRoot.isEmpty {
+                    Button("trees.reveal_project") {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: projectRoot)])
                     }
                     .buttonStyle(.borderless)
                 }
@@ -245,6 +252,9 @@ struct WorktreeManager: View {
     private var queueSection: some View {
         Section {
             Text("trees.instructions").foregroundStyle(.secondary)
+            if state.entries.count >= WorktreeMergeQueuePlan.limit {
+                Text("trees.queue_limit \(WorktreeMergeQueuePlan.limit)").font(.caption).foregroundStyle(.secondary)
+            }
             ForEach(queueRows) { row in
                 queueRow(row)
             }
@@ -252,13 +262,18 @@ struct WorktreeManager: View {
                 LabeledContent("trees.verify_command") {
                     Text(verbatim: HiddenControlVisuals.visualize(verify.command))
                         .font(.callout.monospaced()).textSelection(.enabled)
-                        .lineLimit(3).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Toggle("trees.publish", isOn: $publish)
             Text(publish ? "trees.publish_warning" : "trees.merge_warning").foregroundStyle(.orange)
             HStack {
-                Button("trees.run") { confirming = true }
+                Button("trees.run") {
+                    Task {
+                        await load()
+                        if canRun { confirming = true }
+                    }
+                }
                     .disabled(!canRun)
                 if !state.completed.isEmpty {
                     Text("trees.completed_skipped \(Int(state.completed.count))")
@@ -282,23 +297,46 @@ struct WorktreeManager: View {
                     Text(verbatim: entry.branch).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                Text(entry.status.isUnknown ? LocalizedStringKey("trees.unknown_step") : (failure == nil ? LocalizedStringKey("trees.queued_step") : label(failure!.step)))
+                Text(entry.status.isUnknown ? LocalizedStringKey("trees.unknown_step") : (failure.map(label) ?? "trees.queued_step"))
                     .font(.caption)
                     .foregroundStyle(entry.status.isUnknown ? Color.orange : (failure == nil ? Color.secondary : Color.red))
                 Button { move(row.index, by: -1) } label: { Image(systemName: "arrow.up") }
                     .disabled(row.index == 0).help(Text("trees.earlier"))
                 Button { move(row.index, by: 1) } label: { Image(systemName: "arrow.down") }
                     .disabled(row.index >= state.entries.count - 1).help(Text("trees.later"))
-                Button { removeFromQueue(entry.threadID) } label: { Image(systemName: "minus.circle") }
-                    .help(Text("trees.remove_from_queue"))
+                if !entry.status.requiresReview {
+                    Button { removeFromQueue(entry.threadID) } label: { Image(systemName: "minus.circle") }
+                        .help(Text("trees.remove_from_queue"))
+                }
             }.buttonStyle(.borderless)
             if let blocker = blockers[entry.threadID] {
                 Label(blocker.messageKey, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(VeilTheme.warning)
+                Text(blocker.recoveryKey).font(.caption).foregroundStyle(.secondary)
             }
             if let failure {
+                if entry.status.requiresReview {
+                    Text(failure.step == "pr" ? "trees.review_pushed" : "trees.review_before_retry")
+                        .font(.caption).foregroundStyle(VeilTheme.warning)
+                    HStack {
+                        if failure.step != "pr" {
+                            Button("trees.checked_not_run") {
+                                state.confirmNotExecuted(entry.threadID)
+                                reconcile()
+                            }
+                        }
+                        if failure.step == "pr" {
+                            Button("trees.pr_handled") {
+                                state.confirmPRHandled(entry.threadID)
+                                reconcile()
+                            }
+                        } else {
+                            Button("trees.checked_remove") { removeFromQueue(entry.threadID) }
+                        }
+                    }.buttonStyle(.borderless).font(.caption)
+                }
                 if let exitCode = failure.exitCode {
-                    Text("pipeline.exit \(Int(exitCode))").font(.caption)
+                    Text("pipeline.exit \(String(exitCode))").font(.caption)
                 }
                 ForEach(failure.conflicts, id: \.self) {
                     Text(verbatim: HiddenControlVisuals.visualize($0)).font(.caption.monospaced()).foregroundStyle(VeilTheme.warning)
@@ -315,8 +353,8 @@ struct WorktreeManager: View {
                         Button("trees.view_verify_output") { openThread(entry.threadID, terminalID: failure.terminalID) }
                             .buttonStyle(.borderless)
                     }
-                    if !failure.pullRequestURL.isEmpty {
-                        Link("trees.open_pr", destination: URL(string: failure.pullRequestURL) ?? URL(fileURLWithPath: "/"))
+                    if let url = pullRequestURL(failure.pullRequestURL) {
+                        Link("trees.open_pr", destination: url)
                     }
                 }.font(.caption)
             }
@@ -333,8 +371,8 @@ struct WorktreeManager: View {
                         Text(verbatim: item.branch).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
-                    if !item.pullRequestURL.isEmpty {
-                        Link("trees.open_pr", destination: URL(string: item.pullRequestURL) ?? URL(fileURLWithPath: "/"))
+                    if let url = pullRequestURL(item.pullRequestURL) {
+                        Link("trees.open_pr", destination: url)
                             .font(.caption)
                     } else {
                         Text("trees.completed").font(.caption).foregroundStyle(VeilTheme.added)
@@ -343,23 +381,30 @@ struct WorktreeManager: View {
             }
             Button("trees.clear_completed") {
                 state.completed = []
-                WorktreeMergeQueueStorage.save(state)
+                reconcile()
             }.buttonStyle(.borderless).font(.caption)
         } header: {
             Text("trees.completed_history")
         }
     }
 
+    private func pullRequestURL(_ value: String) -> URL? {
+        guard let url = URL(string: value), url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+        return url
+    }
+
     private func member(_ tree: VPWorktreeInfo) -> some View {
-        let blocker = blockers[tree.threadID]
-        let inQueue = state.entries.contains { $0.threadID == tree.threadID }
+        let blocker = WorktreeMergeQueuePlan.blocker(for: tree, context: makeContext())
+        let queued = state.entries.first { $0.threadID == tree.threadID }
+        let inQueue = queued != nil
         let wasCompleted = state.completed.contains { $0.threadID == tree.threadID }
         return HStack {
             if verify != nil {
                 Toggle(isOn: Binding(get: { inQueue }, set: { add in
                     toggle(tree, add: add)
                 })) { Text("trees.queue") }.labelsHidden().toggleStyle(.checkbox)
-                    .disabled(!inQueue && (blocker != nil || wasCompleted))
+                    .disabled(queued?.status.requiresReview == true ||
+                              (!inQueue && (blocker != nil || wasCompleted || state.entries.count >= WorktreeMergeQueuePlan.limit)))
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: displayTitle(for: tree.threadID, fallback: tree.branch)).fontWeight(.medium).lineLimit(1)
@@ -385,25 +430,18 @@ struct WorktreeManager: View {
     // MARK: Confirmation & Actions
 
     private var canRun: Bool {
-        guard !running, listing != nil, verify != nil, !state.entries.isEmpty else { return false }
-        return blockers.isEmpty
+        !running && listing != nil && verify != nil && state.canSubmit && blockers.isEmpty
     }
 
-    @ViewBuilder
-    private var confirmationMessage: some View {
-        let branches = state.entries.map(\.branch).joined(separator: " → ")
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: branches)
-            if !notices.isEmpty {
-                ForEach(Array(notices.enumerated()), id: \.offset) { _, notice in
-                    Text(verbatim: noticeText(notice))
-                }
-            }
-            if !state.completed.isEmpty {
-                Text("trees.confirm_skipped \(Int(state.completed.count))")
-            }
-            Text(publish ? "trees.publish_warning" : "trees.merge_warning")
+    private var confirmationMessage: String {
+        var lines = [state.entries.map(\.branch).joined(separator: " → ")]
+        if let verify { lines.append(HiddenControlVisuals.visualize(verify.command)) }
+        lines += notices.map(noticeText)
+        if !state.completed.isEmpty {
+            lines.append(String(localized: "trees.confirm_skipped \(Int(state.completed.count))"))
         }
+        lines.append(publish ? String(localized: "trees.publish_warning") : String(localized: "trees.merge_warning"))
+        return lines.joined(separator: "\n\n")
     }
 
     private func makeContext() -> WorktreeMergeQueuePlan.Context {
@@ -419,7 +457,19 @@ struct WorktreeManager: View {
         )
     }
 
-    private func reconcile(advanceOwnBaseline: Bool) {
+    private func persist() {
+        WorktreeMergeQueueStorage.save(state)
+        lastSaved = state
+    }
+
+    private func reconcile(advanceOwnBaseline: Bool = false) {
+        let stored = WorktreeMergeQueueStorage.load(projectID: projectID)
+        if stored != lastSaved || Self.runningProjects.contains(projectID) {
+            state = stored
+            lastSaved = stored
+            publish = stored.publish
+        }
+        guard !Self.runningProjects.contains(projectID), listing != nil else { return }
         let result = WorktreeMergeQueuePlan.reconcile(
             state,
             members: members,
@@ -429,23 +479,25 @@ struct WorktreeManager: View {
         state = result.state
         blockers = result.blockers
         notices = result.notices
-        WorktreeMergeQueueStorage.save(state)
         applyFocusIfNeeded()
+        persist()
     }
 
     private func applyFocusIfNeeded() {
         guard !didApplyFocus, let focus, !focus.threadID.isEmpty else { return }
-        didApplyFocus = true
-        guard let tree = members.first(where: { $0.threadID == focus.threadID }) else { return }
+        if state.entries.contains(where: { $0.threadID == focus.threadID }) ||
+            state.completed.contains(where: { $0.threadID == focus.threadID }) {
+            didApplyFocus = true
+            return
+        }
+        guard state.entries.count < WorktreeMergeQueuePlan.limit, let tree = members.first(where: { $0.threadID == focus.threadID }) else { return }
         let context = makeContext()
-        guard WorktreeMergeQueuePlan.blocker(for: tree, context: context) == nil,
-              !state.entries.contains(where: { $0.threadID == focus.threadID }),
-              !state.completed.contains(where: { $0.threadID == focus.threadID }) else { return }
+        guard WorktreeMergeQueuePlan.blocker(for: tree, context: context) == nil else { return }
         var entry = WorktreeMergeQueuePlan.entry(for: tree, context: context)
         if !focus.taskID.isEmpty { entry.taskID = focus.taskID }
         if !focus.title.isEmpty { entry.title = focus.title }
         state.entries.append(entry)
-        WorktreeMergeQueueStorage.save(state)
+        didApplyFocus = true
     }
 
     private func displayTitle(for threadID: String, fallback: String) -> String {
@@ -457,39 +509,47 @@ struct WorktreeManager: View {
     }
 
     private func toggle(_ tree: VPWorktreeInfo, add: Bool) {
-        state.entries.removeAll { $0.threadID == tree.threadID }
-        if add {
-            state.entries.append(WorktreeMergeQueuePlan.entry(for: tree, context: makeContext()))
-        }
-        WorktreeMergeQueueStorage.save(state)
+        if !add { removeFromQueue(tree.threadID); return }
+        let context = makeContext()
+        guard state.entries.count < WorktreeMergeQueuePlan.limit,
+              !state.entries.contains(where: { $0.threadID == tree.threadID }),
+              !state.completed.contains(where: { $0.threadID == tree.threadID }),
+              WorktreeMergeQueuePlan.blocker(for: tree, context: context) == nil else { return }
+        state.entries.append(WorktreeMergeQueuePlan.entry(for: tree, context: context))
+        reconcile()
     }
 
     private func move(_ index: Int, by offset: Int) {
         let target = index + offset
         guard state.entries.indices.contains(index), state.entries.indices.contains(target) else { return }
         state.entries.swapAt(index, target)
-        WorktreeMergeQueueStorage.save(state)
+        reconcile()
     }
 
     private func removeFromQueue(_ threadID: String) {
         state.entries.removeAll { $0.threadID == threadID }
-        blockers.removeValue(forKey: threadID)
-        WorktreeMergeQueueStorage.save(state)
+        if !state.entries.contains(where: { $0.status.requiresReview }) { state.lastErrorCode = "" }
+        reconcile()
     }
 
     private func openThread(_ threadID: String, terminalID: String) {
         dismiss()
+        onReturnToThread?()
+        guard let window = window ?? WindowRegistry.frontmost else {
+            host.show(thread: threadID)
+            return
+        }
         window.go(.thread(threadID))
         if !terminalID.isEmpty {
             window.presentTerminal(terminalID, for: threadID)
         }
     }
 
-    private func label(_ step: String) -> LocalizedStringKey {
-        switch step {
+    private func label(_ failure: WorktreeMergeFailure) -> LocalizedStringKey {
+        switch failure.step {
         case "done": "trees.completed"
-        case "rebase": "trees.rebase_failed"
-        case "verify": "trees.verify_failed"
+        case "rebase": failure.conflicts.isEmpty ? "trees.stopped_before_merge" : "trees.rebase_failed"
+        case "verify": failure.exitCode == nil ? "trees.stopped_before_merge" : "trees.verify_failed"
         case "push": "trees.push_failed"
         case "pr": "trees.pr_failed"
         case "merge": "trees.merge_failed"
@@ -520,11 +580,11 @@ struct WorktreeManager: View {
         async let listingCall: VPWorkspaceWorktreesResponse? = host.call(.workspaceWorktrees, query)
         async let configCall: VPProjectAutomation? = host.call(.projectAutomation, VPProjectAutomationRequest.with { $0.projectID = projectID })
         let (nextListing, config) = await (listingCall, configCall)
-        if let nextListing { listing = nextListing }
-        if let config {
-            verify = config.actions.first { $0.id == "verify" }
-            configChecked = true
-        }
+        // Never offer a retry using one half of a stale snapshot.
+        listing = nextListing
+        configChecked = config != nil
+        verify = config?.actions.first { $0.id == "verify" }
+        guard nextListing != nil, config != nil else { return }
         reconcile(advanceOwnBaseline: advanceOwnBaseline)
     }
 
@@ -537,17 +597,24 @@ struct WorktreeManager: View {
     }
 
     private func integrate() async {
-        guard !running, listing != nil, let verify, !state.entries.isEmpty else { return }
-        running = true
-        defer { running = false }
-        let prepared = WorktreeMergeQueuePlan.prepareRun(
+        guard canRun, let verify, !Self.runningProjects.contains(projectID) else { return }
+        guard WorktreeMergeQueueStorage.load(projectID: projectID) == state else {
+            await load()
+            return
+        }
+        guard let prepared = WorktreeMergeQueuePlan.prepareRun(
             state,
             members: members,
             context: makeContext(),
             publish: publish
-        )
+        ) else {
+            await load()
+            return
+        }
+        running = true
+        Self.runningProjects.insert(projectID)
         state = prepared
-        WorktreeMergeQueueStorage.save(state)
+        persist()
         let input = VPWorkspaceIntegrateRequest.with {
             $0.projectID = projectID
             $0.baseline = prepared.baseline
@@ -558,22 +625,21 @@ struct WorktreeManager: View {
                 .with { $0.threadID = entry.threadID; $0.head = entry.head }
             }
         }
+        var advanced = false
         do {
             let response: VPWorkspaceIntegrateResponse = try await host.request(.workspaceIntegrate, input)
             state = WorktreeMergeQueuePlan.apply(response: response, to: prepared)
-            WorktreeMergeQueueStorage.save(state)
+            advanced = !publish && response.results.contains { $0.step == "done" }
             if !response.results.isEmpty { host.taskRevision &+= 1 }
-            await load(advanceOwnBaseline: true)
         } catch let remote as VPRemoteError {
             state = WorktreeMergeQueuePlan.failRun(prepared, errorCode: remote.error.code)
-            WorktreeMergeQueueStorage.save(state)
             host.presentedError = remote.error
-            await load()
         } catch {
             state = WorktreeMergeQueuePlan.failRun(prepared, errorCode: VPErrorCode.connectionClosed)
-            WorktreeMergeQueueStorage.save(state)
-            await load()
         }
+        persist()
+        Self.runningProjects.remove(projectID)
+        await load(advanceOwnBaseline: advanced)
     }
 }
 
@@ -586,6 +652,7 @@ private extension WorktreeEnqueueBlocker {
         case .unavailable: "trees.blocker.unavailable"
         case .delegatedSubtask: "trees.blocker.delegated"
         case .alreadyIntegrated: "trees.already_completed"
+        case .existingPR: "task.integration.pr_open"
         case .busy: "trees.blocker.busy"
         case .dirty: "trees.blocker.dirty"
         case .noCommits: "trees.blocker.no_commits"
@@ -600,6 +667,7 @@ private extension WorktreeEnqueueBlocker {
         case .unavailable: "trees.blocker.unavailable_help"
         case .delegatedSubtask: "trees.blocker.delegated_help"
         case .alreadyIntegrated: "trees.blocker.already_help"
+        case .existingPR: "trees.existing_pr_help"
         case .busy: "trees.blocker.busy_help"
         case .dirty: "trees.blocker.dirty_help"
         case .noCommits: "trees.blocker.no_commits_help"

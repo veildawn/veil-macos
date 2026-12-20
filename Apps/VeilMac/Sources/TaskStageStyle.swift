@@ -107,12 +107,12 @@ enum TaskStageStyle {
         }
     }
 
-    static func evidenceLabel(_ level: VPTaskEvidenceLevel) -> LocalizedStringKey {
-        verificationLabel(TaskVerificationStatus(summary: .with { $0.evidenceLevel = level }))
+    static func evidenceLabel(_ delivery: VPTaskDeliverySummary) -> LocalizedStringKey {
+        verificationLabel(TaskVerificationStatus(summary: delivery))
     }
 
-    static func evidenceTint(_ level: VPTaskEvidenceLevel) -> Color {
-        verificationTint(TaskVerificationStatus(summary: .with { $0.evidenceLevel = level }))
+    static func evidenceTint(_ delivery: VPTaskDeliverySummary) -> Color {
+        verificationTint(TaskVerificationStatus(summary: delivery))
     }
 
     static func integrationLabel(_ state: VPTaskIntegrationState) -> LocalizedStringKey {

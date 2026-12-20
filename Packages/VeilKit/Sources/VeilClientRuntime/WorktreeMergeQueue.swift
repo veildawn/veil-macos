@@ -9,6 +9,7 @@ public enum WorktreeEnqueueBlocker: Equatable, Sendable {
     case unavailable
     case delegatedSubtask
     case alreadyIntegrated
+    case existingPR
     case busy
     case dirty
     case noCommits
@@ -55,6 +56,16 @@ public enum WorktreeMergeEntryStatus: Codable, Equatable, Sendable {
         switch self {
         case .queued: return nil
         case let .failed(failure), let .unknown(failure): return failure
+        }
+    }
+
+    /// A lost response or a remote operation can have side effects even when
+    /// there is no success receipt. A normal queue confirmation is insufficient.
+    public var requiresReview: Bool {
+        switch self {
+        case .unknown: true
+        case let .failed(result): ["push", "pr", "merge"].contains(result.step)
+        case .queued: false
         }
     }
 
@@ -123,6 +134,37 @@ public struct WorktreeMergeQueueState: Codable, Equatable, Sendable {
     public var inFlight: [String]
     public var lastErrorCode: String
 
+    public var canSubmit: Bool {
+        guard inFlight.isEmpty, (1...WorktreeMergeQueuePlan.limit).contains(entries.count),
+              !entries.contains(where: { $0.status.requiresReview }) else { return false }
+        let ids = Set(entries.map(\.threadID))
+        return ids.count == entries.count && !completed.contains { ids.contains($0.threadID) }
+    }
+
+    /// A failed PR creation follows an already successful push. The queue
+    /// cannot resume at the PR step, so it must never replay that operation.
+    public mutating func confirmNotExecuted(_ id: String) {
+        guard let index = entries.firstIndex(where: { $0.threadID == id }),
+              entries[index].status.requiresReview,
+              entries[index].status.failure?.step != "pr" else { return }
+        entries[index].status = .queued
+        if !entries.contains(where: { $0.status.requiresReview }) { lastErrorCode = "" }
+    }
+
+    /// The user has checked the remote and finished the PR outside Veil.
+    /// Remember that decision so reopening the source thread won't reselect it.
+    public mutating func confirmPRHandled(_ id: String) {
+        guard let index = entries.firstIndex(where: { $0.threadID == id }),
+              let receipt = entries[index].status.failure, receipt.step == "pr" else { return }
+        let entry = entries.remove(at: index)
+        completed.append(WorktreeMergeCompletedEntry(
+            threadID: id, taskID: entry.taskID, title: entry.title,
+            branch: entry.branch, head: entry.head,
+            pullRequestURL: receipt.pullRequestURL, recoveryRef: receipt.recoveryRef
+        ))
+        if !entries.contains(where: { $0.status.requiresReview }) { lastErrorCode = "" }
+    }
+
     public init(projectID: String, baseline: String = "", baselineHead: String = "",
                 verifyDigest: String = "", publish: Bool = false,
                 entries: [WorktreeMergeQueueEntry] = [],
@@ -163,6 +205,7 @@ public enum WorktreeMergeQueueStorage {
 }
 
 public enum WorktreeMergeQueuePlan {
+    public static let limit = 32
     private static let activeStatuses: Set<VPThreadStatus> = [
         .queued, .preparing, .starting, .running,
         .waitingApproval, .waitingAnswer, .waitingGate, .waitingHandback
@@ -205,8 +248,10 @@ public enum WorktreeMergeQueuePlan {
         public var blockers: [String: WorktreeEnqueueBlocker]
         public var notices: [Notice]
 
+        public var listingLoaded = true
+
         public var readyToRun: Bool {
-            !state.entries.isEmpty && blockers.isEmpty
+            listingLoaded && state.canSubmit && blockers.isEmpty
         }
     }
 
@@ -223,9 +268,12 @@ public enum WorktreeMergeQueuePlan {
         }
         if tree.dirty { return .dirty }
         if tree.mergedAndClean { return .alreadyIntegrated }
-        if !tree.canIntegrate || tree.head.isEmpty { return .noCommits }
-        if !context.hasVerify { return .noVerify }
+        if context.tasks.values.contains(where: { $0.threadID == tree.threadID && $0.integration == .prOpened }) {
+            return .existingPR
+        }
+        if !context.hasVerify || context.verifyDigest.isEmpty { return .noVerify }
         if context.baseline.isEmpty || context.baselineHead.isEmpty { return .baselineNotReady }
+        if !tree.canIntegrate || tree.head.isEmpty { return .noCommits }
         return nil
     }
 
@@ -254,14 +302,13 @@ public enum WorktreeMergeQueuePlan {
         var notices: [Notice] = []
         var blockers: [String: WorktreeEnqueueBlocker] = [:]
         guard context.listingLoaded else {
-            return Reconciled(state: state, blockers: blockers, notices: notices)
+            return Reconciled(state: state, blockers: blockers, notices: notices, listingLoaded: false)
         }
         let byID = Dictionary(uniqueKeysWithValues: members.map { ($0.threadID, $0) })
 
         if !state.inFlight.isEmpty {
             for index in state.entries.indices where state.inFlight.contains(state.entries[index].threadID) {
-                entryUnknown(&state.entries[index], terminalID: "")
-                notices.append(.unknownOutcome(state.entries[index].threadID))
+                entryUnknown(&state.entries[index])
             }
             state.inFlight = []
         }
@@ -269,6 +316,7 @@ public enum WorktreeMergeQueuePlan {
         for index in state.entries.indices {
             let id = state.entries[index].threadID
             let previous = state.entries[index]
+            if previous.status.isUnknown { notices.append(.unknownOutcome(id)) }
             let task = context.tasks.values.first { $0.threadID == id && !$0.title.isEmpty }
             if let task { state.entries[index].taskID = task.id }
             if let title = task?.title ?? context.threads[id]?.title, !title.isEmpty {
@@ -278,11 +326,9 @@ public enum WorktreeMergeQueuePlan {
                 blockers[id] = .missingWorktree
                 continue
             }
-            if state.entries[index].branch.isEmpty { state.entries[index].branch = tree.branch }
-            if state.entries[index].branch != tree.branch {
-                state.entries[index].branch = tree.branch
-            }
-            if !previous.head.isEmpty, previous.head != tree.head {
+            // Detached HEAD during a conflict can temporarily hide the branch.
+            if !tree.branch.isEmpty { state.entries[index].branch = tree.branch }
+            if !previous.head.isEmpty, !tree.head.isEmpty, previous.head != tree.head {
                 notices.append(.headUpdated(id))
             }
             if let reason = blocker(for: tree, context: context) {
@@ -292,7 +338,6 @@ public enum WorktreeMergeQueuePlan {
 
         if !context.hasVerify {
             if !state.verifyDigest.isEmpty { notices.append(.verifyMissing) }
-            state.verifyDigest = ""
         } else if !state.verifyDigest.isEmpty, state.verifyDigest != context.verifyDigest {
             notices.append(.verifyChanged)
         }
@@ -319,8 +364,11 @@ public enum WorktreeMergeQueuePlan {
         members: [VPWorktreeInfo],
         context: Context,
         publish: Bool
-    ) -> WorktreeMergeQueueState {
-        var state = input
+    ) -> WorktreeMergeQueueState? {
+        guard input.canSubmit else { return nil }
+        let checked = reconcile(input, members: members, context: context)
+        guard checked.readyToRun else { return nil }
+        var state = checked.state
         let byID = Dictionary(uniqueKeysWithValues: members.map { ($0.threadID, $0) })
         state.baseline = context.baseline
         state.baselineHead = context.baselineHead
@@ -344,14 +392,25 @@ public enum WorktreeMergeQueuePlan {
         to input: WorktreeMergeQueueState
     ) -> WorktreeMergeQueueState {
         var state = input
-        let results = Dictionary(uniqueKeysWithValues: response.results.map { ($0.threadID, $0) })
+        // The Host returns an ordered prefix ending at the first failure. A
+        // missing receipt without a preceding stop is an unknown outcome.
         var remaining: [WorktreeMergeQueueEntry] = []
         var completed = state.completed
-        for var entry in state.entries {
-            guard let result = results[entry.threadID] else {
+        var stopped = false
+        for (index, original) in input.entries.enumerated() {
+            var entry = original
+            if stopped {
                 remaining.append(entry)
                 continue
             }
+            guard response.results.indices.contains(index),
+                  response.results[index].threadID == entry.threadID,
+                  !response.results[index].step.isEmpty else {
+                entryUnknown(&entry)
+                remaining.append(entry)
+                continue
+            }
+            let result = response.results[index]
             if result.step == "done" {
                 completed.append(WorktreeMergeCompletedEntry(
                     threadID: entry.threadID,
@@ -363,6 +422,7 @@ public enum WorktreeMergeQueuePlan {
                     recoveryRef: result.recoveryRef
                 ))
             } else {
+                stopped = true
                 entry.status = .failed(WorktreeMergeFailure(
                     step: result.step,
                     conflicts: result.conflicts,
@@ -388,22 +448,14 @@ public enum WorktreeMergeQueuePlan {
     ) -> WorktreeMergeQueueState {
         var state = input
         for index in state.entries.indices where state.inFlight.contains(state.entries[index].threadID) {
-            state.entries[index].status = .unknown(WorktreeMergeFailure(step: "unknown"))
+            entryUnknown(&state.entries[index])
         }
         state.inFlight = []
         state.lastErrorCode = errorCode
         return state
     }
 
-    private static func entryUnknown(_ entry: inout WorktreeMergeQueueEntry, terminalID: String) {
-        let previous = entry.status.failure
-        entry.status = .unknown(WorktreeMergeFailure(
-            step: previous?.step.isEmpty == false ? previous!.step : "unknown",
-            conflicts: previous?.conflicts ?? [],
-            terminalID: previous?.terminalID.isEmpty == false ? previous!.terminalID : terminalID,
-            pullRequestURL: previous?.pullRequestURL ?? "",
-            recoveryRef: previous?.recoveryRef ?? "",
-            exitCode: previous?.exitCode
-        ))
+    private static func entryUnknown(_ entry: inout WorktreeMergeQueueEntry) {
+        entry.status = .unknown(entry.status.failure ?? WorktreeMergeFailure(step: "unknown"))
     }
 }

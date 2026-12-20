@@ -112365,31 +112365,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The workspace or delivery checkpoint changed after verification. Run verify again before accepting."
+            "value" : "The delivery, workspace or verification command changed. Verify the latest delivery before accepting it."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "検証後にワークスペースまたは配信チェックポイントが変更されました。承認前に再検証してください。"
+            "value" : "成果物、ワークスペースまたは検証コマンドが変わりました。承認前に最新の成果物を検証してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "검증 후 워크스페이스 또는 결과물 체크포인트가 변경되었습니다. 승인 전에 다시 검증하세요."
+            "value" : "결과물, 작업 공간 또는 검증 명령이 변경되었습니다. 승인 전 최신 결과물을 검증하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "验证后工作区或交付检查点已变化，请重新验证后再验收。"
+            "value" : "交付、工作区或验证命令已变化。验收前请验证最新交付。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "驗證後工作區或交付檢查點已變化，請重新驗證後再驗收。"
+            "value" : "交付、工作區或驗證指令已變更。驗收前請驗證最新交付。"
           }
         }
       }
@@ -112705,31 +112705,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add this to .veil/project.json, then refresh. Veil never edits project files for you; the Host runs the command and asks for your confirmation."
+            "value" : "Add the verify command to .veil/project.json and refresh. Review the command before confirming."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "例を .veil/project.json に書き込んで「更新」を押してください。Veil がプロジェクトファイルを自動変更することはありません。コマンドは Host が実行し、実行前に確認します。"
+            "value" : "検証コマンドを .veil/project.json に追加して更新し、実行前にコマンドを確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "예시를 .veil/project.json에 추가한 후 새로고침하세요. Veil은 프로젝트 파일을 자동으로 수정하지 않으며, Host가 명령을 실행하고 실행 전에 확인을 요청합니다."
+            "value" : "검증 명령을 .veil/project.json에 추가하고 새로 고친 뒤 실행 전에 명령을 확인하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将示例写入 .veil/project.json 后点击「刷新」。Veil 不会自动修改项目文件；命令仍由 Host 执行并在运行前请你确认。"
+            "value" : "将验证命令添加到 .veil/project.json，点击「刷新」，核对命令后再确认执行。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將範例寫入 .veil/project.json 後點擊「重新整理」。Veil 不會自動修改專案檔案；命令仍由 Host 執行並在執行前請你確認。"
+            "value" : "將驗證指令新增至 .veil/project.json，按一下「重新整理」，核對指令後再確認執行。"
           }
         }
       }
@@ -112866,6 +112866,312 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "驗證命令"
+          }
+        }
+      }
+    },
+    "trees.checked_not_run" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I checked and the action did not run"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未実行を確認済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행되지 않았음을 확인함"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已核实未执行，可重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已核實未執行，可重試"
+          }
+        }
+      }
+    },
+    "trees.pr_handled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I confirmed the PR is handled"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR の対応完了を確認"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR 처리 완료 확인"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认 PR 已处理"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認 PR 已處理"
+          }
+        }
+      }
+    },
+    "trees.checked_remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove after review"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認してキューから外す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인 후 대기열에서 제거"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已核对，移出队列"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已核對，移出隊列"
+          }
+        }
+      }
+    },
+    "trees.review_before_retry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the base branch, remote branch and PRs. Only retry if the previous operation did not take effect."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ベースブランチ、リモートブランチ、PR を確認し、前の操作が反映されていない場合のみ再試行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기준 브랜치, 원격 브랜치, PR을 확인하세요. 이전 작업이 반영되지 않은 경우에만 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请核对基线分支、远端分支和 PR。仅在确认上次操作未生效时重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請核對基線分支、遠端分支和 PR。僅在確認上次操作未生效時重試。"
+          }
+        }
+      }
+    },
+    "trees.review_pushed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push succeeded. Check whether the PR exists. Finish creating it if needed, then remove this item to continue."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プッシュ済みです。PR があるか確認し、必要なら作成してからこの項目を外してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "푸시가 완료되었습니다. PR을 확인하고 필요한 경우 생성한 뒤 이 항목을 제거하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分支已推送。请检查 PR 是否已创建，必要时手动完成创建，再移出此项以继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分支已推送。請檢查 PR 是否已建立，必要時手動完成建立，再移除此項以繼續。"
+          }
+        }
+      }
+    },
+    "trees.existing_pr_help" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This task already has a PR. Review it before publishing more changes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このタスクの PR は作成済みです。変更を公開する前に確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 작업에는 이미 PR이 있습니다. 추가 변경을 게시하기 전에 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此任务已有 PR，请先查看该 PR，再决定如何处理后续更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此任務已有 PR，請先查看該 PR，再決定如何處理後續變更。"
+          }
+        }
+      }
+    },
+    "trees.reveal_project" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show project in Finder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder でプロジェクトを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder에서 프로젝트 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在访达中显示项目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Finder 中顯示專案"
+          }
+        }
+      }
+    },
+    "trees.queue_limit %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The queue holds up to %lld worktrees."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キューに追加できるワークツリーは最大 %lld 件です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대기열에는 작업 트리를 최대 %lld개까지 추가할 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "队列最多可加入 %lld 个工作树。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "佇列最多可加入 %lld 個工作樹。"
+          }
+        }
+      }
+    },
+    "trees.stopped_before_merge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped before completion. Refresh to check the project."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "処理が途中で停止しました。更新してプロジェクトを確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업이 중단되었습니다. 새로 고침하여 프로젝트를 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作中途停止，请刷新并核对项目状态。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作中途停止，請重新整理並核對專案狀態。"
           }
         }
       }
@@ -113793,31 +114099,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open the original thread to resolve conflicts, finish `git rebase --continue`, and commit."
+            "value" : "Commit pending changes. For a rebase conflict, resolve it in the original thread, stage the files and run git rebase --continue."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "元のスレッドを開き、競合を解決して `git rebase --continue` を完了し、コミットしてから続行してください。"
+            "value" : "未コミットの変更をコミットしてください。リベースが競合した場合は元のスレッドで解消し、ステージして git rebase --continue を実行します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "원본 스레드를 열어 충돌을 해결하고 `git rebase --continue`를 완료한 후 커밋하세요."
+            "value" : "보류 중인 변경을 커밋하세요. 리베이스 충돌은 원래 스레드에서 해결하고 파일을 스테이징한 후 git rebase --continue를 실행하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "回到原线程解决冲突、完成 `git rebase --continue` 并提交后再续跑。"
+            "value" : "请先提交待处理的更改。若变基冲突，回到原线程解决冲突、暂存文件并运行 git rebase --continue。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "回到原執行緒解決衝突、完成 `git rebase --continue` 並提交後再續跑。"
+            "value" : "請先提交待處理的變更。若變基衝突，回到原執行緒解決衝突、暫存檔案並執行 git rebase --continue。"
           }
         }
       }

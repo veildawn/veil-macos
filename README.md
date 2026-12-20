@@ -17,7 +17,7 @@ Say a search page drops its filters when you reload. Ask **Codex** to fix the UR
 | --- | --- |
 | An agent needs permission to run a command | Open **Needs You** on Home. Approve or decline, then return to the other thread. |
 | The fix is ready to try | Reload the page in the thread’s Chromium browser. Choose **Take Over** to sign in privately, then **Hand Back** to resume agent access. |
-| Both threads are ready for review | Open the conversations side by side, inspect each diff, then run the new test against the combined changes in the terminal. |
+| Both threads are ready for review | Review both diffs side by side. If the project defines `verify`, use the [Merge Queue](#merge-queue) to verify and merge in order. You can also run the tests manually in the terminal. |
 
 Open **Overview** at the top right of a thread to see the selected model’s remaining quota and reset times. Shared account limits are labeled separately. Choose **Customize** to change the button label and show, hide, or reorder sections across all threads.
 
@@ -39,7 +39,11 @@ Track either conversation as a task on the **Board**. Its history and workspace 
 
 ![The Atlas board shows both search tasks awaiting review and a separate task waiting for approval.](./Docs/screenshots/board-en.webp)
 
-Acceptance badges on Home, Board, and Task Details distinguish **Project verified**, **Project verify failed**, **Verification expired**, **No valid verification**, **Turn commands only**, and **Agent self-report only**. A command exiting 0 or an agent saying tests passed is not project verification. To enable project verification and the **Merge Queue**, add a `verify` command to `.veil/project.json` in the repository root (the queue shows this example when missing) and keep the local base branch checked out and clean:
+Home and the Board show project verification results. If you see only turn commands or an agent’s report, open Task Details to check the latest delivery. The details also show when verification has expired. You can rerun project verification there before accepting the task.
+
+### Merge Queue
+
+Set `verify` in `.veil/project.json` at the repository root. For a Swift project you can use the example below. For other projects, substitute your own verification command.
 
 ```json
 {
@@ -47,7 +51,13 @@ Acceptance badges on Home, Board, and Task Details distinguish **Project verifie
 }
 ```
 
-Open **Merge Queue** from a task card, Task Details, the task bar inside a thread, or the thread’s workspace popover. The source worktree is pre-selected when it has committed changes and a clean checkout; otherwise the queue explains what blocks it. The Host rebases and runs `verify` in order only after you review the command and confirm. If A merges while B stops on a rebase conflict or failed verification, C stays queued behind B and the queue is saved per project across refreshes. Choose **Open thread** or **View verify output** on B, resolve conflicts and commit the fix in that thread, then return and confirm the updated commit, base, or verify command to continue with B and C only—completed items are never re-run, conflicts are never resolved automatically, and an interrupted run is marked **Outcome unknown** for you to check rather than blindly retried.
+Check out the local base branch and keep it clean. Commit your worktree changes, then open **Merge Queue** from the thread’s workspace menu or the card, details, or thread bar of an accepted task. Veil preselects the source worktree when eligible. Review the order and command, then confirm. By default, Veil rebases, verifies, and fast-forwards the local base branch in order. Select the publish option to push branches and open draft PRs instead.
+
+If A merges and B stops on a conflict or failed verification, C stays queued behind B. Choose **Open Thread** on B. For a rebase conflict, resolve it, stage the files, and run `git rebase --continue`. For a failed check, choose **View verify output** while the terminal session is available, then fix and commit. Return to the queue, refresh, review any changes, and confirm to continue with B and C.
+
+For **Outcome unknown**, check the local base, remote branch, and PRs first. Only retry after confirming the action had no effect. If the push succeeded but PR creation failed, check for an existing PR, finish creating it manually if needed, then choose **I confirmed the PR is handled** to continue with the remaining items.
+
+### View files and changes
 
 Click a local image in a conversation to open it in a separate window. You can zoom, copy the image, or download the original. Right-click the image and choose **Quote in Conversation** to add it to the original conversation’s draft.
 

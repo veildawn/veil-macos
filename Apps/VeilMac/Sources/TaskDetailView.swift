@@ -125,7 +125,8 @@ struct TaskDetailView: View {
                         threadID: summary?.threadID ?? "",
                         taskID: summary?.id ?? taskID,
                         title: summary?.title ?? ""
-                    )
+                    ),
+                    onReturnToThread: onClose
                 )
                 .environment(host)
                 .environment(window)
@@ -295,7 +296,9 @@ struct TaskDetailView: View {
         let delivery = detail.currentDelivery
         let hasHostVerify = delivery.hasHostVerification
         let hasTurnCmds = !delivery.commandEvidence.isEmpty
-        let verification = TaskVerificationStatus(delivery: delivery)
+        let verification = TaskVerificationStatus(
+            delivery: delivery, currentVerifyDigest: detail.projectHasVerify ? detail.projectVerifyDigest : ""
+        )
         let verifyTint = TaskStageStyle.verificationTint(verification)
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -315,7 +318,7 @@ struct TaskDetailView: View {
                     status: verification,
                     projectHasVerify: detail.projectHasVerify,
                     verifying: verifying,
-                    disabled: host.connection != .connected,
+                    disabled: delivery.superseded || host.connection != .connected,
                     onRun: { runVerify(trustDigest: "") }
                 )
 
@@ -375,10 +378,9 @@ struct TaskDetailView: View {
                 // Tier 1: Host Verification (HS-07).
                 if hasHostVerify {
                     let v = delivery.hostVerification
-                    let passed = v.exitCode == 0 && !v.invalidated
                     HStack(spacing: 8) {
-                        Image(systemName: v.invalidated ? "exclamationmark.triangle" : (passed ? "checkmark.circle.fill" : "xmark.circle.fill"))
-                            .foregroundStyle(v.invalidated ? VeilTheme.warning : (passed ? VeilTheme.added : VeilTheme.danger))
+                        Image(systemName: verification == .expired ? "exclamationmark.triangle" : (verification.isVerified ? "checkmark.circle.fill" : "xmark.circle.fill"))
+                            .foregroundStyle(verifyTint)
                         Text(verbatim: v.commandName.isEmpty ? "verify" : v.commandName)
                             .font(.system(size: 12, weight: .medium).monospaced())
                         Text("task.verify.exit_duration \(Int(v.exitCode)) \(TaskStageStyle.durationText(ms: v.durationMs))")
@@ -409,7 +411,7 @@ struct TaskDetailView: View {
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(cmd.afterLastFileChange ? VeilTheme.secondaryText : VeilTheme.warning)
                             Spacer()
-                            Text("task.verify.status.turn_commands")
+                            Text("task.evidence.turn_commands")
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(VeilTheme.tertiaryText)
                         }

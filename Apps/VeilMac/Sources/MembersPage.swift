@@ -335,9 +335,9 @@ private struct MemberProfile: View {
                                         .foregroundStyle(VeilTheme.secondaryText)
                                 }
                                 if task.hasCurrentDelivery && task.currentDelivery.evidenceLevel != .unspecified {
-                                    Text(TaskStageStyle.evidenceLabel(task.currentDelivery.evidenceLevel))
+                                    Text(TaskStageStyle.evidenceLabel(task.currentDelivery))
                                         .font(.system(size: 10.5, weight: .medium))
-                                        .foregroundStyle(TaskStageStyle.evidenceTint(task.currentDelivery.evidenceLevel))
+                                        .foregroundStyle(TaskStageStyle.evidenceTint(task.currentDelivery))
                                 }
                                 Text(verbatim: TaskStageStyle.relativeTime(fromMs: task.deliveredAtMs > 0 ? task.deliveredAtMs : task.completedAtMs))
                                     .font(.system(size: 11).monospacedDigit())

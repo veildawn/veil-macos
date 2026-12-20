@@ -126,9 +126,9 @@ struct TaskCardView: View {
                             }
                             Spacer(minLength: 4)
                             if task.stage == .awaitingReview || del.evidenceLevel != .unspecified {
-                                Text(TaskStageStyle.evidenceLabel(del.evidenceLevel))
+                                Text(TaskStageStyle.evidenceLabel(del))
                                     .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(TaskStageStyle.evidenceTint(del.evidenceLevel))
+                                    .foregroundStyle(TaskStageStyle.evidenceTint(del))
                             }
                         }
                     }

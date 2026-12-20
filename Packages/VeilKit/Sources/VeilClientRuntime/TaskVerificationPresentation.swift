@@ -12,6 +12,7 @@ public enum TaskVerificationStatus: Equatable, Sendable {
     case selfReportOnly
 
     public init(summary: VPTaskDeliverySummary) {
+        if summary.superseded { self = .expired; return }
         switch summary.evidenceLevel {
         case .hostVerified: self = .passed
         case .hostVerifyFailed: self = .failed
@@ -21,10 +22,12 @@ public enum TaskVerificationStatus: Equatable, Sendable {
         }
     }
 
-    public init(delivery: VPTaskDelivery) {
+    public init(delivery: VPTaskDelivery, currentVerifyDigest: String? = nil) {
+        if delivery.superseded { self = .expired; return }
         if delivery.hasHostVerification {
             let verify = delivery.hostVerification
-            if verify.invalidated {
+            let changedCommand = currentVerifyDigest.map { $0.isEmpty || $0 != verify.commandDigest } ?? false
+            if verify.invalidated || changedCommand {
                 self = .expired
             } else {
                 self = verify.exitCode == 0 ? .passed : .failed
