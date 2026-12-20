@@ -114,6 +114,74 @@ import VeilProtocol
         try #require(ready(), sourceLocation: location)
     }
 
+    @Test func documentRowsTrackLongScrollsAndReturnToLazyHistory() async throws {
+        let positions = TimelineRowPositions()
+        let items = (0..<200).map { index in
+            VPItem.with {
+                $0.id = "message-\(index)"
+                $0.turnID = "turn-\(index)"
+                $0.kind = .userMessage
+                $0.text = "Question"
+            }
+        }
+        let timeline = TimelinePresentation(items)
+        let view = ScrollView {
+            VStack(spacing: 0) {
+                TimelineRowStack(timeline, expandedTurns: [], spacing: 0) { row in
+                    Color.clear.frame(height: 100)
+                        .trackTimelineRow(row.id, in: positions, isMessage: true)
+                }
+            }
+            .trackTimelineDocument(positions)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 400),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let scroll = try #require(findScrollView(host))
+        let document = try #require(scroll.documentView)
+        try await settle { document.frame.height == 20_000 }
+        for y in [0, 12, 33, 12550, 19600, 12550, 0] {
+            document.scroll(NSPoint(x: 0, y: y))
+            let first = y / 100
+            let last = (y + 399) / 100
+            let expected = Set((first...last).map { "message-\($0)" })
+            try await settle {
+                positions.visibleMessageIDs == expected && positions.readingAnchor?.id == "message-\(first)"
+                    && positions.readingAnchor?.offset == -CGFloat(y % 100)
+            }
+        }
+    }
+
+    @Test func readingOffsetsSurviveReflowAndPageDisappearance() {
+        let positions = TimelineRowPositions()
+        func move(_ y: CGFloat, height: CGFloat = 80) {
+            positions.scroll(to: .quantized(contentHeight: 2000, visibleBounds: CGRect(x: 0, y: y, width: 400, height: height)))
+        }
+        positions.measure("question", frame: CGRect(x: 0, y: 0, width: 400, height: 90.5), isMessage: true)
+        positions.measure("reply", frame: CGRect(x: 0, y: 99.5, width: 400, height: 1200), isMessage: false)
+        move(90)
+        #expect(positions.visibleMessageIDs == ["question"])
+        move(91)
+        #expect(positions.visibleMessageIDs.isEmpty)
+        #expect(positions.readingAnchor?.id == "reply")
+        for y in 100...900 {
+            move(CGFloat(y))
+            #expect(positions.readingAnchor?.offset == 99.5 - CGFloat(y))
+        }
+        positions.measure("reply", frame: CGRect(x: 0, y: 180, width: 400, height: 1200), isMessage: false)
+        #expect(positions.visibleOffset(for: "reply") == -720)
+        #expect(positions.readingAnchor?.offset == -720)
+        positions.measure("reply", frame: nil, isMessage: false)
+        #expect(positions.visibleOffset(for: "reply") == nil)
+        #expect(positions.readingAnchor?.offset == -720)
+        positions.reset()
+        #expect(positions.readingAnchor == nil)
+    }
+
     @Test func historyMeasurementsRespectVisibilityStyleAndContentChanges() throws {
         var item = VPItem.with { $0.kind = .assistantMessage; $0.id = "reply"; $0.text = "Short" }
         let timeline = TimelinePresentation([item])

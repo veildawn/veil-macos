@@ -57,6 +57,21 @@ struct VeilMacApp: App {
         return (AppAppearance(rawValue: appearanceRaw) ?? .system).colorScheme
     }
 
+    private func previewQuoteAction(for preview: LocalImagePreview) -> ImageQuoteAction? {
+        guard let id = preview.threadID, host.shell.threads[id] != nil else { return nil }
+        return ImageQuoteAction(threadID: id) { [host] url in
+            host.quoteImage(url, in: id)
+            if let owner = WindowRegistry.showingThread(id) {
+                owner.nsWindow?.deminiaturize(nil)
+                owner.nsWindow?.makeKeyAndOrderFront(nil)
+                owner.revealConversation()
+                if owner.splitThreadID != id { owner.focusComposer() }
+            } else {
+                host.show(thread: id)
+            }
+        }
+    }
+
     var body: some Scene {
         WindowGroup(id: "main") {
             MainView()
@@ -125,6 +140,16 @@ struct VeilMacApp: App {
                     .keyboardShortcut(MacShortcut.value("toggle_split", encoded: shortcutOverrides))
             }
         }
+
+        WindowGroup(for: LocalImagePreview.self) { $preview in
+            if let preview {
+                ConversationImagePreview(preview: preview)
+                    .environment(\.veilImageQuote, previewQuoteAction(for: preview))
+                    .preferredColorScheme(effectiveColorScheme)
+            }
+        }
+        .defaultSize(width: 900, height: 680)
+        .commandsRemoved()
 
         Settings {
             SettingsView()

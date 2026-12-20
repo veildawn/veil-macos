@@ -1,11 +1,48 @@
 import Foundation
 import VeilEngine
 import VeilProtocol
+import VeilProviders
 import VeilWorkspace
 
 /// Domain records ⇄ VP DTOs. Only codes, enums and user/agent-authored text
 /// cross the wire; nothing here is localized (§19.1).
 enum VPMap {
+    private static func settings(_ model: CustomModelSettings) -> VPCustomModelSettings {
+        .with {
+            $0.id = model.id
+            $0.efforts = model.efforts
+            $0.effortValues = model.effortValues
+            $0.effortNames = model.effortNames ?? [:]
+            $0.imageInput = model.imageInput
+            $0.contextWindow = Int64(model.contextWindow ?? 0)
+            $0.maxOutputTokens = Int64(model.maxOutputTokens ?? 0)
+        }
+    }
+
+    static func modelProvider(_ option: ModelProviderOption, modelIDs: [String]) -> VPModelProviderOption {
+        VPModelProviderOption.with {
+            $0.id = option.id
+            $0.displayName = option.displayName
+            $0.accountLogin = option.accountLogin
+            $0.apiKeyEnvVar = option.apiKeyEnvVar ?? ""
+            if let custom = option.custom {
+                $0.custom.baseURL = custom.baseURL
+                $0.custom.api = custom.api
+                $0.custom.manualModelIds = custom.manualModelIDs
+                $0.custom.manualOnly = custom.manualOnly
+                $0.custom.supportsModelSettingsTarget = true
+                $0.custom.models = custom.models.map(settings)
+                $0.custom.presets = modelIDs.compactMap { id in
+                    guard let preset = CustomModelPreset.match(id) else { return nil }
+                    return VPCustomModelPreset.with {
+                        $0.source = preset.source
+                        $0.settings = settings(preset.settings)
+                    }
+                }
+            }
+        }
+    }
+
     static func error(_ error: DomainError) -> VPVeilError {
         VPVeilError(code: error.code, args: error.args, recovery: error.recovery.map { recovery in
             switch recovery {
@@ -756,28 +793,11 @@ enum VPMap {
                 $0.declineFeedbackInApproval = capabilities.declineFeedbackInApproval
                 $0.supportsCustomModelProviders = capabilities.supportsCustomModelProviders == true
                 $0.modelProviders = capabilities.modelProviders.map { option in
-                    VPModelProviderOption.with {
-                        $0.id = option.id
-                        $0.displayName = option.displayName
-                        $0.accountLogin = option.accountLogin
-                        $0.apiKeyEnvVar = option.apiKeyEnvVar ?? ""
-                        if let custom = option.custom {
-                            $0.custom.baseURL = custom.baseURL
-                            $0.custom.api = custom.api
-                            $0.custom.manualModelIds = custom.manualModelIDs
-                            $0.custom.manualOnly = custom.manualOnly
-                            $0.custom.models = custom.models.map { model in
-                                VPCustomModelSettings.with {
-                                    $0.id = model.id
-                                    $0.efforts = model.efforts
-                                    $0.effortValues = model.effortValues
-                                    $0.imageInput = model.imageInput
-                                    $0.contextWindow = Int64(model.contextWindow ?? 0)
-                                    $0.maxOutputTokens = Int64(model.maxOutputTokens ?? 0)
-                                }
-                            }
-                        }
+                    let ids: [String] = option.custom == nil ? [] : record.models.compactMap { model in
+                        guard model.providerID == option.id else { return nil }
+                        return VPModelInfo.upstreamID(model.id, provider: option.id)
                     }
+                    return modelProvider(option, modelIDs: ids)
                 }
                 $0.modeSupport = RuntimeMode.allCases.map { runtimeMode in
                     let support = capabilities.support(for: runtimeMode)

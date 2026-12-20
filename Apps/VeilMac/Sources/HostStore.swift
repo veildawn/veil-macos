@@ -140,7 +140,8 @@ final class HostStore {
     /// Brings the app forward on a thread (notification clicks).
     func show(thread: String) {
         NSApp.activate(ignoringOtherApps: true)
-        let hasWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
+        // A standalone image preview can outlive all conversation windows.
+        let hasWindow = WindowRegistry.frontmost != nil
         if !hasWindow { openMainWindow?() }
         guard !thread.isEmpty else { return }
         Task {
@@ -676,6 +677,25 @@ final class HostStore {
     func deleteProvider(instance: String) async -> Bool {
         let result: VPEmpty? = await call(.providerDelete, VPProviderDeleteRequest.with { $0.instanceID = instance })
         return result != nil
+    }
+
+    func changeSharedProvider(_ action: VPSharedProviderChangeRequest.Action, id: String, instance: String = "",
+                              revision: UInt64, custom: VPCustomModelProvider? = nil, key: String = "") async throws {
+        let change = VPSharedProviderChangeRequest.with {
+            $0.action = action
+            $0.revision = revision
+            $0.id = id
+            $0.instanceID = instance
+            if let custom { $0.custom = custom }
+            $0.apiKey = key
+        }
+        do {
+            let response: VPAgentLibrary = try await request(.sharedProviderChange, change)
+            if response.revision >= agentLibrary.catalog.revision { agentLibrary.catalog = response }
+        } catch {
+            if (error as? VPRemoteError)?.error.code == VPErrorCode.libraryConflict { await agentLibrary.load(self) }
+            throw error
+        }
     }
 
     func setProviderAPIKey(instance: String, apiKey: String, modelProvider: String = "",

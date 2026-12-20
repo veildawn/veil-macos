@@ -28,7 +28,7 @@ struct ModelPickerButton: View {
                     Text(verbatim: title).foregroundStyle(VeilTheme.primaryText)
                         .truncationMode(.middle)
                     if let effort = ModelCatalog.effort(of: selection, model: model) {
-                        Text(verbatim: VeilLabels.effort(effort)).foregroundStyle(VeilTheme.composerSecondaryText)
+                        Text(verbatim: VeilLabels.effort(effort, model: model, in: provider)).foregroundStyle(VeilTheme.composerSecondaryText)
                     }
                     if let tier { Text(verbatim: VeilLabels.serviceTier(tier)).foregroundStyle(VeilTheme.composerSecondaryText) }
                 }
@@ -576,7 +576,7 @@ struct ModelPickerPanel: View {
         let chosen = ModelCatalog.effort(of: current, model: selectedModel) == value
         return Button { update(ModelCatalog.setting(VPSelectionOption.effort, to: value, in: current)) } label: {
             HStack {
-                Text(verbatim: VeilLabels.effort(value)).font(.system(size: 13)).foregroundStyle(.primary)
+                Text(verbatim: VeilLabels.effort(value, model: selectedModel, in: selectedProvider)).font(.system(size: 13)).foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 if chosen { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor) }
             }
@@ -602,9 +602,9 @@ struct ModelPickerPanel: View {
                                 update(ModelCatalog.setting(VPSelectionOption.effort, to: level, in: current))
                             } label: {
                                 if ModelCatalog.effort(of: current, model: model) == level {
-                                    Label(VeilLabels.effort(level), systemImage: "checkmark")
+                                    Label(VeilLabels.effort(level, model: model, in: selectedProvider), systemImage: "checkmark")
                                 } else {
-                                    Text(verbatim: VeilLabels.effort(level))
+                                    Text(verbatim: VeilLabels.effort(level, model: model, in: selectedProvider))
                                 }
                             }
                         }
@@ -612,7 +612,7 @@ struct ModelPickerPanel: View {
                         HStack(spacing: 4) {
                             Text("composer.effort")
                             if let effort = ModelCatalog.effort(of: current, model: model) {
-                                Text(verbatim: VeilLabels.effort(effort))
+                                Text(verbatim: VeilLabels.effort(effort, model: model, in: selectedProvider))
                             }
                         }
                     }

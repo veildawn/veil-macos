@@ -5,6 +5,7 @@ import VeilUI
 
 struct WorkResultCards: View {
     @Environment(\.timelineApprovalItemIDs) private var approvals
+    @State private var cache = WorkResultCardCache()
     let items: [VPItem]
     let inlineDiff: Bool
     let turnActive: Bool
@@ -36,8 +37,7 @@ struct WorkResultCards: View {
 
     var body: some View {
         // The folded turn already links to its diff. Keep exceptions visible.
-        let started = approvals.isEmpty ? items : items.filter { !approvals.contains($0.id) }
-        let cards = WorkResultCardBuilder.build(from: started).filter { card in
+        let cards = cache.results(for: items, excluding: approvals).filter { card in
             guard filesSummarized, case .fileChange(let model) = card else { return true }
             return model.hasWarning || model.hasFailure
         }

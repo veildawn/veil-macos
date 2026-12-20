@@ -17,6 +17,33 @@ struct MobileRemoteGateway: Sendable {
     let permitted: @Sendable () -> Bool
 
     func run(onClient: @Sendable (UUID) async -> Void = { _ in }) async {
+        let calls = MobileRemoteCalls()
+        let (mutations, mutationInput) = AsyncStream.makeStream(of: VPRequest.self)
+        let (bulk, bulkInput) = AsyncStream.makeStream(of: VPRequest.self)
+        let (reads, readInput) = AsyncStream.makeStream(of: VPRequest.self)
+        await withTaskGroup(of: Void.self) { lanes in
+            lanes.addTask {
+                for await request in mutations {
+                    await respond(request)
+                    calls.finish(request.id)
+                }
+            }
+            lanes.addTask { await serve(bulk, calls: calls, width: 1) }
+            lanes.addTask { await serve(reads, calls: calls, width: MobileRemoteCalls.maxConcurrentReads) }
+            await receive(onClient: onClient, calls: calls) { request in
+                switch VPOperation(rawValue: request.op) {
+                case let op? where op.isOrdered: mutationInput.yield(request)
+                case .itemBody?, .threadPage?: bulkInput.yield(request)
+                default: readInput.yield(request)
+                }
+            }
+            calls.close()
+            for lane in [mutationInput, bulkInput, readInput] { lane.finish() }
+        }
+    }
+
+    private func receive(onClient: @Sendable (UUID) async -> Void, calls: MobileRemoteCalls,
+                         route: (VPRequest) -> Void) async {
         var greeted = false
         var subscription: (id: UInt64, task: Task<Void, Never>)?
         defer { subscription?.task.cancel(); transport.close() }
@@ -47,7 +74,9 @@ struct MobileRemoteGateway: Sendable {
                     guard matching else { return }
                     greeted = true
                 case let .request(request) where greeted:
-                    await respond(request)
+                    guard request.id != 0 else { continue }
+                    guard calls.admit(request.id) else { return }
+                    route(request)
                 case let .streamOpen(open) where greeted:
                     guard subscription == nil, open.sid != 0, open.op == VPOperation.threadSubscribe.rawValue,
                           let request = try? VPThreadSubscribeRequest(serializedBytes: open.payload),
@@ -68,18 +97,12 @@ struct MobileRemoteGateway: Sendable {
                             end(open.sid, error: VPErrorCode.notAuthorized)
                             continue
                         }
-                        subscription = (open.sid, Task {
-                            await withTaskGroup(of: Void.self) { group in
-                                for id in ids {
-                                    group.addTask { await watch(threadID: id, open: open, window: 1, statusOnly: true) }
-                                }
-                                await group.next()
-                                group.cancelAll()
-                            }
-                        })
+                        subscription = (open.sid, Task { await watchStatuses(ids, sid: open.sid) })
                     }
-                case let .cancel(cancel) where cancel.isStream:
-                    if let current = subscription, current.id == cancel.id {
+                case let .cancel(cancel):
+                    if !cancel.isStream {
+                        calls.cancel(cancel.id)
+                    } else if let current = subscription, current.id == cancel.id {
                         current.task.cancel()
                         subscription = nil
                     }
@@ -93,6 +116,24 @@ struct MobileRemoteGateway: Sendable {
             }
         } catch {
             // This is a device session; don't log remote payloads or host errors.
+        }
+    }
+
+    private func serve(_ reads: AsyncStream<VPRequest>, calls: MobileRemoteCalls, width: Int) async {
+        await withTaskGroup(of: Void.self) { running in
+            var active = 0
+            for await request in reads {
+                if active == width {
+                    _ = await running.next()
+                    active -= 1
+                }
+                guard let task = calls.start(request.id, { await respond(request) }) else { continue }
+                active += 1
+                running.addTask {
+                    await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+                    calls.finish(request.id)
+                }
+            }
         }
     }
 
@@ -114,7 +155,7 @@ struct MobileRemoteGateway: Sendable {
         } catch {
             response = .with { $0.id = request.id; $0.error = VPVeilError(code: VPErrorCode.hostInternal) }
         }
-        guard permitted() else { return }
+        guard permitted(), !Task.isCancelled else { return }
         transport.send(.with { $0.response = response })
     }
 
@@ -518,44 +559,42 @@ struct MobileRemoteGateway: Sendable {
         return summary
     }
 
-    private func watch(threadID: ThreadID, open: VPStreamOpen, window: UInt32, statusOnly: Bool = false) async {
+    private func watch(threadID: ThreadID, open: VPStreamOpen, window: UInt32) async {
         do {
             let visibleItems = OSAllocatedUnfairLock(initialState: Set<String>())
             let workspace = OSAllocatedUnfairLock<String?>(initialState: nil)
+            let shown = OSAllocatedUnfairLock<VPThreadSummary?>(initialState: nil)
             let sender: StreamSender = { seq, message in
                 guard permitted(), let update = message as? VPThreadUpdate else { throw CancellationError() }
-                var safeUpdate = VPThreadUpdate()
-                if statusOnly {
+                let root = workspace.withLock { value in
                     switch update.kind {
-                    case let .snapshot(snapshot): safeUpdate.snapshot.thread = Self.summary(snapshot.thread)
-                    case let .delta(delta) where delta.hasThread: safeUpdate.delta.thread = Self.summary(delta.thread)
-                    default: return
-                    }
-                } else {
-                    let root = workspace.withLock { value in
-                        switch update.kind {
-                        case let .snapshot(snapshot): value = snapshot.thread.workspacePath
-                        case let .delta(delta) where delta.hasThread: value = delta.thread.workspacePath
-                        default: break
-                        }
-                        return value
-                    }
-                    safeUpdate = visibleItems.withLock {
-                        Self.mobileUpdate(update, visibleItems: &$0, workspace: grant.canViewDetails ? root : nil)
-                    }
-                    switch update.kind {
-                    case let .snapshot(snapshot) where grant.canSend:
-                        safeUpdate.snapshot.requests = snapshot.requests.compactMap {
-                            Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant, workspace: root)
-                        }
-                    case let .delta(delta) where grant.canSend:
-                        safeUpdate.delta.requests = delta.requests.compactMap {
-                            Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant, workspace: root)
-                        }
+                    case let .snapshot(snapshot): value = snapshot.thread.workspacePath
+                    case let .delta(delta) where delta.hasThread: value = delta.thread.workspacePath
                     default: break
                     }
+                    return value
                 }
-                let bytes = try safeUpdate.serializedData()
+                var safeUpdate = visibleItems.withLock {
+                    Self.mobileUpdate(update, visibleItems: &$0, workspace: grant.canViewDetails ? root : nil)
+                }
+                switch update.kind {
+                case let .snapshot(snapshot) where grant.canSend:
+                    safeUpdate.snapshot.requests = snapshot.requests.compactMap {
+                        Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant, workspace: root)
+                    }
+                case let .delta(delta) where grant.canSend:
+                    safeUpdate.delta.requests = delta.requests.compactMap {
+                        Self.mobileRequest($0, presenter: threadID.rawValue, grant: grant, workspace: root)
+                    }
+                default: break
+                }
+                let mapped = safeUpdate
+                let (visible, trimmed) = shown.withLock { shown -> (Bool, VPThreadUpdate) in
+                    var update = mapped
+                    return (Self.trim(&update, shown: &shown), update)
+                }
+                guard visible else { return }
+                let bytes = try trimmed.serializedData()
                 transport.send(.with {
                     $0.streamItem = .with { $0.sid = open.sid; $0.seq = seq; $0.payload = bytes }
                 })
@@ -568,6 +607,69 @@ struct MobileRemoteGateway: Sendable {
         } catch is CancellationError {
         } catch {
             if permitted() { end(open.sid, error: VPErrorCode.hostInternal) }
+        }
+    }
+
+    private func watchStatuses(_ ids: [ThreadID], sid: UInt64) async {
+        let watched = Set(ids)
+        let (busID, stream) = host.processor.bus.subscribeForCatchUp()
+        defer { host.processor.bus.unsubscribe(busID) }
+        var shown: [ThreadID: VPThreadSummary] = [:]
+        func publish(_ rows: [(seq: UInt64, record: ThreadRecord)]) async throws {
+            guard !rows.isEmpty else { return }
+            let instances = await host.instanceMap()
+            for (seq, record) in rows {
+                let summary = Self.summary(composerSummary(record, instances))
+                let previous = shown.updateValue(summary, forKey: record.id)
+                guard previous != summary else { continue }
+                var update = VPThreadUpdate()
+                if previous == nil { update.snapshot.thread = summary } else { update.delta.thread = summary }
+                guard permitted() else { throw CancellationError() }
+                let bytes = try update.serializedData()
+                transport.send(.with { $0.streamItem = .with { $0.sid = sid; $0.seq = seq; $0.payload = bytes } })
+            }
+        }
+        do {
+            var (cursor, threads) = try host.store.threadsWithHead(ids)
+            try await publish(threads.map { (seq: cursor, record: $0) })
+            for await notification in stream {
+                try Task.checkCancellation()
+                let events = notification.events.filter { $0.seq > cursor }
+                guard let first = events.first else { continue }
+                if first.seq != cursor + 1 {
+                    (cursor, threads) = try host.store.threadsWithHead(ids)
+                    try await publish(threads.map { (seq: cursor, record: $0) })
+                    continue
+                }
+                var latest: [ThreadID: (seq: UInt64, record: ThreadRecord)] = [:]
+                for event in events {
+                    if case let .thread(record) = event.payload, watched.contains(record.id) {
+                        latest[record.id] = (event.seq, record)
+                    }
+                }
+                try await publish(latest.values.sorted { $0.seq < $1.seq })
+                cursor = notification.lastSeq
+            }
+            if !Task.isCancelled, permitted() { end(sid, error: nil) }
+        } catch is CancellationError {
+        } catch {
+            if permitted() { end(sid, error: VPErrorCode.hostInternal) }
+        }
+    }
+
+    static func trim(_ update: inout VPThreadUpdate, shown: inout VPThreadSummary?) -> Bool {
+        switch update.kind {
+        case let .snapshot(snapshot):
+            shown = snapshot.thread
+            return true
+        case var .delta(delta):
+            if delta.hasThread {
+                if delta.thread == shown { delta.clearThread() } else { shown = delta.thread }
+            }
+            update.delta = delta
+            return delta.hasThread || !delta.items.isEmpty || !delta.appends.isEmpty || !delta.requests.isEmpty
+        case nil:
+            return false
         }
     }
 

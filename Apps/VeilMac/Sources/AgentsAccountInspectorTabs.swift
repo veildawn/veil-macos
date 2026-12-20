@@ -96,7 +96,7 @@ extension AgentAccountInspector {
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(VeilTheme.secondaryText)
                     if !model.efforts.isEmpty {
-                        Text(verbatim: model.efforts.map(VeilLabels.effort).joined(separator: " / "))
+                        Text(verbatim: model.efforts.map { VeilLabels.effort($0, model: model, in: provider) }.joined(separator: " / "))
                             .font(.system(size: 11.5))
                             .foregroundStyle(VeilTheme.tertiaryText)
                     }
@@ -108,6 +108,17 @@ extension AgentAccountInspector {
                 }
             }
             Spacer(minLength: 8)
+            if let option = provider.capabilities.modelProviders.first(where: { $0.id == model.providerID && $0.hasCustom }),
+               let id = VPModelInfo.upstreamID(model.id, provider: option.id) {
+                let catalog = host.agentLibrary.catalog
+                if let entry = catalog.sharedProviders.first(where: {
+                    $0.option.id == option.id && $0.instanceIds.contains(provider.id)
+                }) {
+                    ModelSettingsButton(scope: .shared(revision: catalog.revision), option: entry.option, modelID: id)
+                } else {
+                    ModelSettingsButton(scope: .instance(provider), option: option, modelID: id)
+                }
+            }
             if !isConfiguredDefault {
                 Button("agents.models.set_default") {
                     chooseDefaultModel(model.id)

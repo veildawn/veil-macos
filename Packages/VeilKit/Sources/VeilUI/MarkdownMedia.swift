@@ -140,6 +140,11 @@ enum MarkdownMedia: Equatable {
             guard let decoded = raw.removingPercentEncoding, !decoded.contains(":") else { return nil }
             path = decoded
         }
+        return localFileURL(path, context: context)
+    }
+
+    // Tool arguments are filesystem paths, so percent escapes there are literal.
+    static func localFileURL(_ path: String, context: MarkdownMediaContext) -> URL? {
         guard !path.hasPrefix("//"), !path.contains("\\"), !path.contains(where: { $0.isNewline || $0 == "\0" }),
               !path.split(separator: "/").contains("..") else { return nil }
         if path.hasPrefix("/") { return URL(fileURLWithPath: path, isDirectory: false) }

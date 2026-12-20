@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import VeilProtocol
 import VeilUI
 
@@ -174,6 +175,8 @@ struct FileImagePreviewCanvas: View {
     @Binding var viewportSize: CGSize
     let onCopyImage: () -> Void
     let onCopyPath: (() -> Void)?
+    var quoteURL: URL? = nil
+    @Environment(\.veilImageQuote) private var quote
 
     @State private var pinchBaseScale: CGFloat?
 
@@ -226,6 +229,10 @@ struct FileImagePreviewCanvas: View {
                     }
             )
             .contextMenu {
+                if let quote, let quoteURL {
+                    quote.button(for: quoteURL)
+                    Divider()
+                }
                 Button("inspector.files.copy_image", action: onCopyImage)
                 Divider()
                 Button("inspector.files.image.fit") { zoom = .fit }
@@ -344,6 +351,88 @@ private struct ImageCheckerboardBackdrop: View {
         Image(nsImage: colorScheme == .dark ? Self.darkTile : Self.lightTile)
             .resizable(resizingMode: .tile)
             .allowsHitTesting(false)
+    }
+}
+
+struct ConversationImagePreview: View {
+    let preview: LocalImagePreview
+    @State private var zoom: FileImageZoomMode = .fit
+    @State private var viewport: CGSize = .zero
+    @State private var original: Data?
+    @State private var decoded: DecodedFileImage?
+    @State private var failed = false
+    @State private var copied = false
+
+    var body: some View {
+        Group {
+            if let decoded, let original {
+                FileImagePreviewCanvas(
+                    decoded: decoded, zoom: $zoom, viewportSize: $viewport,
+                    onCopyImage: { copy(decoded.image) }, onCopyPath: nil, quoteURL: preview.url
+                )
+                .toolbar {
+                    ToolbarItem {
+                        FileImageZoomControls(displaySize: decoded.displaySize, viewportSize: viewport, zoom: $zoom)
+                    }
+                    ToolbarItemGroup {
+                        Button("inspector.files.copy_image", systemImage: copied ? "checkmark" : "square.on.square") {
+                            copy(decoded.image)
+                        }
+                        .keyboardShortcut("c")
+                        .help(Text("inspector.files.copy_image"))
+                        Button("conversation.image.download", systemImage: "arrow.down.to.line") {
+                            download(original)
+                        }
+                        .keyboardShortcut("s")
+                        .help(Text("conversation.image.download"))
+                    }
+                }
+            } else if failed {
+                ContentUnavailableView("inspector.files.image.invalid.title", systemImage: "photo.badge.exclamationmark")
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(minWidth: 460, maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
+        .navigationTitle(Text(verbatim: preview.title))
+        .task(id: preview) {
+            let data = await Task.detached(priority: .userInitiated) { [preview] in try? preview.read() }.value
+            guard !Task.isCancelled else { return }
+            guard let data, let image = DecodedFileImage.decode(data: data, isSVG: preview.url.pathExtension.lowercased() == "svg") else {
+                failed = true
+                return
+            }
+            original = data
+            decoded = image
+        }
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
+        }
+    }
+
+    private func copy(_ image: NSImage) {
+        NSPasteboard.general.clearContents()
+        copied = NSPasteboard.general.writeObjects([image])
+    }
+
+    private func download(_ data: Data) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = preview.url.lastPathComponent
+        panel.allowedContentTypes = [UTType(filenameExtension: preview.url.pathExtension) ?? .data]
+        panel.begin { response in
+            guard response == .OK, let destination = panel.url, destination != preview.url else { return }
+            Task {
+                do {
+                    try await Task.detached(priority: .userInitiated) {
+                        try data.write(to: destination, options: .atomic)
+                    }.value
+                } catch {
+                    NSApp.presentError(error)
+                }
+            }
+        }
     }
 }
 

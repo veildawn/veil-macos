@@ -24,18 +24,49 @@ struct SelectableMarkdown: NSViewRepresentable {
     }
 
     func updateNSView(_ view: MarkdownTextView, context: Context) {
-        view.tracksGitHub = value.runs.contains { GitHubLink.accepts($0.link) }
         view.openLink = { [openURL] url in openURL(url) }
-        let rendered = attributedText()
-        guard view.attributedString() != rendered else { return }
-        view.textStorage?.setAttributedString(rendered)
+        updateText(view, query: query)
+    }
+
+    fileprivate struct Style: Equatable {
+        let size: CGFloat
+        let weight: Font.Weight
+        let muted: Bool
+        let bubble: Bool
+        let query: String
+    }
+
+    func updateText(_ view: MarkdownTextView, query: String) {
+        let style = Style(size: size, weight: weight, muted: muted, bubble: bubble, query: query)
+        if let previous = view.rendered, previous.style == style {
+            if previous.value == value { return }
+            if query.isEmpty, let storage = view.textStorage, let suffix = appendedText(after: previous.value) {
+                storage.append(attributedText(suffix, query: ""))
+                if !view.tracksGitHub { view.tracksGitHub = suffix.runs.contains { GitHubLink.accepts($0.link) } }
+                view.rendered = (value, style)
+                return
+            }
+        }
+        view.tracksGitHub = value.runs.contains { GitHubLink.accepts($0.link) }
+        view.applyRenderedText(attributedText(value, query: query))
+        view.rendered = (value, style)
+    }
+
+    // Check the styled prefix before creating fonts, badges and paragraph styles.
+    // A continuing link can change its label, and a second newline alters spacing.
+    private func appendedText(after old: AttributedString) -> AttributedString? {
+        guard !old.characters.isEmpty, old.runs.last?.link == nil, old.characters.last != "\n",
+              let end = value.characters.index(value.startIndex, offsetBy: old.characters.count, limitedBy: value.endIndex),
+              end < value.endIndex, value[..<end] == old else { return nil }
+        return AttributedString(value[end...])
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarkdownTextView, context: Context) -> CGSize? {
         guard let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
         let width = proposal.width ?? .infinity
-        container.containerSize = CGSize(width: width.isFinite ? max(1, width) : .greatestFiniteMagnitude,
-                                         height: .greatestFiniteMagnitude)
+        let size = CGSize(width: width.isFinite ? max(1, width) : .greatestFiniteMagnitude,
+                          height: .greatestFiniteMagnitude)
+        if container.containerSize != size { container.containerSize = size }
         layout.ensureLayout(for: container)
         let height = ceil(layout.usedRect(for: container).height)
         guard bubble || !width.isFinite else { return CGSize(width: width, height: height) }
@@ -45,7 +76,9 @@ struct SelectableMarkdown: NSViewRepresentable {
         return CGSize(width: min(width, ceil(bounds.width)), height: height)
     }
 
-    func attributedText() -> NSAttributedString {
+    func attributedText() -> NSAttributedString { attributedText(value, query: query) }
+
+    private func attributedText(_ value: AttributedString, query: String) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = size >= 14 ? 5 : 3
@@ -139,11 +172,26 @@ private extension NSAttributedString.Key {
 }
 
 final class MarkdownTextView: NSTextView {
+    fileprivate var rendered: (value: AttributedString, style: SelectableMarkdown.Style)?
     var openLink: ((URL) -> Void)?
     private let hover = GitHubHover()
     private var tracking: NSTrackingArea?
     var tracksGitHub = false {
         didSet { if tracksGitHub != oldValue { updateTrackingAreas() } }
+    }
+
+    /// Most tokens extend the final paragraph. Keep layout and selection in
+    /// the unchanged prefix. A closing delimiter can restyle earlier text,
+    /// so only append when the attributes also match.
+    func applyRenderedText(_ rendered: NSAttributedString) {
+        guard let storage = textStorage, !storage.isEqual(to: rendered) else { return }
+        let end = storage.length
+        if end > 0, end < rendered.length,
+           storage.isEqual(to: rendered.attributedSubstring(from: NSRange(location: 0, length: end))) {
+            storage.append(rendered.attributedSubstring(from: NSRange(location: end, length: rendered.length - end)))
+        } else {
+            storage.setAttributedString(rendered)
+        }
     }
 
     override func updateTrackingAreas() {

@@ -272,6 +272,8 @@ service Host {
   rpc ProviderSetupSubscribe(ProviderSetupSubscribeRequest) returns (stream ProviderSetupUpdate);
   // @op doctor.run
   rpc DoctorRun(Empty) returns (DoctorRunResponse);
+  // @op provider.shared.change mutating
+  rpc SharedProviderChange(SharedProviderChangeRequest) returns (AgentLibrary);
   // @op provider.environment.list
   rpc EnvironmentList(LibraryRequest) returns (AgentLibrary);
   // @op provider.environment.put mutating

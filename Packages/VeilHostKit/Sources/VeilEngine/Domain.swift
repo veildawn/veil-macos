@@ -1,4 +1,5 @@
 import Foundation
+import VeilProtocol
 
 public enum RuntimeMode: String, Codable, Sendable, CaseIterable, Comparable {
     case supervised, autoAcceptEdits, auto, fullAccess
@@ -253,7 +254,7 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
 /// Declared capabilities of one model on a custom endpoint. Unset fields keep
 /// the agent's defaults.
 public struct CustomModelSettings: Codable, Sendable, Equatable {
-    public static let levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    public static let levels = VPCustomModelSettings.agentLevels
 
     /// The id sent to the endpoint, without the provider prefix.
     public var id: String
@@ -261,15 +262,19 @@ public struct CustomModelSettings: Codable, Sendable, Equatable {
     public var efforts: [String]
     /// Wire spelling per offered level; a level left out is sent by its name.
     public var effortValues: [String: String]
+    /// Old saved configurations have no names and use localized agent defaults.
+    public var effortNames: [String: String]?
     public var imageInput: Bool
     public var contextWindow: Int?
     public var maxOutputTokens: Int?
 
-    public init(id: String, efforts: [String] = [], effortValues: [String: String] = [:], imageInput: Bool = false,
+    public init(id: String, efforts: [String] = [], effortValues: [String: String] = [:],
+                effortNames: [String: String] = [:], imageInput: Bool = false,
                 contextWindow: Int? = nil, maxOutputTokens: Int? = nil) {
         self.id = id
         self.efforts = efforts
         self.effortValues = effortValues
+        self.effortNames = effortNames.isEmpty ? nil : effortNames
         self.imageInput = imageInput
         self.contextWindow = contextWindow
         self.maxOutputTokens = maxOutputTokens

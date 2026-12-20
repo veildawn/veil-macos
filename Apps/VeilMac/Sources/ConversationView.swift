@@ -25,7 +25,6 @@ struct ThreadPageContent: View, Equatable {
     @State var viewport = ConversationViewport()
     @State var showsScrollToBottom = false
     @State var scrollToBottomToken = 0
-    @State private var visibleMessages = VisibleMessages()
     @State private var requestHeight: CGFloat = 0
     @State private var composerHeight: CGFloat = 0
     @State private var dockedPlanHeight: CGFloat = 0
@@ -284,7 +283,7 @@ struct ThreadPageContent: View, Equatable {
             viewport.restoredThreadID = nil
             detachFindObserver()
             find.close()
-            viewport.clearMeasurements()
+            viewport.positions.reset()
         }
         .onChange(of: store.browserSpace) { _, space in
             applyBrowserPresentation(space)
@@ -540,7 +539,7 @@ struct ThreadPageContent: View, Equatable {
                             }
                             .equatable()
                             .id(fold.id)
-                            .trackTimelineOffset(fold.id, viewport: viewport)
+                            .trackTimelineRow(fold.id, in: viewport.positions)
                             if !expandedTurns.contains(fold.turnID) {
                                 ForEach(store.timeline.foldedActivityRows[fold.anchorRowID] ?? [], id: \.id) { row in
                                     if case let .activity(group) = row.unobservedValue {
@@ -616,7 +615,7 @@ struct ThreadPageContent: View, Equatable {
                                 }
                             }
                             .id(row.id)
-                            .trackTimelineOffset(row.id, viewport: viewport, messages: row.isUserMessage ? visibleMessages : nil)
+                            .trackTimelineRow(row.id, in: viewport.positions, isMessage: row.isUserMessage)
                         }
                     }
                     if store.timeline.workingAnchorRowID == nil, let workingHeader {
@@ -651,8 +650,7 @@ struct ThreadPageContent: View, Equatable {
                     if !store.recentDecisions.isEmpty {
                         DecisionReceiptsView(store.recentDecisions)
                     }
-                    // The scroll target ends *after* the space under the floating
-                    // controls. Together with row spacing this leaves a 24 pt gap.
+                    // Include the floating controls in the scroll target, leaving a 24 pt gap.
                     Color.clear.frame(height: dockHeight + (chat == nil ? 6 : 14)).id("bottom")
                 }
                 .frame(maxWidth: chat == nil ? VeilTheme.Metrics.conversationMaxWidth : ChatLayout.column)
@@ -661,17 +659,10 @@ struct ThreadPageContent: View, Equatable {
                 .frame(maxWidth: .infinity, minHeight: chat == nil ? nil : viewportHeight, alignment: .bottom)
                 .environment(\.timelineApprovalItemIDs, approvals)
                 .environment(\.timelineDetails, window.threadViewStates[store.threadID]?.details ?? viewport.details)
-                .veilTimelineScroller { [weak viewport] in viewport?.scrollView = $0 }
                 .modifier(ChatReadMarker(chatID: chat?.chatID, store: store))
-                .onGeometryChange(for: ScrollViewportMetrics?.self) { geometry in
-                    guard let visible = geometry.bounds(of: .scrollView) else { return nil }
-                    return ScrollViewportMetrics.quantized(
-                        contentHeight: geometry.size.height,
-                        visibleBounds: visible
-                    )
-                } action: { metrics in
-                    guard let metrics else { return }
-                    viewport.syncMetrics(metrics, proxy: proxy, reduceMotion: reduceMotion, showsScrollToBottom: &showsScrollToBottom)
+                .veilTimelineScroller { [weak viewport] in viewport?.scrollView = $0 }
+                .trackTimelineDocument(viewport.positions) { metrics in
+                    viewport.syncMetrics(metrics, proxy: proxy, reduceMotion: reduceMotion, showsScrollToBottom: $showsScrollToBottom)
                 }
             }
     }
@@ -681,7 +672,7 @@ struct ThreadPageContent: View, Equatable {
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         return ScrollViewReader { proxy in
             timelineScroll(viewportHeight: viewportSize.height, inset: inset, proxy: proxy)
-            .initialTimelinePosition(window.threadViewStates[store.threadID], following: viewport.atBottom && !showsScrollToBottom)
+            .modifier(TimelinePosition(memory: window.threadViewStates[store.threadID], follow: viewport.follow))
             .overlay(alignment: .top) {
                 if chat != nil {
                     LinearGradient(colors: [VeilTheme.background, VeilTheme.background.opacity(0)],
@@ -706,7 +697,7 @@ struct ThreadPageContent: View, Equatable {
                     viewport.pendingRestore = nil
                     viewport.navigationEpoch &+= 1
                 }
-                viewport.syncScrollPhase(interacting: interacting, proxy: proxy, reduceMotion: reduceMotion, showsScrollToBottom: &showsScrollToBottom)
+                viewport.syncScrollPhase(interacting: interacting, proxy: proxy, reduceMotion: reduceMotion, showsScrollToBottom: $showsScrollToBottom)
             }
             .environment(\.timelineFindQuery, find.query.trimmingCharacters(in: .whitespacesAndNewlines))
             .environment(\.veilToolDensity, toolDensity)
@@ -715,6 +706,7 @@ struct ThreadPageContent: View, Equatable {
                 blobRoot: host.socketPath == LocalEndpoint.socketPath()
                     ? URL(fileURLWithPath: LocalEndpoint.dataDirectory).appendingPathComponent("blobs") : nil
             ))
+            .environment(\.veilImageQuote, imageQuoteAction)
             .environment(\.veilOpenFileLink, viewport.openFileLinkAction)
             .environment(\.veilOpenWebURL, viewport.openWebURLAction)
             .environment(\.veilOpenBrowser, viewport.openBrowserAction)
@@ -781,7 +773,7 @@ struct ThreadPageContent: View, Equatable {
             }
             .overlay(alignment: .leading) {
                 if chat == nil, messages.count > 1 {
-                    TurnScrubber(timeline: store.timeline, visibleMessages: visibleMessages) { id in
+                    TurnScrubber(timeline: store.timeline, positions: viewport.positions) { id in
                         viewport.navigationEpoch &+= 1
                         viewport.pendingRestore = nil
                         viewport.scrollTracker.pauseFollowing()
@@ -956,6 +948,16 @@ struct ThreadPageContent: View, Equatable {
         }
         .padding(.horizontal, inset)
         .frame(maxWidth: .infinity)
+    }
+
+    private var imageQuoteAction: ImageQuoteAction? {
+        guard hasComposer else { return nil }
+        let threadID = store.threadID
+        let secondary = isSecondarySplitPane
+        return ImageQuoteAction(threadID: threadID) { [host, window] url in
+            host.quoteImage(url, in: threadID)
+            if !secondary { window.focusComposer() }
+        }
     }
 
     private var hasComposer: Bool {

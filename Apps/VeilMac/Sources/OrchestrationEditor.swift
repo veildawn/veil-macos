@@ -411,7 +411,9 @@ struct RoleTargetPicker: View {
                     Picker("orchestration.effort", selection: Binding(get: { selection.options[VPSelectionOption.effort] ?? "" },
                         set: { selection.options[VPSelectionOption.effort] = $0.isEmpty ? nil : $0 })) {
                         Text("orchestration.agent_default").tag("")
-                        ForEach(model.efforts, id: \.self) { Text(verbatim: $0).tag($0) }
+                        ForEach(model.efforts, id: \.self) { effort in
+                            Text(verbatim: VeilLabels.effort(effort, model: model, in: provider)).tag(effort)
+                        }
                     }
                 }
             }

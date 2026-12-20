@@ -33,6 +33,8 @@ Claude Code 会沿用原来的 Git 工作树。Veil 在两次回复之间标出�
 
 ![Atlas 看板中，筛选修复和回归测试都在「待验收」列，分享搜索结果的任务正在等待批准。](./Docs/screenshots/board-zh-CN.webp)
 
+点击会话里的本地图片，可在独立窗口中缩放查看、拷贝图片或下载原图。右键点击图片，选择「在会话中引用」，即可把图片加入原会话的草稿。
+
 点击会话、终端或文件列表中的工作区文件，统一在「文件」面板打开。不支持的格式会在面板内提示。如需定位文件，选择「更多 → 在访达中显示」。像 `Route.swift:10` 这样的引用会定位到指定行。Markdown、CSV/TSV、JSON/JSONL、图表、公式和静态 HTML 支持切换预览与源码。面板也能查看图片、PDF、系统支持的音视频和 Office 文档、ZIP 目录及 SQLite 只读数据样本。通过「变更」查看差异。
 
 ![深色模式下，Veil 在 Codex 对话旁显示 search.ts 的代码差异，标出保留标签和页码的改动。](./Docs/screenshots/changes-zh-CN.webp)
@@ -63,13 +65,21 @@ Codex 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的
 | 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`）、OpenCode 1.x（`opencode`） |
 | Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek Harness（`dsh`）、OpenCode 2.x（`opencode`） |
 
+未保存过权限设置的隔离实例默认可使用本机的 Git 和 GitHub CLI 配置、SSH Agent 及 npm 配置。已保存的选择保持不变。可在实例的「隔离与权限」中逐项关闭。更改从下一回合生效，已打开的终端需重新打开。
+
 Veil 通过独立的 ACP 进程接入 OpenCode 2.x，已在 2.6.4 上验证。支持切换模型和恢复会话，暂不支持在运行中插入指令或回滚。如果同一模型提供商保存了多个账号，请在 OpenCode 中选择要退出的账号。
 
 DeepSeek Harness 需要 `dsh` 0.3.0-rc.2 或更高版本。Veil 可检测「应用程序」中的桌面版或通过 `npm install -g @deepseek-ai/dsh@latest` 安装的 CLI。在「模型提供商」中添加 DeepSeek API 密钥或自定义提供商。每个实例使用独立的 `DSH_HOME` 和 ACP 配置，不导入桌面版的凭据和插件。
 
-使用 Pi 或 DeepSeek Harness 时，打开「模型提供商 → 添加自定义提供商」，输入提供商 ID、OpenAI 兼容接口地址和 API 密钥（本机回环地址可留空），选择 Chat Completions 或 Responses。保存时自动请求 `GET <接口地址>/models`，只填域名时默认使用 `/v1`。通过「编辑与刷新」更新列表；接口不支持模型列表时，可关闭自动获取并手填模型 ID。密钥存入钥匙串，配置仅对当前 Veil 实例生效。获取到模型不代表已验证对话权限。
+在「设置 → 模型设置 → 添加自定义提供商」中配置一次，再点「关联实例」，即可让多个 Pi 和 DeepSeek Harness 实例共用提供商。也可以在智能体实例的「专属配置 → 模型提供商 → 关联提供商」中选择。编辑密钥、接口地址或模型设置会更新所有关联实例。解除关联只影响所选实例，删除共享提供商前需先解除全部关联。
 
-在已保存的自定义提供商旁打开「模型设置」，可为每个模型选择思考等级、指定对应的 API 参数值，并设置图片输入、上下文窗口和最大输出。上限留空时沿用智能体的默认值。Veil 只在本地保存这些设置，不会向接口验证，请按模型实际支持的能力填写。
+已有自定义提供商默认保留在原实例中。在「设置 → 模型设置 → 实例专属提供商」中点「移到模型设置」，即可保留原有密钥和模型，并自动关联原实例。同名提供商不会自动合并。仍可在实例的「模型提供商」中单独添加自定义提供商。
+
+添加时输入提供商 ID、OpenAI 兼容接口地址和 API 密钥（本机回环地址可留空），选择 Chat Completions 或 Responses。保存时自动请求 `GET <接口地址>/models`，只填域名时默认使用 `/v1`。通过「编辑与刷新」更新列表；接口不支持模型列表时，可关闭自动获取并手填模型 ID。密钥存入钥匙串。获取到模型不代表已验证对话权限。
+
+在模型列表中点具体型号旁的「参数设置」，可单独调整思考等级、图片输入、上下文窗口和最大输出。同一提供商的其他模型不受影响。Veil 内置 [GLM](https://docs.z.ai/guides/llm/glm-5.4)、[MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api)、[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/)、[OpenAI](https://developers.openai.com/api/docs/models/gpt-5.5)、[Grok](https://docs.x.ai/developers/models/grok-4.7)、[Gemini](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview)、[Claude](https://platform.claude.com/docs/en/about-claude/models/overview) 和 [Kimi](https://platform.moonshot.ai/docs/guide/kimi-k3-quickstart) 的常用预设。优先匹配具体型号，遇到新版时尝试沿用同系列、同分支最近的旧版预设。请核对编辑器中的预设来源。手动配置优先，点「恢复预设」并保存可重新跟随内置参数。
+
+Pi 和 DeepSeek Harness 支持「关闭」及六个思考档位。点「添加等级」选择可用档位后，可分别填写显示名称和 API 参数值。例如，将「高」命名为「深度推理」，API 值填 `deep`，选择器中就会显示「深度推理」。名称留空时显示默认名称。上限留空时沿用智能体的默认值。Veil 只在本地保存这些设置，不会向接口验证，请按模型实际支持的能力填写。
 
 模型选项、权限和工具取决于各自的 CLI。离线测试时，可在启动开发用 Host 时传入 `--replay-agents 1` 启用 Replay。
 

@@ -2648,9 +2648,41 @@ public nonisolated struct VPCustomModelProvider: Sendable {
   /// Capabilities the user declares per model. A catalog never states them.
   public var models: [VPCustomModelSettings] = []
 
+  /// Read-only projection. Never treated as a user override on write.
+  public var presets: [VPCustomModelPreset] = []
+
+  /// Write only, for model-settings-only updates. No models means restore the preset.
+  public var modelSettingsTarget: String = String()
+
+  /// Read only. Earlier hosts interpret models as a full replacement.
+  public var supportsModelSettingsTarget: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+}
+
+public nonisolated struct VPCustomModelPreset: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var source: String = String()
+
+  public var settings: VPCustomModelSettings {
+    get {_settings ?? VPCustomModelSettings()}
+    set {_settings = newValue}
+  }
+  /// Returns true if `settings` has been explicitly set.
+  public var hasSettings: Bool {self._settings != nil}
+  /// Clears the value of `settings`. Subsequent reads from it will return its default value.
+  public mutating func clearSettings() {self._settings = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _settings: VPCustomModelSettings? = nil
 }
 
 /// Declared capabilities of one model on a custom endpoint. Unset fields keep
@@ -2676,6 +2708,9 @@ public nonisolated struct VPCustomModelSettings: Sendable {
   public var contextWindow: Int64 = 0
 
   public var maxOutputTokens: Int64 = 0
+
+  /// User-facing names keyed by stable agent effort IDs, never sent to an endpoint.
+  public var effortNames: Dictionary<String,String> = [:]
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5808,7 +5843,7 @@ nonisolated extension VPRuntimeModeSupport: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CustomModelProvider"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5821,6 +5856,9 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
       case 3: try { try decoder.decodeRepeatedStringField(value: &self.manualModelIds) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.manualOnly) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.models) }()
+      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.presets) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.modelSettingsTarget) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.supportsModelSettingsTarget) }()
       default: break
       }
     }
@@ -5842,6 +5880,15 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if !self.models.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.models, fieldNumber: 5)
     }
+    if !self.presets.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.presets, fieldNumber: 6)
+    }
+    if !self.modelSettingsTarget.isEmpty {
+      try visitor.visitSingularStringField(value: self.modelSettingsTarget, fieldNumber: 7)
+    }
+    if self.supportsModelSettingsTarget != false {
+      try visitor.visitSingularBoolField(value: self.supportsModelSettingsTarget, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5851,6 +5898,48 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if lhs.manualModelIds != rhs.manualModelIds {return false}
     if lhs.manualOnly != rhs.manualOnly {return false}
     if lhs.models != rhs.models {return false}
+    if lhs.presets != rhs.presets {return false}
+    if lhs.modelSettingsTarget != rhs.modelSettingsTarget {return false}
+    if lhs.supportsModelSettingsTarget != rhs.supportsModelSettingsTarget {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPCustomModelPreset: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CustomModelPreset"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}source\0\u{1}settings\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.source) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.source.isEmpty {
+      try visitor.visitSingularStringField(value: self.source, fieldNumber: 1)
+    }
+    try { if let v = self._settings {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPCustomModelPreset, rhs: VPCustomModelPreset) -> Bool {
+    if lhs.source != rhs.source {return false}
+    if lhs._settings != rhs._settings {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5858,7 +5947,7 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPCustomModelSettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CustomModelSettings"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}efforts\0\u{3}effort_values\0\u{3}image_input\0\u{3}context_window\0\u{3}max_output_tokens\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}efforts\0\u{3}effort_values\0\u{3}image_input\0\u{3}context_window\0\u{3}max_output_tokens\0\u{3}effort_names\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5872,6 +5961,7 @@ nonisolated extension VPCustomModelSettings: SwiftProtobuf.Message, SwiftProtobu
       case 4: try { try decoder.decodeSingularBoolField(value: &self.imageInput) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.contextWindow) }()
       case 6: try { try decoder.decodeSingularInt64Field(value: &self.maxOutputTokens) }()
+      case 7: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.effortNames) }()
       default: break
       }
     }
@@ -5896,6 +5986,9 @@ nonisolated extension VPCustomModelSettings: SwiftProtobuf.Message, SwiftProtobu
     if self.maxOutputTokens != 0 {
       try visitor.visitSingularInt64Field(value: self.maxOutputTokens, fieldNumber: 6)
     }
+    if !self.effortNames.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.effortNames, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5906,6 +5999,7 @@ nonisolated extension VPCustomModelSettings: SwiftProtobuf.Message, SwiftProtobu
     if lhs.imageInput != rhs.imageInput {return false}
     if lhs.contextWindow != rhs.contextWindow {return false}
     if lhs.maxOutputTokens != rhs.maxOutputTokens {return false}
+    if lhs.effortNames != rhs.effortNames {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

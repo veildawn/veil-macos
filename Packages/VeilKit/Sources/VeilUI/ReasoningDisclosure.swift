@@ -12,7 +12,6 @@ struct ReasoningDisclosure: View {
     let loadFullText: ((String) -> Void)?
 
     @Environment(\.timelineFindQuery) private var query
-    @State private var textHeight: CGFloat = 24
 
     var body: some View {
         let line = preview && !expanded ? ThoughtPreview.liveLine(item.text, streaming: live) : nil
@@ -61,11 +60,8 @@ struct ReasoningDisclosure: View {
                         AutoFollowingScrollView(isLive: live, topFadeHeight: 16) {
                             content
                                 .padding(.trailing, 6)
-                                .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: {
-                                    textHeight = min(224, $0 + 1)
-                                }
                         }
-                        .frame(height: textHeight)
+                        .frame(maxHeight: ReasoningText.maxHeight, alignment: .top)
                     } else {
                         content
                     }
@@ -90,8 +86,24 @@ struct ReasoningDisclosure: View {
     }
 
     private var content: some View {
-        MarkdownView(item.text, fontSize: 13, muted: true).equatable()
+        ReasoningText(item: item)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var reasoningDetail = false
+}
+
+/// A disclosure needs readable text during the first layout, even while the
+/// worker is parsing a long thought. Only the expanded detail opts into this.
+struct ReasoningText: View {
+    static let maxHeight: CGFloat = 224
+    let item: VPItem
+
+    var body: some View {
+        MarkdownView(item.text, fontSize: 13, muted: true).equatable()
+            .environment(\.reasoningDetail, true)
     }
 }

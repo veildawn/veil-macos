@@ -56,13 +56,21 @@ private struct TestLibrary {
 }
 
 struct AgentLibraryTests {
-    @Test func isolatedHomesForEveryAdapter() async throws {
+    @Test func isolatedHomesWithoutGrantsForEveryAdapter() async throws {
         let t = try TestLibrary()
         defer { t.clean() }
         var roots = Set<String>()
         for (driver, profile) in AgentIsolation.profiles {
             var record = t.a
             record.id = .make(); record.driver = driver; record.version = profile.version
+            let catalog = await t.library.list([record])
+            let defaults = try #require(catalog.environments.first)
+            #expect(defaults.gitConfig && defaults.sshAgent && defaults.npmConfig)
+            let request = VPLibraryRequest.with {
+                $0.revision = catalog.revision
+                $0.environment.instanceID = record.id.rawValue
+            }
+            _ = try await t.library.change(.environmentPut, request: request, records: [record], command: UUID().uuidString)
             let env = try await t.library.launch(record).environment
             let root = try #require(env["HOME"])
             #expect(root.hasPrefix(t.root.path + "/agents/"))
@@ -156,19 +164,18 @@ struct AgentLibraryTests {
         }
     }
 
-    @Test func optInsAreLocalAndSurviveReload() async throws {
+    @Test func grantsDefaultOnAndOptOutSurvivesReload() async throws {
         let t = try TestLibrary()
         defer { t.clean() }
-        let request = VPLibraryRequest.with {
-            $0.environment = .with { $0.instanceID = t.a.id.rawValue; $0.gitConfig = true; $0.sshAgent = true; $0.npmConfig = true }
-        }
+        let request = VPLibraryRequest.with { $0.environment.instanceID = t.a.id.rawValue }
         let saved = try await t.change(.environmentPut, request)
         #expect(saved.revision == 1)
         await #expect(throws: DomainError.self) { try await t.change(.environmentPut, request) }
         let reloaded = try AgentLibrary(store: t.store, environment: t.environment, drivers: t.drivers, secrets: t.secrets)
         let a = try await reloaded.variables(t.a)
-        #expect(a["GIT_CONFIG_GLOBAL"] == "/git" && a["SSH_AUTH_SOCK"] == "/socket" && a["NPM_CONFIG_USERCONFIG"] == "/npm")
-        #expect(try await reloaded.variables(t.b)["SSH_AUTH_SOCK"] == nil)
+        #expect(a["GIT_CONFIG_GLOBAL"] == nil && a["SSH_AUTH_SOCK"] == nil && a["NPM_CONFIG_USERCONFIG"] == nil)
+        let b = try await reloaded.variables(t.b)
+        #expect(b["GIT_CONFIG_GLOBAL"] == "/git" && b["SSH_AUTH_SOCK"] == "/socket" && b["NPM_CONFIG_USERCONFIG"] == "/npm")
         #expect(await reloaded.revision(t.a.id) == 1)
         #expect(await reloaded.revision(t.b.id) == 0)
     }
@@ -222,8 +229,8 @@ struct AgentLibraryTests {
                 #expect(env["GIT_CONFIG_GLOBAL"] == (enabled ? host.path + "/.gitconfig" : nil))
             }
             let other = try await library.variables(t.b)
-            #expect(other["GH_CONFIG_DIR"] == nil && other["GIT_CONFIG_GLOBAL"] == nil)
-            #expect(other["SSH_AUTH_SOCK"] == nil && other["NPM_CONFIG_USERCONFIG"] == nil)
+            #expect(other["GH_CONFIG_DIR"] == config.path + "/gh" && other["GIT_CONFIG_GLOBAL"] == host.path + "/.gitconfig")
+            #expect(other["SSH_AUTH_SOCK"] == "/socket" && other["NPM_CONFIG_USERCONFIG"] == "/npm")
             if enabled {
                 let check = try await CommandRunner.run("/usr/bin/env", ["gh"], environment: launch.environment)
                 #expect(check.succeeded)

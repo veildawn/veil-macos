@@ -380,9 +380,9 @@ actor MobileRemoteAccess {
         }
         self.listener = listener
         do {
-            let process = try MobileLinkProcess(executable: executable)
+            let process = try MobileLinkProcess(executable: executable, observer: host.observer)
             link = process
-            sidecarPID = await process.pid
+            sidecarPID = process.pid
             if let relayURL { _ = try MobilePairingWire.Relay(url: relayURL) }
             let config = VMLinkConfigure.with {
                 if let relayURL { $0.relays = [.with { $0.url = relayURL }] }
@@ -415,9 +415,7 @@ actor MobileRemoteAccess {
         guard case let .localUser(uid, pid) = peer.kind, uid == geteuid(), let pid,
               pid == sidecarPID, ready != nil else { return }
         // Blocking reads belong to the detached queue, not the actor executor.
-        let bytes = try? await Task.detached {
-            try socket.packet(maxCount: 4_096, deadline: .now + .seconds(3))
-        }.value
+        let bytes = try? await socket.packet(maxCount: 4_096, deadline: .now + .seconds(3))
         guard pid == sidecarPID, let bytes,
               let header = try? VMLinkStreamHeader(serializedBytes: bytes),
               MobilePairingWire.endpointID(header.endpointID) else { return }
@@ -429,12 +427,10 @@ actor MobileRemoteAccess {
         #endif
         switch header.alpn {
         case MobilePairingWire.pairingALPN:
-            let packet = try? await Task.detached {
-                try socket.packet(maxCount: MobilePairingWire.maxFrameBytes, deadline: .now + .seconds(8))
-            }.value
+            let packet = try? await socket.packet(maxCount: MobilePairingWire.maxFrameBytes, deadline: .now + .seconds(8))
             guard pid == sidecarPID, let packet else { return }
             let reply = await pair(packet, peerID: header.endpointID)
-            _ = try? await Task.detached { try socket.reply(reply) }.value
+            try? await socket.reply(reply)
         case MobilePairingWire.messagingALPN:
             let id = header.endpointID
             guard let grant = state.devices[id]?.grant, let generation = gate.generation(id),

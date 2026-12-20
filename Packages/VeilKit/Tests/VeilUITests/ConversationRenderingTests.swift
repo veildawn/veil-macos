@@ -177,6 +177,27 @@ import VeilProtocol
         #expect(group.failedCommandCount == 1)
     }
 
+    @Test @MainActor func resultCardsTrackApprovalAndChangesToTheSameTool() {
+        let cache = WorkResultCardCache()
+        var image = VPItem.with {
+            $0.id = "image"
+            $0.kind = .toolCall
+            $0.status = .completed
+            $0.toolCall.tool = "imageGeneration"
+            $0.toolCall.resultSummary = "/project/example.png"
+        }
+        #expect(cache.results(for: [image], excluding: [image.id]).isEmpty)
+        #expect(cache.results(for: [image], excluding: []).count == 1)
+        image.toolCall.resultSummary = "/project/updated.png"
+        guard case let .generatedImage(_, url) = cache.results(for: [image], excluding: []).first else {
+            Issue.record("Expected an updated image card")
+            return
+        }
+        #expect(url.lastPathComponent == "updated.png")
+        image.status = .failed
+        #expect(cache.results(for: [image], excluding: []).isEmpty)
+    }
+
     @Test @MainActor func detailsStayLocalToEachThreadAndEdit() {
         let first = TimelineDetails()
         let second = TimelineDetails()
@@ -259,6 +280,74 @@ import VeilProtocol
             #expect(group.editedPaths == ["saved.txt"])
             #expect(group.declinedCount == (status == .declined ? 1 : 0))
             #expect(group.incompleteEditCount == (status == .declined ? 0 : 1))
+        }
+    }
+
+    @Test @MainActor func activityBatchPublishesOnceAndRejectsInvalidChangesAtomically() throws {
+        var items = [VPItemKind.fileChange, .command, .toolCall, .webSearch, .reasoning].enumerated().map { i, kind in
+            VPItem.with {
+                $0.id = "step-\(i)"
+                $0.turnID = "turn"
+                $0.kind = kind
+                $0.ordinal = UInt64(i + 1)
+                $0.status = .inProgress
+            }
+        }
+        let timeline = TimelinePresentation(items, activeTurnID: "turn")
+        let row = try #require(timeline.rows.last)
+        let initialVersion = row.version
+        let initial = row.value
+        func patch() -> [TimelinePresentation.Row]? {
+            let delta = VPThreadDelta.with {
+                $0.items = items
+                $0.appends = [.with { $0.itemID = items[4].id }]
+            }
+            return timeline.patchRows(delta, items: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) }))
+        }
+        for i in items.indices { items[i].status = .completed }
+        items[1].command.exitCode = 1
+        items[0].fileChanges = [.with { $0.path = "Example.swift" }]
+        items[2].toolCall.tool = "Read"
+        items[4].text = "Checking results"
+        #expect(patch() == nil)
+        #expect(row.value == initial)
+        #expect(timeline.settledWorkCount == 0)
+        #expect(timeline.fileItems.first?.status == .inProgress)
+        #expect(timeline.sources.allSatisfy { $0.status == .inProgress })
+
+        items[4].status = .inProgress
+        let changed = try #require(patch())
+        #expect(changed.count == 2)
+        #expect(changed.contains { $0 === row })
+        #expect(timeline.rows.first?.version == initialVersion + 1)
+        #expect(row.version == initialVersion + 1)
+        #expect(patch()?.isEmpty == true)
+        #expect(row.version == initialVersion + 1)
+        let rebuilt = TimelinePresentation(items, activeTurnID: "turn")
+        #expect(timeline.runningTurns == rebuilt.runningTurns)
+        #expect(timeline.sources == rebuilt.sources)
+        #expect(timeline.fileItems == rebuilt.fileItems)
+        #expect(timeline.settledWorkCount == rebuilt.settledWorkCount)
+        #expect(timeline.liveTrailingActivityRowID == rebuilt.liveTrailingActivityRowID)
+        guard case let .activity(group) = row.value else {
+            Issue.record("Expected a grouped activity")
+            return
+        }
+        #expect(group.items == Array(items.dropFirst()))
+        #expect(group.detailItems == [items[1], items[2], items[4]])
+        #expect(group.resultCardItems == [items[2]])
+        if case let .activity(edits) = timeline.rows.first?.value {
+            #expect(edits.editedPaths == ["Example.swift"])
+            #expect(edits.resultCardItems == [items[0]])
+        }
+        #expect(group.failedCommandCount == 1)
+        items[1].command.exitCode = 0
+        items[4].text += " again"
+        #expect(patch()?.count == 1)
+        if case let .activity(updated) = row.value {
+            #expect(updated.failedCommandCount == 0)
+            #expect(updated.detailItems.last == items.last)
+            #expect(updated.resultCardItems == group.resultCardItems)
         }
     }
 

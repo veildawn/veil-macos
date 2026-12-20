@@ -217,7 +217,9 @@ public struct AutoScrollTracker: Sendable {
             // the layout tolerance to it would snap back at the end of every step.
             let tolerance = isUserInteracting ? 0 : upwardScrollTolerance
             userScrolledUp = !reflow && minYDelta < -tolerance && distDelta > tolerance
-            movedDown = minYDelta > tolerance
+            // A lazy layout correction can push the origin down by the exact
+            // height of a new line. It is not a request to resume following.
+            movedDown = minYDelta > tolerance && !reflow && (!heightChanged || distDelta < 0)
         } else {
             contentOrRangeChanged = false
             userScrolledUp = false
@@ -344,6 +346,19 @@ public extension View {
     }
 }
 
+/// Start on the newest step without overriding a reader who later scrolls up.
+private struct LiveScrollStart: ViewModifier {
+    let isLive: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.defaultScrollAnchor(isLive ? .bottom : nil, for: .initialOffset)
+        } else {
+            content
+        }
+    }
+}
+
 /// Reusable auto-following vertical scroll container for bounded live logs and activity lists.
 public struct AutoFollowingScrollView<Content: View>: View {
     let isLive: Bool
@@ -386,6 +401,7 @@ public struct AutoFollowingScrollView<Content: View>: View {
                     perform(box.handleMetrics(metrics, autoFollowEnabled: isLive), proxy: proxy)
                 }
             }
+            .modifier(LiveScrollStart(isLive: isLive))
             .veilScrollInteractionObserver { interacting in
                 perform(box.handleScrollPhase(interacting: interacting, autoFollowEnabled: isLive), proxy: proxy)
             }

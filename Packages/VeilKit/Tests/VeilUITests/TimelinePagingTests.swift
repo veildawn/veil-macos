@@ -79,6 +79,10 @@ import VeilProtocol
                 #expect(view.rows.map(\.value) == fresh.rows.map(\.value))
                 #expect(view.rows.last === anchor)
                 #expect(view.userMessages == fresh.userMessages)
+                for (index, message) in fresh.userMessages.enumerated() {
+                    #expect(view.userMessageIndex(for: message.id) == index)
+                }
+                #expect(view.userMessageIndex(for: "turn-5-3") == nil)
                 #expect(view.fileItems == fresh.fileItems)
                 #expect(view.sources == fresh.sources)
                 #expect(view.settledWorkCount == fresh.settledWorkCount)

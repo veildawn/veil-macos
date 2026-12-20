@@ -11,6 +11,41 @@ import VeilSystem
         CustomModelProvider(baseURL: url, api: "openai-completions", manualModelIDs: manual)
     }
 
+    @Test func presetsMatchTheNearestOlderVariantWithoutChangingTheRoute() throws {
+        for (id, source) in [
+            ("z-ai/GLM-5.9", "glm-5.4"), ("GLM-4.7-flash", "glm-4.7-flash"),
+            ("MiniMaxAI/MiniMax-M2.9-highspeed", "minimax-m2.7"),
+            ("deepseek/deepseek-v5-pro", "deepseek-v4-pro"), ("deepseek-v4.2-flash", "deepseek-v4.1-flash"),
+            ("openai/gpt-5.5-2026-04-24", "gpt-5.5"), ("gpt-5.9-mini", "gpt-5.4-mini"),
+            ("x-ai/grok-4.9", "grok-4.7"), ("google/gemini-3.4-pro-preview", "gemini-3.1-pro"),
+            ("claude-sonnet-4-6", "claude-sonnet-4.6"), ("claude-3-5-haiku-20241022", "claude-haiku-3.5"),
+            ("anthropic/claude-opus-4-9", "claude-opus-4.8"), ("moonshotai/kimi-k2.6:free", "kimi-k2.6"),
+        ] {
+            let preset = try #require(CustomModelPreset.match(id))
+            #expect(preset.source == source)
+            #expect(preset.settings.id == id)
+            #expect(try PiCustomProvider.validated([preset.settings]) == [preset.settings])
+        }
+        for unknown in ["example-5", "gpt-3-mini", "gpt-image-1", "gemini-3-pro-image-preview",
+                        "deepseek-v3-flash", "deepseek-r1-distill-qwen-32b"] {
+            #expect(CustomModelPreset.match(unknown) == nil)
+        }
+    }
+
+    @Test func manualOverridesCanDisableAndRestoreAPreset() async throws {
+        let id = "deepseek-v4.2-flash"
+        let provider = try await PiCustomProvider.prepare(id: "veil-demo",
+            config: config("https://api.example.com", manual: [id, "deepseek-v4-pro"]), key: "fixture", manualOnly: true)
+        let settings = try #require(provider.settings[id])
+        #expect(settings.imageInput && provider.settings["deepseek-v4-pro"]?.imageInput == false)
+        #expect(PiCustomProvider.piModel(id, settings)["contextWindow"] == .int(1_000_000))
+        #expect(PiCustomProvider.dshModel(id, settings)["contextWindow"] as? Int == 1_000_000)
+        let disabled = try provider.declaring([.init(id: id)])
+        #expect(disabled.settings[id]?.isDefault == true)
+        #expect(disabled.settings["deepseek-v4-pro"] == provider.settings["deepseek-v4-pro"])
+        #expect(try disabled.declaring([]).settings == provider.settings)
+    }
+
     @Test func endpointsNamesAndModelsAreValidatedBeforeFetching() throws {
         let valid = [
             ("https://example.com", "https://example.com/v1"),
@@ -132,7 +167,27 @@ import VeilSystem
         #expect(plain.entry["models"] == [["id": "pinned"]])
     }
 
+    @Test func effortNamesStayLocalWhileBothAdaptersUseWireValues() throws {
+        let old = Data(#"{"id":"m","efforts":["high"],"effortValues":{},"imageInput":false}"#.utf8)
+        var settings = try JSONDecoder().decode(CustomModelSettings.self, from: old)
+        #expect(settings.effortNames == nil)
+        settings.efforts = ["off", "high", "xhigh"]
+        settings.effortNames = ["high": "深度推理", "xhigh": "Extra detail"]
+        settings.effortValues = ["off": "off", "high": "deep", "xhigh": "extra"]
+        let saved = try #require(try PiCustomProvider.validated([settings]).first)
+        #expect(try JSONDecoder().decode(CustomModelSettings.self, from: JSONEncoder().encode(saved)) == settings)
+        let pi = PiCustomProvider.piModel("m", saved)
+        #expect(pi["thinkingLevelMap"]?["high"] == "deep")
+        #expect(pi["thinkingLevelMap"]?["xhigh"] == "extra")
+        #expect(pi["thinkingLevelMap"]?["off"] == "off")
+        let dsh = PiCustomProvider.dshModel("m", saved)
+        #expect(dsh["reasoningEfforts"] as? [String: String] == settings.effortValues)
+    }
+
     @Test(arguments: [
+        [CustomModelSettings(id: "m", efforts: ["high"], effortNames: ["low": "Quick"])],
+        [CustomModelSettings(id: "m", efforts: ["high"], effortNames: ["high": "bad\nname"])],
+        [CustomModelSettings(id: "m", efforts: ["low", "high"], effortNames: ["low": "Quick", "high": "quick"])],
         [CustomModelSettings(id: "m", efforts: ["off"])],
         [CustomModelSettings(id: "m", efforts: ["ultra"])],
         [CustomModelSettings(id: "m", efforts: ["low", "low"])],

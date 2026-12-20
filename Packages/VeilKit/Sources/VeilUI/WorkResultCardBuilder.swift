@@ -94,6 +94,25 @@ public struct LocalServiceCardModel: Identifiable, Sendable {
 
 // MARK: - Builder & Parsers
 
+/// Keep just the most recent result per visible card stack. While thought
+/// text streams, the activity shares the same result array across updates.
+@MainActor public final class WorkResultCardCache {
+    private var items: [VPItem] = []
+    private var approvals: Set<String> = []
+    private var cards: [WorkResultCard] = []
+
+    public init() {}
+
+    public func results(for items: [VPItem], excluding approvals: Set<String>) -> [WorkResultCard] {
+        if self.items == items, self.approvals == approvals { return cards }
+        self.items = items
+        self.approvals = approvals
+        let started = approvals.isEmpty ? items : items.filter { !approvals.contains($0.id) }
+        cards = WorkResultCardBuilder.build(from: started)
+        return cards
+    }
+}
+
 public enum WorkResultCardBuilder {
     public static func build(from items: [VPItem]) -> [WorkResultCard] {
         var rawCards: [WorkResultCard] = []

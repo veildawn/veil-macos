@@ -21,6 +21,8 @@ private struct KeySheetItem: Identifiable {
 /// API keys stored in Veil's Keychain.
 struct ModelProvidersPanel: View {
     @Environment(HostStore.self) private var host
+    @Environment(SettingsNavigation.self) private var navigation
+    @Environment(\.openSettings) private var openSettings
     let provider: VPProviderInstance
     var onAddAccount: (() -> Void)? = nil
     var onShowOutput: (() -> Void)? = nil
@@ -29,7 +31,6 @@ struct ModelProvidersPanel: View {
     @State private var searchQuery = ""
     @State private var keySheetOption: KeySheetItem?
     @State private var customSheet: KeySheetItem?
-    @State private var modelSettingsSheet: KeySheetItem?
     @State private var disconnectTarget: VPModelProviderOption?
     @State private var disconnectingID: String?
     @State private var planningTarget: String?
@@ -47,6 +48,28 @@ struct ModelProvidersPanel: View {
     }
 
     private var options: [VPModelProviderOption] { live.capabilities.modelProviders }
+
+    private var shared: [VPSharedModelProvider] { host.agentLibrary.catalog.sharedProviders }
+
+    private func linked(_ option: VPModelProviderOption) -> Bool {
+        shared.contains { $0.option.id == option.id && $0.instanceIds.contains(live.id) }
+    }
+
+    private func manageShared() {
+        navigation.requestedCategory = .models
+        openSettings()
+    }
+
+    private func changeLink(_ action: VPSharedProviderChangeRequest.Action, id: String) {
+        let revision = host.agentLibrary.catalog.revision
+        disconnectingID = id
+        actionError = nil
+        Task {
+            defer { disconnectingID = nil }
+            do { try await host.changeSharedProvider(action, id: id, instance: provider.id, revision: revision) }
+            catch { actionError = AgentLibraryModel.message(error) }
+        }
+    }
 
     private var connectedOptions: [VPModelProviderOption] {
         options.filter { $0.hasCustom || connectedCounts[$0.id, default: 0] > 0 }
@@ -113,16 +136,15 @@ struct ModelProvidersPanel: View {
                 advancedFooter
             }
         }
+        .task(id: host.connection) {
+            if host.isConnected && !host.agentLibrary.loaded { await host.agentLibrary.load(host) }
+        }
         .sheet(item: $keySheetOption) { item in
             ModelProviderKeySheet(provider: live, option: item.option)
                 .environment(host)
         }
         .sheet(item: $customSheet) { item in
-            PiCustomProviderSheet(provider: live, option: item.option)
-                .environment(host)
-        }
-        .sheet(item: $modelSettingsSheet) { item in
-            CustomModelSettingsSheet(provider: live, option: item.option)
+            PiCustomProviderSheet(scope: .instance(live), option: item.option)
                 .environment(host)
         }
         .sheet(isPresented: $showTerminalOutput) {
@@ -175,6 +197,17 @@ struct ModelProvidersPanel: View {
                     .foregroundStyle(VeilTheme.primaryText)
                 Spacer()
                 if live.capabilities.supportsCustomModelProviders {
+                    Menu("models.shared.link") {
+                        ForEach(shared, id: \.option.id) { entry in
+                            if !entry.instanceIds.contains(live.id), !options.contains(where: { $0.id == entry.option.id }) {
+                                Button(entry.option.id) { changeLink(.link, id: entry.option.id) }
+                            }
+                        }
+                        Divider()
+                        Button("settings.nav.models", action: manageShared)
+                    }
+                    .fixedSize()
+                    .disabled(busy)
                     Button {
                         actionError = nil
                         customSheet = KeySheetItem(option: VPModelProviderOption())
@@ -198,6 +231,20 @@ struct ModelProvidersPanel: View {
                     ForEach(Array(connectedOptions.enumerated()), id: \.element.id) { index, option in
                         if index > 0 { Divider() }
                         connectedRow(option, modelCount: connectedCounts[option.id, default: 0])
+                        if let entry = shared.first(where: {
+                            $0.option.id == option.id && $0.instanceIds.contains(live.id)
+                        }) {
+                            ProviderModelsList(scope: .shared(revision: host.agentLibrary.catalog.revision),
+                                               option: entry.option, ids: entry.modelIds)
+                                .disabled(busy)
+                                .padding(.bottom, 10)
+                        } else if option.hasCustom {
+                            let ids = live.models.filter { $0.providerID == option.id }
+                                .compactMap { VPModelInfo.upstreamID($0.id, provider: option.id) }
+                            ProviderModelsList(scope: .instance(live), option: option, ids: ids)
+                                .disabled(busy)
+                                .padding(.bottom, 10)
+                        }
                     }
                 }
             }
@@ -206,12 +253,13 @@ struct ModelProvidersPanel: View {
 
     private func connectedRow(_ option: VPModelProviderOption, modelCount: Int) -> some View {
         HStack(spacing: 12) {
+            if option.hasCustom { CustomProviderIcon(size: 30) }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: option.displayName)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(VeilTheme.primaryText)
-                    Text(methodTitle(for: option))
+                    Text(linked(option) ? "models.shared.badge" : methodTitle(for: option))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(VeilTheme.added)
                         .padding(.horizontal, 6)
@@ -225,33 +273,33 @@ struct ModelProvidersPanel: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
-                if option.hasCustom {
-                    Button("providers.models.open") {
-                        actionError = nil
-                        modelSettingsSheet = KeySheetItem(option: option)
+                if linked(option) {
+                    Button("settings.nav.models", action: manageShared)
+                    Button("models.shared.unlink") { changeLink(.unlink, id: option.id) }
+                        .disabled(busy)
+                } else {
+                    if option.hasCustom {
+                        Button("providers.custom.edit") {
+                            actionError = nil
+                            customSheet = KeySheetItem(option: option)
+                        }
+                        .buttonStyle(SecondaryCapsuleStyle())
+                        .disabled(busy)
+                    } else if !option.apiKeyEnvVar.isEmpty {
+                        Button("providers.panel.change_key") {
+                            actionError = nil
+                            keySheetOption = KeySheetItem(option: option)
+                        }
+                        .buttonStyle(SecondaryCapsuleStyle())
+                        .disabled(busy)
                     }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(busy)
-                    Button("providers.custom.edit") {
+                    Button("providers.panel.disconnect", role: .destructive) {
                         actionError = nil
-                        customSheet = KeySheetItem(option: option)
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(busy)
-                } else if !option.apiKeyEnvVar.isEmpty {
-                    Button("providers.panel.change_key") {
-                        actionError = nil
-                        keySheetOption = KeySheetItem(option: option)
+                        disconnectTarget = option
                     }
                     .buttonStyle(SecondaryCapsuleStyle())
                     .disabled(busy)
                 }
-                Button("providers.panel.disconnect", role: .destructive) {
-                    actionError = nil
-                    disconnectTarget = option
-                }
-                .buttonStyle(SecondaryCapsuleStyle())
-                .disabled(busy)
             }
         }
         .padding(.vertical, 10)

@@ -1,6 +1,7 @@
-// PRV-14/15. Local Mac management. Secret values travel only on mcp.put.
+// PRV-14/15. Local Mac management. Catalog responses never include secret values.
 syntax = "proto3";
 package veil.vp.v1;
+import "veil/vp/v1/model.proto";
 option swift_prefix = "VP";
 
 message Skill {
@@ -70,6 +71,33 @@ message AgentLibrary {
   BuiltinMcpServer builtin_mcp = 5;
   repeated McpCatalogEntry mcp_catalog = 6;
   repeated BuiltinMcpPolicy builtin_policies = 7;
+  repeated SharedModelProvider shared_providers = 8;
+}
+
+message SharedModelProvider {
+  ModelProviderOption option = 1;
+  repeated string model_ids = 2;
+  repeated string instance_ids = 3;
+}
+
+// Local management only. The API key is write-only.
+message SharedProviderChangeRequest {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_CREATE = 1;
+    ACTION_EDIT = 2;
+    ACTION_MODELS = 3;
+    ACTION_LINK = 4;
+    ACTION_UNLINK = 5;
+    ACTION_DELETE = 6;
+    ACTION_PROMOTE = 7;
+  }
+  uint64 revision = 1;
+  Action action = 2;
+  string id = 3;
+  string instance_id = 4;
+  CustomModelProvider custom = 5;
+  string api_key = 6;
 }
 message BuiltinMcpServer {
   string name = 1;

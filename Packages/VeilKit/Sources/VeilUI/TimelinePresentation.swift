@@ -31,7 +31,10 @@ public final class TimelinePresentation {
         @ObservationIgnored public fileprivate(set) var tracksTurnActive: Bool
         @ObservationIgnored public fileprivate(set) var version: UInt64 = 1
         @ObservationIgnored public fileprivate(set) var unobservedValue: TimelineRow
-        public fileprivate(set) var value: TimelineRow
+        public var value: TimelineRow {
+            access(keyPath: \.value)
+            return unobservedValue
+        }
         private var canShowChatEvent: Bool
 
         /// Observe changes of kind when a row is reused, and changes of
@@ -49,7 +52,6 @@ public final class TimelinePresentation {
             self.tracksTurnActive = Self.tracksActive(value)
             self.canShowChatEvent = Self.isChatEventRow(value)
             self.unobservedValue = value
-            self.value = value
         }
 
         fileprivate func update(_ next: TimelineRow) {
@@ -63,9 +65,16 @@ public final class TimelinePresentation {
                 if eligible != Self.isChatEventRow(unobservedValue) {
                     canShowChatEvent = eligible
                 }
+                publish(next)
+            }
+        }
+
+        /// A validated batch can publish directly without comparing every item
+        /// of the activity again or invalidating observers for intermediate states.
+        fileprivate func publish(_ next: TimelineRow) {
+            withMutation(keyPath: \.value) {
                 version &+= 1
                 unobservedValue = next
-                value = next
             }
         }
 
@@ -488,6 +497,13 @@ public final class TimelinePresentation {
         }
     }
 
+    public func userMessageIndex(for id: String) -> Int? {
+        guard let offset = listIndices[id] else { return nil }
+        let index = userMessages.count - 1 - offset
+        guard index >= 0, userMessages[index].id == id else { return nil }
+        return index
+    }
+
     /// A page may extend a group backwards. Its former first item still
     /// exists but the scroll target is now the group's new first item.
     public func scrollRowID(for itemID: String) -> String? {
@@ -547,12 +563,17 @@ public final class TimelinePresentation {
             if let chatRules, ChatTimelineRules.hides(item, resetOrdinal: chatRules.resetOrdinal) { continue }
             ids.insert(item.id)
         }
+        var changes: [String: [(offset: Int, item: VPItem)]] = [:]
+        var messages: [(row: Row, value: TimelineRow)] = []
+        var activities: [Row] = []
+        // Validate the entire delta before mutating rows or any navigation indexes.
         for id in ids {
             guard let slot = streams[id], let item = items[id] else { return nil }
             switch slot.row.unobservedValue {
             case let .user(old):
                 guard item.kind == .userMessage, item.status == old.status,
                       item.turnID == old.turnID, item.ordinal == old.ordinal else { return nil }
+                if old != item { messages.append((slot.row, .user(item))) }
             case let .assistant(old):
                 guard item.kind == .assistantMessage, !item.joinsActivity,
                       old.turnID == item.turnID,
@@ -560,60 +581,63 @@ public final class TimelinePresentation {
                       old.status == item.status,
                       old.text.contains(where: { !$0.isWhitespace }) == item.text.contains(where: { !$0.isWhitespace })
                 else { return nil }
+                if old != item { messages.append((slot.row, .assistant(item))) }
             case let .activity(group):
-                guard let offset = slot.offset, item.joinsActivity,
-                      item.kind == group.items[offset].kind, group.turnID == item.turnID,
-                      group.items[offset].ordinal == item.ordinal else { return nil }
+                guard let offset = slot.offset, item.joinsActivity else { return nil }
+                let old = group.items[offset]
+                guard item.kind == old.kind, group.turnID == item.turnID,
+                      old.ordinal == item.ordinal else { return nil }
+                if old == item { continue }
                 // Layout completes non-trailing thoughts and hides empty reasoning groups.
                 if item.kind == .reasoning,
-                   item.status != group.items[offset].status || item.hasActivityDetail != group.items[offset].hasActivityDetail {
+                   item.status != old.status || item.hasActivityDetail != old.hasActivityDetail {
                     return nil
                 }
+                if changes[slot.row.id] == nil { activities.append(slot.row) }
+                changes[slot.row.id, default: []].append((offset, item))
             default: return nil
             }
         }
-        var changed: [Row] = []
-        var seenRowIDs: Set<String> = []
-        for id in ids {
-            guard let slot = streams[id], let item = items[id] else { continue }
-            let previousVersion = slot.row.version
-            if let offset = slot.offset, case var .activity(group) = slot.row.unobservedValue {
+
+        var runningChanges: [String: Int] = [:]
+        var settledChange = 0
+        for row in activities {
+            guard case var .activity(group) = row.unobservedValue, let updates = changes[row.id] else { continue }
+            for (offset, item) in updates where item.kind != .reasoning {
                 let previous = group.items[offset]
-                if item.kind == .reasoning {
-                    group.updateReasoning(at: offset, with: item)
-                } else {
-                    group.items[offset] = item
-                    let change = (item.status == .inProgress ? 1 : 0) - (previous.status == .inProgress ? 1 : 0)
-                    if change != 0 {
-                        if chatRules != nil {
-                            chatSteps[id] = change > 0 ? (item.turnID, slot.row.id, item.ordinal, item.kind) : nil
-                        }
-                        runningCounts[item.turnID, default: 0] += change
-                        if runningCounts[item.turnID] == 0 { runningTurns.remove(item.turnID) }
-                        else if !runningTurns.contains(item.turnID) { runningTurns.insert(item.turnID) }
-                        if item.kind != .webSearch { settledWorkCount -= change }
+                let change = (item.status == .inProgress ? 1 : 0) - (previous.status == .inProgress ? 1 : 0)
+                if change != 0 {
+                    if chatRules != nil {
+                        chatSteps[item.id] = change > 0 ? (item.turnID, row.id, item.ordinal, item.kind) : nil
                     }
-                    if let index = listIndices[id] {
-                        if item.kind == .fileChange { fileItems[fileItems.count - 1 - index] = item }
-                        else { sources[sources.count - 1 - index] = item }
-                    }
+                    runningChanges[item.turnID, default: 0] += change
+                    if item.kind != .webSearch { settledChange -= change }
                 }
-                if group.id == trailingActivityID {
-                    let liveID = group.liveItem(trailing: true) == nil ? nil : group.id
-                    if liveID != liveTrailingActivityRowID { liveTrailingActivityRowID = liveID }
+                if let index = listIndices[item.id] {
+                    if item.kind == .fileChange { fileItems[fileItems.count - 1 - index] = item }
+                    else { sources[sources.count - 1 - index] = item }
                 }
-                slot.row.update(.activity(group))
-            } else if item.kind == .userMessage, let index = listIndices[id] {
-                userMessages[userMessages.count - 1 - index] = item
-                slot.row.update(.user(item))
-            } else {
-                slot.row.update(.assistant(item))
             }
-            if slot.row.version != previousVersion, seenRowIDs.insert(slot.row.id).inserted {
-                changed.append(slot.row)
+            group.applyValidated(updates)
+            if group.id == trailingActivityID {
+                let liveID = group.liveItem(trailing: true) == nil ? nil : group.id
+                if liveID != liveTrailingActivityRowID { liveTrailingActivityRowID = liveID }
             }
+            row.publish(.activity(group))
         }
-        return changed
+        for (turn, change) in runningChanges where change != 0 {
+            runningCounts[turn, default: 0] += change
+            if runningCounts[turn] == 0 { runningTurns.remove(turn) }
+            else if !runningTurns.contains(turn) { runningTurns.insert(turn) }
+        }
+        if settledChange != 0 { settledWorkCount += settledChange }
+        for (row, value) in messages {
+            if case let .user(item) = value, let index = listIndices[item.id] {
+                userMessages[userMessages.count - 1 - index] = item
+            }
+            row.publish(value)
+        }
+        return activities + messages.map(\.row)
     }
 }
 

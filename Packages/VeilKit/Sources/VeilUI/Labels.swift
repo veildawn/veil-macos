@@ -355,6 +355,16 @@ public enum VeilLabels {
     /// Reasoning effort as published by the agent; known values are localized.
     public static func effort(_ value: String) -> String { dynamic("effort.\(value)", fallback: value) }
 
+    /// A custom name is scoped to one upstream model. Keep the agent ID in selections.
+    public static func effort(_ value: String, model: VPModelInfo?, in provider: VPProviderInstance?) -> String {
+        guard let model, !model.providerID.isEmpty,
+              let option = provider?.capabilities.modelProviders.first(where: { $0.id == model.providerID && $0.hasCustom }),
+              let id = VPModelInfo.upstreamID(model.id, provider: option.id),
+              let name = option.custom.models.first(where: { $0.id == id })?.effortNames[value], !name.isEmpty
+        else { return effort(value) }
+        return name
+    }
+
     /// A processing tier: known ids are localized, others show the agent's name.
     public static func serviceTier(_ tier: VPServiceTier) -> String {
         dynamic("service_tier.\(tier.id)", fallback: tier.displayName.isEmpty ? tier.id : tier.displayName)
@@ -394,7 +404,7 @@ public enum VeilLabels {
         }
         var parts = [baseName]
         if let effort = ModelCatalog.effort(of: selection, model: catalogModel), !effort.isEmpty {
-            parts.append(self.effort(effort))
+            parts.append(self.effort(effort, model: catalogModel, in: provider))
         }
         let tierID = ModelCatalog.serviceTier(of: selection, model: catalogModel)
         if !tierID.isEmpty, let tier = catalogModel?.serviceTiers.first(where: { $0.id == tierID }) {

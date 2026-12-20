@@ -111,6 +111,8 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         var omittedWebCount = 0
         var summaryIcon = "globe"
         var hasDetails = false
+        var allHaveDetails = true
+        var resultCardItems: [VPItem] = []
         var latestToolFailed = false
         var editedPaths: [String] = []
         var incompleteEditCount = 0
@@ -133,7 +135,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 if item.status == .inProgress { isInProgress = true }
                 if item.status == .declined { declinedCount += 1 }
                 let itemHasDetail = item.hasActivityDetail
-                if itemHasDetail { hasDetails = true }
+                if itemHasDetail { hasDetails = true } else { allHaveDetails = false }
                 let historyFailure = item.isHistoryToolFailure
                 if historyFailure { historyFailureCount += 1 }
                 let failed = historyFailure || item.isEffectivelyFailed
@@ -155,6 +157,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                     nonReasoningAllRead = false
                     nonReasoningAllSearch = false
                 case .fileChange:
+                    resultCardItems.append(item)
                     if item.isAppliedFileChange {
                         for change in item.fileChanges where !change.path.isEmpty && seenEdited.insert(change.path).inserted {
                             editedPaths.append(change.path)
@@ -166,6 +169,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                     nonReasoningAllRead = false
                     nonReasoningAllSearch = false
                 case .toolCall:
+                    resultCardItems.append(item)
                     toolCount += 1
                     let cat = ToolCallPresentation.category(for: item.toolCall)
                     if !(cat == .browser || cat == .webFetch || cat == .webSearch) { nonReasoningAllWebOrBrowser = false }
@@ -227,26 +231,18 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 summaryIcon = "hammer"
             }
         }
-
-        mutating func refreshReasoningDynamic(_ items: [VPItem]) {
-            isInProgress = items.contains { $0.status == .inProgress }
-            hasDetails = items.contains(where: \.hasActivityDetail)
-        }
     }
 
-    private var updatingReasoningOnly = false
     private var digest: Digest
+    private var storedItems: [VPItem]
 
     public var items: [VPItem] {
-        didSet {
-            if !updatingReasoningOnly {
-                digest = Digest(items)
-            }
-        }
+        get { storedItems }
+        set { self = Self(items: newValue) }
     }
 
     public init(items: [VPItem]) {
-        self.items = items
+        self.storedItems = items
         self.digest = Digest(items)
     }
 
@@ -254,11 +250,19 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         lhs.items == rhs.items
     }
 
-    mutating func updateReasoning(at offset: Int, with item: VPItem) {
-        updatingReasoningOnly = true
-        items[offset] = item
-        updatingReasoningOnly = false
-        digest.refreshReasoningDynamic(items)
+    /// The presentation has validated kind, reasoning status and detail visibility.
+    /// Streaming thought text and command output leave the summary and cards intact.
+    mutating func applyValidated(_ changes: [(offset: Int, item: VPItem)]) {
+        var rebuild = false
+        for (offset, item) in changes {
+            let old = storedItems[offset]
+            if item.kind != .reasoning && !(item.kind == .command && old.status == item.status
+                && old.isEffectivelyFailed == item.isEffectivelyFailed) {
+                rebuild = true
+            }
+            storedItems[offset] = item
+        }
+        if rebuild { digest = Digest(storedItems) }
     }
 
     public var id: String { items.first?.id ?? "" }
@@ -270,7 +274,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
     /// Commands already expose output and failures in the activity disclosure.
     /// Only structured results may produce separate cards, even in folded turns.
     public var resultCardItems: [VPItem] {
-        items.filter { $0.kind == .fileChange || $0.kind == .toolCall }
+        digest.resultCardItems
     }
     public var toolCount: Int { digest.toolCount }
     public var browserActionCount: Int { digest.browserActionCount }
@@ -294,7 +298,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         singleGeneratedImage.map { ToolCallPresentation.icon(for: $0) } ?? digest.summaryIcon
     }
     var hasDetails: Bool { digest.hasDetails }
-    var detailItems: [VPItem] { items.filter(\.hasActivityDetail) }
+    var detailItems: [VPItem] { digest.allHaveDetails ? items : items.filter(\.hasActivityDetail) }
     public var latestThoughtLine: String? {
         for item in items.reversed() where item.kind == .reasoning {
             if let line = ThoughtPreview.liveLine(item.text, streaming: item.status == .inProgress) { return line }
@@ -700,15 +704,13 @@ public struct AssistantMessageView: View {
         let inline = !item.turnID.isEmpty && meta == nil && onFork == nil && retryActions == nil && onRollbackTurn == nil
         let hasActions = item.status != .inProgress && !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(alignment: .leading, spacing: 6) {
-            if inline {
-                HStack(alignment: .top, spacing: 8) {
-                    MarkdownView(Self.displayText(item.text)).equatable()
-                    footer.fixedSize()
-                        .opacity(hasActions && (hovering || voiceOver) ? 1 : 0)
-                        .disabled(!hasActions)
-                }
-            } else {
+            // Preserve the Markdown subtree when a streamed reply gains its
+            // final actions. Hidden controls must not narrow the live text.
+            HStack(alignment: .top, spacing: 8) {
                 MarkdownView(Self.displayText(item.text)).equatable()
+                if inline && hasActions {
+                    footer.fixedSize().opacity(hovering || voiceOver ? 1 : 0)
+                }
             }
             if item.textTruncated, let loadFullText {
                 Button { loadFullText(item.id) } label: {
@@ -746,11 +748,11 @@ public enum ThoughtPreview {
         if streaming {
             // Bound Markdown cleanup independently of the length of the turn.
             let tail = markdown.suffix(768)
-            guard let line = tail.split(whereSeparator: \.isNewline).last(where: {
-                $0.contains { !$0.isWhitespace }
-            }) else { return nil }
-            let recent = clean(String(line), clipSentence: false)
-            guard !recent.isEmpty else { return nil }
+            // A just-opened code fence or list marker has no readable text.
+            // Keep the previous line until the new one has content.
+            let lines = tail.split(whereSeparator: \.isNewline)
+            guard let recent = lines.reversed().lazy.map({ clean(String($0), clipSentence: false) })
+                .first(where: { !$0.isEmpty }) else { return nil }
             // A final period belongs to the preview until the next sentence starts.
             let ns = recent as NSString
             let endings = sentenceEndRegex.matches(in: recent, range: NSRange(location: 0, length: ns.length))

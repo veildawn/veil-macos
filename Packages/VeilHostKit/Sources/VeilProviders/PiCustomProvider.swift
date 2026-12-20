@@ -18,7 +18,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
     }
 
     public var variable: String { "VEIL_PI_" + id.uppercased().replacingOccurrences(of: "-", with: "_") + "_API_KEY" }
-    var option: ModelProviderOption {
+    public var option: ModelProviderOption {
         var result = ModelProviderOption(id: id, displayName: id, apiKeyEnvVar: usesKey ? variable : nil)
         result.custom = config
         return result
@@ -40,17 +40,19 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
                                    models: try validated(config.models))
     }
 
-    /// Drops entries that declare nothing, so clearing a model's settings
-    /// returns it to the agent's defaults.
+    /// Keep empty declarations only when they explicitly disable a preset.
     public static func validated(_ models: [CustomModelSettings]) throws -> [CustomModelSettings] {
         let levels = CustomModelSettings.levels
         let tokens = 1...100_000_000
         guard models.count <= 512, Set(models.map(\.id)).count == models.count else { throw invalid("model_settings") }
         return try models.compactMap { model in
             let offered = Set(model.efforts)
+            let names = model.effortNames ?? [:]
             guard validModelID(model.id), offered.count == model.efforts.count, offered.isSubset(of: levels),
                   offered.isEmpty || offered != ["off"],
-                  model.effortValues.allSatisfy({ offered.contains($0.key) && validEffortValue($0.value) }),
+                  names.allSatisfy({ offered.contains($0.key) && VPCustomModelSettings.validEffortName($0.value) }),
+                  Set(names.values.map { $0.lowercased() }).count == names.count,
+                  model.effortValues.allSatisfy({ offered.contains($0.key) && VPCustomModelSettings.validEffortValue($0.value) }),
                   model.contextWindow.map(tokens.contains) ?? true,
                   model.maxOutputTokens.map(tokens.contains) ?? true,
                   model.maxOutputTokens ?? 0 <= model.contextWindow ?? .max else {
@@ -58,14 +60,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             }
             var result = model
             result.efforts = levels.filter(offered.contains)
-            // A value equal to its level is the default spelling.
-            result.effortValues = model.effortValues.filter { $0.key != $0.value }
-            return result.isDefault ? nil : result
+            // An omitted "off" suppresses the parameter. An explicit "off" is a wire value.
+            result.effortValues = model.effortValues.filter { $0.key == "off" || $0.key != $0.value }
+            // A blank override disables a matching preset. An absent override follows it.
+            return result.isDefault && CustomModelPreset.match(result.id) == nil ? nil : result
         }
-    }
-
-    static func validEffortValue(_ value: String) -> Bool {
-        (1...64).contains(value.utf8.count) && value.utf8.allSatisfy { (33...126).contains($0) }
     }
 
     static func normalized(_ input: String) throws -> URL {
@@ -152,7 +151,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
     }
 
     var settings: [String: CustomModelSettings] {
-        Dictionary(config.models.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var effective = Dictionary(config.models.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for id in modelIDs where effective[id] == nil {
+            effective[id] = CustomModelPreset.match(id)?.settings
+        }
+        return effective
     }
 
     var entry: JSONValue {

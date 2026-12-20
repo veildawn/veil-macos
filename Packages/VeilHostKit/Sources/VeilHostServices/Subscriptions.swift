@@ -83,8 +83,12 @@ extension SnapshotSubscription {
                 if remaining < 0 { return false }
             }
         }
-        let payload = try message.serializedData()
+        return try fitsStreamItem(message.serializedData(), limit: limit)
+    }
+
+    static func fitsStreamItem(_ payload: Data, limit: Int) throws -> Bool {
         guard payload.count <= limit else { return false }
+        if payload.count + 64 <= limit { return true }
         let frame = VPFrame.with {
             $0.streamItem = .with {
                 $0.sid = UInt64.max
@@ -394,7 +398,7 @@ struct ThreadSubscription: SnapshotSubscription {
             remaining -= item.text.utf8.count
             if remaining < 0 { return false }
         }
-        return try wireBytes(of: message) <= limit
+        return try fitsStreamItem(message.serializedData(), limit: limit)
     }
 
     static func wireBytes(of message: VPThreadUpdate) throws -> Int {

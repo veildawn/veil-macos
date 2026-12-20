@@ -269,13 +269,85 @@ struct HistoryHTMLCard: View {
 }
 
 extension MarkdownMediaContext {
-    func importedImage(_ attachment: VPAttachment) -> URL? {
-        let id = attachment.blobID
+    func attachmentImage(_ attachment: VPAttachment) -> URL? {
+        let id = attachment.blobID.lowercased()
         let name = attachment.fileName
-        guard let blobRoot, attachment.mediaType.hasPrefix("image/"),
-              id.utf8.count == 64, id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
-              name.wholeMatch(of: #/image-[0-9]+\.(png|jpeg|gif|webp)/#) != nil else { return nil }
-        return blobRoot.appendingPathComponent(id).appendingPathComponent(name)
+        guard let blobRoot, id.wholeMatch(of: #/[a-f0-9]{64}/#) != nil,
+              !name.isEmpty, name != ".", name != "..",
+              !name.unicodeScalars.contains(where: { $0 == "/" || $0 == "\\" || $0 == "\0" }) else { return nil }
+        let url = blobRoot.appendingPathComponent(id, isDirectory: true).appendingPathComponent(name, isDirectory: false)
+        // The composer sends images as generic files to providers without image input.
+        let type = attachment.mediaType.lowercased()
+        guard type.hasPrefix("image/") ||
+                ((type.isEmpty || type == "application/octet-stream") && MarkdownMedia.Kind(url) == .image)
+        else { return nil }
+        return url
+    }
+
+    func importedImage(_ attachment: VPAttachment) -> URL? {
+        guard attachment.mediaType.hasPrefix("image/"),
+              attachment.fileName.wholeMatch(of: #/image-[0-9]+\.(png|jpeg|gif|webp)/#) != nil else { return nil }
+        return attachmentImage(attachment)
+    }
+}
+
+/// Sent images appear above the message text in both conversations and team chats.
+public struct MessageAttachmentView: View {
+    let attachment: VPAttachment
+    @Environment(\.veilMarkdownMedia) private var media
+
+    public init(attachment: VPAttachment) {
+        self.attachment = attachment
+    }
+
+    public var body: some View {
+        if let root = media?.blobRoot, let url = media?.attachmentImage(attachment) {
+            MessageImage(url: url, root: root, attachment: attachment).id(url)
+        } else {
+            AttachmentChip(attachment: attachment)
+        }
+    }
+}
+
+private struct MessageImage: View {
+    let url: URL
+    let root: URL
+    let attachment: VPAttachment
+    @State private var thumbnail: MediaThumbnail?
+    @State private var failed = false
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.veilImageQuote) private var quote
+
+    var body: some View {
+        if let thumbnail {
+            Button {
+                openWindow(value: LocalImagePreview(url: url, title: attachment.fileName, quote: quote))
+            } label: {
+                Image(decorative: thumbnail.image, scale: 2)
+                    .resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VeilTheme.border))
+                    .frame(maxWidth: 340, maxHeight: 260, alignment: .trailing)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: attachment.fileName))
+            .help(Text("media.preview", bundle: .module))
+            .contextMenu { quote?.button(for: url) }
+        } else if failed {
+            AttachmentChip(attachment: attachment)
+        } else {
+            ProgressView().controlSize(.small)
+                .task {
+                    let result = await Task.detached(priority: .userInitiated) { [url, root] () -> MediaThumbnail? in
+                        let resolved = url.resolvingSymlinksInPath()
+                        guard resolved.path.hasPrefix(root.resolvingSymlinksInPath().path + "/") else { return nil }
+                        return MediaThumbnail.read(resolved)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    thumbnail = result
+                    failed = result == nil
+                }
+        }
     }
 }
 
@@ -305,6 +377,8 @@ struct HistoryAttachmentViews: View {
                     Button {
                         preview = root.appendingPathComponent(attachment.blobID).appendingPathComponent(attachment.fileName)
                     } label: { AttachmentChip(attachment: attachment) }.buttonStyle(.plain)
+                } else if item.kind == .userMessage {
+                    MessageAttachmentView(attachment: attachment)
                 } else {
                     AttachmentChip(attachment: attachment)
                 }

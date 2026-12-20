@@ -357,6 +357,14 @@ extension EngineStore {
         }
     }
 
+    public func threadsWithHead(_ ids: [ThreadID]) throws -> (seq: UInt64, threads: [ThreadRecord]) {
+        try pool.read { db in
+            let rows = try Data.fetchAll(db, sql: "SELECT data FROM thread WHERE id IN (\(Self.placeholders(ids.count)))",
+                                         arguments: StatementArguments(ids.map(\.rawValue)))
+            return (try Self.maxSeq(db), try rows.map { try Self.decode(ThreadRecord.self, $0) })
+        }
+    }
+
     /// A thread's turns in order.
     public func turns(in threadID: ThreadID) throws -> [TurnRecord] {
         try pool.read { db in

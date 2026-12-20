@@ -52,6 +52,7 @@ actor AgentLibrary {
         var commands: [String] = []
         var cloudConfigs: [String: CloudCredentialConfig]? = nil
         var piProviders: [String: [PiCustomProvider]]?
+        var sharedProviders: [String: SharedProvider]?
     }
     static let key = "provider.library.v1"
     let environment: AgentEnvironment
@@ -106,11 +107,21 @@ actor AgentLibrary {
         state.piProviders?[id.rawValue] ?? []
     }
 
+    private func linkedProviders(_ id: InstanceID) -> [SharedProvider] {
+        (state.sharedProviders ?? [:]).values.filter { $0.instances.contains(id.rawValue) }
+            .sorted { $0.provider.id < $1.provider.id }
+    }
+
     /// The URL and saved key must come from the same snapshot. Never pair a
     /// key rotated in another window with a previous endpoint.
-    func piPreview(_ record: InstanceRecord) throws -> (UInt64, [PiCustomProvider], [String: String]) {
+    func piPreview(_ record: InstanceRecord, editing target: String) throws -> (UInt64, [PiCustomProvider], [String: String]) {
         guard drivers[record.driver]?.descriptor.supportsCustomModelProviders == true else { throw DomainError(VPErrorCode.providerUnsupported) }
-        return (revision(record.id), piProviders(for: record.id), try variables(record))
+        let linked = linkedProviders(record.id)
+        guard !linked.contains(where: { $0.provider.id == target }) else {
+            throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
+        }
+        let providers = piProviders(for: record.id) + linked.map(\.provider)
+        return (revision(record.id), providers, try variables(record))
     }
 
     /// Compare revisions so a slow catalog request cannot undo a later edit
@@ -120,7 +131,13 @@ actor AgentLibrary {
         guard revision(id) == expectedRevision else { throw DomainError(VPErrorCode.setupAlreadyRunning) }
         var next = state, lib = catalog
         var configs = next.piProviders ?? [:]
-        configs[id.rawValue] = providers.isEmpty ? nil : providers
+        let shared = linkedProviders(id).map(\.provider)
+        guard !shared.contains(where: { $0.variable == variable }) else {
+            throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
+        }
+        let sharedIDs = Set(shared.map(\.id))
+        let local = providers.filter { !sharedIDs.contains($0.id) }
+        configs[id.rawValue] = local.isEmpty ? nil : local
         next.piProviders = configs
         lib.revision += 1
         next.catalog = try lib.serializedData()
@@ -184,6 +201,10 @@ actor AgentLibrary {
         var next = state, lib = catalog
         var changed = next.revisions.removeValue(forKey: raw) != nil
         if next.piProviders?.removeValue(forKey: raw) != nil { changed = true }
+        for entry in linkedProviders(id) {
+            next.sharedProviders?[entry.provider.id]?.instances.remove(raw)
+            changed = true
+        }
         if next.cloudConfigs?.removeValue(forKey: raw) != nil {
             changed = true
         }
@@ -260,10 +281,16 @@ actor AgentLibrary {
 
     private func settings(_ record: InstanceRecord) -> VPAgentEnvironment {
         let id = record.id.rawValue
-        var row = catalog.environments.first { $0.instanceID == id } ?? VPAgentEnvironment()
+        let profile = isolation(for: record.driver)
+        var row = catalog.environments.first { $0.instanceID == id } ?? VPAgentEnvironment.with {
+            guard profile != nil else { return }
+            $0.gitConfig = true
+            $0.sshAgent = true
+            $0.npmConfig = true
+        }
         row.instanceID = id
         row.home = environment.home(record.id).path
-        if let profile = isolation(for: record.driver), profile.supports(record.version),
+        if let profile, profile.supports(record.version),
            record.error?.code != VPErrorCode.isolationFailed {
             row.isolated = true
             row.skills = !profile.skillDirectory.isEmpty
@@ -277,6 +304,13 @@ actor AgentLibrary {
 
     func list(_ records: [InstanceRecord]) -> VPAgentLibrary {
         var result = catalog
+        result.sharedProviders = (state.sharedProviders ?? [:]).values.sorted { $0.provider.id < $1.provider.id }.map { entry in
+            VPSharedModelProvider.with {
+                $0.option = VPMap.modelProvider(entry.provider.option, modelIDs: entry.provider.modelIDs)
+                $0.modelIds = entry.provider.modelIDs
+                $0.instanceIds = entry.instances.sorted()
+            }
+        }
         result.environments = records.filter { isolation(for: $0.driver) != nil }
             .sorted { $0.id < $1.id }.map(settings)
         return result
@@ -336,7 +370,8 @@ actor AgentLibrary {
         server.enabled || server.projectOverrides.values.contains(true)
     }
 
-    func variables(_ record: InstanceRecord, projectID: ProjectID? = nil, projectSkills: Bool = false) throws -> [String: String] {
+    func variables(_ record: InstanceRecord, projectID: ProjectID? = nil, projectSkills: Bool = false,
+                   preview: SharedChange? = nil) throws -> [String: String] {
         let row = settings(record)
         let profile = isolation(for: record.driver)
         var env = try environment.make(record, isolation: profile, grants: row)
@@ -400,7 +435,26 @@ actor AgentLibrary {
                 if drivers[record.driver]?.descriptor.supportsCustomModelProviders == true {
                     let providers = piProviders(for: record.id)
                     allowed.formUnion(providers.filter(\.usesKey).map(\.variable))
-                    try PiCustomProvider.inject(providers, into: &env, driver: record.driver)
+                    var linked = linkedProviders(record.id)
+                    if let preview, let entry = preview.entry {
+                        // Use the same ordering as a real launch. Never read the
+                        // old credential when replacing a lost Keychain item.
+                        guard preview.affected.contains(record.id.rawValue),
+                              !providers.contains(where: { $0.id == entry.provider.id }) else {
+                            throw DomainError(VPErrorCode.libraryConflict)
+                        }
+                        linked.removeAll { $0.provider.id == entry.provider.id }
+                        linked.append(entry)
+                        linked.sort { $0.provider.id < $1.provider.id }
+                    }
+                    try PiCustomProvider.inject(providers + linked.map(\.provider), into: &env, driver: record.driver)
+                    for entry in linked where entry.provider.usesKey {
+                        if let preview, preview.entry?.provider.id == entry.provider.id {
+                            env[entry.provider.variable] = preview.secret
+                        } else {
+                            env[entry.provider.variable] = try sharedKey(entry)
+                        }
+                    }
                 }
                 for name in try apiKeys.listNames() where name.hasPrefix(prefix) {
                     let varName = String(name.dropFirst(prefix.count))
@@ -705,5 +759,102 @@ actor AgentLibrary {
         state = next; catalog = lib
         committed = true
         return list(records)
+    }
+}
+
+extension AgentLibrary {
+    struct SharedProvider: Codable, Sendable {
+        var provider: PiCustomProvider
+        var instances: Set<String> = []
+        var keyName: String?
+    }
+
+    struct SharedChange: Sendable {
+        var entry: SharedProvider?
+        var affected: Set<String>
+        var secret: String = ""
+        var promotedKey: String?
+    }
+
+    private func sharedKey(_ entry: SharedProvider) throws -> String {
+        guard entry.provider.usesKey else { return "" }
+        guard let name = entry.keyName, let key = try apiKeys.get(name), !key.isEmpty else {
+            throw DomainError(VPErrorCode.secretUnavailable)
+        }
+        return key
+    }
+
+    /// Stage the proposal without modifying either the live environments or the vault.
+    func prepareSharedChange(_ request: VPSharedProviderChangeRequest, command: String) async throws -> SharedChange? {
+        if state.commands.contains(command) { return nil }
+        guard request.revision == catalog.revision else { throw DomainError(VPErrorCode.libraryConflict) }
+        let id = request.id, instance = request.instanceID
+        let original = state.sharedProviders?[id]
+        let invalid = DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
+        switch request.action {
+        case .create, .edit, .models:
+            guard (request.action == .create) == (original == nil), request.hasCustom else { throw invalid }
+            let key = request.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let saved = try key.isEmpty || request.action == .models ? original.map(sharedKey) : nil
+            let (provider, secret) = try await HostContext.prepareCustomProvider(id, input: request.custom, key: key,
+                previous: original?.provider, savedKey: saved, modelsOnly: request.action == .models, driver: "pi")
+            let instances = original?.instances ?? []
+            let entry = SharedProvider(provider: provider, instances: instances, keyName: original?.keyName)
+            return SharedChange(entry: entry, affected: instances, secret: secret)
+        case .link, .unlink:
+            guard var entry = original else { throw invalid }
+            if request.action == .link {
+                guard state.piProviders?[instance]?.contains(where: { $0.id == id }) != true,
+                      entry.instances.insert(instance).inserted else { throw invalid }
+            } else {
+                guard entry.instances.remove(instance) != nil else { throw invalid }
+            }
+            return SharedChange(entry: entry, affected: [instance], secret: request.action == .link ? try sharedKey(entry) : "")
+        case .promote:
+            guard original == nil, let provider = state.piProviders?[instance]?.first(where: { $0.id == id }) else { throw invalid }
+            let name = apiKeyEntryName(for: InstanceID(instance), environmentVariable: provider.variable)
+            let secret = provider.usesKey ? try apiKeys.get(name) ?? "" : ""
+            guard !provider.usesKey || !secret.isEmpty else { throw DomainError(VPErrorCode.secretUnavailable) }
+            return SharedChange(entry: SharedProvider(provider: provider, instances: [instance]), affected: [instance],
+                                secret: secret, promotedKey: name)
+        case .delete:
+            guard let original, original.instances.isEmpty else { throw invalid }
+            return SharedChange(entry: nil, affected: [])
+        default:
+            throw invalid
+        }
+    }
+
+    /// Rotate to a fresh key reference before committing. A failed write can
+    /// never pair the old endpoint with a new secret, even across a restart.
+    func commitSharedChange(_ change: SharedChange, request: VPSharedProviderChangeRequest, command: String) throws -> UInt64 {
+        guard request.revision == catalog.revision else { throw DomainError(VPErrorCode.libraryConflict) }
+        var next = state, lib = catalog, entries = state.sharedProviders ?? [:]
+        let oldKey = entries[request.id]?.keyName
+        var entry = change.entry
+        if request.action == .promote {
+            next.piProviders?[request.instanceID]?.removeAll { $0.id == request.id }
+        }
+        lib.revision += 1
+        next.catalog = try lib.serializedData()
+        next.commands = Array((state.commands + [command]).suffix(128))
+        for id in change.affected { next.revisions[id] = lib.revision }
+        if entry?.provider.usesKey == true, oldKey == nil || (request.action == .edit && !request.apiKey.isEmpty) {
+            let name = "shared/\(UUID())"
+            try apiKeys.set(name, value: change.secret)
+            entry?.keyName = name
+        }
+        entries[request.id] = entry
+        next.sharedProviders = entries
+        do { try store.setSetting(Self.key, next) }
+        catch {
+            if let name = entry?.keyName, name != oldKey { try? apiKeys.delete(name) }
+            throw error
+        }
+        state = next
+        catalog = lib
+        if let oldKey, oldKey != entry?.keyName { try? apiKeys.delete(oldKey) }
+        if let name = change.promotedKey { try? apiKeys.delete(name) }
+        return lib.revision
     }
 }

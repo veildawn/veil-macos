@@ -6,6 +6,9 @@ import VeilProviders
 extension HostContext {
     /// Routes for the agent library, thread drafts and agent setup flows.
     static func registerLibrary(_ routes: inout HostRouter.Builder) {
+        routes.on(.sharedProviderChange) { host, request, call in
+            try await host.changeSharedProvider(request, command: call.commandID)
+        }
         routes.on(.environmentList) { host, _, _ in
             let records = Array(await host.instanceMap().values)
             return host.withBuiltinMCP(await host.library.list(records), records: records)

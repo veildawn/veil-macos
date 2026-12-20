@@ -40,6 +40,7 @@ public struct CodeBlockView: View {
     private var displayCode: String { HiddenControlVisuals.visualize(code) }
 
     public var body: some View {
+        let key = HighlightKey(language: language, code: displayCode)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 10, weight: .semibold))
@@ -73,13 +74,13 @@ public struct CodeBlockView: View {
             if file != nil {
                 Divider()
                 ViewThatFits(in: .vertical) {
-                    codeBody.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { codeBody }
+                    codeBody(key).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { codeBody(key) }
                 }
                 .frame(maxHeight: 248, alignment: .top)
                 .padding(.top, 8)
             } else {
-                codeBody
+                codeBody(key)
             }
         }
         .background {
@@ -87,30 +88,27 @@ public struct CodeBlockView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(VeilTheme.codeBackground)
             }
         }
-        .task(id: HighlightKey(language: language, code: displayCode)) {
-            let key = HighlightKey(language: language, code: displayCode)
-            if let cached = MarkdownRenderingCache.shared.highlight(displayCode, language: language) {
+        .task(id: key) {
+            if let cached = MarkdownRenderingCache.shared.highlight(key.code, language: language) {
                 highlighted = Highlighted(key: key, text: cached)
                 return
             }
             try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled else { return }
-            let display = displayCode
             let result = await Task.detached(priority: .userInitiated) {
-                CodeHighlighter.highlight(display, language: language)
+                CodeHighlighter.highlight(key.code, language: key.language)
             }.value
             guard !Task.isCancelled else { return }
-            MarkdownRenderingCache.shared.storeHighlight(result, code: display, language: language)
+            MarkdownRenderingCache.shared.storeHighlight(result, code: key.code, language: language)
             highlighted = Highlighted(key: key, text: result)
         }
     }
 
-    private var codeBody: some View {
-        let key = HighlightKey(language: language, code: displayCode)
+    private func codeBody(_ key: HighlightKey) -> some View {
         let rendered = if let highlighted, highlighted.key == key {
             highlighted.text
         } else {
-            AttributedString(displayCode)
+            AttributedString(key.code)
         }
         let marked = TimelineHighlight.apply(to: rendered, query: query)
         return Group {

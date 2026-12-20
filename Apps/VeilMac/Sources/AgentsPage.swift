@@ -5,7 +5,7 @@ import VeilProtocol
 import VeilUI
 
 /// Every agent the host knows (ONB-02) organized as two layers:
-/// 1) Shared CLI engines in the left master list and top overview card,
+/// 1) Shared CLI engines in the left master list,
 /// 2) Isolated accounts and per-account differentiated configuration on the right.
 struct AgentsPage: View {
     @Environment(HostStore.self) private var host
@@ -43,10 +43,6 @@ struct AgentsPage: View {
     private var hasSupportedDriver: Bool {
         providers.contains { !$0.isSynthetic && $0.state != .unsupported }
     }
-    private var installedEnginesCount: Int { groups.filter(\.isInstalled).count }
-    private var totalAccountsCount: Int { groups.reduce(0) { $0 + $1.accounts.count } }
-
-    private var updateCount: Int { groups.filter(\.hasUpdate).count }
 
     /// Installs Veil may update by itself (ONB-05); deduplicate by driver so
     /// multiple accounts sharing one CLI update once.
@@ -60,18 +56,7 @@ struct AgentsPage: View {
     var body: some View {
         VStack(spacing: 0) {
             TopBar {
-                HStack(spacing: 10) {
-                    GlobalPageTitle(image: .agent, title: "agents.title")
-                    if !groups.isEmpty {
-                        HStack(spacing: 6) {
-                            summaryPill(String(localized: "agents.summary.installed \(installedEnginesCount) \(groups.count)"))
-                            summaryPill(String(localized: "agents.summary.accounts \(totalAccountsCount)"))
-                            if updateCount > 0 {
-                                summaryPill(String(localized: "agents.summary.updatable \(updateCount)"), accent: true)
-                            }
-                        }
-                    }
-                }
+                GlobalPageTitle(image: .agent, title: "agents.title")
             } trailing: {
                 HStack(spacing: 8) {
                     if updatable.count >= 2 {
@@ -205,16 +190,6 @@ struct AgentsPage: View {
         .sheet(item: $pendingPlan) { item in
             AccountLoginSheet(provider: item.provider, target: "", plan: item.plan)
         }
-    }
-
-    private func summaryPill(_ text: String, accent: Bool = false) -> some View {
-        Text(verbatim: text)
-            .font(.system(size: 11.5, weight: accent ? .semibold : .medium))
-            .monospacedDigit()
-            .foregroundStyle(accent ? VeilTheme.accent : VeilTheme.secondaryText)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(accent ? VeilTheme.accent.opacity(0.12) : VeilTheme.surface, in: Capsule())
     }
 
     private func syncSelection() {

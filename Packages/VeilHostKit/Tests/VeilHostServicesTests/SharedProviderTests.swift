@@ -1,0 +1,254 @@
+import Foundation
+import os
+import Testing
+import VeilClientRuntime
+import VeilEngine
+import VeilProtocol
+import VeilProviders
+import VeilSystem
+import VeilTransport
+@testable import VeilHostServices
+
+@Suite struct SharedProviderTests {
+    private let target = "veil-example"
+    private let variable = "VEIL_PI_VEIL_EXAMPLE_API_KEY"
+
+    private func createRequest() -> VPSharedProviderChangeRequest {
+        .with {
+            $0.action = .create
+            $0.id = target
+            $0.custom.api = "openai-completions"
+            $0.custom.baseURL = "http://127.0.0.1:12345/v1"
+            $0.custom.manualOnly = true
+            $0.custom.manualModelIds = ["demo"]
+            $0.apiKey = "fixture-token"
+        }
+    }
+
+    @Test func updatingOneModelPreservesSiblingAndConnection() async throws {
+        var connection = createRequest().custom
+        connection.manualModelIds = ["gpt-5.5", "demo"]
+        connection.models = [.with { $0.id = "demo"; $0.contextWindow = 8192 }]
+        let (provider, _) = try await HostContext.prepareCustomProvider(target, input: connection, key: "fixture",
+            previous: nil, savedKey: nil, modelsOnly: false, driver: "pi")
+        let option = VPMap.modelProvider(provider.option, modelIDs: provider.modelIDs)
+        #expect(option.custom.supportsModelSettingsTarget)
+        #expect(option.custom.presets.map(\.source) == ["gpt-5.5"])
+        func save(_ request: VPCustomModelProvider, to previous: PiCustomProvider) async throws -> PiCustomProvider {
+            let (result, key) = try await HostContext.prepareCustomProvider(target, input: request, key: "",
+                previous: previous, savedKey: "fixture", modelsOnly: true, driver: "pi")
+            #expect(key == "fixture")
+            return result
+        }
+        var request = VPCustomModelProvider()
+        request.modelSettingsTarget = "gpt-5.5"
+        request.models = connection.models
+        await #expect(throws: DomainError.self) { try await save(request, to: provider) }
+        request.models = [.with { $0.id = "gpt-5.5"; $0.contextWindow = 32000 }]
+        let updated = try await save(request, to: provider)
+        #expect(updated.config.models.map(\.contextWindow) == [8192, 32000])
+        connection.models = []
+        let (refreshed, _) = try await HostContext.prepareCustomProvider(target, input: connection, key: "",
+            previous: updated, savedKey: "fixture", modelsOnly: false, driver: "pi")
+        #expect(refreshed.config.models == updated.config.models)
+        request.models = []
+        #expect(try await save(request, to: refreshed) == provider)
+        request.modelSettingsTarget = "unknown"
+        await #expect(throws: DomainError.self) { try await save(request, to: provider) }
+    }
+
+    @Test func persistentLinksKeyRotationIsolationAndPromotion() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try EngineStore(path: root.appendingPathComponent("host.sqlite").path)
+        let vault = InMemorySecretVault()
+        let environment = AgentEnvironment(data: root, base: { ["PATH": "/usr/bin:/bin"] })
+        let drivers = DriverRegistry([PiDriver(), DSHDriver()])
+        func open() throws -> AgentLibrary {
+            try AgentLibrary(store: store, environment: environment, drivers: drivers, apiKeys: vault)
+        }
+        let library = try open()
+        func instance(_ driver: String) -> InstanceRecord {
+            InstanceRecord(id: .make(), driver: driver, authMode: .vendorCLI, state: .ready,
+                           capabilities: .init(), models: [], version: AgentIsolation.profiles[driver]?.version)
+        }
+        let pi = instance("pi"), dsh = instance("dsh"), other = instance("pi")
+        let records = [pi, dsh, other]
+        func change(_ request: VPSharedProviderChangeRequest) async throws {
+            let command = UUID().uuidString
+            let proposal = try #require(try await library.prepareSharedChange(request, command: command))
+            _ = try await library.commitSharedChange(proposal, request: request, command: command)
+        }
+        func action(_ action: VPSharedProviderChangeRequest.Action, _ record: InstanceRecord) async -> VPSharedProviderChangeRequest {
+            let revision = await library.list(records).revision
+            return .with {
+                $0.revision = revision
+                $0.id = target
+                $0.instanceID = record.id.rawValue
+                $0.action = action
+            }
+        }
+        try await change(createRequest())
+        let stale = await action(.link, dsh)
+        let proposal = try #require(try await library.prepareSharedChange(stale, command: "stale"))
+        try await change(await action(.link, pi))
+        await #expect(throws: DomainError.self) {
+            _ = try await library.commitSharedChange(proposal, request: stale, command: "stale")
+        }
+        await #expect(throws: DomainError.self) { try await change(stale) }
+        try await change(await action(.link, dsh))
+        let reload = try open()
+        for record in [pi, dsh] {
+            let env = try await reload.variables(record)
+            #expect(env[variable] == "fixture-token")
+            #expect(env["VEIL_PI_CUSTOM_CATALOG"]?.contains("demo") == true)
+            #expect(try await reload.shellVariables(for: record)[variable] == nil)
+        }
+        #expect(try await reload.variables(other)[variable] == nil)
+        #expect(try vault.listNames().count == 1)
+        #expect(!String(describing: await library.list(records)).contains("fixture-token"))
+        let stored = try #require(try store.setting(AgentLibrary.key, as: AgentLibrary.State.self))
+        #expect(try JSONEncoder().encode(stored).range(of: Data("fixture-token".utf8)) == nil)
+        await #expect(throws: DomainError.self) { try await change(await action(.delete, pi)) }
+        await #expect(throws: DomainError.self) { _ = try await library.piPreview(pi, editing: target) }
+        var edit = createRequest()
+        edit.action = .edit
+        edit.revision = await library.list(records).revision
+        edit.custom.baseURL = "https://api.example.com/v1"
+        edit.apiKey = ""
+        await #expect(throws: DomainError.self) { try await change(edit) }
+        edit.apiKey = "fixture-new"
+        let replacement = try #require(try await library.prepareSharedChange(edit, command: "preview"))
+        #expect(try await library.variables(pi, preview: replacement)[variable] == "fixture-new")
+        #expect(try await library.variables(pi)[variable] == "fixture-token")
+        try await change(edit)
+        #expect(try vault.listNames().count == 1)
+        for record in [pi, dsh] {
+            #expect(try await library.variables(record)[variable] == "fixture-new")
+        }
+        try await change(await action(.unlink, dsh))
+        #expect(try await library.variables(dsh)[variable] == nil)
+        #expect(try await library.variables(pi)[variable] == "fixture-new")
+        try await library.removeInstance(pi.id)
+        #expect(await library.list(records).sharedProviders.first?.instanceIds.isEmpty == true)
+        try await change(await action(.delete, dsh))
+        #expect(try vault.listNames().isEmpty)
+
+        let local = try await PiCustomProvider.prepare(id: target, config: .init(baseURL: edit.custom.baseURL,
+            api: edit.custom.api, manualModelIDs: ["local"]), key: "fixture-local", manualOnly: true)
+        _ = try await library.savePiProviders([local], for: other.id, expectedRevision: 0, variable: variable, key: "fixture-local")
+        try await change(await action(.promote, other))
+        #expect(await library.piProviders(for: other.id).isEmpty)
+        #expect(try vault.get(other.id.rawValue + "/" + variable) == nil)
+        #expect(try await library.variables(other)[variable] == "fixture-local")
+        #expect(await library.list(records).sharedProviders.first?.modelIds == ["local"])
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_PI"] == "1"
+                   && ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_DSH"] == "1"))
+    func realAdaptersShareOneCatalogThroughRPC() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sent = OSAllocatedUnfairLock(initialState: [String]())
+        let endpoint = try LoopbackHTTPServer { req in
+            guard req.path == "/v1/chat/completions", let body = try? JSONValue.parse(req.body) else {
+                return .text(404, "unexpected route")
+            }
+            sent.withLock { $0.append(body["reasoning_effort"]?.string ?? "") }
+            let event = #"{"id":"fixture","object":"chat.completion.chunk","created":1,"model":"updated","choices":[{"index":0,"delta":{"role":"assistant","content":"OK"},"finish_reason":null}]}"#
+            let stop = #"{"id":"fixture","object":"chat.completion.chunk","created":1,"model":"updated","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#
+            return .text(200, "data: \(event)\n\ndata: \(stop)\n\ndata: [DONE]\n\n", type: "text/event-stream")
+        }
+        defer { endpoint.stop() }
+        var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
+                                            worktreesRoot: root.appendingPathComponent("worktrees").path,
+                                            scratchRoot: root.appendingPathComponent("scratch").path, drivers: [PiDriver(), DSHDriver()],
+                                            resolveLoginShell: false, appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = InMemorySecretVault()
+        config.secretVault = InMemorySecretVault()
+        config.inboundMCPSecretVault = InMemorySecretVault()
+        let host = try await VeilHost.start(config)
+        do {
+            try await host.probeProviders()
+            let (server, app) = InMemoryTransport.pair()
+            host.serve(server)
+            let client = VPClient(transport: app)
+            _ = try await client.handshake(kind: .macApp, appVersion: "test")
+            defer { client.close() }
+            let list: VPProviderListResponse = try await client.call(.providerList)
+            let pi = try #require(list.providers.first { $0.driver == "pi" })
+            let dsh = try #require(list.providers.first { $0.driver == "dsh" })
+            var library: VPAgentLibrary = try await client.call(.environmentList, VPLibraryRequest())
+            var request = createRequest()
+            request.custom.baseURL = "http://127.0.0.1:\(endpoint.port)/v1"
+            request.revision = library.revision
+            library = try await client.call(.sharedProviderChange, request)
+            for instance in [pi, dsh] {
+                request = .with {
+                    $0.action = .link
+                    $0.id = target
+                    $0.instanceID = instance.id
+                    $0.revision = library.revision
+                }
+                library = try await client.call(.sharedProviderChange, request)
+            }
+            #expect(Set(library.sharedProviders.first?.instanceIds ?? []) == [pi.id, dsh.id])
+            request = createRequest()
+            request.custom.baseURL = "http://127.0.0.1:\(endpoint.port)/v1"
+            request.revision = library.revision
+            request.action = .edit
+            request.custom.manualModelIds = ["updated"]
+            request.apiKey = ""
+            library = try await client.call(.sharedProviderChange, request)
+            request.action = .models
+            request.custom.modelSettingsTarget = "updated"
+            request.revision = library.revision
+            request.custom.models = [.with {
+                $0.id = "updated"
+                $0.imageInput = true
+                $0.efforts = ["off", "low", "high"]
+                $0.effortNames = ["high": "深度推理"]
+                $0.effortValues = ["high": "deep"]
+            }]
+            library = try await client.call(.sharedProviderChange, request)
+            #expect(library.sharedProviders.first?.option.custom.models.first?.effortNames["high"] == "深度推理")
+            let updated: VPProviderListResponse = try await client.call(.providerList)
+            for provider in updated.providers where [pi.id, dsh.id].contains(provider.id) {
+                #expect(provider.models.contains { $0.providerID == target && $0.id.contains("updated") })
+                let model = try #require(provider.capabilities.modelProviders.first { $0.id == target }?.custom.models.first)
+                #expect(model.imageInput && model.effortNames["high"] == "深度推理" && model.effortValues["high"] == "deep")
+                let route = try #require(provider.models.first { $0.providerID == target })
+                try #require(route.efforts.contains("high"))
+                let id = InstanceID(provider.id)
+                let record = try #require(await host.context.instanceMap()[id])
+                let driver = try #require(host.context.drivers[record.driver])
+                let selection = ModelSelection(instance: id, model: route.id, options: [VPSelectionOption.effort: "high"])
+                let env = try await host.context.library.variables(record)
+                let session = try await driver.openSession(SessionRequest(
+                    threadID: .make(), sessionID: .make(), instanceID: id, workspacePath: root.path,
+                    selection: selection, runtimeMode: .supervised, environment: env, executablePath: record.executablePath))
+                sent.withLock { $0.removeAll() }
+                try await session.startTurn(TurnStart(turnID: .make(), input: [TurnInput(itemID: .make(), text: "Hello")],
+                                                      selection: selection, runtimeMode: .supervised))
+                for await message in session.events {
+                    if case .turnCompleted = message.event { break }
+                }
+                await session.close()
+                #expect(sent.withLock { $0 } == ["deep"], "Expected mapped effort for \(provider.driver)")
+            }
+            request.action = .unlink
+            request.revision = library.revision
+            request.instanceID = pi.id
+            library = try await client.call(.sharedProviderChange, request)
+            #expect(library.sharedProviders.first?.instanceIds == [dsh.id])
+            let after: VPProviderListResponse = try await client.call(.providerList)
+            #expect(after.providers.first { $0.id == pi.id }?.models.isEmpty == true)
+        } catch {
+            await host.shutdown()
+            throw error
+        }
+        await host.shutdown()
+    }
+}

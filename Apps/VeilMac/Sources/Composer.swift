@@ -19,7 +19,7 @@ extension DraftAttachment {
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                       kCGImageSourceCreateThumbnailFromImageAlways: true,
                       kCGImageSourceCreateThumbnailWithTransform: true,
-                      kCGImageSourceThumbnailMaxPixelSize: 144
+                      kCGImageSourceThumbnailMaxPixelSize: 240
                   ] as CFDictionary) else { return nil }
             let result = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(result, UTType.png.identifier as CFString, 1, nil) else { return nil }
@@ -158,46 +158,7 @@ struct ComposerCard<Accessory: View>: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(attachments) { item in
-                            let previewURL = previewableURL(for: item)
-                            ComposerReference(name: item.name, removeLabel: "composer.attachment.remove", remove: {
-                                attachments.removeAll { $0.id == item.id }
-                            }) {
-                                if let data = item.thumbnailPNG, let image = NSImage(data: data) {
-                                    Button {
-                                        if let previewURL { quickLookURL = previewURL }
-                                        else { previewImage = item }
-                                    } label: {
-                                        Image(nsImage: image)
-                                            .resizable().scaledToFit()
-                                            .frame(width: 60, height: 52)
-                                            .background(VeilTheme.primaryText.opacity(0.06))
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help(item.name)
-                                    .accessibilityLabel(Text(verbatim: item.name))
-                                } else {
-                                    AttachmentLabel(name: item.name, isImage: item.isImage, reference: item.attachment?.blobID.isEmpty ?? false)
-                                        .frame(maxWidth: 220)
-                                        .opacity(item.isReady ? 1 : 0.5)
-                                }
-                                if let previewURL {
-                                    Button { quickLookURL = previewURL } label: {
-                                        Image(systemName: "eye").foregroundStyle(VeilTheme.tertiaryText)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help(Text("inspector.files.quick_look"))
-                                    .accessibilityLabel(Text("inspector.files.quick_look"))
-                                }
-                                if let url = item.failedFile {
-                                    Button("conversation.retry") { read(url, into: item) }
-                                        .controlSize(.small)
-                                        .disabled(host.connection != .connected)
-                                } else if !item.isReady {
-                                    ProgressView().controlSize(.mini)
-                                }
-                            }
+                            attachmentView(item)
                         }
                         ForEach(threadRefs) { ref in
                             RefChip(text: ref.title, icon: "bubble.left.and.bubble.right") {
@@ -789,6 +750,45 @@ struct ComposerCard<Accessory: View>: View {
         }
     }
 
+    @ViewBuilder
+    private func attachmentView(_ item: ComposerAttachment) -> some View {
+        let previewURL = previewableURL(for: item)
+        let remove = { attachments.removeAll { $0.id == item.id } }
+        if let data = item.thumbnailPNG, let image = NSImage(data: data) {
+            ComposerThumbnail(image: image, name: item.name, preview: {
+                if let previewURL { quickLookURL = previewURL }
+                else { previewImage = item }
+            }, remove: remove)
+            attachmentStatus(item)
+        } else {
+            ComposerReference(name: item.name, removeLabel: "composer.attachment.remove", remove: remove) {
+                AttachmentLabel(name: item.name, isImage: item.isImage, reference: item.attachment?.blobID.isEmpty ?? false)
+                    .frame(maxWidth: 220)
+                    .opacity(item.isReady ? 1 : 0.5)
+                if let previewURL {
+                    Button { quickLookURL = previewURL } label: {
+                        Image(systemName: "eye").foregroundStyle(VeilTheme.tertiaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .help(Text("inspector.files.quick_look"))
+                    .accessibilityLabel(Text("inspector.files.quick_look"))
+                }
+                attachmentStatus(item)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func attachmentStatus(_ item: ComposerAttachment) -> some View {
+        if let url = item.failedFile {
+            Button("conversation.retry") { read(url, into: item) }
+                .controlSize(.small)
+                .disabled(host.connection != .connected)
+        } else if !item.isReady {
+            ProgressView().controlSize(.mini)
+        }
+    }
+
     private func previewableURL(for item: ComposerAttachment) -> URL? {
         if let local = item.sourceURL, FileManager.default.fileExists(atPath: local.path) {
             return local
@@ -900,52 +900,6 @@ private struct ComposerSurface: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
         .contentShape(shape)
-    }
-}
-
-private struct ComposerReference<Content: View>: View {
-    let name: String
-    var removeLabel: LocalizedStringKey = "composer.chip.remove"
-    let remove: () -> Void
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        HStack(spacing: 4) {
-            content
-            Button(action: remove) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(VeilTheme.secondaryText)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(HoverHighlightStyle(cornerRadius: 4))
-            .help(Text(removeLabel))
-            .accessibilityLabel(Text(removeLabel))
-            .accessibilityValue(Text(verbatim: name))
-        }
-        .padding(.leading, 8)
-        .padding(.trailing, 2)
-        .padding(.vertical, 2)
-        .background(VeilTheme.primaryText.opacity(0.055), in: RoundedRectangle(cornerRadius: 6))
-    }
-}
-
-private struct RefChip: View {
-    let text: String
-    let icon: String
-    let remove: () -> Void
-
-    var body: some View {
-        ComposerReference(name: text, remove: remove) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).foregroundStyle(VeilTheme.secondaryText)
-                Text(verbatim: text).lineLimit(1).truncationMode(.middle)
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(VeilTheme.primaryText)
-            .frame(maxWidth: 220, alignment: .leading)
-        }
     }
 }
 

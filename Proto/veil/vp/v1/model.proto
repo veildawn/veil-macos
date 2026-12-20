@@ -633,6 +633,17 @@ message CustomModelProvider {
   bool manual_only = 4;
   // Capabilities the user declares per model. A catalog never states them.
   repeated CustomModelSettings models = 5;
+  // Read-only projection. Never treated as a user override on write.
+  repeated CustomModelPreset presets = 6;
+  // Write only, for model-settings-only updates. No models means restore the preset.
+  string model_settings_target = 7;
+  // Read only. Earlier hosts interpret models as a full replacement.
+  bool supports_model_settings_target = 8;
+}
+
+message CustomModelPreset {
+  string source = 1;
+  CustomModelSettings settings = 2;
 }
 
 // Declared capabilities of one model on a custom endpoint. Unset fields keep
@@ -649,6 +660,8 @@ message CustomModelSettings {
   // Tokens. Zero keeps the agent's default.
   int64 context_window = 5;
   int64 max_output_tokens = 6;
+  // User-facing names keyed by stable agent effort IDs, never sent to an endpoint.
+  map<string, string> effort_names = 7;
 }
 
 message ModelProviderOption {

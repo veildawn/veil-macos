@@ -218,6 +218,24 @@ import Testing
         #expect(tracker.isFollowing)
     }
 
+    @Test func streamingLayoutCorrectionAfterASmallScrollDoesNotResumeFollowing() {
+        for phases in [false, true] {
+            var tracker = AutoScrollTracker()
+            _ = tracker.handleMetrics(metrics(content: 1000, viewport: 400, minY: 600), now: 0)
+            _ = tracker.handleScrollPhase(interacting: true, now: 1)
+            _ = tracker.handleMetrics(metrics(content: 1000, viewport: 400, minY: 592), now: 1.1)
+            _ = tracker.handleScrollPhase(interacting: false, now: 1.2)
+            #expect(!tracker.isFollowing && !tracker.shouldShowJumpToBottom)
+            let wrapped = metrics(content: 1022, viewport: 400, minY: 614)
+            #expect(tracker.handleMetrics(wrapped, observesScrollPhases: phases, now: 1.3) == .none)
+            #expect(!tracker.isFollowing)
+            #expect(tracker.handleContentSignal(now: 1.4) == .none)
+            _ = tracker.handleScrollPhase(interacting: true, now: 2)
+            _ = tracker.handleMetrics(metrics(content: 1022, viewport: 400, minY: 622), now: 2.1)
+            #expect(tracker.isFollowing)
+        }
+    }
+
     @Test func smallWheelStepsDoNotSnapBackBetweenScrollPhases() {
         var tracker = AutoScrollTracker()
         _ = tracker.handleMetrics(metrics(content: 1601, viewport: 938, minY: 663), now: 0)

@@ -5,7 +5,7 @@ import VeilProtocol
 /// Pure translation between Pi's headless JSONL RPC protocol (`pi --mode rpc`)
 /// and Veil's agent vocabulary.
 enum PiMapping {
-    static let extendedThinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    static let extendedThinkingLevels = CustomModelSettings.levels
 
     /// Mirrors `@earendil-works/pi-ai` `getSupportedThinkingLevels(model)`:
     /// non-reasoning models return empty so the picker hides effort options.

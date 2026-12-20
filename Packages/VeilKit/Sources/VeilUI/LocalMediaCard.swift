@@ -5,14 +5,100 @@ import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
+public struct ImageQuoteAction: Sendable {
+    let threadID: String
+    private let attach: @MainActor @Sendable (URL) -> Void
+
+    public init(threadID: String, attach: @escaping @MainActor @Sendable (URL) -> Void) {
+        self.threadID = threadID
+        self.attach = attach
+    }
+
+    @MainActor public func button(for url: URL) -> some View {
+        Button { attach(url) } label: {
+            Label { Text("media.quote", bundle: .module) } icon: { Image(systemName: "quote.bubble") }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry public var veilImageQuote: ImageQuoteAction?
+}
+
+/// The preview window owns the original independently of the conversation row.
+public struct LocalImagePreview: Codable, Hashable, Sendable {
+    public let url: URL
+    public let title: String
+    public let threadID: String?
+
+    init(url: URL, title: String, quote: ImageQuoteAction? = nil) {
+        self.url = url
+        self.title = title
+        self.threadID = quote?.threadID
+    }
+
+    static let byteLimit = 64 * 1024 * 1024
+
+    public func read() throws -> Data {
+        guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard info.isRegularFile == true else { throw CocoaError(.fileReadUnsupportedScheme) }
+        guard let size = info.fileSize, size <= Self.byteLimit else { throw CocoaError(.fileReadTooLarge) }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        guard let data = try file.read(upToCount: Self.byteLimit + 1), data.count <= Self.byteLimit else {
+            throw CocoaError(.fileReadTooLarge)
+        }
+        return data
+    }
+}
+
 struct MediaThumbnail: Sendable {
     let image: CGImage
     let dimensions: String
 
+    // NSCache synchronizes access from thumbnail workers. Keep decoded pixels
+    // bounded and revalidate the file after the caller checks the allowed root.
+    private final class Cache: @unchecked Sendable {
+        final class Entry {
+            let thumbnail: MediaThumbnail
+            let info: URLResourceValues
+
+            init(_ thumbnail: MediaThumbnail, info: URLResourceValues) {
+                self.thumbnail = thumbnail
+                self.info = info
+            }
+        }
+        let images = NSCache<NSURL, Entry>()
+
+        init() {
+            images.totalCostLimit = 48 * 1024 * 1024
+            images.countLimit = 64
+        }
+    }
+
+    private static let cache = Cache()
+
+    // Reserve the previous extent while the worker rechecks access and file
+    // identity. Never display previously decoded pixels before those checks.
+    static func cachedAspectRatio(_ url: URL) -> CGFloat? {
+        guard let image = cache.images.object(forKey: url as NSURL)?.thumbnail.image else { return nil }
+        return CGFloat(image.width) / CGFloat(image.height)
+    }
+
     static func read(_ url: URL) -> Self? {
-        guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-              info.isRegularFile == true, let size = info.fileSize, size <= 64 * 1024 * 1024,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        guard url.isFileURL, !Task.isCancelled else { return nil }
+        // A URL can carry cached resource values from a previous appearance.
+        let file = URL(fileURLWithPath: url.path)
+        guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey,
+                                                             .contentModificationDateKey, .fileResourceIdentifierKey]),
+              info.isRegularFile == true, let size = info.fileSize, size <= LocalImagePreview.byteLimit else { return nil }
+        if let entry = cache.images.object(forKey: file as NSURL),
+           let identifier = info.fileResourceIdentifier, identifier.isEqual(entry.info.fileResourceIdentifier),
+           info.contentModificationDate == entry.info.contentModificationDate, size == entry.info.fileSize {
+            return entry.thumbnail
+        }
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
               let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true,
               let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = metadata[kCGImagePropertyPixelWidth] as? Int,
@@ -24,7 +110,12 @@ struct MediaThumbnail: Sendable {
                 kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceThumbnailMaxPixelSize: height > width * 2 ? min(4096, 1040 * height / width) : 1040
               ] as CFDictionary) else { return nil }
-        return Self(image: image, dimensions: "\(width) × \(height)")
+        let thumbnail = Self(image: image, dimensions: "\(width) × \(height)")
+        if info.fileResourceIdentifier != nil, info.contentModificationDate != nil {
+            let entry = Cache.Entry(thumbnail, info: info)
+            cache.images.setObject(entry, forKey: file as NSURL, cost: image.bytesPerRow * image.height)
+        }
+        return thumbnail
     }
 }
 
@@ -43,13 +134,21 @@ extension MarkdownMediaContext {
 /// Generated images and local Markdown references share the same preview controls.
 public struct LocalMediaCard: View {
     @Environment(\.veilOpenFileLink) private var openFile
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.veilImageQuote) private var quote
     let url: URL
     let kind: MarkdownMedia.Kind
     let alt: String
     let context: MarkdownMediaContext?
+    private var thumbnailOnly = false
 
     public init(generatedImage url: URL) {
         self.init(url: url, kind: .image, alt: "", context: nil)
+    }
+
+    init(viewedImage url: URL, context: MarkdownMediaContext) {
+        self.init(url: url, kind: .image, alt: "", context: context)
+        thumbnailOnly = true
     }
 
     init(url: URL, kind: MarkdownMedia.Kind, alt: String, context: MarkdownMediaContext?) {
@@ -61,17 +160,17 @@ public struct LocalMediaCard: View {
 
     @State private var content: MediaInspection?
     @State private var bytes: Int?
-    @State private var copied = false
     @State private var missing = false
     @State private var preview: URL?
     @State private var request = 0
     @State private var page = 1
-    @State private var loading = false
+    @State private var loading = true
     @State private var player: AVPlayer?
     @State private var fitLongImage = false
 
     private var title: String { alt.isEmpty ? url.lastPathComponent : alt }
     private var ext: String { url.pathExtension.uppercased() }
+    private var isImage: Bool { kind == .image || ext == "SVG" }
 
     private var symbol: String {
         switch kind {
@@ -106,7 +205,6 @@ public struct LocalMediaCard: View {
     private var details: String {
         var values = [ext]
         switch content {
-        case .image(let thumbnail): values.append(thumbnail.dimensions)
         case .video(_, _, let dimensions): if !dimensions.isEmpty { values.append(dimensions) }
         case .audio(_, _, let rate):
             if let rate { values.append(String(format: "%g kHz", rate / 1000)) }
@@ -117,6 +215,65 @@ public struct LocalMediaCard: View {
     }
 
     public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if thumbnailOnly {
+                imageThumbnail
+            } else {
+                card
+            }
+        }
+        .contextMenu {
+            if isImage, content != nil, !missing, !isUnavailable, let quote {
+                quote.button(for: url)
+                Divider()
+            }
+            Button { open() } label: { Text("media.preview", bundle: .module) }
+            if case .image(let thumbnail) = content {
+                if !thumbnailOnly, thumbnail.image.height > thumbnail.image.width * 2 {
+                    Button { fitLongImage.toggle() } label: {
+                        Text(fitLongImage ? "media.width" : "media.fit", bundle: .module)
+                    }
+                }
+                Button { copyImage() } label: { Text("media.copy", bundle: .module) }
+            }
+            Button { save() } label: { Text("media.save", bundle: .module) }
+            if context == nil {
+                Button { reveal() } label: { Text("media.reveal", bundle: .module) }
+            }
+        }
+        .quickLookPreview($preview)
+        .onDisappear { player?.pause() }
+        .task(id: [request, page]) { await load() }
+    }
+
+    @ViewBuilder private var imageThumbnail: some View {
+        if case .image(let thumbnail) = content, !missing {
+            Button { open() } label: {
+                Image(decorative: thumbnail.image, scale: 2)
+                    .resizable().scaledToFit()
+                    .background(VeilTheme.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(VeilTheme.border))
+                    .frame(maxWidth: 180, maxHeight: 120, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: title))
+            .help(Text("media.preview", bundle: .module))
+        } else if loading {
+            ProgressView().controlSize(.small)
+        } else {
+            Button { retry() } label: {
+                Label {
+                    Text(missing || isUnavailable ? "media.unavailable" : "media.preview", bundle: .module)
+                } icon: {
+                    Image(systemName: missing || isUnavailable ? "arrow.clockwise" : "photo")
+                }
+            }
+            .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             switch content {
             case .image(let thumbnail):
@@ -139,7 +296,17 @@ public struct LocalMediaCard: View {
                 picture(image, transparent: ext == "SVG")
             default: EmptyView()
             }
-            controls
+            if isImage && loading {
+                if let ratio = MediaThumbnail.cachedAspectRatio(url) {
+                    Color.clear.aspectRatio(ratio, contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: 360)
+                        .overlay { ProgressView().controlSize(.small) }
+                } else {
+                    ProgressView().controlSize(.small).padding(12)
+                }
+            } else if !isImage || content == nil || missing || isUnavailable {
+                controls
+            }
             if case let .audio(peaks, duration, _) = content {
                 MediaAudio(url: url, peaks: peaks, duration: duration, player: $player)
             }
@@ -148,19 +315,6 @@ public struct LocalMediaCard: View {
         .background(VeilTheme.background)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(VeilTheme.border))
-        .contextMenu {
-            Button { open() } label: { Text("media.preview", bundle: .module) }
-            if case .image = content {
-                Button { copyImage() } label: { Text("media.copy", bundle: .module) }
-            }
-            Button { save() } label: { Text("media.save", bundle: .module) }
-            if context == nil {
-                Button { reveal() } label: { Text("media.reveal", bundle: .module) }
-            }
-        }
-        .quickLookPreview($preview)
-        .onDisappear { player?.pause() }
-        .task(id: [request, page]) { await load() }
     }
 
     private var controls: some View {
@@ -169,7 +323,7 @@ public struct LocalMediaCard: View {
                 .foregroundStyle(tint).frame(width: 32, height: 32)
                 .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
-            Button { open() } label: {
+            Button { open(fileLink: true) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: title).font(.system(size: 13, weight: .medium)).truncationMode(.middle)
                     if missing || isUnavailable {
@@ -187,18 +341,6 @@ public struct LocalMediaCard: View {
                 } else if missing {
                     action("arrow.clockwise", "conversation.retry") { retry() }
                 } else {
-                    if case .image(let thumbnail) = content {
-                        if thumbnail.image.height > thumbnail.image.width * 2 {
-                            action(fitLongImage ? "arrow.left.and.right" : "arrow.up.and.down",
-                                   fitLongImage ? "media.width" : "media.fit") { fitLongImage.toggle() }
-                        }
-                        action(copied ? "checkmark" : "square.on.square", "media.copy") { copyImage() }
-                            .task(id: copied) {
-                                guard copied else { return }
-                                try? await Task.sleep(for: .seconds(1.5))
-                                copied = false
-                            }
-                    }
                     if isUnavailable { action("arrow.clockwise", "conversation.retry") { retry() } }
                     action("arrow.down.to.line", "media.save") { save() }
                     action("arrow.up.left.and.arrow.down.right", "media.preview") { open() }
@@ -230,12 +372,13 @@ public struct LocalMediaCard: View {
                 .background {
                     if transparent {
                         Canvas { context, size in
+                            var squares = Path()
                             for y in stride(from: 0, to: Int(size.height), by: 12) {
                                 for x in stride(from: y % 24 == 0 ? 0 : 12, to: Int(size.width), by: 24) {
-                                    context.fill(Path(CGRect(x: x, y: y, width: 12, height: 12)),
-                                                 with: .color(.primary.opacity(0.045)))
+                                    squares.addRect(CGRect(x: x, y: y, width: 12, height: 12))
                                 }
                             }
+                            context.fill(squares, with: .color(.primary.opacity(0.045)))
                         }
                     }
                 }
@@ -295,20 +438,25 @@ public struct LocalMediaCard: View {
         request += 1
     }
 
-    private func open() {
-        if let openFile, context != nil {
+    private func open(fileLink: Bool = false) {
+        let previewImage = !fileLink && isImage
+        if !previewImage, let openFile, context != nil {
             player?.pause()
             openFile(MarkdownFileReference(path: url.path))
             return
         }
         guard !loading else { return }
-        if content == nil || missing { retry(); return }
+        if missing || (content == nil && !previewImage) { retry(); return }
         guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
             missing = true
             return
         }
         player?.pause()
-        preview = url
+        if previewImage {
+            openWindow(value: LocalImagePreview(url: url, title: title, quote: quote))
+        } else {
+            preview = url
+        }
     }
 
     private func reveal() { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -316,7 +464,7 @@ public struct LocalMediaCard: View {
     private func copyImage() {
         guard let original = NSImage(contentsOf: url) else { missing = true; return }
         NSPasteboard.general.clearContents()
-        copied = NSPasteboard.general.writeObjects([original])
+        NSPasteboard.general.writeObjects([original])
     }
 
     private func save() {

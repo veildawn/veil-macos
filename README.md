@@ -33,6 +33,8 @@ Track either conversation as a task on the **Board**. Its history and workspace 
 
 ![The Atlas board shows both search tasks awaiting review and a separate task waiting for approval.](./Docs/screenshots/board-en.webp)
 
+Click a local image in a conversation to open it in a separate window. You can zoom, copy the image, or download the original. Right-click the image and choose **Quote in Conversation** to add it to the original conversation’s draft.
+
 Click a workspace file in a conversation, terminal or file list to open it in **Files**. Unsupported formats stay in the panel. Choose **More → Reveal in Finder** to locate the file. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff.
 
 ![Veil in dark mode with the Codex conversation beside the changes to search.ts that preserve tags and page numbers.](./Docs/screenshots/changes-en.webp)
@@ -63,13 +65,21 @@ Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries 
 | Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`), OpenCode 1.x (`opencode`) |
 | Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek Harness (`dsh`), OpenCode 2.x (`opencode`) |
 
+Isolated agent instances without saved permissions can use your Mac’s Git and GitHub CLI configuration, SSH agent and npm configuration by default. Saved choices are preserved. Open **Isolation & Grants** for the instance to turn off individual permissions. Changes take effect on the next turn. Reopen any existing terminals.
+
 Veil uses a private ACP process for OpenCode 2.x, tested with 2.6.4. You can switch models and resume sessions. In-progress steering and rollback are unavailable on this connection. If several accounts are saved for one provider, use OpenCode to choose which account to sign out of.
 
 DeepSeek Harness requires `dsh` 0.3.0-rc.2 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
 
-For Pi and DeepSeek Harness, open **Model Providers → Add custom provider**. Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain and the configuration applies only to this Veil instance. Listing a model does not verify chat access.
+Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi and DeepSeek Harness instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
 
-For a saved custom provider, open **Model settings** to choose each model’s thinking levels, map them to API values, and set image input, context window and maximum output. Blank limits keep the agent’s defaults. Veil saves these settings locally without testing the endpoint. Choose only capabilities the model supports.
+Existing custom providers stay private to their original instance. Under **Settings → Model settings → Instance providers**, choose **Move to model settings** to keep the saved key and models and automatically link the original instance. Providers with the same ID are never merged automatically. You can still add a private custom provider in the instance’s **Model Providers** panel.
+
+Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain. Listing a model does not verify chat access.
+
+Choose **Parameters** beside a model to edit its thinking levels, image input, context window and maximum output. Other models on the same provider keep their settings. Veil includes presets for common [GLM](https://docs.z.ai/guides/llm/glm-5.4), [MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api), [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/), [OpenAI](https://developers.openai.com/api/docs/models/gpt-5.5), [Grok](https://docs.x.ai/developers/models/grok-4.7), [Gemini](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview), [Claude](https://platform.claude.com/docs/en/about-claude/models/overview) and [Kimi](https://platform.moonshot.ai/docs/guide/kimi-k3-quickstart) models. It looks for an exact match first, then the nearest older version of the same variant. Check the preset source in the editor. Manual settings take priority until you choose **Restore preset** and save.
+
+Pi and DeepSeek Harness support Off and six thinking levels. Choose **Add level** to pick an available level, then edit its display name and API value independently. For example, you can label High as “Deep thinking” in the picker and send `deep` to the endpoint. Leave the name blank to use the default label. Blank limits keep the agent’s defaults. Veil saves these settings locally without testing the endpoint. Choose only capabilities the model supports.
 
 Model options, permissions and tools vary by CLI. For offline tests, start a development host with `--replay-agents 1` to enable Replay.
 

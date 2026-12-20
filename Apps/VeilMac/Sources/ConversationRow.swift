@@ -1,54 +1,27 @@
 import AppKit
-import Observation
 import SwiftUI
 import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+/// Observe only the policy transition. The jump button has its own distance
+/// threshold and can remain hidden after a small upward scroll.
 @MainActor @Observable
-final class VisibleMessages {
-    private(set) var ids: Set<String> = []
-
-    func insert(_ id: String) {
-        if !ids.contains(id) {
-            ids.insert(id)
-        }
-    }
-
-    func remove(_ id: String) {
-        if ids.contains(id) {
-            ids.remove(id)
-        }
-    }
+final class TimelineFollowState {
+    var enabled = true
 }
 
-extension View {
-    func trackTimelineOffset(_ id: String, viewport: ConversationViewport, messages: VisibleMessages? = nil) -> some View {
-        onGeometryChange(for: CGFloat?.self) { geometry in
-            guard let bounds = geometry.bounds(of: .scrollView),
-                  bounds.intersects(CGRect(origin: .zero, size: geometry.size)) else { return nil }
-            return -bounds.minY.rounded()
-        } action: { offset in
-            viewport.measure(id, offset: offset)
-            if offset != nil { messages?.insert(id) }
-            else { messages?.remove(id) }
-        }
-        .onDisappear {
-            viewport.unmount(id)
-            messages?.remove(id)
-        }
-    }
+struct TimelinePosition: ViewModifier {
+    let memory: WindowModel.ThreadViewMemory?
+    let follow: TimelineFollowState
 
-    @ViewBuilder
-    func initialTimelinePosition(_ memory: WindowModel.ThreadViewMemory?, following: Bool) -> some View {
+    func body(content: Content) -> some View {
         if #available(macOS 15, *) {
-            // Start near the saved row before ScrollViewReader refines its
-            // position. Keep the tail anchored during background prepends.
             let y = memory?.atBottom == false ? memory?.scrollFraction ?? 0 : 1
-            defaultScrollAnchor(UnitPoint(x: 0.5, y: y), for: .initialOffset)
-                .defaultScrollAnchor(following ? .bottom : nil, for: .sizeChanges)
+            content.defaultScrollAnchor(UnitPoint(x: 0.5, y: y), for: .initialOffset)
+                .defaultScrollAnchor(follow.enabled ? .bottom : nil, for: .sizeChanges)
         } else {
-            self
+            content
         }
     }
 }
@@ -66,39 +39,22 @@ struct TimelineAnchor: Equatable {
 final class ConversationViewport {
     let historyMeasurements = TimelineHistoryMeasurements()
     let details = TimelineDetails()
-    var scrollTracker = AutoScrollTracker(following: true)
+    let follow = TimelineFollowState()
+    var scrollTracker = AutoScrollTracker(following: true) {
+        didSet {
+            if oldValue.isFollowing != scrollTracker.isFollowing || oldValue.isUserInteracting != scrollTracker.isUserInteracting {
+                follow.enabled = scrollTracker.isFollowing && !scrollTracker.isUserInteracting
+            }
+        }
+    }
     var atBottom: Bool { scrollTracker.isFollowing }
     var scrollRange: CGFloat { scrollTracker.scrollRange }
-    private var visibleOffsets: [String: CGFloat] = [:]
-    // Child disappearance can precede the page's onDisappear. Keep the
-    // last measured reading position independently of the mounted views.
-    private var lastAnchor: TimelineAnchor?
-    private var anchorUpdateScheduled = false
-    var readingAnchor: TimelineAnchor? { currentAnchor ?? lastAnchor }
-    private var currentAnchor: TimelineAnchor? {
-        visibleOffsets.min(by: { $0.value < $1.value }).map { TimelineAnchor(id: $0.key, offset: $0.value) }
+    let positions = TimelineRowPositions()
+    var readingAnchor: TimelineAnchor? {
+        positions.readingAnchor.map { TimelineAnchor(id: $0.id, offset: $0.offset) }
     }
     var hiddenScrollAnchor: TimelineAnchor?
     weak var scrollView: NSScrollView?
-
-    func measure(_ id: String, offset: CGFloat?) {
-        visibleOffsets[id] = offset
-        // Commit only after all geometry and disappearance callbacks for
-        // this pass. The last callback may belong to an offscreen lazy row.
-        guard !anchorUpdateScheduled else { return }
-        anchorUpdateScheduled = true
-        DispatchQueue.main.async {
-            self.anchorUpdateScheduled = false
-            if let anchor = self.currentAnchor { self.lastAnchor = anchor }
-        }
-    }
-
-    func unmount(_ id: String) { visibleOffsets.removeValue(forKey: id) }
-
-    func clearMeasurements() {
-        visibleOffsets.removeAll()
-        lastAnchor = nil
-    }
 
     func settle(_ anchor: TimelineAnchor, proxy: ScrollViewProxy, epoch: Int) async {
         // SwiftUI estimates a lazy stack's row heights on the first jump.
@@ -106,7 +62,7 @@ final class ConversationViewport {
         var stable = 0
         for frame in 0..<24 {
             guard !Task.isCancelled, navigationEpoch == epoch else { return }
-            if let y = visibleOffsets[anchor.id], let scrollView {
+            if let y = positions.visibleOffset(for: anchor.id), let scrollView {
                 let delta = y - anchor.offset
                 if abs(delta) <= 1 {
                     stable += 1
@@ -212,7 +168,7 @@ final class ConversationViewport {
         }
     }
 
-    func syncMetrics(_ metrics: ScrollViewportMetrics, proxy: ScrollViewProxy, reduceMotion: Bool, showsScrollToBottom: inout Bool) {
+    func syncMetrics(_ metrics: ScrollViewportMetrics, proxy: ScrollViewProxy, reduceMotion: Bool, showsScrollToBottom: Binding<Bool>) {
         // Apply the height delta in the layout pass that inserts the page.
         // The saved row then only needs refinement if grouping also changed.
         let previousRange = scrollRange
@@ -221,13 +177,13 @@ final class ConversationViewport {
         if pendingRestore != nil { scrollTracker.pauseFollowing() }
         else { perform(action, proxy: proxy, reduceMotion: reduceMotion) }
         let shouldShow = scrollTracker.shouldShowJumpToBottom
-        if showsScrollToBottom != shouldShow { showsScrollToBottom = shouldShow }
+        if showsScrollToBottom.wrappedValue != shouldShow { showsScrollToBottom.wrappedValue = shouldShow }
     }
 
-    func syncScrollPhase(interacting: Bool, proxy: ScrollViewProxy, reduceMotion: Bool, showsScrollToBottom: inout Bool) {
+    func syncScrollPhase(interacting: Bool, proxy: ScrollViewProxy, reduceMotion: Bool, showsScrollToBottom: Binding<Bool>) {
         perform(handleScrollPhase(interacting: interacting), proxy: proxy, reduceMotion: reduceMotion)
         let shouldShow = scrollTracker.shouldShowJumpToBottom
-        if showsScrollToBottom != shouldShow { showsScrollToBottom = shouldShow }
+        if showsScrollToBottom.wrappedValue != shouldShow { showsScrollToBottom.wrappedValue = shouldShow }
     }
 
     private weak var host: HostStore?
@@ -328,7 +284,7 @@ final class ConversationViewport {
 /// Pointer and keyboard navigation share the same user-message order.
 struct TurnScrubber: View {
     let timeline: TimelinePresentation
-    let visibleMessages: VisibleMessages
+    let positions: TimelineRowPositions
     let jump: (String) -> Void
     @State private var hovered: Int?
     @FocusState private var focused: Bool
@@ -338,12 +294,12 @@ struct TurnScrubber: View {
     var body: some View {
         GeometryReader { geometry in
             let scale = TimelineScale(count: messages.count, availableHeight: geometry.size.height)
-            let visible = visibleMessages.ids
-            let current = messages.firstIndex { visible.contains($0.id) }
+            let visible = positions.visibleMessageIDs.compactMap { timeline.userMessageIndex(for: $0) }
+            let current = visible.min()
             let active = hovered.flatMap { messages.indices.contains($0) ? $0 : nil }
             let selected = active.map { scale.mark(for: $0) }
             let top = (geometry.size.height - scale.height) / 2
-            let highlighted = Set(messages.indices.compactMap { visible.contains(messages[$0].id) ? scale.mark(for: $0) : nil })
+            let highlighted = Set(visible.map { scale.mark(for: $0) })
             Canvas { context, _ in
                 for mark in 0..<scale.marks {
                     let hot = selected == mark
@@ -647,22 +603,7 @@ struct ConversationRow: View, Equatable {
             }
 
             if case let .activity(group) = value, group.otherToolCount > 0 {
-                let entries = ScheduledTaskPayloadParser.extractEntries(from: group.items)
-                if !entries.isEmpty {
-                    ForEach(entries) { entry in
-                        let live = host.schedules.tasksByID[entry.snapshot.id]
-                        let displayed = live ?? entry.snapshot
-                        ScheduledTaskInlineCard(
-                            task: displayed,
-                            isDeleted: host.schedules.model.hasSnapshot && live == nil,
-                            onEdit: { window.scheduledTaskEditor = .edit(displayed) },
-                            onTogglePause: { Task { _ = await host.toggleScheduledTaskPause(displayed) } },
-                            onRunNow: { Task { _ = await host.runScheduledTaskNow(id: displayed.id) } },
-                            onOpenHub: { window.go(.scheduled) },
-                            onDelete: { Task { _ = await host.deleteScheduledTask(id: displayed.id) } }
-                        )
-                    }
-                }
+                ScheduledTaskResults(items: group.resultCardItems, revision: scheduleRevision).equatable()
             }
         }
     }
@@ -867,5 +808,34 @@ struct TimelineFindOverlay: View {
             onNext: { move(1) },
             onClose: onClose
         )
+    }
+}
+
+/// A reasoning token cannot change a scheduled task snapshot.
+private struct ScheduledTaskResults: View, Equatable {
+    @Environment(HostStore.self) private var host
+    @Environment(WindowModel.self) private var window
+    let items: [VPItem]
+    let revision: Int
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.revision == rhs.revision && lhs.items == rhs.items
+    }
+
+    var body: some View {
+        let entries = ScheduledTaskPayloadParser.extractEntries(from: items)
+        ForEach(entries) { entry in
+            let live = host.schedules.tasksByID[entry.snapshot.id]
+            let displayed = live ?? entry.snapshot
+            ScheduledTaskInlineCard(
+                task: displayed,
+                isDeleted: host.schedules.model.hasSnapshot && live == nil,
+                onEdit: { window.scheduledTaskEditor = .edit(displayed) },
+                onTogglePause: { Task { _ = await host.toggleScheduledTaskPause(displayed) } },
+                onRunNow: { Task { _ = await host.runScheduledTaskNow(id: displayed.id) } },
+                onOpenHub: { window.go(.scheduled) },
+                onDelete: { Task { _ = await host.deleteScheduledTask(id: displayed.id) } }
+            )
+        }
     }
 }

@@ -8,7 +8,7 @@
 // For information on using the generated types, please see the documentation:
 //   https://github.com/apple/swift-protobuf/
 
-/// PRV-14/15. Local Mac management. Secret values travel only on mcp.put.
+/// PRV-14/15. Local Mac management. Catalog responses never include secret values.
 
 import SwiftProtobuf
 
@@ -239,11 +239,128 @@ public nonisolated struct VPAgentLibrary: Sendable {
 
   public var builtinPolicies: [VPBuiltinMcpPolicy] = []
 
+  public var sharedProviders: [VPSharedModelProvider] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _builtinMcp: VPBuiltinMcpServer? = nil
+}
+
+public nonisolated struct VPSharedModelProvider: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var option: VPModelProviderOption {
+    get {_option ?? VPModelProviderOption()}
+    set {_option = newValue}
+  }
+  /// Returns true if `option` has been explicitly set.
+  public var hasOption: Bool {self._option != nil}
+  /// Clears the value of `option`. Subsequent reads from it will return its default value.
+  public mutating func clearOption() {self._option = nil}
+
+  public var modelIds: [String] = []
+
+  public var instanceIds: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _option: VPModelProviderOption? = nil
+}
+
+/// Local management only. The API key is write-only.
+public nonisolated struct VPSharedProviderChangeRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var revision: UInt64 = 0
+
+  public var action: VPSharedProviderChangeRequest.Action = .unspecified
+
+  public var id: String = String()
+
+  public var instanceID: String = String()
+
+  public var custom: VPCustomModelProvider {
+    get {_custom ?? VPCustomModelProvider()}
+    set {_custom = newValue}
+  }
+  /// Returns true if `custom` has been explicitly set.
+  public var hasCustom: Bool {self._custom != nil}
+  /// Clears the value of `custom`. Subsequent reads from it will return its default value.
+  public mutating func clearCustom() {self._custom = nil}
+
+  public var apiKey: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case unspecified // = 0
+    case create // = 1
+    case edit // = 2
+    case models // = 3
+    case link // = 4
+    case unlink // = 5
+    case delete // = 6
+    case promote // = 7
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .create
+      case 2: self = .edit
+      case 3: self = .models
+      case 4: self = .link
+      case 5: self = .unlink
+      case 6: self = .delete
+      case 7: self = .promote
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .create: return 1
+      case .edit: return 2
+      case .models: return 3
+      case .link: return 4
+      case .unlink: return 5
+      case .delete: return 6
+      case .promote: return 7
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [VPSharedProviderChangeRequest.Action] = [
+      .unspecified,
+      .create,
+      .edit,
+      .models,
+      .link,
+      .unlink,
+      .delete,
+      .promote,
+    ]
+
+  }
+
+  public init() {}
+
+  fileprivate var _custom: VPCustomModelProvider? = nil
 }
 
 public nonisolated struct VPBuiltinMcpServer: Sendable {
@@ -826,7 +943,7 @@ nonisolated extension VPBuiltinMcpPolicy: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentLibrary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}skills\0\u{1}servers\0\u{1}environments\0\u{3}builtin_mcp\0\u{3}mcp_catalog\0\u{3}builtin_policies\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}skills\0\u{1}servers\0\u{1}environments\0\u{3}builtin_mcp\0\u{3}mcp_catalog\0\u{3}builtin_policies\0\u{3}shared_providers\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -841,6 +958,7 @@ nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._Mess
       case 5: try { try decoder.decodeSingularMessageField(value: &self._builtinMcp) }()
       case 6: try { try decoder.decodeRepeatedMessageField(value: &self.mcpCatalog) }()
       case 7: try { try decoder.decodeRepeatedMessageField(value: &self.builtinPolicies) }()
+      case 8: try { try decoder.decodeRepeatedMessageField(value: &self.sharedProviders) }()
       default: break
       }
     }
@@ -872,6 +990,9 @@ nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if !self.builtinPolicies.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.builtinPolicies, fieldNumber: 7)
     }
+    if !self.sharedProviders.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.sharedProviders, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -883,9 +1004,117 @@ nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if lhs._builtinMcp != rhs._builtinMcp {return false}
     if lhs.mcpCatalog != rhs.mcpCatalog {return false}
     if lhs.builtinPolicies != rhs.builtinPolicies {return false}
+    if lhs.sharedProviders != rhs.sharedProviders {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension VPSharedModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SharedModelProvider"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}option\0\u{3}model_ids\0\u{3}instance_ids\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._option) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.modelIds) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.instanceIds) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._option {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if !self.modelIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.modelIds, fieldNumber: 2)
+    }
+    if !self.instanceIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.instanceIds, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPSharedModelProvider, rhs: VPSharedModelProvider) -> Bool {
+    if lhs._option != rhs._option {return false}
+    if lhs.modelIds != rhs.modelIds {return false}
+    if lhs.instanceIds != rhs.instanceIds {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPSharedProviderChangeRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SharedProviderChangeRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}action\0\u{1}id\0\u{3}instance_id\0\u{1}custom\0\u{3}api_key\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.revision) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.action) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
+      case 5: try { try decoder.decodeSingularMessageField(value: &self._custom) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.revision != 0 {
+      try visitor.visitSingularUInt64Field(value: self.revision, fieldNumber: 1)
+    }
+    if self.action != .unspecified {
+      try visitor.visitSingularEnumField(value: self.action, fieldNumber: 2)
+    }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 3)
+    }
+    if !self.instanceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 4)
+    }
+    try { if let v = self._custom {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    } }()
+    if !self.apiKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.apiKey, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPSharedProviderChangeRequest, rhs: VPSharedProviderChangeRequest) -> Bool {
+    if lhs.revision != rhs.revision {return false}
+    if lhs.action != rhs.action {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs.instanceID != rhs.instanceID {return false}
+    if lhs._custom != rhs._custom {return false}
+    if lhs.apiKey != rhs.apiKey {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPSharedProviderChangeRequest.Action: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ACTION_UNSPECIFIED\0\u{1}ACTION_CREATE\0\u{1}ACTION_EDIT\0\u{1}ACTION_MODELS\0\u{1}ACTION_LINK\0\u{1}ACTION_UNLINK\0\u{1}ACTION_DELETE\0\u{1}ACTION_PROMOTE\0")
 }
 
 nonisolated extension VPBuiltinMcpServer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

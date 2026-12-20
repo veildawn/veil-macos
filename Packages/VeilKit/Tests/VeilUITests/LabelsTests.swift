@@ -130,6 +130,36 @@ import VeilProtocol
         #expect(overMinute.contains("1") && overMinute.contains("15"))
     }
 
+    @Test(arguments: ["veil-test/vendor/model", #"["veil-test","vendor/model"]"#])
+    func effortNamesAreScopedToTheSelectedModel(_ id: String) {
+        let model = VPModelInfo.with {
+            $0.id = id
+            $0.providerID = "veil-test"
+            $0.displayName = "Demo"
+            $0.efforts = ["low", "high"]
+        }
+        let provider = VPProviderInstance.with {
+            $0.models = [model]
+            $0.capabilities.modelProviders = [.with {
+                $0.id = "veil-test"
+                $0.custom.models = [.with {
+                    $0.id = "vendor/model"
+                    $0.effortNames = ["high": "深度推理"]
+                    $0.effortValues = ["high": "deep"]
+                }]
+            }]
+        }
+        let selection = VPModelSelection.with {
+            $0.model = id
+            $0.options = [VPSelectionOption.effort: "high"]
+        }
+        #expect(VeilLabels.selectionModel(selection, in: provider) == "Demo 深度推理")
+        #expect(VeilLabels.effort("low", model: model, in: provider) == VeilLabels.effort("low"))
+        var other = model
+        other.id = "veil-test/other"
+        #expect(VeilLabels.effort("high", model: other, in: provider) == VeilLabels.effort("high"))
+    }
+
     @Test func selectionModelUsesDisplayNameAndEffortInsteadOfRawVariantID() {
         let tier = VPServiceTier.with {
             $0.id = "priority"

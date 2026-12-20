@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import VeilProtocol
 import Testing
 @testable import VeilUI
@@ -65,6 +65,69 @@ import Testing
 }
 
 extension MarkdownHistoryTests {
+    @Test func sentImagesRequireLocalBlobsAndSafeNames() {
+        let root = URL(fileURLWithPath: "/tmp/blobs")
+        let context = MarkdownMediaContext(workspaceRoot: nil, blobRoot: root)
+        var attachment = VPAttachment.with {
+            $0.blobID = String(repeating: "a", count: 64)
+            $0.fileName = "粘贴的图片.png"
+            $0.mediaType = "image/png"
+        }
+        let expected = root.appendingPathComponent(attachment.blobID).appendingPathComponent(attachment.fileName)
+        #expect(context.attachmentImage(attachment) == expected)
+        #expect(MarkdownMediaContext(workspaceRoot: "/workspace").attachmentImage(attachment) == nil)
+        attachment.mediaType = "application/octet-stream"
+        #expect(context.attachmentImage(attachment) == expected)
+        attachment.fileName = "notes.pdf"
+        #expect(context.attachmentImage(attachment) == nil)
+        attachment.mediaType = "image/png"
+        for name in ["", ".", "..", "../photo.png", "/photo.png", "dir/\u{301}photo.png", "dir\\photo.png", "photo\0.png"] {
+            attachment.fileName = name
+            #expect(context.attachmentImage(attachment) == nil)
+        }
+        attachment.fileName = "photo.png"
+        for id in ["", "../images", String(repeating: "z", count: 64)] {
+            attachment.blobID = id
+            #expect(context.attachmentImage(attachment) == nil)
+        }
+    }
+
+    @MainActor @Test(arguments: [320, 1920])
+    func pastedImageRendersInSentMessage(height: Int) async throws {
+        _ = NSApplication.shared
+        let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let item = VPItem.with {
+            $0.kind = .userMessage
+            $0.turnID = "turn-1"
+            $0.attachments = [.with {
+                $0.blobID = String(repeating: "a", count: 64)
+                $0.fileName = "粘贴的图片.png"
+                $0.mediaType = "image/png"
+            }]
+        }
+        let directory = root.appendingPathComponent(item.attachments[0].blobID)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: height,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try #require(image.representation(using: .png, properties: [:]))
+            .write(to: directory.appendingPathComponent(item.attachments[0].fileName))
+        let view = UserMessageBubble(item)
+            .environment(\.veilMarkdownMedia, MarkdownMediaContext(workspaceRoot: nil, blobRoot: root))
+            .frame(width: 480).fixedSize(horizontal: false, vertical: true)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        for _ in 0..<60 where host.fittingSize.height < 150 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect((150...260).contains(host.fittingSize.height))
+    }
+
     @Test func importedPreviewsStayInTrustedDirectories() {
         let file = URL.homeDirectory.appendingPathComponent(".codex/visualizations/2026/01/01/\(UUID().uuidString)/example.html")
         #expect(HistoryEmbed.parts("[example](\(file.absoluteString))") == [.html(file)])

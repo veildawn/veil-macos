@@ -101,7 +101,7 @@ struct ChatMessageRow<Details: View>: View {
         let parts = TeamPlan.replyParts(item.text)
         return VStack(alignment: .trailing, spacing: 5) {
             ForEach(Array(item.attachments.enumerated()), id: \.offset) { _, file in
-                AttachmentChip(attachment: file)
+                MessageAttachmentView(attachment: file)
             }
             ForEach(item.threadRefs, id: \.self) { ref in
                 ThreadRefChip(title: host.shell.threads[ref]?.title)

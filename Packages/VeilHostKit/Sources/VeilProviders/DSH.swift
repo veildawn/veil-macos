@@ -50,7 +50,8 @@ public struct DSHDriver: ProviderDriver {
             // The profile sends images only when a route declares a vision
             // model; DSH refuses them for a model that takes text alone.
             profile.imageInput = providers.contains { provider in
-                provider.config.models.contains { $0.imageInput && provider.modelIDs.contains($0.id) }
+                let settings = provider.settings
+                return provider.modelIDs.contains { settings[$0]?.imageInput == true }
             }
         }
 

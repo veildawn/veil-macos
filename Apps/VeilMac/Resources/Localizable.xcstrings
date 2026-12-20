@@ -8959,40 +8959,6 @@
         }
       }
     },
-    "agents.summary.installed %lld %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld/%2$lld installed"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld/%2$lld インストール済み"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld/%2$lld 설치됨"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld/%2$lld 已安装"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld/%2$lld 已安裝"
-          }
-        }
-      }
-    },
     "agents.summary.updatable %lld" : {
       "localizations" : {
         "en" : {
@@ -19147,6 +19113,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更早的消息尚未加載"
+          }
+        }
+      }
+    },
+    "conversation.image.download" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Image…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像をダウンロード…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미지 다운로드…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载图片…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載圖片…"
           }
         }
       }
@@ -34564,31 +34565,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Changes apply on the next turn. Reopen existing terminals. Git and GitHub CLI (gh) commands and their child processes use your Mac home folder. SSH Agent signs with loaded keys. npm uses your local configuration."
+            "value" : "All three permissions are on by default. Changes apply on the next turn. Reopen existing terminals. Git and GitHub CLI (gh) commands and their child processes use your Mac home folder. SSH Agent signs with loaded keys. npm uses your local configuration."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "変更は次のターンから有効です。開いているターミナルは開き直してください。Git と GitHub CLI (gh) およびその子プロセスは Mac のホームフォルダを使用します。SSH Agent は読み込み済みの鍵で署名し、npm はローカル設定を使用します。"
+            "value" : "3 つの権限はデフォルトで有効です。変更は次のターンから適用されます。開いているターミナルは開き直してください。Git と GitHub CLI (gh) およびその子プロセスは Mac のホームフォルダを使用します。SSH Agent は読み込み済みの鍵で署名し、npm はローカル設定を使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "변경 사항은 다음 턴부터 적용됩니다. 열려 있는 터미널은 다시 여세요. Git과 GitHub CLI(gh) 및 하위 프로세스는 Mac 홈 폴더를 사용합니다. SSH Agent는 로드된 키로 서명하며 npm은 로컬 설정을 사용합니다."
+            "value" : "세 권한은 기본적으로 허용됩니다. 변경 사항은 다음 턴부터 적용됩니다. 열려 있는 터미널은 다시 여세요. Git과 GitHub CLI(gh) 및 하위 프로세스는 Mac 홈 폴더를 사용합니다. SSH Agent는 로드된 키로 서명하며 npm은 로컬 설정을 사용합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按需授权，下一回合生效，已打开的终端需重新打开。授权后，Git、GitHub CLI（gh）及其子进程使用本机主目录，SSH Agent 可用已加载的密钥签名，npm 使用本机配置。"
+            "value" : "三项权限默认开启。更改从下一回合生效，已打开的终端需重新打开。开启后，Git、GitHub CLI（gh）及其子进程使用本机主目录，SSH Agent 可用已加载的密钥签名，npm 使用本机配置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按需授權，下一回合生效，已開啟的終端機需重新開啟。授權後，Git、GitHub CLI（gh）及其子程序使用本機個人專屬目錄，SSH Agent 可用已載入的金鑰簽署，npm 使用本機設定。"
+            "value" : "三項權限預設開啟。變更從下一回合生效，已開啟的終端機需重新開啟。開啟後，Git、GitHub CLI（gh）及其子程序使用本機個人專屬目錄，SSH Agent 可用已載入的金鑰簽署，npm 使用本機設定。"
           }
         }
       }
@@ -62235,6 +62236,566 @@
         }
       }
     },
+    "settings.nav.models" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル設定"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 설정"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型設定"
+          }
+        }
+      }
+    },
+    "settings.nav.models.desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage providers and models for Pi and DeepSeek Harness."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi と DeepSeek Harness のプロバイダーとモデルを管理します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi와 DeepSeek Harness의 제공업체와 모델을 관리합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理 Pi 和 DeepSeek Harness 使用的提供商和模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理 Pi 和 DeepSeek Harness 使用的供應商和模型。"
+          }
+        }
+      }
+    },
+    "settings.nav.models.keywords" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API key OpenAI endpoint provider context thinking"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API キー OpenAI エンドポイント プロバイダー コンテキスト 思考"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 키 OpenAI 엔드포인트 제공업체 컨텍스트 사고"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key OpenAI 接口 供应商 关联 思考 上下文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key OpenAI 介面 供應商 關聯 思考 上下文"
+          }
+        }
+      }
+    },
+    "models.shared.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared providers"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有プロバイダー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공유 제공업체"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享提供商"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享供應商"
+          }
+        }
+      }
+    },
+    "models.shared.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a provider once and link Pi or DeepSeek Harness instances. Linked instances share the connection and each model’s settings."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi と DeepSeek Harness のインスタンスを接続すると、接続情報とモデルごとの設定が共有されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi 또는 DeepSeek Harness 인스턴스를 연결하면 연결 정보와 각 모델의 설정을 공유합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联 Pi 或 DeepSeek Harness 实例后，共用连接信息和各模型的参数。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關聯 Pi 或 DeepSeek Harness 實例後，共用連線資訊和各模型的參數。"
+          }
+        }
+      }
+    },
+    "models.shared.link" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link provider"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロバイダーを連携"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제공업체 연결"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联提供商"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關聯供應商"
+          }
+        }
+      }
+    },
+    "models.shared.link_instance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link instance"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インスタンスを連携"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인스턴스 연결"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联实例"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關聯實例"
+          }
+        }
+      }
+    },
+    "models.shared.unlink" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlink"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連携を解除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 해제"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解除关联"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解除關聯"
+          }
+        }
+      }
+    },
+    "models.shared.badge" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공유"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享"
+          }
+        }
+      }
+    },
+    "models.shared.delete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete provider"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロバイダーを削除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제공업체 삭제"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除提供商"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除供應商"
+          }
+        }
+      }
+    },
+    "models.shared.delete_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlink all instances before deleting this provider."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除する前にすべてのインスタンスの連携を解除してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "삭제하기 전에 모든 인스턴스의 연결을 해제하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除前请先解除所有实例的关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除前請先解除所有實例的關聯。"
+          }
+        }
+      }
+    },
+    "models.shared.delete_confirm %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %@ and its saved API key?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ と保存済みの API キーを削除しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 및 저장된 API 키를 삭제할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %@ 和已保存的 API 密钥？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除 %@ 和已儲存的 API 金鑰？"
+          }
+        }
+      }
+    },
+    "models.local.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instance providers"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インスタンス専用プロバイダー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인스턴스 전용 제공업체"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实例专属提供商"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "實例專屬供應商"
+          }
+        }
+      }
+    },
+    "models.local.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move a provider here to share it. The original instance stays linked and keeps its models and API key."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここに移動すると共有できます。元のインスタンスは連携されたまま、モデルと API キーを引き続き使用できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기로 이동하면 공유할 수 있습니다. 원래 인스턴스는 연결 상태를 유지하고 기존 모델과 API 키를 사용합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到模型设置后，原实例会自动关联，继续使用已有模型和密钥。其他实例可按需关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到模型設定後，原實例會自動關聯，繼續使用現有模型和金鑰。其他實例可視需要關聯。"
+          }
+        }
+      }
+    },
+    "models.local.move" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to model settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル設定に移動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 설정으로 이동"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到模型设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到模型設定"
+          }
+        }
+      }
+    },
+    "models.local.duplicate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared ID already in use"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じ ID が共有済みです"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 공유 중인 ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享提供商已占用此 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享供應商已使用此 ID"
+          }
+        }
+      }
+    },
     "providers.custom.add" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -62661,31 +63222,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keys stay in Keychain. Veil requests /models from this URL and keeps your extra IDs. Turn off discovery to use only the IDs above."
+            "value" : "The key is stored in Keychain. Automatic discovery combines /models with additional IDs."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キーはキーチェーンに保存します。この URL の /models から取得した一覧に追加の ID を含めます。自動取得をオフにすると入力した ID のみを使用します。"
+            "value" : "キーはキーチェーンに保存されます。自動取得では /models と追加 ID を統合します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "키는 키체인에 저장됩니다. 이 주소의 /models에서 목록을 가져오고 추가한 ID도 유지합니다. 자동 검색을 끄면 위에 입력한 ID만 사용합니다."
+            "value" : "키는 키체인에 저장됩니다. 자동으로 가져올 때 /models와 추가 ID를 합칩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "密钥存入钥匙串。Veil 会从该地址请求 /models 并保留补充的 ID。关闭自动获取后，仅使用上面填写的 ID。"
+            "value" : "密钥保存在钥匙串中。自动获取时会合并 /models 返回的列表和补充的 ID。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "金鑰存入鑰匙圈。Veil 會從此位址請求 /models 並保留補充的 ID。關閉自動取得後，僅使用上方填寫的 ID。"
+            "value" : "密鑰儲存在鑰匙圈中。自動取得時會合併 /models 傳回的列表和補充的 ID。"
           }
         }
       }
@@ -62731,31 +63292,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Separate additional IDs with commas"
+            "value" : "Enter model IDs separated by commas"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "追加する ID をカンマで区切る"
+            "value" : "モデル ID をカンマ区切りで入力"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "추가할 ID를 쉼표로 구분"
+            "value" : "모델 ID를 쉼표로 구분하여 입력"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可补充模型 ID，用逗号分隔"
+            "value" : "输入模型 ID，多个 ID 用逗号分隔"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可補充模型 ID，以逗號分隔"
+            "value" : "輸入模型 ID，多個 ID 用逗號分隔"
           }
         }
       }
@@ -63326,31 +63887,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Model lists don't report capabilities, so declare them here. The endpoint isn't checked: a level or image it doesn't accept fails when you send a message. Blank limits keep the agent's defaults."
+            "value" : "Changes apply to this model only. Check that the endpoint supports these settings. Blank limits use agent defaults."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "モデル一覧は機能を返さないため、ここで宣言します。エンドポイントは確認されません。対応していないレベルや画像は、メッセージ送信時に失敗します。上限を空欄にするとエージェントの既定値を使います。"
+            "value" : "このモデルにのみ適用します。接続先の対応状況を確認してください。上限を空欄にするとエージェントの既定値を使います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "모델 목록은 기능을 알려 주지 않으므로 여기에서 선언합니다. 엔드포인트는 확인하지 않습니다. 지원하지 않는 수준이나 이미지는 메시지를 보낼 때 실패합니다. 한도를 비워 두면 에이전트 기본값을 사용합니다."
+            "value" : "이 모델에만 적용됩니다. 엔드포인트 지원 여부를 확인하세요. 한도를 비우면 에이전트 기본값을 사용합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模型列表不提供能力信息,需要在这里声明。保存时不会检查端点:端点不接受的等级或图片会在发送消息时失败。上限留空则使用 Agent 的默认值。"
+            "value" : "仅应用于这个模型。请确认接口支持所选参数，留空的上限使用智能体默认值。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模型列表不提供能力資訊,需要在這裡宣告。儲存時不會檢查端點:端點不接受的等級或圖片會在傳送訊息時失敗。上限留空則使用 Agent 的預設值。"
+            "value" : "僅套用於這個模型。請確認介面支援所選參數，留空的上限使用智慧體預設值。"
           }
         }
       }
@@ -63396,31 +63957,591 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check the highlighted model: keep at least one thinking level other than Off, use whole token counts such as 128000 or 128k, and keep max output within the context window."
+            "value" : "Keep at least one level besides Off. Use whole token counts such as 128000 or 128k. Output cannot exceed context."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "警告の付いたモデルを確認してください。「オフ」以外の思考レベルを 1 つ以上残し、トークン数は 128000 や 128k のような整数で入力し、最大出力はコンテキストウィンドウ以内にします。"
+            "value" : "オフ以外のレベルを残してください。上限は 128000 や 128k のように入力し、最大出力はコンテキスト以下にしてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "경고가 표시된 모델을 확인하세요. “끔” 이외의 사고 수준을 하나 이상 남기고, 토큰 수는 128000 또는 128k 같은 정수로 입력하며, 최대 출력은 컨텍스트 창 이내여야 합니다."
+            "value" : "끄기 이외의 수준을 하나 이상 유지하세요. 토큰 수는 128000 또는 128k처럼 입력하고 최대 출력은 컨텍스트 이내로 지정하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请检查带警告标记的模型:至少保留一个「关闭」以外的思考等级,token 数填写整数（如 128000 或 128k）,最大输出不能超过上下文窗口。"
+            "value" : "至少保留一个「关闭」以外的思考等级。上限可填写 128000 或 128k，最大输出不能超过上下文窗口。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請檢查帶警告標記的模型:至少保留一個「關閉」以外的思考等級,token 數填寫整數（如 128000 或 128k）,最大輸出不能超過上下文視窗。"
+            "value" : "至少保留一個「關閉」以外的思考等級。上限可填寫 128000 或 128k，最大輸出不能超過上下文視窗。"
+          }
+        }
+      }
+    },
+    "providers.models.addLevel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add level"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レベルを追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수준 추가"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加等级"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增等級"
+          }
+        }
+      }
+    },
+    "providers.models.removeLevel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove level"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レベルを削除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수준 삭제"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除等级"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除等級"
+          }
+        }
+      }
+    },
+    "providers.models.levelName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display name"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示名"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "표시 이름"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示名稱"
+          }
+        }
+      }
+    },
+    "providers.models.invalidLevels" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use distinct level names. API values must be 1–64 printable ASCII characters without spaces, or blank to use the default."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レベル名は重複できません。API 値には空白を含まない半角英数字・記号を 1〜64 文字で入力します。空欄では既定値を使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수준 이름은 서로 달라야 합니다. API 값은 공백 없이 출력 가능한 ASCII 문자 1~64자로 입력하세요. 비워 두면 기본값을 사용합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等级名称不能重复。API 值可留空，或填写 1–64 个不含空格的英文字母、数字或半角符号。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等級名稱不能重複。API 值可留空，或填寫 1–64 個不含空格的英文字母、數字或半形符號。"
+          }
+        }
+      }
+    },
+    "models.connection.edit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit provider"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロバイダーを編集"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제공업체 편집"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑提供商"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯提供商"
+          }
+        }
+      }
+    },
+    "models.connection.catalog" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model list"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル一覧"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 목록"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型列表"
+          }
+        }
+      }
+    },
+    "models.connection.supplement" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Additional model IDs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル ID を追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가 모델 ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "补充模型 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "補充模型 ID"
+          }
+        }
+      }
+    },
+    "models.inputs.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Input types"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力の種類"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 유형"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入类型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入類型"
+          }
+        }
+      }
+    },
+    "models.inputs.text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキスト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字"
+          }
+        }
+      }
+    },
+    "models.help.context" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total tokens available for the conversation, tools and reply. Enter 128000 or 128k, for example."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話、ツール、応答で使えるトークンの合計です。128000 や 128k のように入力します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화, 도구 및 응답에 사용할 수 있는 전체 토큰 수입니다. 128000 또는 128k처럼 입력하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话历史、工具内容和本次回复共用的 token 上限。可填写 128000 或 128k。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話記錄、工具內容和本次回覆共用的 token 上限。可填寫 128000 或 128k。"
+          }
+        }
+      }
+    },
+    "models.help.output" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum tokens the model can generate in one reply. This cannot exceed the context window."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 回の応答で生成できるトークン数の上限です。コンテキストの上限以下にしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델이 한 번의 응답에서 생성할 수 있는 최대 토큰 수입니다. 컨텍스트 창을 초과할 수 없습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型单次回复最多可生成的 token 数，不能超过上下文窗口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型單次回覆最多可產生的 token 數，不能超過上下文視窗。"
+          }
+        }
+      }
+    },
+    "models.help.inputs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text is always enabled. Turn on image input if this model accepts images."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストは常に有効です。モデルが画像に対応している場合は、画像入力を有効にしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트는 항상 활성화됩니다. 이 모델이 이미지를 지원하면 이미지 입력을 켜세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本始终启用。这个模型支持图片时，可开启图片输入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字一律啟用。這個模型支援圖片時，可開啟圖片輸入。"
+          }
+        }
+      }
+    },
+    "models.parameters.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parameters"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パラメータ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매개변수"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参数设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "參數設定"
+          }
+        }
+      }
+    },
+    "models.parameters.builtin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preset"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プリセット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 설정"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置预设"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建預設"
+          }
+        }
+      }
+    },
+    "providers.models.restore" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore preset"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プリセットに戻す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 설정 복원"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复预设"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還原預設"
+          }
+        }
+      }
+    },
+    "providers.models.preset %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preset · %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プリセット · %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 설정 · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预设来源 · %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設來源 · %@"
           }
         }
       }
@@ -64283,31 +65404,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Each %@ instance has its own credentials and model settings."
+            "value" : "Each %@ instance keeps separate credentials and models unless you link a shared provider."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ の認証情報とモデル設定はインスタンスごとに独立しています。"
+            "value" : "共有プロバイダーを連携しない限り、%@ の認証情報とモデルはインスタンスごとに保存されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 인스턴스마다 인증 정보와 모델 설정을 별도로 관리합니다."
+            "value" : "공유 제공업체를 연결하지 않으면 각 %@ 인스턴스의 인증 정보와 모델은 따로 저장됩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每个 %@ 实例单独保存凭据和模型配置。"
+            "value" : "除已关联的共享提供商外，每个 %@ 实例单独保存凭据和模型配置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每個 %@ 實例各自儲存憑證和模型設定。"
+            "value" : "除已關聯的共享供應商外，每個 %@ 實例獨立儲存憑證和模型設定。"
           }
         }
       }

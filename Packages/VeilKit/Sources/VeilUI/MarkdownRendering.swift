@@ -218,37 +218,66 @@ actor MarkdownRenderWorker {
     }
 }
 
-/// One active render plus the latest pending source per visible block. Faster
-/// token arrival cannot starve the renderer by repeatedly cancelling its work.
-private struct DeferredMarkdown<Value: Sendable, Content: View>: View {
-    let source: String
-    let render: @Sendable (String) async -> Value
-    @ViewBuilder let content: (Value?) -> Content
-    @State private var result: (String, Value)?
-    @State private var updates: AsyncStream<String>.Continuation?
+/// Keep one render in flight and only the latest queued revision. Short and
+/// cached inputs seed the same buffer, so crossing a size limit preserves the
+/// visible prefix and the identity of its selectable text view.
+@MainActor @Observable
+final class MarkdownRenderBuffer<Value: Sendable> {
+    private var result: (source: String, value: Value)?
+    @ObservationIgnored private var pending: String?
+    @ObservationIgnored private var task: Task<Void, Never>?
 
-    private var display: Value? {
-        guard let (previous, rendered) = result,
+    func display(for source: String) -> Value? {
+        guard let result,
               MarkdownRenderingCache.utf8StartsWith(source, sourceCount: source.utf8.count,
-                                                     prefix: previous, prefixCount: previous.utf8.count) else { return nil }
-        return rendered
+                                                     prefix: result.source, prefixCount: result.source.utf8.count) else { return nil }
+        return result.value
     }
 
-    var body: some View {
-        content(display)
-            .onChange(of: source) { _, next in updates?.yield(next) }
-            .task {
-                let stream = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
-                updates = stream.continuation
-                defer { stream.continuation.finish() }
-                stream.continuation.yield(source)
-                for await text in stream.stream {
-                    guard !Task.isCancelled else { return }
-                    let rendered = await render(text)
-                    guard !Task.isCancelled else { return }
-                    result = (text, rendered)
-                }
+    func update(_ source: String, ready: Value?, render: @escaping @Sendable (String) async -> Value) {
+        if let ready {
+            cancel()
+            result = (source, ready)
+            return
+        }
+        if result?.source == source {
+            cancel()
+            return
+        }
+        pending = source
+        guard task == nil else { return }
+        task = Task {
+            while let text = pending {
+                pending = nil
+                let value = await render(text)
+                guard !Task.isCancelled else { return }
+                // A replacement or truncation must never show an obsolete revision.
+                if let pending, !pending.hasPrefix(text) { continue }
+                result = (text, value)
             }
+            task = nil
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+        pending = nil
+    }
+}
+
+private struct DeferredMarkdown<Value: Sendable, Content: View>: View {
+    let source: String
+    let ready: Value?
+    let render: @Sendable (String) async -> Value
+    @ViewBuilder let content: (Value?) -> Content
+    @State private var buffer = MarkdownRenderBuffer<Value>()
+
+    var body: some View {
+        content(ready ?? buffer.display(for: source))
+            .onAppear { buffer.update(source, ready: ready, render: render) }
+            .onChange(of: source) { buffer.update(source, ready: ready, render: render) }
+            .onDisappear { buffer.cancel() }
     }
 }
 
@@ -261,6 +290,7 @@ extension EnvironmentValues {
 /// only when clicked.
 public struct MarkdownView: View, Equatable {
     @Environment(\.veilBubbleMarkdown) private var bubble
+    @Environment(\.reasoningDetail) private var reasoningDetail
     @Environment(\.veilFontScale) private var fontScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let text: String
@@ -290,17 +320,19 @@ public struct MarkdownView: View, Equatable {
     }
 
     public var body: some View {
-        if text.utf8.count < 2048 {
-            rendered(MarkdownRenderingCache.shared.blocks(for: text))
-        } else {
-            DeferredMarkdown(source: text, render: { await MarkdownRenderWorker.renderBlocks($0) }) { blocks in
-                if let blocks = MarkdownRenderingCache.shared.cachedBlocks(text) ?? blocks {
-                    rendered(blocks)
-                } else {
-                    ProgressView { Text("markdown.rendering", bundle: .module) }
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+        let cache = MarkdownRenderingCache.shared
+        let ready = text.utf8.count < 2048 ? cache.blocks(for: text) : cache.cachedBlocks(text)
+        DeferredMarkdown(source: text, ready: ready, render: { await MarkdownRenderWorker.renderBlocks($0) }) { blocks in
+            if let blocks {
+                rendered(blocks)
+            } else if reasoningDetail {
+                SelectableMarkdown(value: AttributedString(String(text.suffix(2048))), size: effectiveFontSize,
+                                   weight: .regular, muted: muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ProgressView { Text("markdown.rendering", bundle: .module) }
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -479,6 +511,7 @@ private struct MarkdownLinkRouter: ViewModifier {
 /// Inline Markdown (emphasis, code, links) with code spans drawn as chips.
 public struct InlineText: View, Equatable {
     @Environment(\.veilBubbleMarkdown) private var bubble
+    @Environment(\.reasoningDetail) private var reasoningDetail
     @Environment(\.veilOpenFileLink) private var openFileLink
     @Environment(\.veilOpenWebURL) private var openWebURL
     let text: String
@@ -499,22 +532,21 @@ public struct InlineText: View, Equatable {
 
     public var body: some View {
         let links = openFileLink != nil
-        Group {
-            if text.utf8.count < 1024 {
-                content(Self.attributed(text, size: size, enableFileLinks: links))
+        let ready = text.utf8.count < 1024
+            ? Self.attributed(text, size: size, enableFileLinks: links)
+            : MarkdownRenderingCache.shared.inline(text, size: size, enableFileLinks: links)
+        DeferredMarkdown(source: text, ready: ready, render: { [size] source in
+            await MarkdownRenderWorker.renderInline(source, size: size, links: links)
+        }) { rendered in
+            if let rendered {
+                content(rendered)
+            } else if reasoningDetail {
+                content(AttributedString(String(text.suffix(2048))))
             } else {
-                DeferredMarkdown(source: text, render: { [size] source in
-                    await MarkdownRenderWorker.renderInline(source, size: size, links: links)
-                }) { rendered in
-                    if let value = MarkdownRenderingCache.shared.inline(text, size: size, enableFileLinks: links) ?? rendered {
-                        content(value)
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
-                }
-                .id(InlineStyle(size: size, fileLinks: links))
+                ProgressView().controlSize(.small)
             }
         }
+        .id(InlineStyle(size: size, fileLinks: links))
         .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)

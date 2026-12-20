@@ -296,7 +296,8 @@ public struct ActivityGroupView: View {
             if expandable, isGroupExpanded {
                 let details = group.detailItems
                 let omitted = group.omittedWebCount
-                let list = LazyVStack(alignment: .leading, spacing: 5) {
+                let longList = details.count > 9
+                let entries = Group {
                     ForEach(details, id: \.id) { item in
                         ActivityEntryView(item: item, active: turnActive, workspaceRoot: workspaceRoot,
                                           openFileDiff: openFileDiff, loadFullText: loadFullText,
@@ -313,12 +314,18 @@ public struct ActivityGroupView: View {
                         .fill(VeilTheme.separator.opacity(0.75))
                         .frame(width: 1)
                     Group {
-                        if details.count > 9 {
+                        if longList || (query.isEmpty && details.contains { $0.kind == .reasoning }) {
                             ScrollViewReader { proxy in
                                 AutoFollowingScrollView(isLive: isLive, topFadeHeight: 20) {
-                                    list.padding(.trailing, 4)
+                                    if longList {
+                                        LazyVStack(alignment: .leading, spacing: 5) { entries }
+                                            .padding(.trailing, 4)
+                                    } else {
+                                        VStack(alignment: .leading, spacing: 5) { entries }
+                                            .padding(.trailing, 4)
+                                    }
                                 }
-                                .frame(height: 280)
+                                .frame(maxHeight: longList ? 280 : ReasoningText.maxHeight, alignment: .top)
                                 .task(id: query) {
                                     guard !query.isEmpty, let match = details.first(where: {
                                         TimelineSearch.itemMatches($0, needle: query, workspaceRoot: workspaceRoot, locale: .current)
@@ -328,20 +335,20 @@ public struct ActivityGroupView: View {
                                 }
                             }
                         } else {
-                            list
+                            VStack(alignment: .leading, spacing: 5) { entries }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.leading, 5)
-                .transition(.opacity)
+                .transition(.identity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func toggleExpansion() {
-        withAnimation(.easeOut(duration: 0.15)) {
+        withAnimation(isLive ? nil : .easeOut(duration: 0.15)) {
             if let onToggleExpanded { onToggleExpanded() } else { expanded.toggle() }
         }
     }
@@ -390,7 +397,7 @@ public struct ActivityGroupView: View {
             Text(verbatim: thoughtLine)
                 .font(.system(size: 13))
                 .foregroundStyle(VeilTheme.secondaryText)
-                .lineLimit(4)
+                .lineLimit(1, reservesSpace: true)
                 .truncationMode(group.current?.kind == .reasoning ? .head : .tail)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -519,7 +526,7 @@ struct ActivityEntryView: View {
                 } icon: { Image(systemName: item.turnID.isEmpty ? "clock" : "brain") }
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(VeilTheme.secondaryText)
-                MarkdownView(item.text, fontSize: 13, muted: true).equatable()
+                ReasoningText(item: item)
                 if item.textTruncated, let loadFullText {
                     Button { loadFullText(item.id) } label: {
                         Text("timeline.show_full", bundle: .module)

@@ -51,7 +51,8 @@ import Testing
             for _ in 0..<60 where host.fittingSize.height < 180 {
                 try await Task.sleep(for: .milliseconds(25))
             }
-            #expect(host.fittingSize.height >= 180)
+            // A 2:1 image fills the 400pt row without an additional file toolbar.
+            #expect(abs(host.fittingSize.height - 200) < 2)
         }
     }
 
@@ -91,6 +92,30 @@ import Testing
         let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
         try png.write(to: file)
         #expect(MediaThumbnail.read(file)?.dimensions == "1 × 1")
+    }
+
+    @Test func previewRetainsTheSourceConversation() throws {
+        let url = URL(fileURLWithPath: "/workspace/image.png")
+        let first = ImageQuoteAction(threadID: "first") { _ in }
+        let second = ImageQuoteAction(threadID: "second") { _ in }
+        let preview = LocalImagePreview(url: url, title: "Image", quote: first)
+        let restored = try JSONDecoder().decode(LocalImagePreview.self, from: JSONEncoder().encode(preview))
+        #expect(restored.threadID == "first")
+        #expect(restored != LocalImagePreview(url: url, title: "Image", quote: second))
+        #expect(LocalImagePreview(url: url, title: "Image").threadID == nil)
+    }
+
+    @Test func windowReadsOriginalAndRejectsOversizedFiles() throws {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let preview = LocalImagePreview(url: file, title: "Home")
+        let original = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        try original.write(to: file)
+        #expect(try preview.read() == original)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(LocalImagePreview.byteLimit + 1))
+        #expect(throws: CocoaError(.fileReadTooLarge)) { try preview.read() }
     }
 
     @Test func symlinkToExternalFileNeedsClick() throws {

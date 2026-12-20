@@ -43,6 +43,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case notifications
     case shortcuts
     case updates
+    case models
     case workflow
     case projects
     case browser
@@ -70,7 +71,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .appearance, .notifications, .shortcuts, .updates:
             .device
-        case .workflow, .projects, .browser, .surfaces:
+        case .models, .workflow, .projects, .browser, .surfaces:
             .work
         case .host, .phoneAccess, .audit, .diagnostics:
             .host
@@ -82,6 +83,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .appearance: "sun.max"
+        case .models: "square.3.layers.3d"
         case .workflow: "arrow.triangle.branch"
         case .browser: "globe"
         case .surfaces: "macwindow.on.rectangle"
@@ -123,6 +125,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
              "menu.toggle_terminal", "menu.board", "menu.scheduled", "menu.toggle_split"]
         case .updates:
             ["settings.login_item", "settings.startup.route", "settings.startup.last", "release.check"]
+        case .models:
+            ["providers.custom.add", "providers.models.open", "providers.custom.key", "models.shared.link"]
         case .workflow:
             ["settings.thread_defaults", "settings.thread_defaults.workspace", "settings.thread_defaults.mode",
              "settings.parallel.global", "settings.parallel.project", "settings.reply_language", "orchestration.title",
@@ -407,6 +411,8 @@ struct SettingsView: View {
                         switch selectedCategory {
                         case .appearance:
                             SettingsAppearanceSection()
+                        case .models:
+                            SettingsModelsSection()
                         case .workflow:
                             SettingsWorkflowSection(
                                 settings: $hostSettings,

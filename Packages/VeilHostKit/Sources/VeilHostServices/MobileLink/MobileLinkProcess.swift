@@ -3,15 +3,34 @@ import Foundation
 import SwiftProtobuf
 import VeilEngine
 import VeilProtocol
+import VeilProviders
+import VeilSystem
 
 /// A private pair of anonymous pipes to a single owned veil-link process.
 actor MobileLinkProcess {
     enum Fault: Error { case stopped, rejected, malformed, timedOut, notExecutable }
     typealias Result = VMLinkEvent.OneOf_Result
 
-    private let process: Process
-    private let input: FileHandle
-    private let output: FileHandle
+    struct PacketDecoder {
+        static let maxPacket = 65_536
+        private var buffer = Data()
+
+        mutating func append(_ chunk: Data) { buffer.append(chunk) }
+
+        mutating func next() throws -> Data? {
+            guard buffer.count >= 4 else { return nil }
+            let start = buffer.startIndex
+            let length = buffer[start..<start + 4].reduce(0) { ($0 << 8) | Int($1) }
+            guard (1...Self.maxPacket).contains(length) else { throw Fault.malformed }
+            guard buffer.count >= 4 + length else { return nil }
+            let packet = buffer.subdata(in: (start + 4)..<(start + 4 + length))
+            buffer.removeSubrange(start..<(start + 4 + length))
+            return packet
+        }
+    }
+
+    private let child: ChildProcess
+    private let observer: (any ProcessObserver)?
     private var reader: Task<Void, Never>?
     private var pending: [UInt64: CheckedContinuation<Result, any Error>] = [:]
     private var serial: UInt64 = 0
@@ -32,36 +51,31 @@ actor MobileLinkProcess {
         return relayState.reason.isEmpty ? .connecting : .unavailable
     }
 
-    var pid: Int32 { process.processIdentifier }
+    nonisolated var pid: Int32 { child.pid }
 
-    init(executable: URL) throws {
+    init(executable: URL, observer: (any ProcessObserver)? = nil) throws {
         guard executable.isFileURL, FileManager.default.isExecutableFile(atPath: executable.path) else {
             throw Fault.notExecutable
         }
-        let process = Process()
-        let stdin = Pipe(), stdout = Pipe()
-        process.executableURL = executable
-        process.standardInput = stdin
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-        process.environment = ["PATH": "/usr/bin:/bin"]
-        try process.run()
-        self.process = process
-        self.input = stdin.fileHandleForWriting
-        self.output = stdout.fileHandleForReading
-        // A dead sidecar must only fail this call, never signal the host.
-        _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
+        let child = try ChildProcess(executable: executable.path, arguments: [], environment: ["PATH": "/usr/bin:/bin"], directory: nil)
+        self.child = child
+        self.observer = observer
+        observer?.started(child.stamp, kind: "veil-link", owner: "mobile-link")
+        Task.detached { for await _ in child.stderr {} }
     }
 
     func request(_ operation: VMLinkCommand.OneOf_Operation) async throws -> Result {
         guard !ended else { throw Fault.stopped }
         if reader == nil {
-            let output = output
+            let output = child.stdout
             reader = Task.detached { [weak self] in
+                var decoder = PacketDecoder()
                 do {
-                    while !Task.isCancelled {
-                        let event = try VMLinkEvent(serializedBytes: Self.readPacket(output))
-                        await self?.receive(event)
+                    for await chunk in output {
+                        decoder.append(chunk)
+                        while let packet = try decoder.next() {
+                            await self?.receive(try VMLinkEvent(serializedBytes: packet))
+                        }
                     }
                 } catch {}
                 await self?.stop()
@@ -73,7 +87,7 @@ actor MobileLinkProcess {
             $0.id = id
             $0.operation = operation
         }.serializedData()
-        guard !payload.isEmpty, payload.count <= 65_536 else { throw Fault.malformed }
+        guard !payload.isEmpty, payload.count <= PacketDecoder.maxPacket else { throw Fault.malformed }
         var length = UInt32(payload.count).bigEndian
         let header = withUnsafeBytes(of: &length) { Data($0) }
 
@@ -86,10 +100,10 @@ actor MobileLinkProcess {
             try await withCheckedThrowingContinuation { result in
                 guard !ended, !Task.isCancelled else { return result.resume(throwing: CancellationError()) }
                 pending[id] = result
-                do { try input.write(contentsOf: header + payload) }
-                catch {
+                // A dead sidecar must only fail this call, never signal the host.
+                guard child.write(header + payload) else {
                     pending.removeValue(forKey: id)?.resume(throwing: Fault.stopped)
-                    stop()
+                    return stop()
                 }
             }
         } onCancel: {
@@ -133,29 +147,18 @@ actor MobileLinkProcess {
     func stop() {
         guard !ended else { return }
         ended = true
-        try? input.close()
-        if process.isRunning { process.terminate() }
-        try? output.close()
         reader?.cancel()
         reader = nil
         for waiter in pending.values { waiter.resume(throwing: Fault.stopped) }
         pending.removeAll()
-    }
-
-    private static func readPacket(_ handle: FileHandle) throws -> Data {
-        let header = try read(handle, count: 4)
-        let length = header.reduce(0) { ($0 << 8) | Int($1) }
-        guard (1...65_536).contains(length) else { throw Fault.malformed }
-        return try read(handle, count: length)
-    }
-
-    private static func read(_ handle: FileHandle, count: Int) throws -> Data {
-        var result = Data(capacity: count)
-        while result.count < count {
-            guard let chunk = try handle.read(upToCount: count - result.count), !chunk.isEmpty
-            else { throw Fault.stopped }
-            result.append(chunk)
+        let child = child, observer = observer
+        child.closeStdin()
+        child.signalGroup(SIGTERM)
+        Task.detached {
+            _ = await child.wait(timeout: .seconds(2))
+            child.signalGroup(SIGKILL)
+            _ = await child.wait()
+            observer?.exited(child.stamp)
         }
-        return result
     }
 }

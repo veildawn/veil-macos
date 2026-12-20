@@ -526,7 +526,7 @@ struct AgentAccountInspector: View {
                     .foregroundStyle(VeilTheme.primaryText)
                 Spacer()
                 if let def = model?.defaultEffort, !def.isEmpty {
-                    Text(verbatim: String(localized: "agents.config.default_tag \(VeilLabels.effort(def))"))
+                    Text(verbatim: String(localized: "agents.config.default_tag \(VeilLabels.effort(def, model: model, in: provider))"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(VeilTheme.secondaryText)
                 }
@@ -538,7 +538,7 @@ struct AgentAccountInspector: View {
                     savePreferences(prefs)
                 }
                 ForEach(efforts, id: \.self) { effort in
-                    optionPill(label: VeilLabels.effort(effort), selected: activeEffort == effort) {
+                    optionPill(label: VeilLabels.effort(effort, model: model, in: provider), selected: activeEffort == effort) {
                         var prefs = provider.preferences
                         prefs.defaultEffort = effort
                         savePreferences(prefs)

@@ -162,6 +162,12 @@ enum WindowRegistry {
         return model
     }
 
+    static func showingThread(_ id: String) -> WindowModel? {
+        all().first { model in
+            model.selectedThread == id || model.splitThreadID == id || model.route == .chats(chatID: id)
+        }
+    }
+
     static func closeThreads(_ ids: Set<String>) {
         guard !ids.isEmpty else { return }
         for model in all() {

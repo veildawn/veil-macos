@@ -1,9 +1,42 @@
 import AVFoundation
 import CoreGraphics
+import SwiftUI
 import Testing
 @testable import VeilUI
 
 @Suite struct MediaInspectionTests {
+    @Test func thumbnailReuseRevalidatesReplacementAndDeletion() throws {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        try png.write(to: file)
+        let first = try #require(MediaThumbnail.read(file))
+        #expect(MediaThumbnail.read(file)?.image === first.image)
+        let date = try #require(file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        try Data(repeating: 0, count: png.count).write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        #expect(MediaThumbnail.read(file) == nil)
+        try png.write(to: file)
+        #expect(MediaThumbnail.read(file) != nil)
+        try FileManager.default.removeItem(at: file)
+        #expect(MediaThumbnail.read(file) == nil)
+    }
+
+    @Test @MainActor func remountedCardReservesImageHeightBeforeLoading() throws {
+        VeilScrollbars.install()
+        _ = NSApplication.shared
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 320,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try #require(image.representation(using: .png, properties: [:])).write(to: file)
+        _ = try #require(MediaThumbnail.read(file))
+        let host = NSHostingView(rootView: LocalMediaCard(generatedImage: file)
+            .frame(width: 400).fixedSize(horizontal: false, vertical: true))
+        #expect(abs(host.fittingSize.height - 200) < 2)
+    }
+
     @Test func displaysTimeWithoutWrappingHours() {
         #expect(mediaTime(0) == "0:00")
         #expect(mediaTime(59.9) == "0:59")

@@ -37,6 +37,15 @@ public enum ToolCallPresentation {
         case click, fill, press, scroll, hover, select, upload, dialog, wait, download, pointer
     }
 
+    static func viewedImageURL(for item: VPItem, context: MarkdownMediaContext) -> URL? {
+        // Imported history renders its own attachments, not paths from another machine.
+        guard item.kind == .toolCall, !item.turnID.isEmpty, item.status == .completed,
+              case let .imageView(path?) = builtinTool(for: item.toolCall), !item.isEffectivelyFailed,
+              !path.contains(":"), let url = MarkdownMedia.localFileURL(path, context: context),
+              MarkdownMedia.Kind(url) == .image else { return nil }
+        return url
+    }
+
     /// Codex reports either the saved image path or a failure in the result summary.
     public static func generatedImageURL(for item: VPItem) -> URL? {
         guard item.kind == .toolCall, item.status == .completed,
@@ -401,6 +410,7 @@ public enum ToolCallPresentation {
 struct ToolCallDetailView: View {
     let item: VPItem
     var workspaceRoot: String? = nil
+    @Environment(\.veilMarkdownMedia) private var media
 
     private var argumentsText: String { ToolCallPresentation.formattedPayload(item.toolCall.argumentsSummary) }
     private var resultText: String { ToolCallPresentation.formattedPayload(item.toolCall.resultSummary) }
@@ -412,7 +422,18 @@ struct ToolCallDetailView: View {
 
     var body: some View {
         let tool = item.toolCall
-        if item.status == .completed, !item.isEffectivelyFailed, !tool.resultSummary.isEmpty,
+        if let media, let url = ToolCallPresentation.viewedImageURL(for: item, context: media) {
+            VStack(alignment: .leading, spacing: 6) {
+                LocalMediaCard(viewedImage: url, context: media).id(url)
+                DisclosureGroup {
+                    payload
+                } label: {
+                    Text("markdown.details", bundle: .module)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.secondaryText)
+            }
+        } else if item.status == .completed, !item.isEffectivelyFailed, !tool.resultSummary.isEmpty,
            let path = ToolCallPresentation.readFilePath(for: tool) {
             let relative = ActivityPathFormatter.relative(path, workspaceRoot: workspaceRoot)
             let source = ToolCallPresentation.readSource(for: tool)

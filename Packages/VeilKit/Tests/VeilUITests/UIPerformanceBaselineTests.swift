@@ -1,8 +1,10 @@
 import Foundation
+import SwiftUI
+import VeilProtocol
 import Testing
 @testable import VeilUI
 
-/// Opt-in baseline benchmarks for VeilUI Markdown parsing & incremental streaming (`VEIL_PERF_BASELINE=1`).
+/// Opt-in benchmarks for timeline updates, Markdown parsing and native text layout (`VEIL_PERF_BASELINE=1`).
 @Suite struct UIPerformanceBaselineTests {
     private static let enabled = ProcessInfo.processInfo.environment["VEIL_PERF_BASELINE"] == "1"
 
@@ -80,5 +82,97 @@ import Testing
             format: "BASELINE MarkdownRenderingCache 50-step stream(%d bytes): total=%.3fms step_p50=%.3fms step_p95=%.3fms",
             utf8.count, totalStreamMs, Self.percentile(stepDurations, 0.50), Self.percentile(stepDurations, 0.95)
         ))
+    }
+
+    @MainActor
+    private func sample(_ name: String, run: (Int) -> Void) {
+        var durations: [Double] = []
+        for index in 0..<65 {
+            let start = ContinuousClock.now
+            run(index)
+            if index >= 5 { durations.append(Self.millis(start.duration(to: .now))) }
+        }
+        durations.sort()
+        print(String(format: "BASELINE %@ p50=%.3fms p95=%.3fms", name,
+                     Self.percentile(durations, 0.5), Self.percentile(durations, 0.95)))
+    }
+
+    @Test(.enabled(if: enabled)) @MainActor
+    func activityStreaming() throws {
+        let tools = (0..<120).map { index in
+            VPItem.with {
+                $0.id = "step-\(index)"
+                $0.turnID = "turn"
+                $0.kind = .toolCall
+                $0.status = .completed
+                $0.toolCall.tool = "read_file"
+                $0.toolCall.argumentsSummary = "Sources/Example\(index).swift"
+            }
+        }
+        let thought = VPItem.with {
+            $0.id = "thought"; $0.turnID = "turn"; $0.kind = .reasoning
+            $0.status = .inProgress; $0.text = "Checking the example"
+        }
+        let all = tools + [thought]
+        let timeline = TimelinePresentation(all, activeTurnID: "turn")
+        var items = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        let row = try #require(timeline.rows.last)
+        let delta = VPThreadDelta.with { $0.appends = [.with { $0.itemID = thought.id }] }
+        sample("streaming thought after 120 tools") { _ in
+            items[thought.id]?.text += " more"
+            _ = timeline.patchRows(delta, items: items)
+            if case let .activity(group) = row.value {
+                _ = group.latestThoughtLine
+                _ = group.detailItems
+                _ = group.resultCardItems
+            }
+        }
+        guard case let .activity(group) = row.value else {
+            Issue.record("Missing activity row")
+            return
+        }
+        #expect(group.items.last == items[thought.id])
+        #expect(group.resultCardItems.count == tools.count)
+        let cache = WorkResultCardCache()
+        sample("rebuild cards for unchanged tools") { _ in
+            _ = WorkResultCardBuilder.build(from: group.resultCardItems)
+        }
+        sample("reuse cards for unchanged tools") { _ in
+            _ = cache.results(for: group.resultCardItems, excluding: [])
+        }
+        let version = row.version
+        let batch = VPThreadDelta.with { $0.items = Array(tools.suffix(12)) }
+        sample("12 tool results in a 120-tool group") { step in
+            for item in batch.items { items[item.id]?.toolCall.resultSummary = "Finished step \(step)" }
+            _ = timeline.patchRows(batch, items: items)
+        }
+        #expect(row.version == version + 65)
+        #expect(timeline.sources.last == items[tools.last!.id])
+    }
+
+    @Test(.enabled(if: enabled)) @MainActor
+    func nativeStreamingText() {
+        VeilScrollbars.install()
+        _ = NSApplication.shared
+        var text = InlineText.attributed(String(repeating: "Check **status** for `sample.swift` and review. ", count: 60), size: 14)
+        func reply() -> some View {
+            SelectableMarkdown(value: text, size: 14, weight: .regular, muted: false)
+                .frame(width: 720).fixedSize(horizontal: false, vertical: true)
+        }
+        func textView(in node: NSView) -> MarkdownTextView? {
+            if let text = node as? MarkdownTextView { return text }
+            return node.subviews.lazy.compactMap(textView(in:)).first
+        }
+        let host = NSHostingView(rootView: reply())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 720),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        sample("native styled text append and layout") { _ in
+            text.append(AttributedString(" next"))
+            host.rootView = reply()
+            host.layoutSubtreeIfNeeded()
+        }
+        #expect(textView(in: host)?.string == String(text.characters))
     }
 }

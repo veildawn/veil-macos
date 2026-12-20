@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.2.10"
+    MARKETING_VERSION: "0.2.11"
     CURRENT_PROJECT_VERSION: "1"
     ONLY_ACTIVE_ARCH: YES
     CODE_SIGN_STYLE: Manual
@@ -57,6 +57,7 @@ targets:
       - path: Apps/VeilMac/Resources/Localizable.xcstrings
       - path: Apps/VeilMac/Resources/InfoPlist.xcstrings
       - path: Apps/VeilMac/Resources/MCP.xcassets
+      - path: Apps/VeilMac/Resources/Providers.xcassets
       - path: Apps/VeilMac/Resources/Team.xcassets
       - path: Apps/VeilMac/Resources/LaunchAgents/com.veildawn.veil.veild.plist
         buildPhase:

@@ -62,6 +62,55 @@ import VeilProtocol
         #expect(ActivityGroupView.approvalHeadline(edit, workspaceRoot: nil).hasSuffix("reading.py"))
     }
 
+    @Test func viewedImageUsesOnlySuccessfulLocalToolArguments() {
+        let context = MarkdownMediaContext(workspaceRoot: "/workspace")
+        func preview(_ item: VPItem) -> String? {
+            ToolCallPresentation.viewedImageURL(for: item, context: context)?.path
+        }
+        let path = "/tmp/screenshots/首页 100%.png"
+        var image = toolItem("img", "imageView", server: "", args: path)
+        #expect(preview(image) == path)
+        #expect(ToolCallPresentation.generatedImageURL(for: image) == nil)
+        image.turnID = ""
+        #expect(preview(image) == nil)
+        let relative = toolItem("rel", "view_image", server: "", args: #"{"path":"assets/demo.JPG"}"#)
+        #expect(preview(relative) == "/workspace/assets/demo.JPG")
+        #expect(ToolCallPresentation.viewedImageURL(for: relative, context: .init(workspaceRoot: nil)) == nil)
+        for status in [VPItemStatus.inProgress, .failed, .interrupted] {
+            #expect(preview(toolItem("img", "imageView", server: "", status: status, args: path)) == nil)
+        }
+        for invalid in ["", "https://example.com/a.png", "//example.com/a.png", "../a.png", "/tmp/a.pdf", "/tmp/a.png\nb.png"] {
+            #expect(preview(toolItem("img", "imageView", server: "", args: invalid)) == nil)
+        }
+        #expect(preview(toolItem("img", "imageView", server: "external", args: path)) == nil)
+        #expect(preview(toolItem("img", "imageView", server: "", args: path, result: #"{"success":false}"#)) == nil)
+        #expect(preview(toolItem("img", "imageView", server: "", result: path)) == nil)
+    }
+
+    @Test @MainActor func expandedImageViewRendersThumbnail() async throws {
+        _ = NSApplication.shared
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 320,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try #require(image.representation(using: .png, properties: [:])).write(to: file)
+        let item = toolItem("img", "imageView", server: "", args: file.path)
+        let view = ActivityEntryView(item: item, active: false, directExpansion: true)
+            .environment(\.veilMarkdownMedia, MarkdownMediaContext(workspaceRoot: nil))
+            .frame(width: 500).fixedSize(horizontal: false, vertical: true)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 500),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        for _ in 0..<60 where host.fittingSize.height < 120 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect((120...200).contains(host.fittingSize.height))
+    }
+
     @Test @MainActor func generatedImageUsesOnlyCompletedBuiltinLocalResults() {
         let path = "/Users/test/Library/Application Support/Veil/.codex/generated_images/桃花.png"
         let image = toolItem("img", "imageGeneration", server: "", args: "桃花", result: path)
