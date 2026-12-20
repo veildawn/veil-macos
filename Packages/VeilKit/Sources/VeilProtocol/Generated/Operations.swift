@@ -1278,5 +1278,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "bad3606247c853e353a90d84d0c5b3653ac7b4b4f71f7ded4b9f2bc3cabebb58"
+    public static let schemaFingerprint = "b79649ab85373fb33ff92e1e508341a43d6c2ace4e24c5847d4a372258169dde"
 }

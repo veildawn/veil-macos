@@ -129,6 +129,39 @@ import VeilTransport
             let added: VPProviderUpdateResponse = try await client.call(.providerAPIKeyPut, manual)
             #expect(added.provider.models.count == 3)
             #expect(added.provider.capabilities.modelProviders.first { $0.id == "veil-local" }?.custom.manualOnly == true)
+            // Declaring capabilities reuses the saved catalog and key
+            // without another discovery request.
+            let fetches = hits.withLock { $0 }
+            var settings = VPProviderAPIKeyPutRequest.with {
+                $0.instanceID = pi.id
+                $0.modelProvider = "veil-test"
+                $0.editingCustom = true
+                $0.modelSettingsOnly = true
+                $0.custom.models = [VPCustomModelSettings.with {
+                    $0.id = "test/beta"
+                    $0.efforts = ["max", "off", "high"]
+                    $0.effortValues = ["max": "xhigh"]
+                    $0.imageInput = true
+                    $0.contextWindow = 200_000
+                    $0.maxOutputTokens = 8_000
+                }]
+            }
+            let declared: VPProviderUpdateResponse = try await client.call(.providerAPIKeyPut, settings)
+            #expect(hits.withLock { $0 } == fetches)
+            #expect(declared.provider.models.first { $0.id == "veil-test/test/beta" }?.efforts == ["off", "high", "max"])
+            #expect(declared.provider.models.first { $0.id == "veil-test/pinned" }?.efforts == [])
+            let saved = declared.provider.capabilities.modelProviders.first { $0.id == "veil-test" }?.custom
+            #expect(saved?.baseURL == put.custom.baseURL.dropLast().description && saved?.manualModelIds == ["pinned"])
+            #expect(saved?.models.first?.effortValues == ["max": "xhigh"] && saved?.models.first?.contextWindow == 200_000)
+            #expect(try vault.get("\(pi.id)/VEIL_PI_VEIL_TEST_API_KEY") == "fixture-token")
+            settings.custom.models[0].efforts = ["off"]
+            await #expect(throws: VPRemoteError(code: VPErrorCode.invalidArgument, args: ["field": "model_settings"])) {
+                let _: VPProviderUpdateResponse = try await client.call(.providerAPIKeyPut, settings)
+            }
+            settings.modelProvider = "veil-missing"
+            await #expect(throws: VPRemoteError(code: VPErrorCode.invalidArgument, args: ["field": "model_provider"])) {
+                let _: VPProviderUpdateResponse = try await client.call(.providerAPIKeyPut, settings)
+            }
             let retained: VPProviderUpdateResponse = try await client.call(.providerAPIKeyDelete, VPProviderAPIKeyDeleteRequest.with {
                 $0.instanceID = pi.id
                 $0.modelProvider = "veil-local"

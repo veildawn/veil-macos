@@ -47,6 +47,11 @@ public struct DSHDriver: ProviderDriver {
             providers = custom.filter { environment[$0.variable]?.isEmpty == false && !$0.modelIDs.isEmpty }
             profile.modelProviders = [ModelProviderOption(id: official, displayName: "DeepSeek", apiKeyEnvVar: key)]
                 + custom.map(\.option)
+            // The profile sends images only when a route declares a vision
+            // model; DSH refuses them for a model that takes text alone.
+            profile.imageInput = providers.contains { provider in
+                provider.config.models.contains { $0.imageInput && provider.modelIDs.contains($0.id) }
+            }
         }
 
         // JSON is valid Cordis YAML. Never interpolate model IDs into YAML
@@ -54,9 +59,10 @@ public struct DSHDriver: ProviderDriver {
         func patch() throws -> Data {
             var routes: [String: Any] = [:]
             for provider in providers {
+                let settings = provider.settings
                 routes[provider.id] = [
                     "apiKeyEnv": provider.variable, "api": provider.config.api, "baseURL": provider.config.baseURL,
-                    "models": provider.modelIDs.map { ["id": $0] },
+                    "models": provider.modelIDs.map { PiCustomProvider.dshModel($0, settings[$0]) },
                 ] as [String: Any]
             }
             var rows: [[String: Any]] = [["id": "llm-pi-ai", "config": ["providers": routes]]]

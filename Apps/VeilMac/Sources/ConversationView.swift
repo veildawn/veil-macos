@@ -544,8 +544,7 @@ struct ThreadPageContent: View, Equatable {
                             if !expandedTurns.contains(fold.turnID) {
                                 ForEach(store.timeline.foldedActivityRows[fold.anchorRowID] ?? [], id: \.id) { row in
                                     if case let .activity(group) = row.unobservedValue {
-                                        OperationCards(items: group.items)
-                                        WorkResultCards(items: group.items,
+                                        WorkResultCards(items: group.resultCardItems,
                                                         filesSummarized: chat == nil && isGit && (fold.changeStats?.files ?? 0) > 0,
                                                         workspaceRoot: workspaceRoot,
                                                         openFileDiff: isGit ? { openFileDiff($0, turnID: row.turnID) } : nil, openLog: {

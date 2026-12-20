@@ -2645,6 +2645,38 @@ public nonisolated struct VPCustomModelProvider: Sendable {
 
   public var manualOnly: Bool = false
 
+  /// Capabilities the user declares per model. A catalog never states them.
+  public var models: [VPCustomModelSettings] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Declared capabilities of one model on a custom endpoint. Unset fields keep
+/// the agent's defaults.
+public nonisolated struct VPCustomModelSettings: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The id sent to the endpoint, without the provider prefix.
+  public var id: String = String()
+
+  /// Offered levels out of off, minimal, low, medium, high, xhigh and max.
+  /// Empty means the model does not take a reasoning effort.
+  public var efforts: [String] = []
+
+  /// Optional wire spelling per offered level; defaults to the level name.
+  public var effortValues: Dictionary<String,String> = [:]
+
+  public var imageInput: Bool = false
+
+  /// Tokens. Zero keeps the agent's default.
+  public var contextWindow: Int64 = 0
+
+  public var maxOutputTokens: Int64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5776,7 +5808,7 @@ nonisolated extension VPRuntimeModeSupport: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CustomModelProvider"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5788,6 +5820,7 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
       case 2: try { try decoder.decodeSingularStringField(value: &self.api) }()
       case 3: try { try decoder.decodeRepeatedStringField(value: &self.manualModelIds) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.manualOnly) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.models) }()
       default: break
       }
     }
@@ -5806,6 +5839,9 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if self.manualOnly != false {
       try visitor.visitSingularBoolField(value: self.manualOnly, fieldNumber: 4)
     }
+    if !self.models.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.models, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5814,6 +5850,62 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if lhs.api != rhs.api {return false}
     if lhs.manualModelIds != rhs.manualModelIds {return false}
     if lhs.manualOnly != rhs.manualOnly {return false}
+    if lhs.models != rhs.models {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPCustomModelSettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CustomModelSettings"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}efforts\0\u{3}effort_values\0\u{3}image_input\0\u{3}context_window\0\u{3}max_output_tokens\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.efforts) }()
+      case 3: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.effortValues) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.imageInput) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.contextWindow) }()
+      case 6: try { try decoder.decodeSingularInt64Field(value: &self.maxOutputTokens) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.efforts.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.efforts, fieldNumber: 2)
+    }
+    if !self.effortValues.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.effortValues, fieldNumber: 3)
+    }
+    if self.imageInput != false {
+      try visitor.visitSingularBoolField(value: self.imageInput, fieldNumber: 4)
+    }
+    if self.contextWindow != 0 {
+      try visitor.visitSingularInt64Field(value: self.contextWindow, fieldNumber: 5)
+    }
+    if self.maxOutputTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.maxOutputTokens, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPCustomModelSettings, rhs: VPCustomModelSettings) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.efforts != rhs.efforts {return false}
+    if lhs.effortValues != rhs.effortValues {return false}
+    if lhs.imageInput != rhs.imageInput {return false}
+    if lhs.contextWindow != rhs.contextWindow {return false}
+    if lhs.maxOutputTokens != rhs.maxOutputTokens {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

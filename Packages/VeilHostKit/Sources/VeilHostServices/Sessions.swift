@@ -100,7 +100,7 @@ final class TurnTracker: Sendable {
             }
             if let current = state.current { return current }
             switch event.event {
-            case .usageUpdated, .contextUpdated:
+            case .usageUpdated, .contextUpdated, .compaction:
                 return state.lastCompleted
             default:
                 return nil

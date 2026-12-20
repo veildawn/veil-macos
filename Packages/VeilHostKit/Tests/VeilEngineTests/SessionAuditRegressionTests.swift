@@ -4,6 +4,23 @@ import VeilProtocol
 @testable import VeilEngine
 
 @Suite struct SessionAuditRegressionTests {
+    @Test func commandCompletionAndExitCodesSettleBeforeTurnEnds() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (thread, maybeTurn) = try h.createThread(project: project)
+        let turn = try #require(maybeTurn)
+        let first = AgentItem(nativeID: "first", kind: .command, command: CommandDetails(command: "swift test"))
+        var second = AgentItem(nativeID: "second", kind: .command, command: CommandDetails(command: "npm test"))
+        try h.agent(thread, turn, .turnStarted(nativeTurnID: "t"), .itemStarted(first), .itemStarted(second))
+        try h.agent(thread, turn, .itemCompleted(first), .itemUpdated(first))
+        #expect(h.state.item(nativeID: "first", turnID: turn)?.status == .completed)
+        #expect(h.state.item(nativeID: "second", turnID: turn)?.status == .inProgress)
+        second.command?.exitCode = 1
+        try h.agent(thread, turn, .itemUpdated(second))
+        #expect(h.state.item(nativeID: "second", turnID: turn)?.status == .failed)
+        #expect(h.turn(turn).status == .running)
+    }
+
     @Test func terminalTurnRejectsLateNewItemsWhileAllowingTrailingAccounting() throws {
         var h = Harness()
         let project = try h.addProject(git: false)

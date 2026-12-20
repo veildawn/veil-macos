@@ -97,6 +97,60 @@ import VeilSystem
         #expect(provider.modelIDs == ["pinned"])
     }
 
+    @Test func capabilitiesAreDeclaredPerModelAndSurviveOlderSavedSetups() async throws {
+        var declared = config("http://localhost", manual: ["plain", "thinker", "vision"])
+        declared.models = [
+            .init(id: "thinker", efforts: ["max", "off", "high"], effortValues: ["max": "xhigh", "high": "high"]),
+            .init(id: "vision", imageInput: true, contextWindow: 200_000, maxOutputTokens: 8_000),
+            .init(id: "plain"),
+        ]
+        let provider = try await PiCustomProvider.prepare(id: "veil-test", config: declared, key: "", manualOnly: true)
+        // Levels are stored in order, default spellings and empty entries dropped.
+        #expect(provider.config.models == [
+            .init(id: "thinker", efforts: ["off", "high", "max"], effortValues: ["max": "xhigh"]),
+            .init(id: "vision", imageInput: true, contextWindow: 200_000, maxOutputTokens: 8_000),
+        ])
+        let models = try #require(provider.entry["models"]?.array)
+        #expect(models[0] == ["id": "plain"])
+        #expect(models[1] == ["id": "thinker", "reasoning": true,
+                              "thinkingLevelMap": ["minimal": .null, "low": .null, "medium": .null, "max": "xhigh"]])
+        #expect(models[2] == ["id": "vision", "input": ["text", "image"], "contextWindow": 200_000, "maxTokens": 8_000])
+        #expect(PiMapping.thinkingLevels(for: models[1]) == ["off", "high", "max"])
+        #expect(PiMapping.thinkingLevels(for: models[0]).isEmpty)
+
+        // Declarations change without touching the endpoint, key or model list.
+        let cleared = try provider.declaring([.init(id: "thinker", efforts: ["low", "xhigh"])])
+        #expect(cleared.modelIDs == provider.modelIDs && cleared.config.baseURL == provider.config.baseURL)
+        #expect(cleared.entry["models"]?.array?[1] == ["id": "thinker", "reasoning": true, "thinkingLevelMap": [
+            "off": .null, "minimal": .null, "medium": .null, "high": .null, "xhigh": "xhigh"]])
+        #expect(cleared.entry["models"]?.array?[2] == ["id": "vision"])
+
+        let saved = Data(#"{"baseURL":"http://localhost/v1","api":"openai-completions","manualModelIDs":["pinned"]}"#.utf8)
+        let older = try JSONDecoder().decode(CustomModelProvider.self, from: saved)
+        #expect(older.models.isEmpty && !older.manualOnly)
+        let plain = try await PiCustomProvider.prepare(id: "veil-test", config: older, key: "", manualOnly: true)
+        #expect(plain.entry["models"] == [["id": "pinned"]])
+    }
+
+    @Test(arguments: [
+        [CustomModelSettings(id: "m", efforts: ["off"])],
+        [CustomModelSettings(id: "m", efforts: ["ultra"])],
+        [CustomModelSettings(id: "m", efforts: ["low", "low"])],
+        [CustomModelSettings(id: "m", efforts: ["low"], effortValues: ["high": "high"])],
+        [CustomModelSettings(id: "m", efforts: ["low"], effortValues: ["low": "a b"])],
+        [CustomModelSettings(id: "m", efforts: ["low"], effortValues: ["low": ""])],
+        [CustomModelSettings(id: "m", contextWindow: 0)],
+        [CustomModelSettings(id: "m", maxOutputTokens: -1)],
+        [CustomModelSettings(id: "m", contextWindow: 1000, maxOutputTokens: 2000)],
+        [CustomModelSettings(id: "bad id", imageInput: true)],
+        [CustomModelSettings(id: "m", imageInput: true), CustomModelSettings(id: "m", imageInput: true)],
+    ])
+    func invalidModelSettingsAreRefused(_ models: [CustomModelSettings]) {
+        #expect(throws: DomainError(VPErrorCode.invalidArgument, ["field": "model_settings"])) {
+            _ = try PiCustomProvider.validated(models)
+        }
+    }
+
     @Test func overlayPreservesNativeModelsOverridesPermissionsAndRefusesCollisions() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("pi-overlay-\(UUID())")

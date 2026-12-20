@@ -10,6 +10,13 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
     public let modelIDs: [String]
     public let usesKey: Bool
 
+    /// The same endpoint, key and model list with other declared capabilities.
+    public func declaring(_ models: [CustomModelSettings]) throws -> Self {
+        var config = config
+        config.models = try Self.validated(models)
+        return Self(id: id, config: config, modelIDs: modelIDs, usesKey: usesKey)
+    }
+
     public var variable: String { "VEIL_PI_" + id.uppercased().replacingOccurrences(of: "-", with: "_") + "_API_KEY" }
     var option: ModelProviderOption {
         var result = ModelProviderOption(id: id, displayName: id, apiKeyEnvVar: usesKey ? variable : nil)
@@ -29,7 +36,36 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         guard config.manualModelIDs.count <= 512, config.manualModelIDs.allSatisfy(validModelID) else {
             throw invalid("manual_models")
         }
-        return CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api, manualModelIDs: unique(config.manualModelIDs))
+        return CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api, manualModelIDs: unique(config.manualModelIDs),
+                                   models: try validated(config.models))
+    }
+
+    /// Drops entries that declare nothing, so clearing a model's settings
+    /// returns it to the agent's defaults.
+    public static func validated(_ models: [CustomModelSettings]) throws -> [CustomModelSettings] {
+        let levels = CustomModelSettings.levels
+        let tokens = 1...100_000_000
+        guard models.count <= 512, Set(models.map(\.id)).count == models.count else { throw invalid("model_settings") }
+        return try models.compactMap { model in
+            let offered = Set(model.efforts)
+            guard validModelID(model.id), offered.count == model.efforts.count, offered.isSubset(of: levels),
+                  offered.isEmpty || offered != ["off"],
+                  model.effortValues.allSatisfy({ offered.contains($0.key) && validEffortValue($0.value) }),
+                  model.contextWindow.map(tokens.contains) ?? true,
+                  model.maxOutputTokens.map(tokens.contains) ?? true,
+                  model.maxOutputTokens ?? 0 <= model.contextWindow ?? .max else {
+                throw invalid("model_settings")
+            }
+            var result = model
+            result.efforts = levels.filter(offered.contains)
+            // A value equal to its level is the default spelling.
+            result.effortValues = model.effortValues.filter { $0.key != $0.value }
+            return result.isDefault ? nil : result
+        }
+    }
+
+    static func validEffortValue(_ value: String) -> Bool {
+        (1...64).contains(value.utf8.count) && value.utf8.allSatisfy { (33...126).contains($0) }
     }
 
     static func normalized(_ input: String) throws -> URL {
@@ -115,9 +151,55 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         DomainError(VPErrorCode.providerModelUnavailable, ["driver": driver, "reason": reason])
     }
 
+    var settings: [String: CustomModelSettings] {
+        Dictionary(config.models.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     var entry: JSONValue {
-        ["baseUrl": .string(config.baseURL), "api": .string(config.api), "apiKey": .string("$" + variable),
-         "models": .array(modelIDs.map { ["id": .string($0)] })]
+        let settings = settings
+        return ["baseUrl": .string(config.baseURL), "api": .string(config.api), "apiKey": .string("$" + variable),
+                "models": .array(modelIDs.map { .object(Self.piModel($0, settings[$0])) })]
+    }
+
+    /// Pi offers off through high for any reasoning model and treats xhigh
+    /// and max as opt-in, so hide the former with null and name the latter.
+    static func piModel(_ id: String, _ settings: CustomModelSettings?) -> [String: JSONValue] {
+        var model: [String: JSONValue] = ["id": .string(id)]
+        guard let settings else { return model }
+        if !settings.efforts.isEmpty {
+            var map: [String: JSONValue] = [:]
+            for level in CustomModelSettings.levels {
+                let optIn = level == "xhigh" || level == "max"
+                if !settings.efforts.contains(level) {
+                    if !optIn { map[level] = .null }
+                } else if let value = settings.effortValues[level] {
+                    map[level] = .string(value)
+                } else if optIn {
+                    map[level] = .string(level)
+                }
+            }
+            model["reasoning"] = true
+            if !map.isEmpty { model["thinkingLevelMap"] = .object(map) }
+        }
+        if settings.imageInput { model["input"] = ["text", "image"] }
+        if let window = settings.contextWindow { model["contextWindow"] = .int(Int64(window)) }
+        if let tokens = settings.maxOutputTokens { model["maxTokens"] = .int(Int64(tokens)) }
+        return model
+    }
+
+    /// DSH offers exactly the declared levels. An empty `off` sends no parameter.
+    static func dshModel(_ id: String, _ settings: CustomModelSettings?) -> [String: Any] {
+        var model: [String: Any] = ["id": id]
+        guard let settings else { return model }
+        if !settings.efforts.isEmpty {
+            model["reasoningEfforts"] = Dictionary(uniqueKeysWithValues: settings.efforts.map { level -> (String, Any) in
+                (level, settings.effortValues[level] ?? (level == "off" ? NSNull() as Any : level))
+            })
+        }
+        if settings.imageInput { model["input"] = ["text", "image"] }
+        if let window = settings.contextWindow { model["contextWindow"] = window }
+        if let tokens = settings.maxOutputTokens { model["maxTokens"] = tokens }
+        return model
     }
 
     // Internal transport from the isolated host environment builder to the

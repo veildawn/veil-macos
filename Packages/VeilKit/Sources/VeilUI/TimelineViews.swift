@@ -96,6 +96,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
     private struct Digest: Sendable {
         var isInProgress = false
         var commandCount = 0
+        var runningCommandCount = 0
         var failedCommandCount = 0
         var toolCount = 0
         var browserActionCount = 0
@@ -148,6 +149,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 switch item.kind {
                 case .command:
                     commandCount += 1
+                    if item.status == .inProgress { runningCommandCount += 1 }
                     if failed { failedCommandCount += 1 }
                     nonReasoningAllWebOrBrowser = false
                     nonReasoningAllRead = false
@@ -264,6 +266,12 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
 
     public var isInProgress: Bool { digest.isInProgress }
     public var commandCount: Int { digest.commandCount }
+    var runningCommandCount: Int { digest.runningCommandCount }
+    /// Commands already expose output and failures in the activity disclosure.
+    /// Only structured results may produce separate cards, even in folded turns.
+    public var resultCardItems: [VPItem] {
+        items.filter { $0.kind == .fileChange || $0.kind == .toolCall }
+    }
     public var toolCount: Int { digest.toolCount }
     public var browserActionCount: Int { digest.browserActionCount }
     public var hasBrowserActions: Bool { digest.browserActionCount > 0 }
@@ -314,6 +322,8 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         if let current { return current }
         guard trailing, let last = items.last(where: { $0.kind != .reasoning || $0.hasActivityDetail }),
               last.status == .completed, !last.isEffectivelyFailed else { return nil }
+        // A process that exited should never keep the activity indicator alive.
+        if last.kind == .command { return nil }
         // Standalone applied edits render as file cards with no live heading.
         if last.isAppliedFileChange && items.allSatisfy(\.isAppliedFileChange) { return nil }
         return last

@@ -19,7 +19,6 @@ struct UsagePage: View {
     @State private var collapsedDrivers: Set<String> = []
     @State private var expandedCardWindows: Set<String> = []
     @State private var expandedListRows: Set<String> = []
-    @State private var othersExpanded = false
 
     private var store: UsageStore { host.usage }
 
@@ -45,7 +44,6 @@ struct UsagePage: View {
         let active = queryable.filter { store.records[$0.id]?.failure != .notLoggedIn }
         let activeDriverCounts = Dictionary(grouping: active, by: \.driver).mapValues(\.count)
         let activeDrivers = orderedDrivers(in: active)
-        let others = providers.filter { $0.isReady && !$0.capabilities.accountUsage }
         let visibleLoadingCount = active.filter { store.records[$0.id]?.loading == true }.count
 
         VStack(spacing: 0) {
@@ -86,7 +84,7 @@ struct UsagePage: View {
                 }
             }
 
-            if active.isEmpty && others.isEmpty {
+            if active.isEmpty {
                 ContentUnavailableView("usage.no_agents", systemImage: NavigationSymbol.usage)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -104,20 +102,14 @@ struct UsagePage: View {
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            if !active.isEmpty {
-                                kpiStrip(active: active, driverCount: activeDrivers.count, now: now)
-                                controlToolbar(active: active, activeDrivers: activeDrivers, activeDriverCounts: activeDriverCounts)
-                                activeContent(
-                                    filtered: filtered,
-                                    driverCounts: driverCounts,
-                                    activeDriverCounts: activeDriverCounts,
-                                    now: now
-                                )
-                            }
-
-                            if !others.isEmpty {
-                                othersSection(others: others, hasActive: !active.isEmpty)
-                            }
+                            kpiStrip(active: active, driverCount: activeDrivers.count, now: now)
+                            controlToolbar(active: active, activeDrivers: activeDrivers, activeDriverCounts: activeDriverCounts)
+                            activeContent(
+                                filtered: filtered,
+                                driverCounts: driverCounts,
+                                activeDriverCounts: activeDriverCounts,
+                                now: now
+                            )
                         }
                         .frame(maxWidth: 1120, alignment: .leading)
                         .padding(.horizontal, 24)
@@ -574,68 +566,6 @@ struct UsagePage: View {
                     onSetDefault: { Task { await host.setDefaultProvider(instance: provider.id) } },
                     onManageAgents: { window.go(.agents) }
                 )
-            }
-        }
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VeilTheme.border))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    // MARK: - Collapsible Others Section
-
-    private func othersSection(others: [VPProviderInstance], hasActive: Bool) -> some View {
-        let expanded = othersExpanded || !hasActive
-        return VStack(spacing: 0) {
-            Button {
-                othersExpanded.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                        .frame(width: 14)
-                    Text("usage.other")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(VeilTheme.primaryText)
-                    Text(verbatim: "\(others.count)")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(VeilTheme.background.opacity(0.75), in: Capsule())
-                    Spacer(minLength: 8)
-                    Text(expanded ? "usage.other.hint_open" : "usage.other.hint_closed")
-                        .font(.system(size: 12))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if expanded {
-                Divider()
-                ForEach(Array(others.enumerated()), id: \.element.id) { index, provider in
-                    if index > 0 { Divider() }
-                    HStack(spacing: 10) {
-                        AgentLogo(provider.driver, size: 18).frame(width: 24)
-                        Text(verbatim: VeilLabels.instance(provider))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(VeilTheme.primaryText)
-                        Spacer(minLength: 12)
-                        Text(verbatim: VeilLabels.dynamic("usage.manual.\(provider.driver)",
-                                                          fallback: String(localized: "usage.unsupported")))
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .accessibilityElement(children: .combine)
-                }
             }
         }
         .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

@@ -1,16 +1,15 @@
 import Foundation
 import VeilProtocol
-import VeilUI
 
 // MARK: - Models
 
-enum WorkResultCard: Identifiable, Sendable {
+public enum WorkResultCard: Identifiable, Sendable {
     case generatedImage(itemID: String, url: URL)
     case fileChange(FileChangeCardModel)
     case testRun(TestRunCardModel)
     case localService(LocalServiceCardModel)
 
-    var id: String {
+    public var id: String {
         switch self {
         case .generatedImage(let itemID, _): return "image-\(itemID)"
         case .fileChange(let model): return "fc-\(model.id)"
@@ -19,7 +18,7 @@ enum WorkResultCard: Identifiable, Sendable {
         }
     }
 
-    var hasFailure: Bool {
+    public var hasFailure: Bool {
         switch self {
         case .generatedImage: return false
         case .fileChange(let model): return model.hasFailure
@@ -29,74 +28,74 @@ enum WorkResultCard: Identifiable, Sendable {
     }
 }
 
-enum CardRunState: Sendable {
+public enum CardRunState: Sendable {
     case passed
     case running
     case failed
 }
 
-struct FileChangeEntry: Identifiable, Sendable {
-    let id: String
-    let path: String
-    let additions: UInt32
-    let deletions: UInt32
-    let isDeleted: Bool
-    let isSensitive: Bool
+public struct FileChangeEntry: Identifiable, Sendable {
+    public let id: String
+    public let path: String
+    public let additions: UInt32
+    public let deletions: UInt32
+    public let isDeleted: Bool
+    public let isSensitive: Bool
 }
 
-struct FileChangeCardModel: Identifiable, Sendable {
-    let id: Int
-    let entries: [FileChangeEntry]
-    let totalAdditions: UInt64
-    let totalDeletions: UInt64
-    let hasFailure: Bool
-    let hasWarning: Bool
+public struct FileChangeCardModel: Identifiable, Sendable {
+    public let id: Int
+    public let entries: [FileChangeEntry]
+    public let totalAdditions: UInt64
+    public let totalDeletions: UInt64
+    public let hasFailure: Bool
+    public let hasWarning: Bool
 }
 
-struct TestRunEntry: Identifiable, Sendable {
-    let id: Int
-    let runner: String
-    let state: CardRunState
-    let passedCount: Int?
-    let failedCount: Int?
-    let summaryLine: String?
-    let firstFailureLine: String?
-    let exitCode: Int32?
+public struct TestRunEntry: Identifiable, Sendable {
+    public let id: Int
+    public let runner: String
+    public let state: CardRunState
+    public let passedCount: Int?
+    public let failedCount: Int?
+    public let summaryLine: String?
+    public let firstFailureLine: String?
+    public let exitCode: Int32?
 }
 
-struct TestRunCardModel: Identifiable, Sendable {
-    let id: Int
-    let header: String
-    let state: CardRunState
-    let entries: [TestRunEntry]
+public struct TestRunCardModel: Identifiable, Sendable {
+    public let id: Int
+    public let header: String
+    public let state: CardRunState
+    public let entries: [TestRunEntry]
 
-    var hasFailure: Bool { state == .failed }
+    public var hasFailure: Bool { state == .failed }
 }
 
-struct LocalServiceEntry: Identifiable, Sendable {
-    let id: Int
-    let techName: String
-    let rootURL: URL
-    let displayOrigin: String
-    let state: CardRunState
-    let httpStatus: Int?
-    let isVerifiedReady: Bool
-    let safeSummary: String?
+public struct LocalServiceEntry: Identifiable, Sendable {
+    public let id: Int
+    public let techName: String
+    public let rootURL: URL
+    public let displayOrigin: String
+    public let state: CardRunState
+    public let httpStatus: Int?
+    public let isVerifiedReady: Bool
+    public let safeSummary: String?
 }
 
-struct LocalServiceCardModel: Identifiable, Sendable {
-    let id: Int
-    let header: String
-    let state: CardRunState
-    let entries: [LocalServiceEntry]
+public struct LocalServiceCardModel: Identifiable, Sendable {
+    public let id: Int
+    public let header: String
+    public let state: CardRunState
+    public let entries: [LocalServiceEntry]
 
-    var hasFailure: Bool { state == .failed }
+    public var hasFailure: Bool { state == .failed }
 }
 
 // MARK: - Builder & Parsers
 
-enum WorkResultCardBuilder {
-    static func build(from items: [VPItem]) -> [WorkResultCard] {
+public enum WorkResultCardBuilder {
+    public static func build(from items: [VPItem]) -> [WorkResultCard] {
         var rawCards: [WorkResultCard] = []
 
         var pendingFileEntries: [FileChangeEntry] = []

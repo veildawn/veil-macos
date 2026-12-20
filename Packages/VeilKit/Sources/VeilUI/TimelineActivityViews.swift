@@ -472,23 +472,14 @@ public struct ActivityGroupView: View {
     }
 
     private var headline: String {
-        if chatActivity, turnActive, group.isInProgress {
-            let count = group.items.filter { $0.kind == .command && $0.status == .inProgress }.count
-            if count > 0 {
-                return Self.summary(group) + " · " + VeilLabels.string("activity.running.commands \(count)")
-            }
+        if isLive || (chatActivity && turnActive && group.runningCommandCount > 0) {
+            return Self.liveHeadline(for: group, trailing: isLiveTrailing, workspaceRoot: workspaceRoot)
         }
-        if isLive { return Self.liveHeadline(for: group, trailing: isLiveTrailing, workspaceRoot: workspaceRoot) }
         if !chatActivity, !group.turnID.isEmpty, group.summaryIcon == "terminal",
            !group.hasFailure, group.declinedCount == 0,
-           let command = group.items.last(where: { $0.kind == .command }), command.status == .completed {
-            if group.commandCount == 1 {
-                return CommandPresentation.title(command, workspaceRoot: workspaceRoot)
-            }
-            if let caption = command.commandCaption,
-               group.items.allSatisfy({ $0.kind != .command || $0.commandCaption == caption }) {
-                return caption
-            }
+           group.commandCount == 1, let command = group.items.last(where: { $0.kind == .command }),
+           command.status == .completed {
+            return CommandPresentation.title(command, workspaceRoot: workspaceRoot)
         }
         return Self.summary(group)
     }

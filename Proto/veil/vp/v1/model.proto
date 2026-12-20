@@ -631,6 +631,24 @@ message CustomModelProvider {
   string api = 2;
   repeated string manual_model_ids = 3;
   bool manual_only = 4;
+  // Capabilities the user declares per model. A catalog never states them.
+  repeated CustomModelSettings models = 5;
+}
+
+// Declared capabilities of one model on a custom endpoint. Unset fields keep
+// the agent's defaults.
+message CustomModelSettings {
+  // The id sent to the endpoint, without the provider prefix.
+  string id = 1;
+  // Offered levels out of off, minimal, low, medium, high, xhigh and max.
+  // Empty means the model does not take a reasoning effort.
+  repeated string efforts = 2;
+  // Optional wire spelling per offered level; defaults to the level name.
+  map<string, string> effort_values = 3;
+  bool image_input = 4;
+  // Tokens. Zero keeps the agent's default.
+  int64 context_window = 5;
+  int64 max_output_tokens = 6;
 }
 
 message ModelProviderOption {

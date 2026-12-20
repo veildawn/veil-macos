@@ -171,6 +171,22 @@ import VeilProtocol
         #expect(VeilLabels.selectionModel(empty, in: nil, fallbackDriver: "devin") == VeilLabels.driver("devin"))
     }
 
+    @Test func chosenModelDropsTheUpstreamProviderSuffix() {
+        let model = VPModelInfo.with {
+            $0.id = "veil-test/gpt-6"
+            $0.displayName = "GPT-6 · veil-test"
+            $0.providerID = "veil-test"
+            $0.providerName = "veil-test"
+        }
+        let provider = VPProviderInstance.with { $0.id = "pin_pi"; $0.driver = "pi"; $0.models = [model] }
+        let selection = VPModelSelection.with { $0.instanceID = "pin_pi"; $0.model = model.id }
+        #expect(VeilLabels.model(model) == "GPT-6 · veil-test")
+        #expect(VeilLabels.modelName(model) == "GPT-6")
+        #expect(VeilLabels.selectionModel(selection, in: provider) == "GPT-6")
+        let plain = VPModelInfo.with { $0.id = "gpt-6"; $0.displayName = "GPT-6" }
+        #expect(VeilLabels.modelName(plain) == "GPT-6")
+    }
+
     @Test func turnFailedIncludesDetailAndTranslatesKnownReasons() {
         let withReason = VeilLabels.error(VPVeilError(
             code: VPErrorCode.providerTurnFailed,

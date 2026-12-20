@@ -682,8 +682,9 @@ final class CodexSession: ProviderSession {
                 for entry in changes { publish(entry) }
                 return
             }
-            if completed, params["item"]?["type"]?.string == "contextCompaction" {
-                emit(.contextUpdated(nil), turn: turn)
+            if params["item"]?["type"]?.string == "contextCompaction" {
+                emit(.compaction(CompactionUpdate(completed ? .completed : .started)), turn: turn)
+                if completed { emit(.contextUpdated(nil), turn: turn) }
                 return
             }
             if let value = params["item"], value["type"]?.string == "reasoning", let id = value["id"]?.string {

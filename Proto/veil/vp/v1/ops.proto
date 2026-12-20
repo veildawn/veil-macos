@@ -653,6 +653,9 @@ message ProviderAPIKeyPutRequest {
   // key, but only when the normalized endpoint is unchanged.
   CustomModelProvider custom = 4;
   bool editing_custom = 5;
+  // With editing_custom: replace only custom.models on the saved provider,
+  // keeping its endpoint, key and model list without contacting the endpoint.
+  bool model_settings_only = 6;
 }
 
 // provider.apiKey.delete (ONB-04, PRV-10): clears stored API key or runs official logout.

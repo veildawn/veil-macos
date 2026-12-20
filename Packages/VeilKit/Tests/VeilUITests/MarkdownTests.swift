@@ -309,15 +309,15 @@ import VeilProtocol
         #expect(compactView.runningTurns == ["t1"])
     }
 
-    @Test @MainActor func successfulTailKeepsItsOwnProgressUntilTheNextMessage() {
+    @Test @MainActor func completedCommandHandsProgressBackToTheTurn() {
         var command = item("command", .command, status: .inProgress)
         let timeline = TimelinePresentation([command], activeTurnID: "t1")
         #expect(timeline.showsInlineProgress(in: "t1"))
         command.status = .completed
         command.command.exitCode = 0
         #expect(timeline.patch(.with { $0.items = [command] }, items: [command.id: command]))
-        #expect(timeline.showsInlineProgress(in: "t1"))
-        #expect(timeline.liveTrailingActivityRowID == command.id)
+        #expect(!timeline.showsInlineProgress(in: "t1"))
+        #expect(timeline.liveTrailingActivityRowID == nil)
 
         var thought = item("thought", .reasoning, status: .inProgress)
         thought.text = "Checking results."
@@ -424,7 +424,7 @@ import VeilProtocol
         #expect(view.isRowHidden("c4e", expandedTurns: []))
 
         #expect(view.workingAnchorRowID == "c5")
-        #expect(view.liveTrailingActivityRowID == "c5")
+        #expect(view.liveTrailingActivityRowID == nil)
 
         // Latest interrupted turn stays unfolded
         let latestInterrupted = TimelinePresentation(

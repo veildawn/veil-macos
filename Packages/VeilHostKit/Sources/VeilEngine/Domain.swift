@@ -229,11 +229,54 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
     public var api: String
     public var manualModelIDs: [String]
     public var manualOnly: Bool = false
+    /// A catalog never states capabilities, so the user declares them per model.
+    public var models: [CustomModelSettings] = []
 
-    public init(baseURL: String, api: String, manualModelIDs: [String]) {
+    public init(baseURL: String, api: String, manualModelIDs: [String], models: [CustomModelSettings] = []) {
         self.baseURL = baseURL
         self.api = api
         self.manualModelIDs = manualModelIDs
+        self.models = models
+    }
+
+    // Saved setups predate `models`.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        baseURL = try values.decode(String.self, forKey: .baseURL)
+        api = try values.decode(String.self, forKey: .api)
+        manualModelIDs = try values.decode([String].self, forKey: .manualModelIDs)
+        manualOnly = try values.decodeIfPresent(Bool.self, forKey: .manualOnly) ?? false
+        models = try values.decodeIfPresent([CustomModelSettings].self, forKey: .models) ?? []
+    }
+}
+
+/// Declared capabilities of one model on a custom endpoint. Unset fields keep
+/// the agent's defaults.
+public struct CustomModelSettings: Codable, Sendable, Equatable {
+    public static let levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+    /// The id sent to the endpoint, without the provider prefix.
+    public var id: String
+    /// Offered levels in `levels` order. Empty means no reasoning effort.
+    public var efforts: [String]
+    /// Wire spelling per offered level; a level left out is sent by its name.
+    public var effortValues: [String: String]
+    public var imageInput: Bool
+    public var contextWindow: Int?
+    public var maxOutputTokens: Int?
+
+    public init(id: String, efforts: [String] = [], effortValues: [String: String] = [:], imageInput: Bool = false,
+                contextWindow: Int? = nil, maxOutputTokens: Int? = nil) {
+        self.id = id
+        self.efforts = efforts
+        self.effortValues = effortValues
+        self.imageInput = imageInput
+        self.contextWindow = contextWindow
+        self.maxOutputTokens = maxOutputTokens
+    }
+
+    public var isDefault: Bool {
+        efforts.isEmpty && !imageInput && contextWindow == nil && maxOutputTokens == nil
     }
 }
 

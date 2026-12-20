@@ -2437,6 +2437,10 @@ public nonisolated struct VPProviderAPIKeyPutRequest: Sendable {
 
   public var editingCustom: Bool = false
 
+  /// With editing_custom: replace only custom.models on the saved provider,
+  /// keeping its endpoint, key and model list without contacting the endpoint.
+  public var modelSettingsOnly: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8104,7 +8108,7 @@ nonisolated extension VPProviderDeleteRequest: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension VPProviderAPIKeyPutRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderAPIKeyPutRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}api_key\0\u{3}model_provider\0\u{1}custom\0\u{3}editing_custom\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}api_key\0\u{3}model_provider\0\u{1}custom\0\u{3}editing_custom\0\u{3}model_settings_only\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8117,6 +8121,7 @@ nonisolated extension VPProviderAPIKeyPutRequest: SwiftProtobuf.Message, SwiftPr
       case 3: try { try decoder.decodeSingularStringField(value: &self.modelProvider) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._custom) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.editingCustom) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.modelSettingsOnly) }()
       default: break
       }
     }
@@ -8142,6 +8147,9 @@ nonisolated extension VPProviderAPIKeyPutRequest: SwiftProtobuf.Message, SwiftPr
     if self.editingCustom != false {
       try visitor.visitSingularBoolField(value: self.editingCustom, fieldNumber: 5)
     }
+    if self.modelSettingsOnly != false {
+      try visitor.visitSingularBoolField(value: self.modelSettingsOnly, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8151,6 +8159,7 @@ nonisolated extension VPProviderAPIKeyPutRequest: SwiftProtobuf.Message, SwiftPr
     if lhs.modelProvider != rhs.modelProvider {return false}
     if lhs._custom != rhs._custom {return false}
     if lhs.editingCustom != rhs.editingCustom {return false}
+    if lhs.modelSettingsOnly != rhs.modelSettingsOnly {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

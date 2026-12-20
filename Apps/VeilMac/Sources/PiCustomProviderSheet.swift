@@ -131,6 +131,8 @@ struct PiCustomProviderSheet: View {
             $0.api = api
             $0.manualModelIds = modelIDs
             $0.manualOnly = !automatic
+            // Per-model capabilities are edited in the model settings sheet.
+            $0.models = option.custom.models
         }
         Task {
             defer { saving = false }

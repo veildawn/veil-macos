@@ -29,6 +29,7 @@ struct ModelProvidersPanel: View {
     @State private var searchQuery = ""
     @State private var keySheetOption: KeySheetItem?
     @State private var customSheet: KeySheetItem?
+    @State private var modelSettingsSheet: KeySheetItem?
     @State private var disconnectTarget: VPModelProviderOption?
     @State private var disconnectingID: String?
     @State private var planningTarget: String?
@@ -118,6 +119,10 @@ struct ModelProvidersPanel: View {
         }
         .sheet(item: $customSheet) { item in
             PiCustomProviderSheet(provider: live, option: item.option)
+                .environment(host)
+        }
+        .sheet(item: $modelSettingsSheet) { item in
+            CustomModelSettingsSheet(provider: live, option: item.option)
                 .environment(host)
         }
         .sheet(isPresented: $showTerminalOutput) {
@@ -221,6 +226,12 @@ struct ModelProvidersPanel: View {
             Spacer(minLength: 8)
             HStack(spacing: 8) {
                 if option.hasCustom {
+                    Button("providers.models.open") {
+                        actionError = nil
+                        modelSettingsSheet = KeySheetItem(option: option)
+                    }
+                    .buttonStyle(SecondaryCapsuleStyle())
+                    .disabled(busy)
                     Button("providers.custom.edit") {
                         actionError = nil
                         customSheet = KeySheetItem(option: option)

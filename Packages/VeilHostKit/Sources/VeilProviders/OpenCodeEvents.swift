@@ -103,6 +103,7 @@ extension OpenCodeSession {
                 return turn.nativeTurnID
             }
             if let turnID {
+                emit(.compaction(CompactionUpdate(.completed)), turn: turnID)
                 emit(.contextUpdated(nil), turn: turnID)
             }
 

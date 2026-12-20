@@ -726,7 +726,12 @@ private struct RollbackTurnShape: Shape {
 
 extension ActivityGroupView {
     static func liveHeadline(for group: ActivityGroup, trailing: Bool = false, workspaceRoot: String? = nil) -> String {
-        group.liveItem(trailing: trailing).map { activityLabel($0, workspaceRoot: workspaceRoot) }
+        if group.runningCommandCount > 0 {
+            let running = VeilLabels.string("activity.running.commands \(group.runningCommandCount)")
+            if group.commandCount == 1 && group.summaryIcon == "terminal" { return running }
+            return summary(group) + " · " + running
+        }
+        return group.liveItem(trailing: trailing).map { activityLabel($0, workspaceRoot: workspaceRoot) }
             ?? VeilLabels.string("activity.running.processing")
     }
 
@@ -762,7 +767,11 @@ extension ActivityGroupView {
         }
         var parts: [String] = []
         if group.historyFailureCount > 0 { parts.append(VeilLabels.string("activity.failures \(group.historyFailureCount)")) }
-        if group.commandCount > 0 { parts.append(VeilLabels.string("activity.commands \(group.commandCount)")) }
+        if group.commandCount > 0 {
+            parts.append(group.runningCommandCount > 0
+                ? VeilLabels.string("activity.command_total \(group.commandCount)")
+                : VeilLabels.string("activity.commands \(group.commandCount)"))
+        }
         let edited = group.editedPaths.count
         if edited > 0 { parts.append(VeilLabels.string("activity.files \(edited)")) }
         if group.incompleteEditCount > 0 {

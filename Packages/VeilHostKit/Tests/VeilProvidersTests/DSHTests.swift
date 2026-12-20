@@ -98,6 +98,10 @@ struct DSHTests {
         #expect(driver.descriptor.isolation?.homePathVariables["DSH_HOME"] == ".dsh")
     }
 
+    private func provider(_ routes: DSHDriver.Routes) -> JSONValue? {
+        (try? JSONValue.parse(routes.patch()))?.array?.first?["config"]?["providers"]?["veil-test"]
+    }
+
     @Test func customRoutesUseReferencesAndCleanUpAfterLaunch() async throws {
         let custom = try await PiCustomProvider.prepare(id: "veil-test", config: .init(
             baseURL: "https://gateway.example.com/v1", api: "openai-responses", manualModelIDs: ["test/model"]),
@@ -121,6 +125,16 @@ struct DSHTests {
         try PiCustomProvider.inject([custom], into: &env)
         let combined = try DSHDriver.Routes(&env)
         #expect(try JSONValue.parse(combined.patch()).array?.count == 1)
+        #expect(provider(combined)?["models"] == [["id": "test/model"]])
+        #expect(!combined.profile.imageInput)
+        let thinking = try custom.declaring([.init(id: "test/model", efforts: ["off", "high", "max"], effortValues: ["max": "xhigh"],
+                                                   imageInput: true, contextWindow: 200_000, maxOutputTokens: 8_000)])
+        try PiCustomProvider.inject([thinking], into: &env)
+        let declared = try DSHDriver.Routes(&env)
+        #expect(provider(declared)?["models"] == [["id": "test/model", "input": ["text", "image"],
+                                                   "contextWindow": 200_000, "maxTokens": 8_000,
+                                                   "reasoningEfforts": ["off": .null, "high": "high", "max": "xhigh"]]])
+        #expect(declared.profile.imageInput && declared.profile.capabilities.imageInput)
     }
 
     @Test func duplicateModelNamesKeepTheirProviderAndOpaqueSelection() {

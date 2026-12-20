@@ -454,8 +454,9 @@ struct ModelPickerPanel: View {
     /// when the provider is already identified by the list or selected row.
     private func modelLabel(_ model: VPModelInfo, compact: Bool) -> String {
         let prefix = model.providerID + "/"
-        guard compact, model.nonInteractiveApprovals, !model.providerID.isEmpty,
-              model.id.hasPrefix(prefix), model.id.count > prefix.count else { return VeilLabels.model(model) }
+        guard compact else { return VeilLabels.model(model) }
+        guard model.nonInteractiveApprovals, !model.providerID.isEmpty,
+              model.id.hasPrefix(prefix), model.id.count > prefix.count else { return VeilLabels.modelName(model) }
         return String(model.id.dropFirst(prefix.count))
     }
 

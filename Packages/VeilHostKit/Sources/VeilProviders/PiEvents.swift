@@ -50,7 +50,11 @@ extension PiSession {
             handleRetryEnd(frame)
 
         case "compaction_start":
-            state.withLock { $0.compacting = true }
+            let turn = state.withLock { state -> String? in
+                state.compacting = true
+                return state.turn
+            }
+            emit(.compaction(CompactionUpdate(.started)), turn: turn)
 
         case "compaction_end":
             handleCompactionEnd(frame)
@@ -147,9 +151,13 @@ extension PiSession {
             }
             return (state.turn ?? deferred, window, deferred)
         }
+        let succeeded = frame["result"] != nil && frame["result"]?.isNull != true
+        emit(.compaction(CompactionUpdate(succeeded ? .completed : .failed,
+                                          beforeTokens: frame["result"]?["tokensBefore"]?.tokenCount,
+                                          afterTokens: frame["result"]?["estimatedTokensAfter"]?.tokenCount)), turn: turn)
         if let after = frame["result"]?["estimatedTokensAfter"]?.tokenCount, after > 0 {
             emit(.contextUpdated(ContextUsage(usedTokens: after, windowTokens: window.flatMap { $0 > 0 ? $0 : nil })), turn: turn)
-        } else if frame["result"] != nil && frame["result"]?.isNull != true {
+        } else if succeeded {
             emit(.contextUpdated(nil), turn: turn)
         }
         if let deferredTurn {

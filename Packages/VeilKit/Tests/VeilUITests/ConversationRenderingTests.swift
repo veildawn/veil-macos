@@ -51,7 +51,7 @@ import VeilProtocol
         #expect(detail() == VeilLabels.string("activity.command.failed \(item.command.command)"))
     }
 
-    @Test @MainActor func backgroundCommandAndTrailingGroupShineIndependently() {
+    @Test @MainActor func onlyUnfinishedCommandsShowProgressAcrossMessages() {
         func message(_ id: String) -> VPItem {
             .with { $0.id = id; $0.turnID = "t"; $0.kind = .assistantMessage; $0.text = id; $0.status = .completed }
         }
@@ -97,18 +97,84 @@ import VeilProtocol
         tail.status = .completed
         tail.command.exitCode = 0
         #expect(timeline.patch(.with { $0.items = [tail] }, items: [tail.id: tail]))
-        let ran = VeilLabels.string("tool.read.file \("Example.swift")")
-        #expect(activeLabels() == [swift, ran])
+        #expect(activeLabels() == [swift])
         background.status = .completed
         #expect(timeline.patch(.with { $0.items = [background] }, items: [background.id: background]))
-        #expect(activeLabels() == [ran])
+        #expect(activeLabels().isEmpty)
         #expect(timeline.runningTurns.isEmpty)
-        #expect(timeline.showsInlineProgress(in: "t"))
+        #expect(!timeline.showsInlineProgress(in: "t"))
 
         tail.command.exitCode = 1
         #expect(timeline.patch(.with { $0.items = [tail] }, items: [tail.id: tail]))
         #expect(activeLabels().isEmpty)
         #expect(!timeline.showsInlineProgress(in: "t"))
+    }
+
+    @Test @MainActor func commandTotalsGrowOnStartAndSettleBeforeTheReply() {
+        var items: [VPItem] = []
+        var timeline = TimelinePresentation()
+        for index in 1...7 {
+            let command = VPItem.with {
+                $0.id = "cmd-\(index)"; $0.ordinal = UInt64(index); $0.turnID = "t"
+                $0.kind = .command; $0.status = .inProgress
+                $0.command.command = "git diff --check && swift test"
+            }
+            items.append(command)
+            timeline = TimelinePresentation(items, activeTurnID: "t", reusing: timeline)
+            guard case let .activity(group) = timeline.rows.first?.value else {
+                Issue.record("Missing command group")
+                return
+            }
+            let running = index == 7 ? 2 : 1
+            #expect(group.commandCount == index)
+            #expect(group.runningCommandCount == running)
+            let headline = ActivityGroupView.liveHeadline(for: group, trailing: true)
+            #expect(headline.contains(VeilLabels.string("activity.running.commands \(running)")))
+            if index > 1 {
+                #expect(headline.contains(VeilLabels.string("activity.command_total \(index)")))
+            }
+            if index < 6 { items[index - 1].status = .completed }
+        }
+        for index in [6, 5] {
+            items[index].status = .completed
+            let command = items[index]
+            #expect(timeline.patch(.with { $0.items = [command] }, items: [command.id: command]))
+        }
+        guard case let .activity(group) = timeline.rows.first?.value else {
+            Issue.record("Missing completed commands")
+            return
+        }
+        #expect(group.runningCommandCount == 0)
+        #expect(group.commandCount == 7)
+        #expect(ActivityGroupView.summary(group).lowercased() == VeilLabels.string("activity.commands \(7)").lowercased())
+        #expect(!timeline.showsInlineProgress(in: "t"))
+    }
+
+    @Test func commandsRemainInDetailsWithoutExtraResultCards() {
+        let commands = ["swift test", "npm test", "pytest", "cargo test", "git status", "docker ps",
+                        "npm run dev", "curl -I http://localhost:8080"].enumerated().map { index, text in
+            VPItem.with {
+                $0.id = "cmd-\(index)"; $0.kind = .command; $0.command.command = text
+                $0.status = index == 0 ? .inProgress : index == 1 ? .failed : .completed
+            }
+        }
+        let file = VPItem.with {
+            $0.id = "edit"; $0.kind = .fileChange; $0.status = .completed
+            $0.fileChanges = [.with { $0.path = "Example.swift" }]
+        }
+        let media = VPItem.with {
+            $0.id = "image"; $0.kind = .toolCall; $0.status = .completed
+            $0.toolCall.tool = "imageGeneration"; $0.toolCall.resultSummary = "/project/example.png"
+        }
+        let group = ActivityGroup(items: commands + [file, media])
+        let cards = WorkResultCardBuilder.build(from: group.resultCardItems)
+        #expect(cards.count == 2)
+        guard case .fileChange = cards.first, case .generatedImage = cards.last else {
+            Issue.record("Expected only the file change and generated image")
+            return
+        }
+        #expect(group.detailItems.filter { $0.kind == .command } == commands)
+        #expect(group.failedCommandCount == 1)
     }
 
     @Test @MainActor func detailsStayLocalToEachThreadAndEdit() {

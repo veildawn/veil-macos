@@ -134,23 +134,38 @@ extension HostContext {
     private func savePiProvider(_ request: VPProviderAPIKeyPutRequest, record: InstanceRecord, driver: any ProviderDriver,
                                 target: String, key: String) async throws -> VPProviderUpdateResponse {
         let id = record.id
-        let config = try PiCustomProvider.validated(id: target, config: .init(
-            baseURL: request.custom.baseURL, api: request.custom.api, manualModelIDs: request.custom.manualModelIds))
+        let models = request.custom.models.map { model in
+            CustomModelSettings(id: model.id, efforts: model.efforts, effortValues: model.effortValues,
+                                imageInput: model.imageInput,
+                                contextWindow: model.contextWindow == 0 ? nil : Int(clamping: model.contextWindow),
+                                maxOutputTokens: model.maxOutputTokens == 0 ? nil : Int(clamping: model.maxOutputTokens))
+        }
         let (revision, current, environment) = try await library.piPreview(record)
         var providers = current
         let previous = providers.first { $0.id == target }
-        guard request.editingCustom == (previous != nil) else {
+        guard request.editingCustom == (previous != nil), !request.modelSettingsOnly || previous != nil else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
         }
         var env = environment
         var secret = key
-        if secret.isEmpty, let previous, previous.usesKey {
-            guard previous.config.baseURL == config.baseURL, let saved = env[previous.variable], !saved.isEmpty else {
-                throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])
+        let custom: PiCustomProvider
+        if request.modelSettingsOnly, let previous {
+            // Capabilities are local declarations; keep the saved catalog and key.
+            custom = try previous.declaring(models)
+            secret = env[previous.variable] ?? ""
+            guard !previous.usesKey || !secret.isEmpty else { throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"]) }
+        } else {
+            let config = try PiCustomProvider.validated(id: target, config: .init(
+                baseURL: request.custom.baseURL, api: request.custom.api, manualModelIDs: request.custom.manualModelIds,
+                models: models))
+            if secret.isEmpty, let previous, previous.usesKey {
+                guard previous.config.baseURL == config.baseURL, let saved = env[previous.variable], !saved.isEmpty else {
+                    throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])
+                }
+                secret = saved
             }
-            secret = saved
+            custom = try await PiCustomProvider.prepare(id: target, config: config, key: secret, manualOnly: request.custom.manualOnly, driver: record.driver)
         }
-        let custom = try await PiCustomProvider.prepare(id: target, config: config, key: secret, manualOnly: request.custom.manualOnly, driver: record.driver)
         if let index = providers.firstIndex(where: { $0.id == target }) { providers[index] = custom }
         else { providers.append(custom) }
         try PiCustomProvider.inject(providers, into: &env, driver: record.driver)

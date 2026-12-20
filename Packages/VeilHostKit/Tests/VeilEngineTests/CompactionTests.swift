@@ -68,6 +68,39 @@ private func compactingInstance() -> InstanceRecord {
         #expect(settled?.notice?.args["window"] == "200000")
     }
 
+    @Test func automaticCompactionInsideATurnGetsATimelineRow() async throws {
+        let store = try temporaryStore()
+        let processor = try CommandProcessor(store: store, config: config, bootID: "b", effects: nil)
+        let (threadID, sessionID) = try await threadWithContent(processor)
+        let sent = try await processor.submit(.sendMessage(threadID: threadID, message: MessageInput(text: "Continue"), delivery: .queue, route: nil),
+                                              origin: .local)
+        guard case let .sent(turn, _, _) = sent.result else { Issue.record("not sent"); return }
+        func event(_ event: AgentEvent) -> AgentEventEnvelope {
+            AgentEventEnvelope(threadID: threadID, sessionID: sessionID, turnID: turn, event: event)
+        }
+        try await processor.submit(.agentEvents([
+            event(.turnStarted(nativeTurnID: "n2")),
+            event(.contextUpdated(ContextUsage(usedTokens: 180_000, windowTokens: 200_000))),
+            event(.compaction(CompactionUpdate(.started))),
+            event(.compaction(CompactionUpdate(.started))),
+        ]))
+        let markers = await processor.read { state in
+            state.items.values.filter { $0.turnID == turn && $0.notice?.code == "compaction" }
+        }
+        let marker = try #require(markers.first)
+        #expect(markers.count == 1)
+        #expect(marker.status == .inProgress)
+        #expect(marker.notice?.args["before"] == "180000")
+        try await processor.submit(.agentEvents([
+            event(.compaction(CompactionUpdate(.completed, afterTokens: 20_000))),
+            event(.turnCompleted(.completed)),
+        ]))
+        let settled = await processor.read { $0.items[marker.id] }
+        #expect(settled?.status == .completed)
+        #expect(settled?.notice?.args["after"] == "20000")
+        #expect(await processor.read { $0.turns[turn]?.compaction } == false)
+    }
+
     @Test func compactionNoticeCapturesBeforeAndAfterTokens() async throws {
         let store = try temporaryStore()
         let processor = try CommandProcessor(store: store, config: config, bootID: "b", effects: nil)

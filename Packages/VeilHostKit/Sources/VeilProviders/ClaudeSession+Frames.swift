@@ -27,6 +27,7 @@ extension ClaudeSession {
             let subtype = frame["subtype"]?.string
             if subtype == "compact_boundary" {
                 let postTokens = frame["compact_metadata"]?["post_tokens"]?.tokenCount
+                let preTokens = frame["compact_metadata"]?["pre_tokens"]?.tokenCount
                 let (turn, window) = state.withLock { state -> (String?, UInt64?) in
                     let window = state.lastContext?.usage.windowTokens
                     state.lastContext = nil
@@ -35,6 +36,7 @@ extension ClaudeSession {
                     return (state.turn, window)
                 }
                 let post = postTokens.flatMap { $0 > 0 ? ContextUsage(usedTokens: $0, windowTokens: window) : nil }
+                emit(.compaction(CompactionUpdate(.completed, beforeTokens: preTokens, afterTokens: postTokens)), turn: turn)
                 emit(.contextUpdated(post), turn: turn)
             } else if subtype == "api_retry" {
                 let turn = state.withLock(\.turn)
@@ -49,12 +51,14 @@ extension ClaudeSession {
             } else if subtype == "status" {
                 if frame["status"]?.string == "compacting" {
                     state.withLock { $0.isCompacting = true }
+                    emit(.compaction(CompactionUpdate(.started)), turn: state.withLock(\.turn))
                 } else if frame["compact_result"]?.string == "failed" {
                     let turn = state.withLock { state -> String? in
                         state.isCompacting = false
                         return state.turn
                     }
                     let msg = frame["compact_error"]?.string ?? "compaction_failed"
+                    emit(.compaction(CompactionUpdate(.failed)), turn: turn)
                     emit(.itemCompleted(AgentItem(nativeID: "compact-error-\(turn ?? "turn")", kind: .error, status: .failed, text: msg)), turn: turn)
                 }
             } else if subtype == "init" {

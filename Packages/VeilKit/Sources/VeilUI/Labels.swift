@@ -363,6 +363,18 @@ public enum VeilLabels {
     /// The model's agent-published name, or its id.
     public static func model(_ model: VPModelInfo) -> String { model.displayName.isEmpty ? model.id : model.displayName }
 
+    /// The model's name without the upstream provider that catalogs append
+    /// (`GPT-6 · gateway`). Use where a model is already chosen, so the
+    /// provider is no longer needed to tell entries apart.
+    public static func modelName(_ model: VPModelInfo) -> String {
+        let name = self.model(model)
+        for provider in [model.providerName, model.providerID] where !provider.isEmpty {
+            let suffix = " · " + provider
+            if name.hasSuffix(suffix), name.count > suffix.count { return String(name.dropLast(suffix.count)) }
+        }
+        return name
+    }
+
     /// Human-readable model label for a turn or thread selection: uses the
     /// catalog's display name and appends any active effort and service tier
     /// so raw family-default IDs (such as Devin's `swe-2-1-medium`) never
@@ -372,7 +384,7 @@ public enum VeilLabels {
         let rawModel = selection.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let baseName: String
         if let catalogModel {
-            baseName = model(catalogModel)
+            baseName = modelName(catalogModel)
         } else if !rawModel.isEmpty {
             baseName = rawModel
         } else if !fallbackDriver.isEmpty {

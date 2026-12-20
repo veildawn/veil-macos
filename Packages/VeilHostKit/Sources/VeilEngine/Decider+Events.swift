@@ -189,16 +189,14 @@ extension DecisionContext {
         case let .itemStarted(item), let .itemUpdated(item):
             guard let turnID, let turn = state.turns[turnID], !turn.status.isTerminal else { return }
             upsert(item, thread: envelope.threadID, turn: turnID)
-        case let .itemCompleted(item):
+        case .itemCompleted(var item):
             guard let turnID, let turn = state.turns[turnID] else { return }
-            if turn.status.isTerminal {
-                guard state.item(nativeID: item.nativeID, turnID: turnID) != nil else { return }
-                var finalized = item
-                if finalized.status == .inProgress { finalized.status = .completed }
-                upsert(finalized, thread: envelope.threadID, turn: turnID)
-            } else {
-                upsert(item, thread: envelope.threadID, turn: turnID)
+            if turn.status.isTerminal, state.item(nativeID: item.nativeID, turnID: turnID) == nil { return }
+            // Completion can carry the original command's in-progress status.
+            if item.status == .inProgress, item.kind == .command || turn.status.isTerminal {
+                item.status = (item.command?.exitCode ?? 0) == 0 ? .completed : .failed
             }
+            upsert(item, thread: envelope.threadID, turn: turnID)
         case let .textDelta(nativeItemID, kind, text):
             guard let turnID, let turn = state.turns[turnID], !turn.status.isTerminal else { return }
             var item = state.item(nativeID: nativeItemID, turnID: turnID)
@@ -230,6 +228,31 @@ extension DecisionContext {
             turn.usage = usage
             put(turn)
             checkDelegationBudget(turn.threadID)
+        case let .compaction(update):
+            // Automatic compaction inside an ordinary turn gets the same
+            // timeline row a `/compact` turn creates for itself.
+            guard let turnID, let turn = state.turns[turnID], !turn.compaction else { return }
+            let running = state.items.values
+                .filter { $0.turnID == turnID && $0.kind == .notice && $0.notice?.code == "compaction" && $0.status == .inProgress }
+                .max { $0.ordinal < $1.ordinal }
+            // Some agents compact right after the reply. Record the settled
+            // result, but never open a row that nothing would close.
+            if update.phase == .started, running != nil || turn.status.isTerminal { return }
+            var marker = running ?? newItem(thread: envelope.threadID, turn: turnID, kind: .notice, status: .inProgress)
+            var args = marker.notice?.args ?? ["auto": "1"]
+            if args["before"] == nil, let before = update.beforeTokens ?? session.context?.usage.usedTokens {
+                args["before"] = String(before)
+            }
+            if args["window"] == nil, let window = session.context?.usage.windowTokens { args["window"] = String(window) }
+            if let after = update.afterTokens { args["after"] = String(after) }
+            marker.notice = NoticeRecord(code: "compaction", args: args)
+            switch update.phase {
+            case .started: marker.status = .inProgress
+            case .completed: marker.status = .completed
+            case .failed: marker.status = .failed
+            }
+            marker.updatedAt = now
+            put(marker)
         case let .contextUpdated(usage):
             // Kimi can report after turn completion. Accept that final reading,
             // but never let a delayed event overwrite a newer turn's context.
@@ -279,8 +302,14 @@ extension DecisionContext {
     mutating func upsert(_ agentItem: AgentItem, thread threadID: ThreadID, turn turnID: TurnID) {
         var item = state.item(nativeID: agentItem.nativeID, turnID: turnID)
             ?? newItem(thread: threadID, turn: turnID, kind: agentItem.kind, status: agentItem.status, nativeID: agentItem.nativeID)
-        let statusChanged = item.status != agentItem.status
-        item.status = agentItem.status
+        var status = agentItem.status
+        if agentItem.kind == .command, status == .inProgress {
+            // A late start or stream update must not reopen a finished process.
+            guard item.status == .inProgress else { return }
+            if let code = agentItem.command?.exitCode { status = code == 0 ? .completed : .failed }
+        }
+        let statusChanged = item.status != status
+        item.status = status
         if var incomingCommand = agentItem.command {
             if incomingCommand.outputBlobID == nil {
                 incomingCommand.outputBlobID = item.command?.outputBlobID

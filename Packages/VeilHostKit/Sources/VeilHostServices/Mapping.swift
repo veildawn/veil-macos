@@ -766,6 +766,16 @@ enum VPMap {
                             $0.custom.api = custom.api
                             $0.custom.manualModelIds = custom.manualModelIDs
                             $0.custom.manualOnly = custom.manualOnly
+                            $0.custom.models = custom.models.map { model in
+                                VPCustomModelSettings.with {
+                                    $0.id = model.id
+                                    $0.efforts = model.efforts
+                                    $0.effortValues = model.effortValues
+                                    $0.imageInput = model.imageInput
+                                    $0.contextWindow = Int64(model.contextWindow ?? 0)
+                                    $0.maxOutputTokens = Int64(model.maxOutputTokens ?? 0)
+                                }
+                            }
                         }
                     }
                 }

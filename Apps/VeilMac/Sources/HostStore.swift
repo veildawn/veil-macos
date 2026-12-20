@@ -679,7 +679,8 @@ final class HostStore {
     }
 
     func setProviderAPIKey(instance: String, apiKey: String, modelProvider: String = "",
-                           custom: VPCustomModelProvider? = nil, editingCustom: Bool = false) async throws -> VPProviderInstance {
+                           custom: VPCustomModelProvider? = nil, editingCustom: Bool = false,
+                           modelSettingsOnly: Bool = false) async throws -> VPProviderInstance {
         let response: VPProviderUpdateResponse = try await request(.providerAPIKeyPut, VPProviderAPIKeyPutRequest.with {
             $0.instanceID = instance
             $0.apiKey = apiKey
@@ -687,6 +688,7 @@ final class HostStore {
             if let custom {
                 $0.custom = custom
                 $0.editingCustom = editingCustom
+                $0.modelSettingsOnly = modelSettingsOnly
             }
         })
         return response.provider

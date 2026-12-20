@@ -21,6 +21,9 @@ public enum AgentEvent: Sendable, Equatable {
     case usageUpdated(Usage)
     /// Native session occupancy (THR-14). Nil invalidates it at a reset boundary.
     case contextUpdated(ContextUsage?)
+    /// The agent compacted its own context in the middle of a turn. A `/compact`
+    /// turn already owns its timeline row, so the engine ignores these there.
+    case compaction(CompactionUpdate)
     /// The agent's own model list, as it published it (ACP `session/new`,
     /// Codex `model/list`); it replaces the instance's catalog.
     case modelsPublished([ModelInfo])
@@ -31,6 +34,19 @@ public enum AgentEvent: Sendable, Equatable {
     case slashCommandsPublished([SlashCommandInfo])
     case turnCompleted(TurnOutcome)
     case sessionExited(DomainError?)
+}
+
+public struct CompactionUpdate: Sendable, Equatable {
+    public enum Phase: Sendable, Equatable { case started, completed, failed }
+    public var phase: Phase
+    public var beforeTokens: UInt64?
+    public var afterTokens: UInt64?
+
+    public init(_ phase: Phase, beforeTokens: UInt64? = nil, afterTokens: UInt64? = nil) {
+        self.phase = phase
+        self.beforeTokens = beforeTokens.flatMap { $0 > 0 ? $0 : nil }
+        self.afterTokens = afterTokens.flatMap { $0 > 0 ? $0 : nil }
+    }
 }
 
 public struct AgentEventEnvelope: Sendable, Equatable {

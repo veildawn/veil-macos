@@ -745,7 +745,7 @@ struct ComposerCard<Accessory: View>: View {
         let provider = host.shell.providers[route.instanceID]
         let driver = provider.map(VeilLabels.instance) ?? ""
         guard let model = ModelCatalog.model(of: route, in: provider) else { return driver }
-        return "\(driver) \(model.displayName)".trimmingCharacters(in: .whitespaces)
+        return "\(driver) \(VeilLabels.modelName(model))".trimmingCharacters(in: .whitespaces)
     }
 
     private func attachFiles() {
