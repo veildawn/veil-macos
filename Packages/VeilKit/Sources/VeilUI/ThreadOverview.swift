@@ -72,7 +72,8 @@ public struct ThreadOverviewLayout: RawRepresentable, Equatable, Sendable {
 
     public mutating func move(_ section: Section, by offset: Int) {
         guard let index = order.firstIndex(of: section), order.indices.contains(index + offset) else { return }
-        order.swapAt(index, index + offset)
+        order.remove(at: index)
+        order.insert(section, at: index + offset)
     }
 
     public var rawValue: String {

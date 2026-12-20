@@ -40,6 +40,17 @@ import VeilUI
         #expect(ThreadOverviewLayout().visible(hasTools: true, hasOverlap: true) == [.quota, .workspace, .tools, .overlap, .sources])
     }
 
+    @Test func draggingAcrossMultipleRowsPreservesTheOrderOfOtherSections() throws {
+        var layout = ThreadOverviewLayout()
+        layout.hidden.insert(.tools)
+        layout.move(.sources, by: -4)
+        #expect(layout.order == [.sources, .quota, .workspace, .tools, .overlap])
+        layout.move(.quota, by: 3)
+        let restored = try #require(ThreadOverviewLayout(rawValue: layout.rawValue))
+        #expect(restored.order == [.sources, .workspace, .tools, .overlap, .quota])
+        #expect(restored.hidden == [.tools])
+    }
+
     @Test func onlyApplicableLimitsAffectTheBadge() {
         let selection = VPModelSelection.with { $0.model = "atlas-2.1" }
         let windows: [VPUsageWindow] = [

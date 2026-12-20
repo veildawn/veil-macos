@@ -41,31 +41,7 @@ struct OverviewCustomization: View {
             }
             Divider()
             Text("overview.sections").font(.subheadline.weight(.semibold))
-            ForEach(layout.order, id: \.self) { section in
-                HStack {
-                    Toggle(section.title, isOn: Binding(
-                        get: { !layout.hidden.contains(section) },
-                        set: { enabled in
-                            if enabled { layout.hidden.remove(section) }
-                            else { layout.hidden.insert(section) }
-                        }
-                    ))
-                    .toggleStyle(.checkbox)
-                    Spacer()
-                    Button { layout.move(section, by: -1) } label: {
-                        Label("trees.earlier", systemImage: "chevron.up").frame(width: 22, height: 20)
-                    }
-                    .disabled(section == layout.order.first)
-                    .help(Text("trees.earlier"))
-                    Button { layout.move(section, by: 1) } label: {
-                        Label("trees.later", systemImage: "chevron.down").frame(width: 22, height: 20)
-                    }
-                    .disabled(section == layout.order.last)
-                    .help(Text("trees.later"))
-                }
-                .buttonStyle(HoverHighlightStyle())
-                .labelStyle(.iconOnly)
-            }
+            OverviewSectionList(layout: $layout)
             Text("overview.shared_layout")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -79,6 +55,73 @@ struct OverviewCustomization: View {
         }
         .padding(16)
         .frame(width: 340)
+    }
+}
+
+private struct OverviewSectionList: View {
+    @Binding var layout: ThreadOverviewLayout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var drag: (index: Int, distance: CGFloat)?
+    private let rowHeight: CGFloat = 32
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(layout.order.enumerated()), id: \.element) { index, section in
+                let lifted = drag?.index == index
+                let displacement = offset(for: index)
+                HStack(spacing: 0) {
+                    Toggle(section.title, isOn: Binding(
+                        get: { !layout.hidden.contains(section) },
+                        set: { enabled in
+                            if enabled { layout.hidden.remove(section) }
+                            else { layout.hidden.insert(section) }
+                        }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .accessibilityAction(named: Text("trees.earlier")) { layout.move(section, by: -1) }
+                    .accessibilityAction(named: Text("trees.later")) { layout.move(section, by: 1) }
+
+                    Image(systemName: "line.3.horizontal")
+                        .foregroundStyle(lifted ? VeilTheme.accent : VeilTheme.secondaryText)
+                        .padding(.trailing, 6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                        .contentShape(Rectangle())
+                        .help(Text("overview.reorder"))
+                        .accessibilityHidden(true)
+                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                            .updating($drag) { value, state, _ in
+                                state = (index, value.translation.height)
+                            }
+                            .onEnded { value in
+                                let steps = destination(from: index, distance: value.translation.height) - index
+                                if steps != 0 { layout.move(section, by: steps) }
+                            })
+                }
+                .frame(height: rowHeight)
+                .background(lifted ? VeilTheme.rowSelected : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                .zIndex(lifted ? 1 : 0)
+                .offset(y: displacement)
+                .animation(reduceMotion || lifted || drag == nil ? nil : .easeOut(duration: 0.13), value: displacement)
+            }
+        }
+    }
+
+    private func destination(from index: Int, distance: CGFloat) -> Int {
+        min(layout.order.count - 1, max(0, index + Int((distance / rowHeight).rounded())))
+    }
+
+    // Only preview the gap during the gesture. Cancellation leaves preferences untouched.
+    private func offset(for index: Int) -> CGFloat {
+        guard let drag else { return 0 }
+        if index == drag.index {
+            let first = -CGFloat(index) * rowHeight
+            let last = CGFloat(layout.order.count - 1 - index) * rowHeight
+            return min(last, max(first, drag.distance))
+        }
+        let target = destination(from: drag.index, distance: drag.distance)
+        if index > drag.index && index <= target { return -rowHeight }
+        if index < drag.index && index >= target { return rowHeight }
+        return 0
     }
 }
 
