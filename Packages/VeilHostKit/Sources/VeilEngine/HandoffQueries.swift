@@ -52,7 +52,7 @@ extension EngineStore {
     /// A single OR over the lineage would sort the entire history before paging.
     static func timelineWindow(_ segments: [TimelineLineageSegment], after: Int64? = nil, before: Int64? = nil,
                                limit: Int, maxTextBytes: Int? = nil, oldestFirst: Bool = false,
-                               localTurnsBefore turnID: TurnID? = nil) -> SQLRequest<Row> {
+                               localTurnsBefore turnID: TurnID? = nil, handoffFilter: SQL? = nil) -> SQLRequest<Row> {
         let text: SQL = if let maxTextBytes {
             "CASE WHEN status = 'inProgress' THEN text ELSE substr(text, 1, \(maxTextBytes)) END"
         } else {
@@ -63,6 +63,7 @@ extension EngineStore {
                 SELECT data, status, \(text) AS text, length(CAST(text AS BLOB)) AS bytes, ordinal, \(depth) AS depth
                 FROM item WHERE \(segment.bounds(after: after, before: before))
                 """
+            if let handoffFilter { branch += " AND \(handoffFilter)" }
             // A fresh handoff includes the inherited prefix, but must skip
             // queued and not-yet-started turns in the destination thread.
             if depth == 0, let turnID {
@@ -116,17 +117,27 @@ extension EngineStore {
     /// The thread's first user message, its original request (§8.3). Looks
     /// only at the start of the timeline, where the first message always is.
     public func firstUserMessage(in threadID: ThreadID, within limit: Int = 200) throws -> String? {
+        try firstUserEntry(in: threadID, within: limit)?.text
+    }
+
+    /// Apply the same fork and turn boundaries as the conversation. An imported
+    /// thread may start with activity or have no earlier user input at all.
+    public func firstUserEntry(in threadID: ThreadID, within limit: Int? = nil, before: UInt64? = nil,
+                               localTurnsBefore turnID: TurnID? = nil) throws -> Handoff.Entry? {
         try pool.read { db in
             let segments = try Self.timelineLineage(of: threadID, in: db)
-            let rows = try Row.fetchCursor(db, Self.timelineWindow(segments, limit: limit, oldestFirst: true))
+            let filter: SQL? = limit == nil ? "json_extract(CAST(item.data AS TEXT), '$.kind') = 'userMessage' AND status != 'interrupted'" : nil
+            let rows = try Row.fetchCursor(db, Self.timelineWindow(segments, before: before.map(Int64.init(clamping:)),
+                                                                  limit: limit ?? 1, oldestFirst: true,
+                                                                  localTurnsBefore: turnID, handoffFilter: filter))
             while let row = try rows.next() {
                 let record = try Self.decode(ItemRecord.self, row["data"])
                 if record.kind == .userMessage {
-                    let baseText: String = row["text"]
+                    var text: String = row["text"]
                     if (row["status"] as String) == ItemStatus.inProgress.rawValue {
-                        return try Self.fullItemText(id: record.id.rawValue, baseText: baseText, in: db)
+                        text = try Self.fullItemText(id: record.id.rawValue, baseText: text, in: db)
                     }
-                    return baseText
+                    return Handoff.Entry(item: record, text: text)
                 }
             }
             return nil

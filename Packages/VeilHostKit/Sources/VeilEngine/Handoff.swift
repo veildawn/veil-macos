@@ -8,18 +8,18 @@ public enum Handoff {
     public static let version = 1
     /// About 16k tokens (§8.3), estimated at four characters per token.
     public static let defaultBudgetTokens = 16_000
-    static let messageLimit = 6_000
-    static let requestLimit = 4_000
     static let resultLimit = 12
     static let fileLimit = 30
 
     public struct Entry: Sendable, Equatable {
         public var item: ItemRecord
         public var text: String
+        public var truncated: Bool
 
-        public init(item: ItemRecord, text: String) {
+        public init(item: ItemRecord, text: String, truncated: Bool = false) {
             self.item = item
             self.text = text
+            self.truncated = truncated
         }
     }
 
@@ -27,6 +27,7 @@ public enum Handoff {
         public var spec: HandoffSpec
         /// The thread's first user message; full handoffs only.
         public var originalRequest: String?
+        public var originalRequestOrdinal: UInt64?
         /// Unseen items, oldest first.
         public var entries: [Entry]
         /// Which agent ran each turn, to attribute replies. In a team
@@ -41,11 +42,17 @@ public enum Handoff {
         public var changeStats: ChangeStats
         /// Unseen items older than `entries` that were not read at all.
         public var unread: Int
+        /// A bounded scan stopped early. Ordinal gaps include filtered records
+        /// and queued turns, so they cannot give an exact omission count.
+        public var hasEarlierHistory: Bool
 
-        public init(spec: HandoffSpec, originalRequest: String? = nil, entries: [Entry], turnDrivers: [TurnID: String] = [:], branch: String? = nil,
-                    changeStats: ChangeStats = ChangeStats(), unread: Int = 0, team: Bool = false, turnCauses: [TurnID: TurnCause.Kind] = [:]) {
+        public init(spec: HandoffSpec, originalRequest: String? = nil, originalRequestOrdinal: UInt64? = nil,
+                    entries: [Entry], turnDrivers: [TurnID: String] = [:], branch: String? = nil,
+                    changeStats: ChangeStats = ChangeStats(), unread: Int = 0, hasEarlierHistory: Bool = false,
+                    team: Bool = false, turnCauses: [TurnID: TurnCause.Kind] = [:]) {
             self.spec = spec
             self.originalRequest = originalRequest
+            self.originalRequestOrdinal = originalRequestOrdinal
             self.entries = entries
             self.turnDrivers = turnDrivers
             self.team = team
@@ -53,6 +60,7 @@ public enum Handoff {
             self.branch = branch
             self.changeStats = changeStats
             self.unread = unread
+            self.hasEarlierHistory = hasEarlierHistory
         }
     }
 
@@ -60,6 +68,46 @@ public enum Handoff {
         public var text: String
         /// Notice arguments for the switch item: what was carried (MA-24).
         public var manifest: [String: String]
+    }
+
+    private struct Message {
+        let ordinal: UInt64?
+        let user: Bool
+        let text: String
+        var truncated: Bool = false
+
+        // Keep both the goal and trailing corrections when the whole message
+        // cannot fit. An ordinal always refers to the original timeline row.
+        func excerpt(limit: Int) -> (text: String, partial: Bool)? {
+            if !truncated, text.count <= limit { return (text, false) }
+            let marker = "[partial" + (ordinal.map { ", ordinal=\($0)" } ?? "") + "]"
+            let available = limit - marker.count - 4
+            guard available >= 80 else { return nil }
+            if text.count <= available { return (text + " … " + marker, true) }
+            let half = available / 2
+            return ("\(text.prefix(half)) … \(text.suffix(half)) \(marker)", true)
+        }
+    }
+
+    private static func conversation(_ material: Material) -> [Message] {
+        material.entries.compactMap { entry in
+            let item = entry.item
+            let actor = item.turnID.flatMap { material.turnDrivers[$0] }
+            let user = item.kind == .userMessage
+            let line: String
+            if material.team {
+                guard let value = TeamCatchUp.line(entry, member: actor, cause: item.turnID.flatMap { material.turnCauses[$0] },
+                                                   fallback: material.spec.fromDriver, limit: .max) else { return nil }
+                line = value
+            } else {
+                guard user || item.kind == .assistantMessage, !entry.text.isEmpty || entry.truncated,
+                      !(user && item.status == .interrupted) else { return nil }
+                let speaker = user ? "User" : "Agent (\(actor ?? material.spec.fromDriver))"
+                let note = item.status == .interrupted ? " (interrupted)" : ""
+                line = "\(speaker)\(note): \(neutralizeDelimiters(entry.text))"
+            }
+            return Message(ordinal: item.ordinal, user: user, text: line, truncated: entry.truncated)
+        }
     }
 
     public static func compose(_ material: Material, budgetTokens: Int = defaultBudgetTokens) -> Result {
@@ -85,12 +133,27 @@ public enum Handoff {
         }
         _ = take(intro + " It is background, not a request: act on the user's message that follows this block.")
 
-        // 1. The original request.
+        // Leave room for recovery instructions even if the plan or a message is huge.
+        let recoveryReserve = min(560, budget / 3)
+        budget -= recoveryReserve
+        var messages = conversation(material)
+        var partial = 0
         var carriedRequest = false
         if !spec.resumed, let request = material.originalRequest?.trimmingCharacters(in: .whitespacesAndNewlines), !request.isEmpty {
-            carriedRequest = take("## Original request\n" + neutralizeDelimiters(clip(request, requestLimit)))
+            let original = Message(ordinal: material.originalRequestOrdinal, user: true, text: neutralizeDelimiters(request))
+            let otherSize = messages.lazy.filter { $0.ordinal != original.ordinal }.reduce(0) { $0 + $1.text.count + 2 }
+            let limit = max(budget / 3, budget - otherSize - 200)
+            if let excerpt = original.excerpt(limit: limit), take("## Original request\n" + excerpt.text) {
+                carriedRequest = true
+                if excerpt.partial { partial += 1 }
+                // This row already has its own section. Match identity, never repeated wording.
+                messages.removeAll { $0.ordinal == original.ordinal }
+            }
         }
 
+        // Keep oversized metadata from crowding out the conversation.
+        let messageReserve = min(budget * 3 / 4, messages.reduce(0) { $0 + $1.text.count + 2 } + 40)
+        budget -= messageReserve
         // 2. The latest plan.
         var carriedPlan = false
         if let plan = material.entries.last(where: { $0.item.kind == .plan })?.item.plan, !plan.steps.isEmpty {
@@ -122,31 +185,31 @@ public enum Handoff {
         }
         if !workspace.isEmpty, take((["## Workspace"] + workspace).joined(separator: "\n")) {} else { files = [] }
 
-        // 4. Recent messages, newest first into the budget, shown oldest first.
-        // A team conversation also says what happened between members (MA-53).
-        let messages = material.entries.compactMap { entry -> String? in
-            let actor = entry.item.turnID.flatMap { material.turnDrivers[$0] }
-            if material.team {
-                return TeamCatchUp.line(entry, member: actor, cause: entry.item.turnID.flatMap { material.turnCauses[$0] },
-                                        fallback: spec.fromDriver, limit: messageLimit)
-            }
-            guard [.userMessage, .assistantMessage].contains(entry.item.kind), !entry.text.isEmpty,
-                  !(entry.item.kind == .userMessage && entry.item.status == .interrupted) else { return nil }
-            let speaker = entry.item.kind == .userMessage ? "User" : "Agent (\(actor ?? spec.fromDriver))"
-            let note = entry.item.status == .interrupted ? " (interrupted)" : ""
-            return "\(speaker)\(note): \(neutralizeDelimiters(clip(entry.text, messageLimit)))"
-        }
+        // 4. Keep the latest exchange, then user constraints, then older
+        // replies. Restore chronological order after allocating the space.
+        budget += messageReserve
         let recentResults = material.entries.filter {
             $0.item.kind == .error || ($0.item.kind == .command && $0.item.command != nil)
         }.suffix(resultLimit)
-        let reserve = 600 + recentResults.count * 160
-        var lines: [String] = []
-        for line in messages.reversed() {
-            guard line.count + 2 <= budget - reserve else { break }
-            budget -= line.count + 2
-            lines.insert(line, at: 0)
+        let headingText = "## Conversation (oldest first)"
+        let reserve = min(budget / 8, recentResults.count * 240) + headingText.count
+        var available = budget - reserve
+        let users = messages.indices.reversed().filter { messages[$0].user }
+        let others = messages.indices.reversed().filter { !messages[$0].user }
+        let order = users.prefix(1) + others.prefix(1) + users.dropFirst() + others.dropFirst()
+        var pendingSize = messages.reduce(0) { $0 + $1.text.count + 2 }
+        var selected: [Int: String] = [:]
+        for index in order {
+            let message = messages[index]
+            pendingSize -= message.text.count + 2
+            let limit = max(available - pendingSize, available / 2) - 2
+            guard let excerpt = message.excerpt(limit: limit) else { continue }
+            selected[index] = excerpt.text
+            if excerpt.partial { partial += 1 }
+            available -= excerpt.text.count + 2
         }
-        if !lines.isEmpty { sections.append((["## Conversation (oldest first)"] + lines).joined(separator: "\n\n")) }
+        let lines = messages.indices.compactMap { selected[$0] }
+        if !lines.isEmpty { _ = take(([headingText] + lines).joined(separator: "\n\n")) }
 
         // 5. Commands and standalone errors share the same chronological
         // window, but the handoff manifest counts each kind separately.
@@ -175,17 +238,30 @@ public enum Handoff {
 
         // 6. What was left out.
         let omitted = messages.count - lines.count + material.unread
-        if omitted > 0 { _ = take("\(omitted) earlier timeline entries are not included. Use veil_thread_read to retrieve earlier history or search this thread if needed.") }
+        budget += recoveryReserve
+        if omitted > 0 || partial > 0 || material.hasEarlierHistory {
+            var notes: [String] = []
+            if material.hasEarlierHistory { notes.append("Earlier history is outside the window. Page back with before_ordinal.") }
+            if omitted > 0 {
+                notes.append("\(omitted) earlier timeline entries are not included.")
+                let missing = messages.indices.reversed().filter { selected[$0] == nil }.compactMap { messages[$0].ordinal }
+                if !missing.isEmpty { notes.append("Omitted ordinals include " + missing.prefix(6).map(String.init).joined(separator: ", ") + ".") }
+            }
+            notes.append("Use veil_thread_read to check missing context before acting. Read a partial message by ordinal from the start, then pass next_text_offset as text_offset with the same ordinal until text_truncated is false.")
+            _ = take(notes.joined(separator: " "))
+        }
 
         let mode = spec.resumed ? "resumed" : "full"
         let text = "<veil_handoff version=\"\(version)\" from=\"\(spec.fromDriver)\" to=\"\(spec.toDriver)\" kind=\"\(mode)\">\n"
             + sections.joined(separator: "\n\n") + "\n</veil_handoff>"
-        let manifest = [
+        var manifest = [
             "mode": mode, "request": carriedRequest ? "1" : "0", "plan": carriedPlan ? "1" : "0", "messages": String(lines.count),
             "commands": String(carriedResults ? commandCount : 0), "errors": String(carriedResults ? errorCount : 0),
             "files": String(min(files.count, fileLimit)), "omitted": String(max(omitted, 0)),
             "tokens": String((text.count + 3) / 4),
         ]
+        if material.hasEarlierHistory { manifest["windowed"] = "1" }
+        if partial > 0 { manifest["partial"] = String(partial) }
         return Result(text: text, manifest: manifest)
     }
 

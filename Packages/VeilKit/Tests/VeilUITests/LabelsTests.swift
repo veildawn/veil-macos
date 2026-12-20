@@ -37,6 +37,11 @@ import VeilProtocol
         #expect(mixed == VeilLabels.string("switch.resumed \(VeilLabels.list([commands, errors]))"))
         let ordinary = AgentSwitchRowView.handoffSummary(["mode": "full", "commands": "2", "errors": "0"])
         #expect(ordinary == VeilLabels.string("switch.carried \(commands)"))
+        let partial = VeilLabels.string("switch.part.partial \(2)")
+        #expect(!partial.contains("switch.part.") && !partial.contains("%"))
+        let preview = AgentSwitchRowView.handoffSummary(["mode": "resumed", "messages": "3", "partial": "2", "omitted": "1"])
+        #expect(preview.contains(partial))
+        #expect(preview.contains(VeilLabels.string("switch.part.omitted \(1)")))
     }
 
     @Test func everyThreadStatusHasALabel() {

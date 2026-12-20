@@ -19,6 +19,7 @@ import VeilSurfaces
         let providers: VPProviderListResponse = try await client.call(.providerList)
         let replayID = try #require(providers.providers.first { $0.driver == "replay" }).id
 
+        let long = "Beta " + String(repeating: "测👩🏽‍💻e\u{301}", count: 2300) + "final constraint"
         // 1. Create a referenced thread with multiple messages.
         let refThreadRes: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
             $0.selection = .with { $0.instanceID = replayID }
@@ -27,7 +28,7 @@ import VeilSurfaces
         let refThreadID = try #require(ThreadID(validating: refThreadRes.threadID))
         let _: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
             $0.threadID = refThreadID.rawValue
-            $0.message = .with { $0.text = "Beta second message" }
+            $0.message = .with { $0.text = long }
         })
 
         // 2. Create an unrelated thread.
@@ -93,6 +94,33 @@ import VeilSurfaces
         #expect(refPage2JSON["ok"]?.bool == true)
         let texts = (refPage2JSON["entries"]?.array ?? []).compactMap { $0["text"]?.string }
         #expect(texts.contains { $0.contains("Alpha needle token") })
+
+        // A match beyond the preview still leads to every scalar of the original.
+        func readEntry(_ arguments: [String: Any]) async throws -> JSONValue {
+            let response = try await callTool(arguments)
+            let text = try #require(response["result"]?["content"]?.array?.first?["text"]?.string)
+            let payload = try JSONValue.parse(Data(text.utf8))
+            return try #require(payload["entries"]?.array?.first)
+        }
+        var entry = try await readEntry(["thread_id": refThreadID.rawValue, "query": "final constraint"])
+        let ordinal = try #require(entry["ordinal"]?.int)
+        var recovered = try #require(entry["text"]?.string)
+        #expect(entry["text_truncated"]?.bool == true)
+        var offset: Int64 = 0
+        while let next = entry["next_text_offset"]?.int {
+            try #require(next > offset)
+            offset = next
+            entry = try await readEntry(["thread_id": refThreadID.rawValue, "ordinal": ordinal, "text_offset": offset])
+            recovered += try #require(entry["text"]?.string)
+        }
+        #expect(entry["text_truncated"]?.bool == false)
+        #expect(recovered.utf8.elementsEqual(long.utf8))
+        for args: [String: Any] in [["text_offset": 1], ["ordinal": ordinal, "text_offset": -1],
+                                   ["ordinal": ordinal, "text_offset": Int.max], ["ordinal": 0],
+                                   ["thread_id": otherThreadID.rawValue, "ordinal": 1]] {
+            let invalid = try await callTool(args)
+            #expect(invalid["result"]?["isError"]?.bool == true)
+        }
 
         // Unrelated thread is denied.
         let denied = try await callTool(["thread_id": otherThreadID.rawValue])

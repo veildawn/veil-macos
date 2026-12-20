@@ -25,6 +25,8 @@
 
 Claude Code 会沿用原来的 Git 工作树。Veil 在两次回复之间标出交接，列出带过去的原始需求、近期消息、命令结果和改动文件。点击「查看交接内容」就能看到 Claude Code 收到的上下文。
 
+切回已有会话时，Veil 只补充它错过的轮次。如果历史太长，交接记录会标出哪些消息只带入了部分内容，并提示是否省略了更早的记录。支持 Veil 工具的智能体可用 `veil_thread_read` 按消息编号分段读回原文。
+
 ![Codex 将筛选修复交给 Claude Code。交接记录下方，Claude Code 指出 search.ts 仍会接受负数页码。](./Docs/screenshots/handoff-zh-CN.webp)
 
 ## 跟踪任务和审阅变更

@@ -10,7 +10,7 @@ import VeilTransport
 
 /// A replay agent that can be told to forget its stored sessions, the way a
 /// CLI does once its data directory was reset: every resume is refused.
-private final class ForgetfulDriver: ProviderDriver {
+final class ForgetfulDriver: ProviderDriver {
     struct State: Sendable {
         var refusesResumes = false
         /// What each open asked to resume; nil for a fresh session.
@@ -19,7 +19,9 @@ private final class ForgetfulDriver: ProviderDriver {
         var delivered: [[TurnInput]] = []
     }
 
-    let kind = "forgetful"
+    let kind: String
+
+    init(kind: String = "forgetful") { self.kind = kind }
     private let replay = ReplayDriver(pace: .milliseconds(1))
     private let state = OSAllocatedUnfairLock(initialState: State())
 

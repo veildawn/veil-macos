@@ -101,6 +101,56 @@ private actor CountingReplayDriver: ProviderDriver {
         #expect(await otherDriver.opens == 1)
     }
 
+    @Test func repeatedHandoffsPreserveLongCorrectionsForReturningAndFreshAgents() async throws {
+        let fixture = Fixture()
+        let drivers = ["alpha", "beta", "gamma", "delta"].map { ForgetfulDriver(kind: $0) }
+        let host = try await fixture.start(others: drivers)
+        defer { Task { await host.shutdown() } }
+        let client = try await fixture.client()
+        defer { client.close() }
+        let providers: VPProviderListResponse = try await client.call(.providerList)
+        let ids = try drivers.map { driver in try #require(providers.providers.first { $0.driver == driver.kind }).id }
+        let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = ids[0]
+            $0.runtimeMode = .fullAccess
+            $0.initialMessage.text = "Tag-0"
+        })
+        let stream = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = created.threadID })
+        let apply: @Sendable (inout ThreadModel, VPClient.StreamItem) throws -> Void = { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }
+        var model = try await follow(stream.items, into: ThreadModel(), apply: apply, until: { $0.turns[created.turnID]?.status == .completed })
+        let correction = "Tag-6 " + String(repeating: "测", count: 3000) + "必须保留这条约束"
+        var receipts: [String] = []
+        for index in 1...10 {
+            // A → B → C → A three times, then a fresh D.
+            let target = index == 10 ? 3 : index % 3
+            let _: VPEmpty = try await client.call(.threadSetSelection, VPThreadSetSelectionRequest.with {
+                $0.threadID = created.threadID
+                $0.selection.instanceID = ids[target]
+            })
+            let sent: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
+                $0.threadID = created.threadID
+                $0.message.text = index == 6 ? correction : "Tag-\(index)"
+            })
+            model = try await follow(stream.items, into: model, apply: apply, until: { snapshot in
+                snapshot.turns[sent.turnID]?.status == .completed &&
+                    snapshot.timeline.contains { $0.turnID == sent.turnID && $0.notice.args["mode"] != nil }
+            })
+            let input = try #require(drivers[target].snapshot.delivered.last)
+            let block = try #require(input.first { $0.handoffFrom != nil }).text
+            receipts.append(block)
+            let expected = Array((index == 10 ? 0 : max(0, index - 2))..<index)
+            #expect((0...index).filter { block.contains("Looking into: Tag-\($0)") } == expected)
+            #expect(block.contains(correction) == expected.contains(6))
+            #expect(block.components(separatedBy: "<veil_handoff").count == 2)
+        }
+        let items = try host.context.store.items(in: ThreadID(created.threadID), before: nil, limit: 200, maxTextBytes: 200_000).items
+        #expect(items.filter { $0.item.kind == .agentSwitch }.map(\.text) == receipts)
+        #expect(items.contains { $0.item.kind == .userMessage && $0.text == correction })
+    }
+
     @Test func anotherAgentPicksUpTheThreadWithItsHistory() async throws {
         let fixture = Fixture()
         let host = try await fixture.start(others: [ReplayDriver(pace: .milliseconds(1), kind: "replay2")])

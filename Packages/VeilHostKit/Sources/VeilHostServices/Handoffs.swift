@@ -16,8 +16,16 @@ struct HandoffReader: Sendable {
         let sourceThread = spec.sourceThreadID ?? effect.threadID
         let (items, hasMore) = try store.handoffItems(in: effect.threadID, for: effect.turnID, spec: spec,
                                                      limit: Self.window, maxTextBytes: Self.maxTextBytes)
-        let unseen = spec.afterTurnOrdinal == nil ? items.filter { $0.item.ordinal > spec.afterOrdinal } : items
-        let oldest = unseen.first?.item.ordinal ?? spec.afterOrdinal + 1
+        var window = items
+        // A single turn can run hundreds of commands. Backfill the conversation
+        // independently in that case, preserving turn order for queued input.
+        if hasMore && items.contains(where: { $0.item.kind != .userMessage && $0.item.kind != .assistantMessage }) {
+            let messages = try store.handoffItems(in: effect.threadID, for: effect.turnID, spec: spec,
+                                                  limit: Self.window, maxTextBytes: Self.maxTextBytes, messagesOnly: true)
+            let included = Set(items.map(\.item.id))
+            window = messages.items.filter { !included.contains($0.item.id) } + items
+        }
+        let unseen = spec.afterTurnOrdinal == nil ? window.filter { $0.item.ordinal > spec.afterOrdinal } : window
         let thread = try store.thread(sourceThread)
         let team = thread?.chat != nil
         // Only the turns the entries belong to: a long conversation is not read
@@ -33,9 +41,24 @@ struct HandoffReader: Sendable {
         var branch: String?
         if case let .ready(_, name, _) = thread?.workspace { branch = name }
         // A chat has no single request to carry over, and nothing from before "start fresh" (MA-51).
-        return Handoff.Material(spec: spec, originalRequest: team || spec.resumed ? nil : try store.firstUserMessage(in: sourceThread),
-                                entries: unseen.map { Handoff.Entry(item: $0.item, text: $0.text) }, turnDrivers: turnDrivers, branch: branch,
+        let original = team || spec.resumed ? nil : try store.firstUserEntry(
+            in: sourceThread, before: spec.beforeOrdinal, localTurnsBefore: spec.sourceThreadID == nil ? effect.turnID : nil)
+        // The window contains previews. Expand only message bodies, newest first,
+        // up to one composition budget per speaker class. Don't reread tool logs.
+        var remaining = [ItemKind.userMessage: Handoff.defaultBudgetTokens * 4,
+                         .assistantMessage: Handoff.defaultBudgetTokens * 4]
+        var entries = unseen.map { Handoff.Entry(item: $0.item, text: $0.text, truncated: $0.truncated) }
+        for index in entries.indices.reversed() {
+            let item = entries[index].item
+            guard entries[index].truncated, let room = remaining[item.kind], room > 0 else { continue }
+            guard item.id != original?.item.id, let full = try store.itemText(item.id) else { continue }
+            entries[index].text = full
+            entries[index].truncated = false
+            remaining[item.kind] = room - full.count
+        }
+        return Handoff.Material(spec: spec, originalRequest: original?.text, originalRequestOrdinal: original?.item.ordinal,
+                                entries: entries, turnDrivers: turnDrivers, branch: branch,
                                 changeStats: thread?.changeStats ?? ChangeStats(),
-                                unread: hasMore ? max(1, Int(oldest) - Int(spec.afterOrdinal) - 1) : 0, team: team, turnCauses: turnCauses)
+                                hasEarlierHistory: hasMore, team: team, turnCauses: turnCauses)
     }
 }

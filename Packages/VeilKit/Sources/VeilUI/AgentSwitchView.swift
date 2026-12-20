@@ -7,9 +7,13 @@ import VeilProtocol
 /// the new agent was told, with the handoff itself one click away.
 public struct AgentSwitchRowView: View {
     let item: VPItem
+    private let loadFullText: ((String) -> Void)?
     @State private var expanded = false
 
-    public init(_ item: VPItem) { self.item = item }
+    public init(_ item: VPItem, loadFullText: ((String) -> Void)? = nil) {
+        self.item = item
+        self.loadFullText = loadFullText
+    }
 
     private var args: [String: String] { item.notice.args }
 
@@ -120,6 +124,8 @@ public struct AgentSwitchRowView: View {
         case (false, false): VeilLabels.string("switch.carried \(list)")
         }
         if let omitted = count("omitted") { text += " · " + VeilLabels.string("switch.part.omitted \(omitted)") }
+        if let partial = count("partial") { text += " · " + VeilLabels.string("switch.part.partial \(partial)") }
+        if args["windowed"] == "1" { text += " · " + VeilLabels.string("switch.part.windowed") }
         return text
     }
 
@@ -131,8 +137,11 @@ public struct AgentSwitchRowView: View {
     }
 
     @ViewBuilder private var toggle: some View {
-        if !item.text.isEmpty {
-            Button { withAnimation(.snappy(duration: 0.2)) { expanded.toggle() } } label: {
+        if !item.text.isEmpty || (item.textTruncated && loadFullText != nil) {
+            Button {
+                if !expanded && item.textTruncated { loadFullText?(item.id) }
+                withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+            } label: {
                 Text(verbatim: VeilLabels.string(expanded ? "switch.hide" : "switch.show"))
             }
             .buttonStyle(.plain)

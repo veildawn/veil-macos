@@ -76,6 +76,8 @@ public enum HostToolCatalog {
             description: "Read earlier or omitted timeline entries from this thread, an ancestor/child/forked thread, or a thread referenced with @thread.",
             schema: obj([
                 "thread_id": ["type": "string", "description": "Target thread ID (defaults to the current thread)."],
+                "ordinal": ["type": "integer", "description": "Read one entry by ordinal. For a truncated entry, repeat with its next_text_offset as text_offset until complete."],
+                "text_offset": ["type": "integer", "description": "Continuation cursor for ordinal (default 0). Use the returned next_text_offset unchanged."],
                 "after_ordinal": ["type": "integer", "description": "Only return entries strictly after this item ordinal."],
                 "before_ordinal": ["type": "integer", "description": "Only return entries strictly before this item ordinal (for paging backward)."],
                 "query": ["type": "string", "description": "Optional case-insensitive substring filter over text, commands, or file paths."],
@@ -415,14 +417,37 @@ struct HostToolDispatcher: Sendable {
         let query = arguments["query"]?.string
         let limit = max(1, min(arguments["limit"]?.int ?? 20, 40))
 
-        let page = try store.readTimeline(in: target, afterOrdinal: afterOrdinal, beforeOrdinal: beforeOrdinal, query: query, limit: limit)
+        let page: (items: [EngineStore.ItemWithText], hasMore: Bool)
+        let offset: Int
+        if let ordinal = arguments["ordinal"] {
+            guard let value = ordinal.int, value > 0, value < Int64.max,
+                  afterOrdinal == nil, beforeOrdinal == nil, query == nil else {
+                return errorResult("use a positive ordinal without query or ordinal bounds")
+            }
+            guard let start = (arguments["text_offset"] ?? 0).int, start >= 0,
+                  let entry = try store.timelineItem(in: target, ordinal: UInt64(value)),
+                  start <= entry.text.unicodeScalars.count else { return errorResult("invalid ordinal or text_offset") }
+            offset = Int(start)
+            page = ([entry], false)
+        } else {
+            guard arguments["text_offset"] == nil else { return errorResult("text_offset requires ordinal") }
+            offset = 0
+            page = try store.readTimeline(in: target, afterOrdinal: afterOrdinal, beforeOrdinal: beforeOrdinal, query: query, limit: limit)
+        }
         let entries: [JSON] = page.items.map { entry in
+            // Cursors count original Unicode scalars, before delimiter escaping.
+            // Even a single grapheme longer than a page can make progress.
+            let scalars = entry.text.unicodeScalars.dropFirst(offset)
+            let chunk = scalars.prefix(4000)
+            let truncated = entry.truncated || chunk.endIndex != scalars.endIndex
             var dict: [String: JSON] = [
                 "ordinal": JSON(Int(clamping: entry.item.ordinal)),
                 "kind": JSON(entry.item.kind.rawValue),
                 "status": JSON(entry.item.status.rawValue),
-                "text": JSON(Handoff.neutralizeDelimiters(Handoff.clip(entry.text, 4000))),
+                "text": JSON(Handoff.neutralizeDelimiters(String(chunk))),
+                "text_truncated": .bool(truncated),
             ]
+            if truncated { dict["next_text_offset"] = JSON(offset + chunk.count) }
             if let turnID = entry.item.turnID { dict["turn_id"] = JSON(turnID.rawValue) }
             if let cmd = entry.item.command {
                 dict["command"] = JSON(Handoff.neutralizeDelimiters(Handoff.clip(cmd.command, 500)))

@@ -93,25 +93,33 @@ extension EngineStore {
 
     /// An earlier turn can finish after the next input was queued. Select
     /// by turn before applying the window, preserving each turn's own order.
-    public func handoffItems(in threadID: ThreadID, for turnID: TurnID, spec: HandoffSpec, limit: Int, maxTextBytes: Int) throws
+    public func handoffItems(in threadID: ThreadID, for turnID: TurnID, spec: HandoffSpec, limit: Int, maxTextBytes: Int,
+                             messagesOnly: Bool = false) throws
         -> (items: [ItemWithText], hasMore: Bool) {
         try pool.read { db in
             let segments = try Self.timelineLineage(of: spec.sourceThreadID ?? threadID, in: db)
+            // Never feed earlier handoff receipts or reasoning back into a handoff.
+            let candidate: SQL = messagesOnly
+                ? "json_extract(CAST(item.data AS TEXT), '$.kind') IN ('userMessage', 'assistantMessage')"
+                : "json_extract(CAST(item.data AS TEXT), '$.kind') NOT IN ('agentSwitch', 'reasoning', 'webSearch', 'toolCall')"
             let hasPrefix = segments.count > 1 || segments.first?.importedThroughOrdinal != nil
             if spec.sourceThreadID != nil || (!spec.resumed && (spec.afterTurnOrdinal ?? 0) == 0 && hasPrefix) {
                 let rows = try Row.fetchAll(db, Self.timelineWindow(
                     segments, after: Int64(clamping: spec.afterOrdinal), before: Int64(clamping: spec.beforeOrdinal),
-                    limit: limit + 1, maxTextBytes: maxTextBytes, localTurnsBefore: spec.sourceThreadID == nil ? turnID : nil))
+                    limit: limit + 1, maxTextBytes: maxTextBytes, localTurnsBefore: spec.sourceThreadID == nil ? turnID : nil, handoffFilter: candidate))
                 return try Self.decodeItems(rows, limit: limit, maxTextBytes: maxTextBytes, targetThread: threadID, in: db)
             }
-            let rows = try Row.fetchAll(db, sql: """
-                SELECT i.data, i.status, CASE WHEN i.status = 'inProgress' THEN i.text ELSE substr(i.text, 1, ?) END AS text, length(CAST(i.text AS BLOB)) AS bytes
-                FROM turn t JOIN item i ON i.turn_id = t.id
-                WHERE t.thread_id = ? AND t.ordinal > ? AND t.ordinal < (SELECT ordinal FROM turn WHERE id = ?)
-                  AND json_extract(CAST(t.data AS TEXT), '$.startedAt') IS NOT NULL AND i.ordinal < ?
-                ORDER BY t.ordinal DESC, i.ordinal DESC LIMIT ?
-                """, arguments: [maxTextBytes, threadID.rawValue, spec.afterTurnOrdinal ?? 0, turnID.rawValue,
-                                 Int64(clamping: spec.beforeOrdinal), limit + 1])
+            let request: SQLRequest<Row> = """
+                SELECT item.data, item.status, CASE WHEN item.status = 'inProgress' THEN item.text ELSE substr(item.text, 1, \(maxTextBytes)) END AS text,
+                       length(CAST(item.text AS BLOB)) AS bytes
+                FROM turn t JOIN item ON item.turn_id = t.id
+                WHERE t.thread_id = \(threadID.rawValue) AND t.ordinal > \(spec.afterTurnOrdinal ?? 0)
+                  AND t.ordinal < (SELECT ordinal FROM turn WHERE id = \(turnID.rawValue))
+                  AND json_extract(CAST(t.data AS TEXT), '$.startedAt') IS NOT NULL
+                  AND item.ordinal < \(Int64(clamping: spec.beforeOrdinal)) AND \(candidate)
+                ORDER BY t.ordinal DESC, item.ordinal DESC LIMIT \(limit + 1)
+                """
+            let rows = try Row.fetchAll(db, request)
             return try Self.decodeItems(rows, limit: limit, maxTextBytes: maxTextBytes, targetThread: threadID, in: db)
         }
     }
@@ -157,6 +165,18 @@ extension EngineStore {
         let rows = try Row.fetchAll(db, Self.timelineWindow(segments, before: Int64(clamping: ordinal ?? .max),
                                                            limit: limit + 1, maxTextBytes: maxTextBytes))
         return try Self.decodeItems(rows, limit: limit, maxTextBytes: maxTextBytes, respectInProgress: true, targetThread: threadID, in: db)
+    }
+
+    /// Resolve an ordinal within the visible lineage. A fork must never read
+    /// past its cutoff, even when a caller knows the parent's ordinal.
+    public func timelineItem(in threadID: ThreadID, ordinal: UInt64) throws -> ItemWithText? {
+        guard ordinal > 0, ordinal < UInt64(Int64.max) else { return nil }
+        return try pool.read { db in
+            let segments = try Self.timelineLineage(of: threadID, in: db)
+            let rows = try Row.fetchAll(db, Self.timelineWindow(segments, after: Int64(ordinal) - 1,
+                                                               before: Int64(ordinal) + 1, limit: 1))
+            return try Self.decodeItems(rows, limit: 1, maxTextBytes: .max, targetThread: threadID, in: db).items.first
+        }
     }
 
     /// Reads timeline items for `veil_thread_read` (§8.6) with optional ordinal bounds and substring search.
