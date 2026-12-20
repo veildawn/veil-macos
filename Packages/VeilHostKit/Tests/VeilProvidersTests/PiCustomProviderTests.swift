@@ -14,7 +14,7 @@ import VeilSystem
     @Test func presetsMatchTheNearestOlderVariantWithoutChangingTheRoute() throws {
         for (id, source) in [
             ("z-ai/GLM-5.9", "glm-5.4"), ("GLM-4.7-flash", "glm-4.7-flash"),
-            ("MiniMaxAI/MiniMax-M2.9-highspeed", "minimax-m2.7"),
+            ("MiniMaxAI/MiniMax-M2.9-highspeed", "minimax-m2.7-highspeed"),
             ("deepseek/deepseek-v5-pro", "deepseek-v4-pro"), ("deepseek-v4.2-flash", "deepseek-v4.1-flash"),
             ("openai/gpt-5.5-2026-04-24", "gpt-5.5"), ("gpt-5.9-mini", "gpt-5.4-mini"),
             ("x-ai/grok-4.9", "grok-4.7"), ("google/gemini-3.4-pro-preview", "gemini-3.1-pro"),

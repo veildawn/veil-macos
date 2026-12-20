@@ -7,7 +7,7 @@ DEV_SOCKET ?= /tmp/veil-dev.sock
 # Every import must be a declared dependency, so the module rules hold at build time.
 SWIFT_FLAGS := --explicit-target-dependency-import-check error
 
-.PHONY: all build test check proto project app run-host cli-dev clean browser
+.PHONY: all build test check proto project app run-host cli-dev clean browser update-model-presets
 
 all: build test check
 
@@ -26,6 +26,9 @@ check:
 
 proto:
 	Scripts/gen-proto.sh
+
+update-model-presets:
+	python3 Scripts/model-presets.py
 
 # Optional signed browser for integration tests and local Host overrides.
 browser:

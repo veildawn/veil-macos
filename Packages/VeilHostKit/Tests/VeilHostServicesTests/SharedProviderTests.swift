@@ -199,7 +199,7 @@ import VeilTransport
             request.custom.baseURL = "http://127.0.0.1:\(endpoint.port)/v1"
             request.revision = library.revision
             request.action = .edit
-            request.custom.manualModelIds = ["updated"]
+            request.custom.manualModelIds = ["updated", "alibaba/qwen3.8-flash"]
             request.apiKey = ""
             library = try await client.call(.sharedProviderChange, request)
             request.action = .models
@@ -219,7 +219,9 @@ import VeilTransport
                 #expect(provider.models.contains { $0.providerID == target && $0.id.contains("updated") })
                 let model = try #require(provider.capabilities.modelProviders.first { $0.id == target }?.custom.models.first)
                 #expect(model.imageInput && model.effortNames["high"] == "深度推理" && model.effortValues["high"] == "deep")
-                let route = try #require(provider.models.first { $0.providerID == target })
+                let automatic = try #require(provider.models.first { $0.providerID == target && $0.id.contains("qwen3.8-flash") })
+                #expect(automatic.efforts == ["low", "medium", "xhigh"])
+                let route = try #require(provider.models.first { $0.providerID == target && $0.id.contains("updated") })
                 try #require(route.efforts.contains("high"))
                 let id = InstanceID(provider.id)
                 let record = try #require(await host.context.instanceMap()[id])

@@ -359,9 +359,10 @@ public enum VeilLabels {
     public static func effort(_ value: String, model: VPModelInfo?, in provider: VPProviderInstance?) -> String {
         guard let model, !model.providerID.isEmpty,
               let option = provider?.capabilities.modelProviders.first(where: { $0.id == model.providerID && $0.hasCustom }),
-              let id = VPModelInfo.upstreamID(model.id, provider: option.id),
-              let name = option.custom.models.first(where: { $0.id == id })?.effortNames[value], !name.isEmpty
-        else { return effort(value) }
+              let id = VPModelInfo.upstreamID(model.id, provider: option.id) else { return effort(value) }
+        let settings = option.custom.models.first { $0.id == id }
+            ?? option.custom.presets.first { $0.settings.id == id }?.settings
+        guard let name = settings?.effortNames[value], !name.isEmpty else { return effort(value) }
         return name
     }
 

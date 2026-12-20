@@ -159,6 +159,15 @@ import VeilProtocol
             $0.options = [VPSelectionOption.effort: "high"]
         }
         #expect(VeilLabels.selectionModel(selection, in: provider) == "Demo 深度推理")
+        var preset = provider
+        preset.capabilities.modelProviders[0].custom.presets = [.with {
+            $0.settings.id = "vendor/model"
+            $0.settings.effortNames = ["high": "preset", "low": "extra"]
+        }]
+        #expect(VeilLabels.effort("high", model: model, in: preset) == "深度推理")
+        #expect(VeilLabels.effort("low", model: model, in: preset) == VeilLabels.effort("low"))
+        preset.capabilities.modelProviders[0].custom.models = []
+        #expect(VeilLabels.effort("high", model: model, in: preset) == "preset")
         #expect(VeilLabels.effort("low", model: model, in: provider) == VeilLabels.effort("low"))
         var other = model
         other.id = "veil-test/other"

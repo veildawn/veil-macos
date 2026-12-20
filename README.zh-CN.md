@@ -79,7 +79,9 @@ DeepSeek Harness 需要 `dsh` 0.3.0-rc.2 或更高版本。Veil 可检测「应�
 
 添加时输入提供商 ID、OpenAI 兼容接口地址和 API 密钥（本机回环地址可留空），选择 Chat Completions 或 Responses。保存时自动请求 `GET <接口地址>/models`，只填域名时默认使用 `/v1`。通过「编辑与刷新」更新列表；接口不支持模型列表时，可关闭自动获取并手填模型 ID。密钥存入钥匙串。获取到模型不代表已验证对话权限。
 
-在模型列表中点具体型号旁的「参数设置」，可单独调整思考等级、图片输入、上下文窗口和最大输出。同一提供商的其他模型不受影响。Veil 内置 [GLM](https://docs.z.ai/guides/llm/glm-5.4)、[MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api)、[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/)、[OpenAI](https://developers.openai.com/api/docs/models/gpt-5.5)、[Grok](https://docs.x.ai/developers/models/grok-4.7)、[Gemini](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview)、[Claude](https://platform.claude.com/docs/en/about-claude/models/overview) 和 [Kimi](https://platform.moonshot.ai/docs/guide/kimi-k3-quickstart) 的常用预设。优先匹配具体型号，遇到新版时尝试沿用同系列、同分支最近的旧版预设。请核对编辑器中的预设来源。手动配置优先，点「恢复预设」并保存可重新跟随内置参数。
+在模型列表中点具体型号旁的「参数设置」，可单独调整思考等级、图片输入、上下文窗口和最大输出。同一提供商的其他模型不受影响。手动配置优先，点「恢复预设」并保存可重新跟随内置参数。
+
+Veil 内置的对话模型预设来自 [veildawn/ai-model-registry](https://github.com/veildawn/ai-model-registry)，覆盖 Claude、OpenAI、Gemini、Grok、DeepSeek、GLM、MiniMax、Kimi、通义千问、MiMo、Step、豆包等系列。模型 ID 明确标出渠道时可使用该渠道的参数，否则优先使用原厂记录。先匹配具体型号和别名，遇到新版时再尝试同系列、同分支最近的旧版。编辑器会显示预设来源。匹配在本地完成，发给接口的模型 ID 保持原样。
 
 Pi 和 DeepSeek Harness 支持「关闭」及六个思考档位。点「添加等级」选择可用档位后，可分别填写显示名称和 API 参数值。例如，将「高」命名为「深度推理」，API 值填 `deep`，选择器中就会显示「深度推理」。名称留空时显示默认名称。上限留空时沿用智能体的默认值。Veil 只在本地保存这些设置，不会向接口验证，请按模型实际支持的能力填写。
 
@@ -130,6 +132,8 @@ make app
 ```
 
 `make app` 会生成 Xcode 工程并构建应用，无需下载 Chromium。运行 `open .build/xcode/Build/Products/Debug/Veil.app` 打开调试版。
+
+模型参数统一在 [ai-model-registry](https://github.com/veildawn/ai-model-registry) 维护。运行 `make update-model-presets` 从该仓库的 `main` 分支获取签名快照，检查[生成文件](./Packages/VeilHostKit/Sources/VeilProviders/Generated/ModelRegistry.swift)的差异后运行 `swift test --filter CustomModelPresetTests`。用 `python3 Scripts/model-presets.py --check` 可与快照对应的上游提交核对。更新和核对都会先验证签名，常规构建直接使用仓库内的快照。
 
 运行 `make browser` 下载集成测试用的固定版本。联调本地浏览器时，在运行 `make run-host` 前设置 `VEIL_BROWSER_APP` 指向自己构建的应用。
 

@@ -79,7 +79,9 @@ Existing custom providers stay private to their original instance. Under **Setti
 
 Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain. Listing a model does not verify chat access.
 
-Choose **Parameters** beside a model to edit its thinking levels, image input, context window and maximum output. Other models on the same provider keep their settings. Veil includes presets for common [GLM](https://docs.z.ai/guides/llm/glm-5.4), [MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api), [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/), [OpenAI](https://developers.openai.com/api/docs/models/gpt-5.5), [Grok](https://docs.x.ai/developers/models/grok-4.7), [Gemini](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview), [Claude](https://platform.claude.com/docs/en/about-claude/models/overview) and [Kimi](https://platform.moonshot.ai/docs/guide/kimi-k3-quickstart) models. It looks for an exact match first, then the nearest older version of the same variant. Check the preset source in the editor. Manual settings take priority until you choose **Restore preset** and save.
+Choose **Parameters** beside a model to edit its thinking levels, image input, context window and maximum output. Other models on the same provider keep their settings. Manual settings take priority until you choose **Restore preset** and save.
+
+Veil bundles chat presets from [veildawn/ai-model-registry](https://github.com/veildawn/ai-model-registry). These include Claude, OpenAI, Gemini, Grok, DeepSeek, GLM, MiniMax, Kimi, Qwen, MiMo, Step and Doubao. An explicit channel in the ID can select its own limits. Otherwise Veil prefers the original provider’s entry. It checks exact IDs and aliases before trying the nearest older version of the same variant. The editor shows the matched preset. Matching runs offline and preserves the endpoint’s original model ID.
 
 Pi and DeepSeek Harness support Off and six thinking levels. Choose **Add level** to pick an available level, then edit its display name and API value independently. For example, you can label High as “Deep thinking” in the picker and send `deep` to the endpoint. Leave the name blank to use the default label. Blank limits keep the agent’s defaults. Veil saves these settings locally without testing the endpoint. Choose only capabilities the model supports.
 
@@ -130,6 +132,8 @@ make app
 ```
 
 `make app` generates the Xcode project and builds the app without Chromium. Open the debug build with `open .build/xcode/Build/Products/Debug/Veil.app`.
+
+Update model facts in [ai-model-registry](https://github.com/veildawn/ai-model-registry). Run `make update-model-presets` to fetch a signed snapshot from its `main` branch, then review the [generated changes](./Packages/VeilHostKit/Sources/VeilProviders/Generated/ModelRegistry.swift) and run `swift test --filter CustomModelPresetTests`. To compare the local snapshot with the same upstream commit, run `python3 Scripts/model-presets.py --check`. Both update and comparison verify the signature before using the data. Regular builds use the checked-in snapshot.
 
 Run `make browser` to fetch the pinned component for integration tests. For local browser development, set `VEIL_BROWSER_APP` to the built app path when running `make run-host`.
 
