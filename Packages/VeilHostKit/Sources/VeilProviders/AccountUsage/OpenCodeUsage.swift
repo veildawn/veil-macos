@@ -86,13 +86,13 @@ enum OpenCodeAccountUsage {
         }
 
         var windows: [AccountInfo.UsageWindow] = []
-        if let rolling = parseWindow(usage["rolling"], minutes: 5 * 60, scope: "rolling") {
+        if let rolling = parseWindow(usage["rolling"], minutes: 5 * 60) {
             windows.append(rolling)
         }
-        if let weekly = parseWindow(usage["weekly"], minutes: 7 * 24 * 60, scope: "weekly") {
+        if let weekly = parseWindow(usage["weekly"], minutes: 7 * 24 * 60) {
             windows.append(weekly)
         }
-        if let monthly = parseWindow(usage["monthly"], minutes: nil, kind: .monthly, scope: "monthly") {
+        if let monthly = parseWindow(usage["monthly"], minutes: nil, kind: .monthly) {
             windows.append(monthly)
         }
         guard !windows.isEmpty else { throw UsageMapping.Failure.unavailable }
@@ -109,8 +109,7 @@ enum OpenCodeAccountUsage {
     private static func parseWindow(
         _ entry: JSONValue?,
         minutes: Int?,
-        kind: AccountInfo.UsageWindow.Kind? = nil,
-        scope: String
+        kind: AccountInfo.UsageWindow.Kind? = nil
     ) -> AccountInfo.UsageWindow? {
         guard let entry,
               let percent = UsageMapping.usedPercent(entry["percent"]),
@@ -121,7 +120,6 @@ enum OpenCodeAccountUsage {
             usedPercent: min(100, max(0, percent)),
             windowMinutes: minutes,
             resetsAt: resetsAt,
-            scope: scope,
             kind: kind
         )
     }

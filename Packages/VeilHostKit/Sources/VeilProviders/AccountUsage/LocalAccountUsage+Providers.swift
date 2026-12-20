@@ -473,7 +473,7 @@ extension UsageMapping {
         if let entry = usages["limit_month_total"], let used = ratio(entry["used_ratio"]) {
             windows.append(.init(usedPercent: used, resetsAt: date(entry["reset_time"]), kind: .monthly))
         } else if let entry = usages["limit_month_code"], let used = ratio(entry["used_ratio"]) {
-            windows.append(.init(usedPercent: used, resetsAt: date(entry["reset_time"]), scope: "Code", kind: .monthly))
+            windows.append(.init(usedPercent: used, resetsAt: date(entry["reset_time"]), kind: .monthly, subtitle: "Code"))
         }
 
         var credits: AccountInfo.CreditBalance?

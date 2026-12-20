@@ -593,28 +593,32 @@ struct UsageAccountListRow: View {
 struct UsageWindowRow: View {
     let window: VPUsageWindow
     let now: Date
+    var overviewTitle: String? = nil
 
     private var used: Double { UsageMetrics.usedPercent(window) }
     private var remaining: Double { UsageMetrics.remainingPercent(window) }
     private var tint: Color {
-        remaining == 0 ? VeilTheme.danger : remaining <= 15 ? VeilTheme.warning : VeilTheme.accent
+        UsageMetrics.quotaTint(remaining)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text(verbatim: VeilLabels.usagePeriod(window))
+                Text(verbatim: overviewTitle ?? VeilLabels.usagePeriod(window))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(VeilTheme.primaryText)
-                    .lineLimit(1)
+                    .lineLimit(overviewTitle == nil ? 1 : 2)
                 Spacer(minLength: 6)
                 HStack(spacing: 8) {
-                    Text("usage.used \(UsageMetrics.formatPercent(used))")
-                        .foregroundStyle(VeilTheme.secondaryText)
+                    if overviewTitle == nil {
+                        Text("usage.used \(UsageMetrics.formatPercent(used))")
+                            .foregroundStyle(VeilTheme.secondaryText)
+                    }
                     Text("usage.remaining \(UsageMetrics.formatPercent(remaining))")
-                        .foregroundStyle(remaining <= 15 ? tint : VeilTheme.primaryText)
+                        .foregroundStyle(overviewTitle != nil || remaining <= 15 ? tint : VeilTheme.primaryText)
                         .fontWeight(.semibold)
                 }
+                .fixedSize(horizontal: overviewTitle != nil, vertical: false)
                 .font(.system(size: 12))
                 .monospacedDigit()
             }
@@ -654,7 +658,7 @@ struct UsageCompactWindowChip: View {
 
     private var remaining: Double { UsageMetrics.remainingPercent(window) }
     private var tint: Color {
-        remaining == 0 ? VeilTheme.danger : remaining <= 15 ? VeilTheme.warning : VeilTheme.accent
+        UsageMetrics.quotaTint(remaining)
     }
 
     var body: some View {

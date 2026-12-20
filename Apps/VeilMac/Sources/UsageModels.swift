@@ -103,6 +103,10 @@ enum UsageMetrics {
         max(0, 100 - usedPercent(window))
     }
 
+    static func quotaTint(_ remaining: Double) -> Color {
+        remaining == 0 ? VeilTheme.danger : remaining <= 15 ? VeilTheme.warning : VeilTheme.accent
+    }
+
     static func showsFreeModelQuotaHint(account: VPAccountInfo) -> Bool {
         account.usage.contains { remainingPercent($0) <= 0 }
     }

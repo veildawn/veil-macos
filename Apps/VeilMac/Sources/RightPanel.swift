@@ -11,6 +11,8 @@ struct RightPanel: View {
     let project: VPProject?
     let missingPath: String?
     @State private var allSources = false
+    @State private var customizing = false
+    @AppStorage(ThreadOverviewLayout.storageKey) private var layout = ThreadOverviewLayout()
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -18,21 +20,38 @@ struct RightPanel: View {
             ScrollView { sections }
                 .scrollIndicators(.never)
         }
+        .popover(isPresented: $customizing, arrowEdge: .leading) { OverviewCustomization(layout: $layout) }
     }
 
     private var sections: some View {
-        VStack(spacing: 16) {
-            workspace
-            if host.isConnected, !thread.workspacePath.isEmpty {
-                Divider()
-                WorkspaceAutomationCard(thread: thread).id(thread.id)
+        let visible = layout.visible(
+            hasTools: host.isConnected && !thread.workspacePath.isEmpty,
+            hasOverlap: !thread.workspaceOverlaps.isEmpty || thread.overlapScanPartial
+        )
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("overview.title").font(.system(size: 14, weight: .semibold))
+                Spacer(minLength: 4)
+                Button { customizing = true } label: {
+                    Label("overview.customize", systemImage: "slider.horizontal.3")
+                }
+                .font(.system(size: 12))
+                .buttonStyle(.plain)
+                .foregroundStyle(VeilTheme.accent)
             }
-            if !thread.workspaceOverlaps.isEmpty || thread.overlapScanPartial {
-                Divider()
-                WorkspaceOverlapCard(thread: thread)
+            if visible.isEmpty {
+                Text("overview.empty").font(.callout).foregroundStyle(VeilTheme.secondaryText)
             }
-            Divider()
-            sources
+            ForEach(visible, id: \.self) { section in
+                if section != visible.first { Divider() }
+                switch section {
+                case .quota: OverviewQuotaSection(thread: thread)
+                case .workspace: workspace
+                case .tools: WorkspaceAutomationCard(thread: thread).id(thread.id)
+                case .overlap: WorkspaceOverlapCard(thread: thread)
+                case .sources: sources
+                }
+            }
         }
         .padding(16)
         .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous))

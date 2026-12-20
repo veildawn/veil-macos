@@ -19,6 +19,8 @@ Say a search page drops its filters when you reload. Ask **Codex** to fix the UR
 | The fix is ready to try | Reload the page in the thread’s Chromium browser. Choose **Take Over** to sign in privately, then **Hand Back** to resume agent access. |
 | Both threads are ready for review | Open the conversations side by side, inspect each diff, then run the new test against the combined changes in the terminal. |
 
+Open **Overview** at the top right of a thread to see the selected model’s remaining quota and reset times. Shared account limits are labeled separately. Choose **Customize** to change the button label and show, hide, or reorder sections across all threads.
+
 ## Hand off work in the same thread
 
 Once **Codex** fixes the filters, stay in the fix thread. Click the agent name at the bottom right of the message box, switch to **Claude Code**, and ask “What happens if someone edits the page number in the URL?”

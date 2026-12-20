@@ -301,6 +301,7 @@ import VeilProtocol
         #expect(account.usage[0].usedPercent == 12)
         #expect(account.usage[1].usedPercent == 45)
         #expect(account.usage[2].kind == .monthly)
+        #expect(account.usage.allSatisfy { $0.scope == nil })
 
         // 403 means valid Zen key without Go plan -> nil.
         let zenOnly = try await OpenCodeAccountUsage.fetch(context) { _ in (403, Data()) }

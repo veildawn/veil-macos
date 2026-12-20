@@ -291,6 +291,13 @@ import VeilProtocol
         }
     }
 
+    @Test func kimiMonthlyCodeLimitIsSharedAcrossModels() throws {
+        let account = try #require(try UsageMapping.kimi(["usages": ["limit_month_code": ["used_ratio": .double(0.1)]]]))
+        let monthly = try #require(account.usage.first)
+        #expect(monthly.kind == .monthly)
+        #expect(monthly.scope == nil)
+    }
+
     @Test func kimiMapsRatiosAndBoosterWalletAndRefreshesExpiredTokens() async throws {
         let payload: JSONValue = [
             "usages": [

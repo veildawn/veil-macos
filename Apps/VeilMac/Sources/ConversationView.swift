@@ -177,8 +177,8 @@ struct ThreadPageContent: View, Equatable {
                                 }
                             }
                         } trailing: {
-                            if thread != nil {
-                                ChromeButton("rectangle.grid.1x2", help: "menu.toggle_overview", active: showsOverview) {
+                            if let thread {
+                                ThreadOverviewButton(thread: thread, active: showsOverview) {
                                     toggle(.overview)
                                 }
                                 .accessibilityAddTraits(showsOverview ? .isSelected : [])
