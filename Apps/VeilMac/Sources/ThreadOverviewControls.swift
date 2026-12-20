@@ -83,7 +83,6 @@ private struct OverviewSectionList: View {
 
                     Image(systemName: "line.3.horizontal")
                         .foregroundStyle(lifted ? VeilTheme.accent : VeilTheme.secondaryText)
-                        .padding(.trailing, 6)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                         .contentShape(Rectangle())
                         .help(Text("overview.reorder"))
@@ -98,7 +97,13 @@ private struct OverviewSectionList: View {
                             })
                 }
                 .frame(height: rowHeight)
-                .background(lifted ? VeilTheme.rowSelected : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                .background {
+                    if lifted {
+                        RoundedRectangle(cornerRadius: 7)
+                            .fill(VeilTheme.rowSelected)
+                            .padding(.horizontal, -8)
+                    }
+                }
                 .zIndex(lifted ? 1 : 0)
                 .offset(y: displacement)
                 .animation(reduceMotion || lifted || drag == nil ? nil : .easeOut(duration: 0.13), value: displacement)
