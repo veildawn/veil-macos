@@ -54,6 +54,8 @@ public struct OpenCodeDriver: ProviderDriver {
         capabilities.nativeSubagents = true
         capabilities.usageReporting = true
         capabilities.accountUsage = true
+        // OpenCode can be ready without an OpenCode Go subscription.
+        capabilities.accountUsageRequiresQuota = true
         capabilities.compaction = true
         capabilities.declineFeedbackInApproval = true
         capabilities.modelProviders = OpenCodeProviders.options

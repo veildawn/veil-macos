@@ -66,6 +66,7 @@ import VeilToolchain
         #expect(caps.nativeSubagents)
         #expect(caps.declineFeedbackInApproval)
         #expect(caps.accountUsage)
+        #expect(caps.accountUsageRequiresQuota == true)
         #expect(caps.mcp == .http)
 
         let descriptor = OpenCodeDriver.descriptor

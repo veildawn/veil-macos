@@ -81,6 +81,9 @@ public nonisolated struct VPSkill: Sendable {
 
   public var sourcePath: String = String()
 
+  /// Set by Host only for bundled skills.
+  public var builtinVersion: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -450,11 +453,29 @@ public nonisolated struct VPLibraryRequest: @unchecked Sendable {
   /// Clears the value of `builtinPolicy`. Subsequent reads from it will return its default value.
   public mutating func clearBuiltinPolicy() {_uniqueStorage()._builtinPolicy = nil}
 
+  /// Refuse a different release after the user has reviewed an update.
+  public var expectedVersion: String {
+    get {_storage._expectedVersion}
+    set {_uniqueStorage()._expectedVersion = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct VPSkillUpdateInfo: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var latestVersion: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct VPSkillPreview: Sendable {
@@ -573,7 +594,7 @@ nonisolated extension VPInboundMcpAccessLevel: SwiftProtobuf._ProtoNameProviding
 
 nonisolated extension VPSkill: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Skill"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}summary\0\u{1}source\0\u{1}enabled\0\u{3}excluded_instances\0\u{3}project_overrides\0\u{3}source_path\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}summary\0\u{1}source\0\u{1}enabled\0\u{3}excluded_instances\0\u{3}project_overrides\0\u{3}source_path\0\u{3}builtin_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -589,6 +610,7 @@ nonisolated extension VPSkill: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
       case 6: try { try decoder.decodeRepeatedStringField(value: &self.excludedInstances) }()
       case 7: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufBool>.self, value: &self.projectOverrides) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.sourcePath) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.builtinVersion) }()
       default: break
       }
     }
@@ -619,6 +641,9 @@ nonisolated extension VPSkill: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
     if !self.sourcePath.isEmpty {
       try visitor.visitSingularStringField(value: self.sourcePath, fieldNumber: 8)
     }
+    if !self.builtinVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.builtinVersion, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -631,6 +656,7 @@ nonisolated extension VPSkill: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
     if lhs.excludedInstances != rhs.excludedInstances {return false}
     if lhs.projectOverrides != rhs.projectOverrides {return false}
     if lhs.sourcePath != rhs.sourcePath {return false}
+    if lhs.builtinVersion != rhs.builtinVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1164,7 +1190,7 @@ nonisolated extension VPBuiltinMcpServer: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LibraryRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}id\0\u{3}import_path\0\u{1}skill\0\u{1}server\0\u{1}secrets\0\u{1}environment\0\u{3}refresh_from_source\0\u{3}builtin_policy\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}id\0\u{3}import_path\0\u{1}skill\0\u{1}server\0\u{1}secrets\0\u{1}environment\0\u{3}refresh_from_source\0\u{3}builtin_policy\0\u{3}expected_version\0")
 
   fileprivate class _StorageClass {
     var _revision: UInt64 = 0
@@ -1176,6 +1202,7 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _environment: VPAgentEnvironment? = nil
     var _refreshFromSource: Bool = false
     var _builtinPolicy: VPBuiltinMcpPolicy? = nil
+    var _expectedVersion: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1195,6 +1222,7 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
       _environment = source._environment
       _refreshFromSource = source._refreshFromSource
       _builtinPolicy = source._builtinPolicy
+      _expectedVersion = source._expectedVersion
     }
   }
 
@@ -1222,6 +1250,7 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 7: try { try decoder.decodeSingularMessageField(value: &_storage._environment) }()
         case 8: try { try decoder.decodeSingularBoolField(value: &_storage._refreshFromSource) }()
         case 9: try { try decoder.decodeSingularMessageField(value: &_storage._builtinPolicy) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._expectedVersion) }()
         default: break
         }
       }
@@ -1261,6 +1290,9 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
       try { if let v = _storage._builtinPolicy {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
       } }()
+      if !_storage._expectedVersion.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._expectedVersion, fieldNumber: 10)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1279,10 +1311,41 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._environment != rhs_storage._environment {return false}
         if _storage._refreshFromSource != rhs_storage._refreshFromSource {return false}
         if _storage._builtinPolicy != rhs_storage._builtinPolicy {return false}
+        if _storage._expectedVersion != rhs_storage._expectedVersion {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPSkillUpdateInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SkillUpdateInfo"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}latest_version\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.latestVersion) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.latestVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.latestVersion, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPSkillUpdateInfo, rhs: VPSkillUpdateInfo) -> Bool {
+    if lhs.latestVersion != rhs.latestVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

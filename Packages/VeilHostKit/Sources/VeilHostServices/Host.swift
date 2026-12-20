@@ -619,6 +619,7 @@ public final class VeilHost: Sendable {
             drivers: drivers,
             apiKeys: configuration.apiKeyVault ?? KeychainSecretVault(service: "com.veildawn.veil.provider-api-keys"))
         let records = await processor.read { Array($0.instances.values) }
+        await library.prepareBundledSkills(records: records)
         try await processor.submit(.environmentRevisions(await library.revisions(records)))
         try await processor.submit(.recoverAfterRestart)
         while (try? store.pruneBatch(keepingLastEvents: 50_000, keepingLastReceipts: 10_000, batchLimit: 2_000)) == true {

@@ -13,6 +13,7 @@ message Skill {
   repeated string excluded_instances = 6;
   map<string, bool> project_overrides = 7;
   string source_path = 8;
+  string builtin_version = 9; // Set by Host only for bundled skills.
 }
 message McpServer {
   string id = 1;
@@ -117,7 +118,9 @@ message LibraryRequest {
   AgentEnvironment environment = 7;
   bool refresh_from_source = 8;
   BuiltinMcpPolicy builtin_policy = 9;
+  string expected_version = 10; // Refuse a different release after the user has reviewed an update.
 }
+message SkillUpdateInfo { string latest_version = 1; }
 message SkillPreview { string markdown = 1; }
 message McpTestResult { repeated string tools = 1; }
 

@@ -7,6 +7,27 @@ import VeilProtocol
 
 @MainActor
 @Suite struct UsageStoreTests {
+    @Test func openCodeAppearsOnUsagePageOnlyWithQuotaData() {
+        var provider = makeProvider(id: "pin_go", driver: "opencode")
+        provider.capabilities.accountUsageRequiresQuota = true
+        #expect(provider.canQueryUsage)
+        #expect(!provider.isVisibleOnUsagePage(record: nil))
+        var record = UsageRecord(authMode: provider.authMode, fetchedAt: nil, response: nil, failure: nil, loading: true)
+        #expect(!provider.isVisibleOnUsagePage(record: record))
+        record.loading = false
+        record.response = .with { $0.account.plan = "go" }
+        #expect(!provider.isVisibleOnUsagePage(record: record))
+        record.response?.account.usage = [.with { $0.usedPercent = 0 }]
+        #expect(provider.isVisibleOnUsagePage(record: record))
+        record.loading = true
+        #expect(provider.isVisibleOnUsagePage(record: record))
+        record.loading = false
+        record.response = nil
+        record.failure = .failed
+        #expect(!provider.isVisibleOnUsagePage(record: record))
+        #expect(makeProvider(id: "pin_codex", driver: "codex").isVisibleOnUsagePage(record: record))
+    }
+
     @Test func initialSyncFetchesOnlyEligibleProvidersAndReSyncWithin5MinutesDoesNotRefetch() async throws {
         let clock = TestClock(Date(timeIntervalSince1970: 1_000_000))
         let sleeper = TestSleeper()

@@ -406,6 +406,132 @@ struct AgentLibraryTests {
         #expect(try await MCPConnectionTest.tools(mcp, environment: [:], observer: NullCatalogObserver()) == ["one", "two"])
     }
 
+    @Test func mattPocockCollection() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let source = MattPocock.source
+        let existing = try t.skillFolder("code-review")
+        let original = try await t.change(.skillPut, .with { $0.importPath = existing.path })
+        try await t.library.installBundledSkills(source: source, records: [t.a])
+        let initial = await t.library.list([t.a])
+        let matt = initial.skills.filter { $0.source == source }
+        #expect(matt.count == 26)
+        #expect(matt.allSatisfy { !$0.enabled && $0.builtinVersion == MattPocock.bundledVersion })
+        #expect(initial.skills.filter { $0.name == "code-review" } == original.skills)
+        var tdd = try #require(matt.first { $0.name == "tdd" })
+        #expect(try await t.library.preview(tdd.id).markdown.contains("Test-Driven Development"))
+        tdd.enabled = true
+        tdd.projectOverrides = ["example": false]
+        tdd.excludedInstances = [t.b.id.rawValue]
+        let enabled = try await t.change(.skillPut, .with {
+            $0.revision = initial.revision; $0.id = tdd.id; $0.skill = tdd
+        })
+        let request = VPLibraryRequest.with {
+            $0.id = tdd.id; $0.revision = enabled.revision; $0.refreshFromSource = true
+        }
+        let broken = try await MattPocock.bundled()
+        defer { broken.discard() }
+        let last = try #require(broken.folders.last)
+        try FileManager.default.removeItem(at: last.appendingPathComponent("SKILL.md"))
+        await #expect(throws: DomainError.self) {
+            try await t.library.change(.skillPut, request: request, records: [t.a, t.b],
+                                       command: UUID().uuidString, package: broken)
+        }
+        #expect(await t.library.list([t.a]).skills == enabled.skills)
+        let package = try await MattPocock.bundled()
+        defer { package.discard() }
+        let updated = try await t.library.change(.skillPut, request: request, records: [t.a, t.b],
+                                                 command: UUID().uuidString, package: package)
+        let updatedTDD = try #require(updated.skills.first { $0.name == "tdd" })
+        #expect(updatedTDD.id != tdd.id && updatedTDD.enabled)
+        #expect(updatedTDD.projectOverrides == tdd.projectOverrides)
+        #expect(updatedTDD.excludedInstances == tdd.excludedInstances)
+        #expect(updated.skills.filter { $0.source == source && $0.enabled }.count == 1)
+        #expect(updated.skills.filter { $0.name == "code-review" } == original.skills)
+        let reopened = try AgentLibrary(store: t.store, environment: t.environment)
+        try await reopened.installBundledSkills(source: source, records: [t.a])
+        #expect(await reopened.list([t.a]).skills == updated.skills)
+    }
+
+    @Test func impeccableLifecycle() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        try await t.library.installBundledSkills(source: Impeccable.source, records: [t.a])
+        let initial = await t.library.list([t.a])
+        var item = try #require(initial.skills.first)
+        #expect(item.builtinVersion == Impeccable.bundledVersion && !item.enabled)
+        #expect(item.sourcePath.isEmpty && item.projectOverrides.isEmpty)
+        #expect(try await t.library.preview(item.id).markdown.contains("name: impeccable"))
+        await #expect(throws: DomainError.self) {
+            try await t.change(.skillDelete, .with { $0.id = item.id })
+        }
+        let dir = try t.skillFolder()
+        await #expect(throws: DomainError.self) {
+            try await t.change(.skillPut, .with { $0.id = item.id; $0.importPath = dir.path })
+        }
+        item.enabled = true
+        item.excludedInstances = [t.b.id.rawValue]
+        item.projectOverrides = ["example": false]
+        let enabled = try await t.change(.skillPut, .with { $0.id = item.id; $0.skill = item })
+        let package = try await Impeccable.bundled()
+        defer { package.discard() }
+        let updated = try await t.library.change(.skillPut, request: .with {
+            $0.id = item.id; $0.revision = enabled.revision; $0.refreshFromSource = true
+        }, records: [t.a, t.b], command: UUID().uuidString, package: package)
+        let replacement = try #require(updated.skills.first)
+        #expect(replacement.id != item.id && replacement.enabled)
+        #expect(replacement.excludedInstances == item.excludedInstances)
+        #expect(replacement.projectOverrides == item.projectOverrides)
+        let reopened = try AgentLibrary(store: t.store, environment: t.environment)
+        try await reopened.installBundledSkills(source: Impeccable.source, records: [t.a])
+        #expect(await reopened.list([t.a]).skills == [replacement])
+    }
+
+    @Test func failedImpeccableUpdateKeepsDisabledCopy() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        try await t.library.installBundledSkills(source: Impeccable.source, records: [t.a])
+        let initial = await t.library.list([t.a])
+        let item = try #require(initial.skills.first)
+        let request = VPLibraryRequest.with {
+            $0.revision = initial.revision; $0.id = item.id; $0.refreshFromSource = true
+        }
+        let broken = try await Impeccable.bundled()
+        defer { broken.discard() }
+        try FileManager.default.removeItem(at: broken.folders[0].appendingPathComponent("SKILL.md"))
+        await #expect(throws: DomainError.self) {
+            try await t.library.change(.skillPut, request: request, records: [t.a],
+                                       command: UUID().uuidString, package: broken)
+        }
+        #expect(await t.library.list([t.a]).skills == [item])
+        #expect(try await t.library.preview(item.id).markdown.contains("name: impeccable"))
+        let valid = try await Impeccable.bundled()
+        defer { valid.discard() }
+        let updated = try await t.library.change(.skillPut, request: request, records: [t.a],
+                                                 command: UUID().uuidString, package: valid)
+        #expect(updated.skills.first?.enabled == false)
+    }
+
+    @Test func existingImpeccableImportWins() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let dir = try t.skillFolder("Impeccable")
+        let imported = try await t.change(.skillPut, .with { $0.importPath = dir.path })
+        try await t.library.installBundledSkills(source: Impeccable.source, records: [t.a])
+        #expect(await t.library.list([t.a]).skills == imported.skills)
+    }
+
+    @Test func impeccableReleaseFilter() throws {
+        let releases = """
+        [{"tag_name":"cli-v10.0.0","draft":false,"prerelease":false},
+         {"tag_name":"skill-v5.0.0","draft":false,"prerelease":true},
+         {"tag_name":"skill-v6.0.0","draft":true,"prerelease":false},
+         {"tag_name":"skill-v4.9.0","draft":false,"prerelease":false},
+         {"tag_name":"skill-v4.11.0","draft":false,"prerelease":false}]
+        """
+        #expect(try Impeccable.latestVersion(Data(releases.utf8)) == "4.11.0")
+    }
+
     @Test func managementOverVP() async throws {
         let t = try TestLibrary()
         defer { t.clean() }
@@ -417,10 +543,18 @@ struct AgentLibraryTests {
         let client = VPClient(transport: b)
         _ = try await client.handshake(kind: .macApp, appVersion: "test")
         let empty: VPAgentLibrary = try await client.call(.environmentList, VPLibraryRequest())
-        #expect(empty.skills.isEmpty && empty.servers.isEmpty)
+        #expect(empty.skills.contains { $0.name == "impeccable" })
+        #expect(empty.skills.filter { $0.source == MattPocock.source }.count == 27)
+        #expect(empty.skills.allSatisfy { !$0.enabled })
+        #expect(empty.servers.isEmpty)
         let dir = try t.skillFolder()
         let saved: VPAgentLibrary = try await client.call(.skillPut, VPLibraryRequest.with { $0.importPath = dir.path })
-        #expect(saved.skills.first?.name == "demo")
+        let imported = try #require(saved.skills.first { $0.name == "demo" })
+        await #expect(throws: VPRemoteError.self) {
+            let _: VPSkillUpdateInfo = try await client.call(.skillUpdateCheck, VPLibraryRequest.with { $0.id = imported.id })
+        }
+        let unchanged: VPAgentLibrary = try await client.call(.environmentList, VPLibraryRequest())
+        #expect(unchanged.revision == saved.revision && unchanged.skills == saved.skills)
         client.close()
         await host.shutdown()
     }

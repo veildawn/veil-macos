@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Security
 import SwiftProtobuf
 import VeilEngine
@@ -605,15 +606,83 @@ actor AgentLibrary {
         return result
     }
 
+    /// A damaged optional resource must not prevent the host from starting.
+    func prepareBundledSkills(records: [InstanceRecord]) async {
+        for source in [Impeccable.source, MattPocock.source] {
+            do {
+                try await installBundledSkills(source: source, records: records)
+            } catch {
+                Logger(subsystem: "com.veildawn.veil.veild", category: "host")
+                    .error("Bundled skill installation failed for \(source, privacy: .public): \(String(describing: error), privacy: .private)")
+            }
+        }
+    }
+
+    func installBundledSkills(source: String, records: [InstanceRecord]) async throws {
+        guard !catalog.skills.contains(where: { !$0.builtinVersion.isEmpty && $0.source == source }) else { return }
+        let package: BuiltinSkillPackage
+        switch source {
+        case Impeccable.source:
+            guard !catalog.skills.contains(where: { $0.name.lowercased() == Impeccable.name }) else { return }
+            package = try await Impeccable.bundled()
+        case MattPocock.source:
+            package = try await MattPocock.bundled()
+        default: throw DomainError(VPErrorCode.invalidSkill)
+        }
+        defer { package.discard() }
+        _ = try change(.skillPut, request: .with { $0.revision = catalog.revision }, records: records,
+                       command: UUID().uuidString, package: package)
+    }
+
+    func checkSkillUpdate(id: String) async throws -> VPSkillUpdateInfo {
+        guard let skill = catalog.skills.first(where: { $0.id == id }), !skill.builtinVersion.isEmpty else {
+            throw DomainError(VPErrorCode.invalidSkill)
+        }
+        let version: String
+        switch skill.source {
+        case Impeccable.source: version = try await Impeccable.latestVersion()
+        case MattPocock.source: version = try await MattPocock.latestVersion()
+        default: throw DomainError(VPErrorCode.invalidSkill)
+        }
+        return .with { $0.latestVersion = version }
+    }
+
+    func refreshSkill(_ request: VPLibraryRequest, records: [InstanceRecord], knownProjects: Set<String>,
+                      command: String) async throws -> VPAgentLibrary {
+        if state.commands.contains(command) { return list(records) }
+        guard request.revision == catalog.revision else { throw DomainError(VPErrorCode.libraryConflict) }
+        guard let skill = catalog.skills.first(where: { $0.id == request.id }), !skill.builtinVersion.isEmpty else {
+            return try change(.skillPut, request: request, records: records, knownProjects: knownProjects, command: command)
+        }
+        guard request.importPath.isEmpty else { throw DomainError(VPErrorCode.invalidSkill) }
+        let version = try await checkSkillUpdate(id: skill.id).latestVersion
+        guard request.expectedVersion.isEmpty || request.expectedVersion == version else {
+            throw DomainError(VPErrorCode.libraryConflict)
+        }
+        guard skill.builtinVersion.compare(version, options: .numeric) == .orderedAscending else { return list(records) }
+        let package: BuiltinSkillPackage
+        switch skill.source {
+        case Impeccable.source: package = try await Impeccable.download(version: version)
+        case MattPocock.source: package = try await MattPocock.download(version: version)
+        default: throw DomainError(VPErrorCode.invalidSkill)
+        }
+        defer { package.discard() }
+        return try change(.skillPut, request: request, records: records, knownProjects: knownProjects,
+                          command: command, package: package)
+    }
+
     func change(_ op: VPOperation, request r: VPLibraryRequest, records: [InstanceRecord],
-                knownProjects: Set<String>? = nil, command: String) throws -> VPAgentLibrary {
+                knownProjects: Set<String>? = nil, command: String, package: BuiltinSkillPackage? = nil) throws -> VPAgentLibrary {
         if state.commands.contains(command) { return list(records) }
         guard r.revision == catalog.revision else { throw DomainError(VPErrorCode.libraryConflict) }
         var next = state, lib = catalog
-        var newPackage: String?, oldPackage: String?, newKey: String?, oldKey: String?
+        var newPackages: [String] = [], oldPackages: [String] = []
+        var newKey: String?, oldKey: String?
         var committed = false
         defer {
-            if let id = committed ? oldPackage : newPackage { try? FileManager.default.removeItem(at: packages.root.appendingPathComponent(id)) }
+            for id in committed ? oldPackages : newPackages {
+                try? FileManager.default.removeItem(at: packages.root.appendingPathComponent(id))
+            }
             if let id = committed ? oldKey : newKey { secrets.remove(id) }
         }
         let profiles = Dictionary(uniqueKeysWithValues: records.compactMap { record in
@@ -635,34 +704,64 @@ actor AgentLibrary {
             affected = [row.instanceID]
         case .skillPut, .skillDelete:
             let old = lib.skills.first { $0.id == r.id }
-            guard (old != nil || (op == .skillPut && r.id.isEmpty && !r.importPath.isEmpty && !r.refreshFromSource)),
+            guard (old != nil || package != nil || (op == .skillPut && r.id.isEmpty && !r.importPath.isEmpty && !r.refreshFromSource)),
                   ids.isSuperset(of: r.skill.excludedInstances) else { throw DomainError(VPErrorCode.invalidSkill) }
+            if let old, !old.builtinVersion.isEmpty {
+                guard op == .skillPut, r.importPath.isEmpty, !r.refreshFromSource || package != nil else {
+                    throw DomainError(VPErrorCode.invalidSkill)
+                }
+            }
+            if let package {
+                guard op == .skillPut, r.id.isEmpty || (old?.source == package.source && old?.builtinVersion.isEmpty == false)
+                else { throw DomainError(VPErrorCode.invalidSkill) }
+                let previous = lib.skills.filter { !$0.builtinVersion.isEmpty && $0.source == package.source }
+                let settings = Dictionary(uniqueKeysWithValues: previous.map { ($0.name, $0) })
+                oldPackages = previous.map(\.id)
+                lib.skills.removeAll { !$0.builtinVersion.isEmpty && $0.source == package.source }
+                let reserved = Set(lib.skills.map { $0.name.lowercased() })
+                for folder in package.folders where !reserved.contains(folder.lastPathComponent.lowercased()) {
+                    let id = UUID().uuidString
+                    var item = try packages.importPackage(folder.path, id: id)
+                    newPackages.append(id)
+                    guard item.name == folder.lastPathComponent else { throw DomainError(VPErrorCode.invalidSkill) }
+                    let prior = settings[item.name]
+                    item.source = package.source
+                    item.sourcePath = ""
+                    item.builtinVersion = package.version
+                    item.enabled = prior?.enabled ?? false
+                    item.excludedInstances = prior?.excludedInstances ?? []
+                    item.projectOverrides = prior?.projectOverrides ?? [:]
+                    lib.skills.append(item)
+                }
+                if newPackages.isEmpty { throw DomainError(VPErrorCode.invalidSkill) }
+                break
+            }
             lib.skills.removeAll { $0.id == r.id }
             if op == .skillDelete {
-                oldPackage = old?.id
+                if let old { oldPackages.append(old.id) }
             } else if r.refreshFromSource {
                 guard r.importPath.isEmpty, let old, !old.sourcePath.isEmpty, validOverrides(old.projectOverrides) else {
                     throw DomainError(VPErrorCode.invalidSkill)
                 }
                 let id = UUID().uuidString
                 var item = try packages.importPackage(old.sourcePath, id: id)
-                newPackage = id
+                newPackages.append(id)
                 guard !lib.skills.contains(where: { $0.name.lowercased() == item.name.lowercased() }) else { throw DomainError(VPErrorCode.invalidSkill) }
                 item.enabled = old.enabled
                 item.excludedInstances = old.excludedInstances
                 item.projectOverrides = old.projectOverrides
-                oldPackage = old.id
+                oldPackages.append(old.id)
                 lib.skills.append(item)
             } else if !r.importPath.isEmpty {
                 let id = UUID().uuidString
                 var item = try packages.importPackage(r.importPath, id: id)
-                newPackage = id
+                newPackages.append(id)
                 guard !lib.skills.contains(where: { $0.name.lowercased() == item.name.lowercased() }) else { throw DomainError(VPErrorCode.invalidSkill) }
                 if let old {
                     item.enabled = old.enabled
                     item.excludedInstances = old.excludedInstances
                     item.projectOverrides = old.projectOverrides
-                    oldPackage = old.id
+                    oldPackages.append(old.id)
                 }
                 lib.skills.append(item)
             } else if var item = old {
@@ -725,7 +824,8 @@ actor AgentLibrary {
             lib.builtinPolicies.sort { $0.groupID < $1.groupID }
         default: throw DomainError(VPErrorCode.protocolUnknownOp)
         }
-        lib.revision += 1
+        // A fresh catalog includes the disabled default at revision zero.
+        if package == nil || !r.id.isEmpty || lib.revision != 0 { lib.revision += 1 }
         for id in affected {
             guard let profile = profiles[id] else { continue }
             func applies(_ server: VPMcpServer) -> Bool {
@@ -751,7 +851,10 @@ actor AgentLibrary {
                 next.revisions[id] = lib.revision
             }
         }
-        lib.skills.sort { $0.name < $1.name }
+        lib.skills.sort {
+            if $0.builtinVersion.isEmpty != $1.builtinVersion.isEmpty { return $0.builtinVersion.isEmpty }
+            return $0.name < $1.name
+        }
         lib.servers.sort { $0.name < $1.name }
         next.catalog = try lib.serializedData()
         next.commands = Array((state.commands + [command]).suffix(128))

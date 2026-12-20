@@ -68,6 +68,7 @@ struct LiquidGlassScrollerTests {
             hosting.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(100))
             let scroll = try #require(collectScrollViews(in: hosting).first)
+            #expect(scroll.verticalLineScroll == 20)
             scroll.tile()
             let knob = try #require(scroll.verticalScroller)
             #expect(!(knob is LiquidGlassScroller))

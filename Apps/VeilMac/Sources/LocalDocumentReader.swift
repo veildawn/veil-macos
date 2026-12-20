@@ -102,7 +102,7 @@ private struct PlayerReader: View {
     }
 }
 
-private struct PDFReader: View {
+struct PDFReader: View {
     let url: URL
     @State private var pdf = PDFView()
     @State private var query = ""
@@ -112,9 +112,11 @@ private struct PDFReader: View {
         VStack(spacing: 0) {
             HStack {
                 Button { pdf.goToPreviousPage(nil) } label: { Image(systemName: "chevron.left") }.disabled(page <= 1)
+                    .accessibilityLabel(Text("reader.pdf.previous")).help(Text("reader.pdf.previous"))
                 Text(verbatim: "\(page) / \(total)").monospacedDigit()
                 Button { pdf.goToNextPage(nil) } label: { Image(systemName: "chevron.right") }.disabled(page >= total)
-                TextField("inspector.files.search", text: $query).onSubmit {
+                    .accessibilityLabel(Text("reader.pdf.next")).help(Text("reader.pdf.next"))
+                TextField("reader.pdf.search", text: $query).onSubmit {
                     guard !query.isEmpty, let doc = pdf.document,
                           let result = doc.findString(query, fromSelection: pdf.currentSelection, withOptions: .caseInsensitive)
                             ?? doc.findString(query, fromSelection: nil, withOptions: .caseInsensitive) else {

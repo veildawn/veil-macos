@@ -384,6 +384,7 @@ public struct Capabilities: Codable, Sendable, Equatable {
     public var nativeSubagents = false
     public var usageReporting = false
     public var accountUsage = false
+    public var accountUsageRequiresQuota: Bool?
     public var compaction = false
     public var isSynthetic = false
     public var loginTargetKind: LoginTargetKind = .accountPlan

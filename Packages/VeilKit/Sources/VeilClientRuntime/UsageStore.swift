@@ -8,6 +8,14 @@ public extension VPProviderInstance {
         !isSynthetic && isReady && capabilities.accountUsage
     }
 
+    func isVisibleOnUsagePage(record: UsageRecord?) -> Bool {
+        guard canQueryUsage, record?.failure != .notLoggedIn else { return false }
+        guard capabilities.accountUsageRequiresQuota else { return true }
+        guard let record, record.authMode == authMode, record.failure == nil,
+              let account = record.response?.account else { return false }
+        return !account.usage.isEmpty || account.hasCredits
+    }
+
     /// Configured instances counted separately from queryable accounts in the overview.
     var isMenuBarOtherAccount: Bool {
         !isSynthetic && !canQueryUsage && state != .notInstalled && state != .unsupported

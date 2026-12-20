@@ -172,6 +172,7 @@ CREDENTIAL_ALLOW = {
 # 7. Network clients: only these files open outbound connections, each for a stated reason.
 NETWORK_RX = re.compile(r"\b(?:URLSession|URLRequest|NWConnection)\b")
 NETWORK_ALLOW = {
+    "Packages/VeilHostKit/Sources/VeilHostServices/BuiltinSkills.swift": "manual checks and downloads from the official Impeccable and Matt Pocock GitHub releases",
     "Packages/VeilKit/Sources/VeilClientRuntime/ReleaseNotes.swift": "reads public GitHub release notes for the installed Veil tag",
     CREDENTIAL_HOME: "official account-usage endpoints, with the instance's own credentials (PRV-09)",
     "Packages/VeilHostKit/Sources/VeilProviders/PiCustomProvider.swift": "GET /models only on explicit user save; HTTPS or loopback, no redirects, bounded response",

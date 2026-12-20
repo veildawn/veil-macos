@@ -283,8 +283,8 @@ extension AgentAccountInspector {
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: skill.name).font(.system(size: 12.5, weight: .medium))
-                            if !skill.summary.isEmpty {
-                                Text(verbatim: skill.summary).font(.system(size: 11.5)).foregroundStyle(VeilTheme.secondaryText).lineLimit(1)
+                            if !skill.localizedSummary.isEmpty {
+                                Text(verbatim: skill.localizedSummary).font(.system(size: 11.5)).foregroundStyle(VeilTheme.secondaryText).lineLimit(1)
                             }
                         }
                     }

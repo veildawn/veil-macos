@@ -7,7 +7,7 @@
 - UI code shows no hardcoded literal text (`Text(verbatim: "…")`, `print("…")`).
 - Every error code the host can emit has client text.
 """
-import json, pathlib, re, sys
+import json, pathlib, re, sys, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LANGUAGES = ["en", "zh-Hans", "zh-Hant", "ja", "ko"]
@@ -41,6 +41,7 @@ KEY_SCAN_IGNORE_CONTEXT = re.compile(
 KEY_SCAN_DYNAMIC_TEMPLATES = {
     # Settings navigation keys are intentionally composed from the enum rawValue;
     # every concrete case has its own catalog entry.
+    "library.skills.summary.%@",  # Checked against the bundled plugin manifest below.
     "settings.nav.%@",
     "settings.nav.%@.desc",
     "settings.nav.%@.keywords",
@@ -132,6 +133,21 @@ for catalog, _ in CATALOGS.items():
             if variations:
                 validate_variations(catalog, key, language, variations, expected)
     catalog_keys[catalog] = keys
+
+# Online updates may introduce skills ahead of Veil. Every bundled skill must have a translation.
+with zipfile.ZipFile(ROOT / "Packages/VeilHostKit/Sources/VeilHostServices/MattPocock.zip") as archive:
+    manifest = next(path for path in archive.namelist() if path.endswith("/.claude-plugin/plugin.json"))
+    for folder in json.loads(archive.read(manifest))["skills"]:
+        key = "library.skills.summary." + pathlib.PurePosixPath(folder).name
+        if key not in catalog_keys["Apps/VeilMac/Resources/Localizable.xcstrings"]:
+            errors.append(f"Missing bundled skill description: {key}")
+
+# The offline guides are localized PDF resources, separate from the String Catalog.
+for language in LANGUAGES:
+    for guide in ("Impeccable", "Matt Pocock"):
+        pdf = ROOT / "Apps/VeilMac/Resources/SkillGuides" / language / f"{guide}.pdf"
+        if not pdf.is_file() or pdf.stat().st_size == 0:
+            errors.append(f"Missing {language} guide for {guide}")
 
 for catalog, folders in CATALOGS.items():
     key_literal_scan = None

@@ -51,6 +51,12 @@ Markdown previews render common README markup, including centered headings, coll
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
+**Skills** includes [Impeccable](https://github.com/pbakaus/impeccable) and the [Matt Pocock collection](https://github.com/mattpocock/skills). Each skill starts disabled. Veil preserves existing imports with the same name. Open **Skill Updates** to compare installed and available versions, then choose which package to install. Matt Pocock skills update together. Existing settings are preserved, and new skills start disabled.
+
+Select a built-in skill and click **PDF Guide** to read its offline guide. Impeccable and Matt Pocock have separate guides with sample prompts and quick references.
+
+Skill descriptions are translated with each Veil release. A new skill without a translation shows its original description. Updating a package does not translate its instructions or change the language of the source file.
+
 Import local conversations from Codex, Claude Code, Pi, Devin, and Antigravity by project, or open **All sessions** to preview, filter, and select individual conversations. Project selection includes new sessions from ready agents. Review updates to existing sessions separately. Pi imports the active branch from `~/.pi/agent/sessions`.
 
 Imports preserve original message times when available. Click a work duration to inspect intermediate steps. Hover over the marks along the left edge of the conversation to preview questions and answers, then click to jump. ⌘F automatically searches earlier messages.

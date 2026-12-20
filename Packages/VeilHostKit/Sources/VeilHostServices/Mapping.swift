@@ -780,6 +780,7 @@ enum VPMap {
                 $0.nativeSubagents = capabilities.nativeSubagents
                 $0.usageReporting = capabilities.usageReporting
                 $0.accountUsage = capabilities.accountUsage
+                $0.accountUsageRequiresQuota = capabilities.accountUsageRequiresQuota == true
                 $0.compaction = capabilities.compaction
                 $0.isSynthetic = capabilities.isSynthetic
                 $0.loginTargetKind = switch capabilities.loginTargetKind {

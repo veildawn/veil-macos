@@ -41,7 +41,7 @@ struct UsagePage: View {
         let providers = AgentOrder.sorted(host.shell.providers.values.filter { !$0.isSynthetic })
         let driverCounts = Dictionary(grouping: providers, by: \.driver).mapValues(\.count)
         let queryable = providers.filter(\.canQueryUsage)
-        let active = queryable.filter { store.records[$0.id]?.failure != .notLoggedIn }
+        let active = queryable.filter { $0.isVisibleOnUsagePage(record: store.records[$0.id]) }
         let activeDriverCounts = Dictionary(grouping: active, by: \.driver).mapValues(\.count)
         let activeDrivers = orderedDrivers(in: active)
         let visibleLoadingCount = active.filter { store.records[$0.id]?.loading == true }.count

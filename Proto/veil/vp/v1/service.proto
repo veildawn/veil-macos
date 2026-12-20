@@ -284,6 +284,8 @@ service Host {
   rpc SkillDelete(LibraryRequest) returns (AgentLibrary);
   // @op skill.preview
   rpc SkillPreview(LibraryRequest) returns (veil.vp.v1.SkillPreview);
+  // @op skill.update.check
+  rpc SkillUpdateCheck(LibraryRequest) returns (SkillUpdateInfo);
   // @op skill.workspace.list
   rpc SkillWorkspaceList(WorkspaceSkillListRequest) returns (WorkspaceSkillListResponse);
   // @op mcp.put mutating

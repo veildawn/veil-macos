@@ -127,6 +127,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     case skillPut = "skill.put"
     case skillDelete = "skill.delete"
     case skillPreview = "skill.preview"
+    case skillUpdateCheck = "skill.update.check"
     case skillWorkspaceList = "skill.workspace.list"
     case mcpPut = "mcp.put"
     case mcpDelete = "mcp.delete"
@@ -338,6 +339,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .skillPut: VPLibraryRequest.self
         case .skillDelete: VPLibraryRequest.self
         case .skillPreview: VPLibraryRequest.self
+        case .skillUpdateCheck: VPLibraryRequest.self
         case .skillWorkspaceList: VPWorkspaceSkillListRequest.self
         case .mcpPut: VPLibraryRequest.self
         case .mcpDelete: VPLibraryRequest.self
@@ -525,6 +527,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .skillPut: VPAgentLibrary.self
         case .skillDelete: VPAgentLibrary.self
         case .skillPreview: VPSkillPreview.self
+        case .skillUpdateCheck: VPSkillUpdateInfo.self
         case .skillWorkspaceList: VPWorkspaceSkillListResponse.self
         case .mcpPut: VPAgentLibrary.self
         case .mcpDelete: VPAgentLibrary.self
@@ -1076,6 +1079,10 @@ extension VPOp where Request == VPLibraryRequest, Response == VPSkillPreview {
     public static var skillPreview: Self { Self(.skillPreview) }
 }
 
+extension VPOp where Request == VPLibraryRequest, Response == VPSkillUpdateInfo {
+    public static var skillUpdateCheck: Self { Self(.skillUpdateCheck) }
+}
+
 extension VPOp where Request == VPWorkspaceSkillListRequest, Response == VPWorkspaceSkillListResponse {
     public static var skillWorkspaceList: Self { Self(.skillWorkspaceList) }
 }
@@ -1285,5 +1292,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "e1d11afb5565f03ed3b1b26ee1d00f2d62323238c06f2e904fb9096e87c04b0d"
+    public static let schemaFingerprint = "56c691c104657e206d957aa1ebba7e8cf14e568113fc37a87814d4c72992fe79"
 }

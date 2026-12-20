@@ -725,6 +725,8 @@ message Capabilities {
   bool long_running_goal = 31;
   bool reports_cache_expiry = 32;
   bool supports_custom_model_providers = 33;
+  // Only show an account on the usage page when it reports quota or credits.
+  bool account_usage_requires_quota = 34;
 }
 
 enum SlashCommandKind {

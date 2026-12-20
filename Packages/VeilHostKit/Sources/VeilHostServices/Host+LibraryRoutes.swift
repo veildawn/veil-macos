@@ -13,6 +13,7 @@ extension HostContext {
             let records = Array(await host.instanceMap().values)
             return host.withBuiltinMCP(await host.library.list(records), records: records)
         }
+        routes.on(.skillUpdateCheck) { host, request, _ in try await host.library.checkSkillUpdate(id: request.id) }
         routes.on(.skillPreview) { host, request, _ in try await host.library.preview(request.id) }
         routes.on(.mcpTest) { host, request, _ in
             if request.id == McpEndpoint.serverName {
@@ -49,7 +50,12 @@ extension HostContext {
         }
         let records = Array(await instanceMap().values)
         let knownProjects = Set((try? store.projects())?.map(\.id.rawValue) ?? [])
-        let response = try await library.change(op, request: request, records: records, knownProjects: knownProjects, command: call.commandID)
+        let response: VPAgentLibrary
+        if op == .skillPut && request.refreshFromSource {
+            response = try await library.refreshSkill(request, records: records, knownProjects: knownProjects, command: call.commandID)
+        } else {
+            response = try await library.change(op, request: request, records: records, knownProjects: knownProjects, command: call.commandID)
+        }
         try await processor.submit(.environmentRevisions(await library.revisions(records)))
         return withBuiltinMCP(response, records: records)
     }

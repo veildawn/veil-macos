@@ -138,7 +138,7 @@ enum SlashCompletionResolver {
                 let commandName = prefix.isEmpty ? rawName : "\(prefix)\(rawName)"
                 guard claimedNames.insert(rawName.lowercased()).inserted else { continue }
                 claimedNames.insert(commandName.lowercased())
-                addedEntries.append((commandName, skill.summary, "", true, .addedSkill))
+                addedEntries.append((commandName, skill.localizedSummary, "", true, .addedSkill))
             }
         }
 

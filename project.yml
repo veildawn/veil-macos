@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.2.12"
+    MARKETING_VERSION: "0.2.13"
     CURRENT_PROJECT_VERSION: "1"
     ONLY_ACTIVE_ARCH: YES
     CODE_SIGN_STYLE: Manual
@@ -53,6 +53,18 @@ targets:
             subpath: Licenses
       - path: Apps/VeilMac/Resources/AppIcon.icon
         type: file
+        buildPhase: resources
+      - path: Packages/VeilHostKit/Sources/VeilHostServices/MattPocock.zip
+        type: file
+        buildPhase: resources
+      - path: Packages/VeilHostKit/Sources/VeilHostServices/Impeccable.zip
+        type: file
+        buildPhase: resources
+      - path: Apps/VeilMac/Resources/SkillGuides
+        type: folder
+        buildPhase: resources
+      - path: Apps/VeilMac/Resources/SkillIcons
+        type: folder
         buildPhase: resources
       - path: Apps/VeilMac/Resources/Localizable.xcstrings
       - path: Apps/VeilMac/Resources/InfoPlist.xcstrings
