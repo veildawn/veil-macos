@@ -36,6 +36,8 @@ public enum Handoff {
         /// A team conversation: the user's messages name the member they
         /// were for, and there is no request to carry over.
         public var team: Bool
+        public var lastTurnStatus: TurnStatus?
+        public var answers: [ImportedMessage.Answer] = []
         /// Why each team turn started (MA-56): a rule's message is not the user's.
         public var turnCauses: [TurnID: TurnCause.Kind]
         public var branch: String?
@@ -68,6 +70,7 @@ public enum Handoff {
         public var text: String
         /// Notice arguments for the switch item: what was carried (MA-24).
         public var manifest: [String: String]
+        public var attachments: [AttachmentRef]
     }
 
     private struct Message {
@@ -89,11 +92,26 @@ public enum Handoff {
         }
     }
 
+    private static func context(for item: ItemRecord) -> String {
+        var notes: [String] = []
+        if item.attachments?.isEmpty == false { notes.append("attachments, ordinal=\(item.ordinal)") }
+        if let refs = item.threadRefs, !refs.isEmpty {
+            let ids = refs.prefix(5).map { neutralizeDelimiters($0.rawValue) }.joined(separator: ", ")
+            notes.append("referenced threads (veil_thread_read, thread_id): " + ids)
+        }
+        return notes.isEmpty ? "" : "[" + notes.joined(separator: "; ") + "]"
+    }
+
     private static func conversation(_ material: Material) -> [Message] {
         material.entries.compactMap { entry in
             let item = entry.item
             let actor = item.turnID.flatMap { material.turnDrivers[$0] }
             let user = item.kind == .userMessage
+            var entry = entry
+            if user {
+                let note = context(for: item)
+                if !note.isEmpty { entry.text += (entry.text.isEmpty ? "" : " ") + note }
+            }
             let line: String
             if material.team {
                 guard let value = TeamCatchUp.line(entry, member: actor, cause: item.turnID.flatMap { material.turnCauses[$0] },
@@ -110,7 +128,7 @@ public enum Handoff {
         }
     }
 
-    public static func compose(_ material: Material, budgetTokens: Int = defaultBudgetTokens) -> Result {
+    public static func compose(_ material: Material, budgetTokens: Int = defaultBudgetTokens, currentAttachments: [AttachmentRef] = []) -> Result {
         let spec = material.spec
         var budget = budgetTokens * 4
         var sections: [String] = []
@@ -133,13 +151,26 @@ public enum Handoff {
         }
         _ = take(intro + " It is background, not a request: act on the user's message that follows this block.")
 
+        if let status = material.lastTurnStatus, [.failed, .limited, .interrupted].contains(status) {
+            _ = take("The previous turn ended early (\(status.rawValue)). Its reply and work may be incomplete. Check what already ran before continuing.")
+        }
+        let hasAttachments = material.entries.contains { $0.item.kind == .userMessage && $0.item.attachments?.isEmpty == false }
+        let attachmentReserve = hasAttachments ? min(1800, budget / 4) : 0
+        budget -= attachmentReserve
+
         // Leave room for recovery instructions even if the plan or a message is huge.
         let recoveryReserve = min(560, budget / 3)
         budget -= recoveryReserve
         var messages = conversation(material)
         var partial = 0
         var carriedRequest = false
-        if !spec.resumed, let request = material.originalRequest?.trimmingCharacters(in: .whitespacesAndNewlines), !request.isEmpty {
+        var request = material.originalRequest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let ordinal = material.originalRequestOrdinal,
+           let original = material.entries.first(where: { $0.item.ordinal == ordinal && $0.item.kind == .userMessage }) {
+            let note = context(for: original.item)
+            if !note.isEmpty { request += (request.isEmpty ? "" : " ") + note }
+        }
+        if !spec.resumed, !request.isEmpty {
             let original = Message(ordinal: material.originalRequestOrdinal, user: true, text: neutralizeDelimiters(request))
             let otherSize = messages.lazy.filter { $0.ordinal != original.ordinal }.reduce(0) { $0 + $1.text.count + 2 }
             let limit = max(budget / 3, budget - otherSize - 200)
@@ -154,6 +185,20 @@ public enum Handoff {
         // Keep oversized metadata from crowding out the conversation.
         let messageReserve = min(budget * 3 / 4, messages.reduce(0) { $0 + $1.text.count + 2 } + 40)
         budget -= messageReserve
+        // Interactive answers live outside message bodies. Keep the most recent
+        // ones together with their questions, without displacing the exchange.
+        var answers: [String] = []
+        var answerBudget = min(4000, budget / 2)
+        for answer in material.answers.reversed() {
+            let question = neutralizeDelimiters(clip(answer.question, 300))
+            let value = neutralizeDelimiters(clip(answer.answer, 800))
+            let line = "- \(question) → \(value)"
+            guard line.count + 1 <= answerBudget else { break }
+            answers.append(line)
+            answerBudget -= line.count + 1
+        }
+        if !answers.isEmpty { _ = take("## Recent user answers (oldest first)\n" + answers.reversed().joined(separator: "\n")) }
+
         // 2. The latest plan.
         var carriedPlan = false
         if let plan = material.entries.last(where: { $0.item.kind == .plan })?.item.plan, !plan.steps.isEmpty {
@@ -211,6 +256,12 @@ public enum Handoff {
         let lines = messages.indices.compactMap { selected[$0] }
         if !lines.isEmpty { _ = take(([headingText] + lines).joined(separator: "\n\n")) }
 
+        budget += attachmentReserve
+        var included = Set(selected.keys.compactMap { messages[$0].ordinal })
+        if carriedRequest, let ordinal = material.originalRequestOrdinal { included.insert(ordinal) }
+        let attachments = Attachments(entries: material.entries, selected: included, current: currentAttachments, limit: budget)
+        if !attachments.section.isEmpty { _ = take(attachments.section) }
+
         // 5. Commands and standalone errors share the same chronological
         // window, but the handoff manifest counts each kind separately.
         var results: [String] = []
@@ -262,7 +313,9 @@ public enum Handoff {
         ]
         if material.hasEarlierHistory { manifest["windowed"] = "1" }
         if partial > 0 { manifest["partial"] = String(partial) }
-        return Result(text: text, manifest: manifest)
+        if !attachments.files.isEmpty { manifest["attachments"] = String(attachments.files.count) }
+        if attachments.omitted > 0 { manifest["attachments_omitted"] = String(attachments.omitted) }
+        return Result(text: text, manifest: manifest, attachments: attachments.files)
     }
 
     private static let delimiterPattern = try! NSRegularExpression(pattern: "<(/?veil_)", options: .caseInsensitive)

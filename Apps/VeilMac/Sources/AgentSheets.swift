@@ -414,6 +414,7 @@ struct AddAccountSheet: View {
     @State private var displayName = ""
     @State private var editedName = false
     @State private var creating = false
+    @State private var inBackground = false
     @State private var errorText: String?
 
     private var supportedDrivers: [VPProviderInstance] {
@@ -439,6 +440,7 @@ struct AddAccountSheet: View {
                     }
             }
             .formStyle(.grouped)
+            .disabled(creating)
             if let errorText {
                 Text(verbatim: errorText)
                     .font(.callout)
@@ -446,15 +448,21 @@ struct AddAccountSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
+                if creating { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("setup.confirm.cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(creating ? "update.background" : "setup.confirm.cancel", role: .cancel) {
+                    inBackground = creating
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
                 Button("agents.account.create") { create() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(creating || driver.isEmpty || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(creating || !host.isConnected || driver.isEmpty || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(22)
         .frame(width: 460)
+        .interactiveDismissDisabled(creating)
         .onAppear {
             let target = initialDriver.flatMap { id in supportedDrivers.first { $0.driver == id }?.driver }
                 ?? supportedDrivers.first?.driver ?? ""
@@ -482,16 +490,18 @@ struct AddAccountSheet: View {
         guard !creating, !driver.isEmpty, !trimmed.isEmpty else { return }
         creating = true
         errorText = nil
-        Task {
+        Task { [host, driver] in
             defer { creating = false }
             do {
                 let created = try await host.createProvider(driver: driver, displayName: trimmed)
+                // The shell publishes the new account even if the sheet was closed.
+                guard !inBackground else { return }
                 onCreated?(created)
                 dismiss()
-            } catch let error as VPRemoteError {
-                errorText = ErrorText.describe(error.error)
             } catch {
-                errorText = VeilLabels.error(VPVeilError(code: VPErrorCode.connectionClosed))
+                let failure = (error as? VPRemoteError)?.error ?? VPVeilError(code: VPErrorCode.connectionClosed)
+                if inBackground { host.presentedError = failure }
+                else { errorText = ErrorText.describe(failure) }
             }
         }
     }

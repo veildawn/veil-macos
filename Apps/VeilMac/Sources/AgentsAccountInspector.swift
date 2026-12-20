@@ -18,8 +18,7 @@ struct AgentAccountInspector: View {
     let onShowOutput: () -> Void
 
     @State var modelQuery = ""
-    @State var modelProviderFilter = ""
-    @State var refreshingCatalog = false
+    @State private var modelProviderFilter = ""
     @State private var showAPIKeySheet = false
     @State private var showCloudAuthSheet = false
 
@@ -53,6 +52,11 @@ struct AgentAccountInspector: View {
                 .padding(.top, 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: ModelPickerRows.modelProviders(of: provider)) { _, options in
+            if options.count < 2 || !options.contains(where: { $0.id == modelProviderFilter }) {
+                modelProviderFilter = ""
+            }
+        }
         .sheet(isPresented: $showAPIKeySheet) {
             APIKeySheet(provider: provider).environment(host)
         }
@@ -468,20 +472,24 @@ struct AgentAccountInspector: View {
 
                     if selectableModels.isEmpty {
                         HStack {
-                            Text("agents.models.pending")
+                            catalogEmptyLabel
                                 .font(.system(size: 12))
                                 .foregroundStyle(VeilTheme.secondaryText)
                             Spacer()
-                            Button("picker.catalog.refresh") { refreshCatalog() }
-                                .buttonStyle(SecondaryCapsuleStyle())
-                                .disabled(refreshingCatalog || host.connection != .connected)
+                            catalogRefreshButton
                         }
+                        catalogFailureLabel
                     } else {
                         Picker("agents.config.default_model", selection: Binding(
                             get: { provider.preferences.defaultModel },
                             set: { chooseDefaultModel($0) }
                         )) {
                             Text("agents.config.model_follow_catalog").tag("")
+                            let saved = provider.preferences.defaultModel
+                            if !saved.isEmpty && !selectableModels.contains(where: { $0.id == saved }) {
+                                Text(verbatim: provider.models.first { $0.id == saved }.map(modelPickerLabel) ?? saved)
+                                    .tag(saved).disabled(true)
+                            }
                             ForEach(selectableModels, id: \.id) { model in
                                 Text(verbatim: modelPickerLabel(model)).tag(model.id)
                             }
@@ -769,13 +777,21 @@ struct AgentAccountInspector: View {
         Task { await host.saveProviderPreferences(instance: provider.id, preferences) }
     }
 
-    func refreshCatalog() {
-        guard !refreshingCatalog else { return }
-        refreshingCatalog = true
-        Task {
-            defer { refreshingCatalog = false }
-            await host.refreshModelCatalog(instance: provider.id)
+    var catalogRefreshButton: some View {
+        ModelCatalogRefreshButton(provider: provider)
+            .buttonStyle(SecondaryCapsuleStyle())
+    }
+
+    @ViewBuilder var catalogFailureLabel: some View {
+        if let failure = host.catalogFailures[provider.id] {
+            Text(verbatim: failure).font(.callout).foregroundStyle(VeilTheme.warning)
         }
+    }
+
+    var catalogEmptyLabel: Text {
+        if let login = setup.loginProgress, login.active { return Text(login.title) }
+        if !provider.isReady { return Text(verbatim: VeilLabels.providerState(provider)) }
+        return Text(provider.models.isEmpty ? "agents.models.pending" : "picker.search.empty")
     }
 
     func toggleSkill(_ skill: VPSkill) {

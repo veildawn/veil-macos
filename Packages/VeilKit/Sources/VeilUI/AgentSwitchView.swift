@@ -113,6 +113,7 @@ public struct AgentSwitchRowView: View {
         if args["request"] == "1" { parts.append(VeilLabels.string("switch.part.request")) }
         if args["plan"] == "1" { parts.append(VeilLabels.string("switch.part.plan")) }
         if let messages = count("messages") { parts.append(VeilLabels.string("switch.part.messages \(messages)")) }
+        if let attachments = count("attachments") { parts.append(VeilLabels.string("switch.part.attachments \(attachments)")) }
         if let commands = count("commands") { parts.append(VeilLabels.string("switch.part.commands \(commands)")) }
         if let errors = count("errors") { parts.append(VeilLabels.string("switch.part.errors \(errors)")) }
         if let files = count("files") { parts.append(VeilLabels.string("switch.part.files \(files)")) }
@@ -123,6 +124,7 @@ public struct AgentSwitchRowView: View {
         case (false, true): VeilLabels.string("switch.carried.nothing")
         case (false, false): VeilLabels.string("switch.carried \(list)")
         }
+        if let skipped = count("attachments_omitted") { text += " · " + VeilLabels.string("switch.part.attachments_omitted \(skipped)") }
         if let omitted = count("omitted") { text += " · " + VeilLabels.string("switch.part.omitted \(omitted)") }
         if let partial = count("partial") { text += " · " + VeilLabels.string("switch.part.partial \(partial)") }
         if args["windowed"] == "1" { text += " · " + VeilLabels.string("switch.part.windowed") }

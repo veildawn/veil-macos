@@ -20,6 +20,8 @@ final class HostStore {
     let shell = ShellStore()
     let agentLibrary = AgentLibraryModel()
     let usage = UsageStore()
+    private(set) var refreshingCatalogs: Set<String> = []
+    private(set) var catalogFailures: [String: String] = [:]
     let schedules = ScheduledTasksStore()
     let team = TeamStore()
     private(set) var hostName = ""
@@ -36,6 +38,7 @@ final class HostStore {
     /// Opens a main window when none is open; registered by an always-present view.
     @ObservationIgnored var openMainWindow: (() -> Void)?
     @ObservationIgnored let notifier = AttentionNotifier()
+    @ObservationIgnored private var mountedThreads: [String: Int] = [:]
     @ObservationIgnored private var visibleThreads: [String: Int] = [:]
     @ObservationIgnored private var stoppedAt: [String: Date] = [:]
 
@@ -117,13 +120,22 @@ final class HostStore {
 
     func threadDisappeared(_ id: String) {
         visibleThreads[id, default: 1] -= 1
-        if visibleThreads[id] ?? 0 <= 0 {
-            visibleThreads[id] = nil
+        if visibleThreads[id] == 0 { visibleThreads[id] = nil }
+    }
+
+    // Background pages still own their subscription and draft bindings,
+    // but only a foreground page should suppress attention notifications.
+    func threadMounted(_ id: String) { mountedThreads[id, default: 0] += 1 }
+
+    func threadUnmounted(_ id: String) {
+        mountedThreads[id, default: 1] -= 1
+        if mountedThreads[id] == 0 {
+            mountedThreads[id] = nil
             if shell.threads[id] == nil, let store = threads.removeValue(forKey: id) {
                 lastAccessed[id] = nil
                 store.detach()
             }
-            drafts.pruneEmpty(except: Set(visibleThreads.keys))
+            drafts.pruneEmpty(except: Set(mountedThreads.keys))
         }
     }
 
@@ -281,7 +293,7 @@ final class HostStore {
                     boardReceipts.retainThreads(Set(shell.threads.keys))
                     notifier.shellChanged(from: shell.model, to: shell.model, live: false)
                 }
-                for id in Array(threads.keys) where shell.threads[id] == nil && (visibleThreads[id] ?? 0) <= 0 {
+                for id in Array(threads.keys) where shell.threads[id] == nil && mountedThreads[id] == nil {
                     threads.removeValue(forKey: id)?.detach()
                 }
                 let justConnected = connection != .connected
@@ -301,6 +313,12 @@ final class HostStore {
                     for store in setups.values { store.attach(client) }
                 }
                 if justConnected || providersChanged {
+                    for id in Array(catalogFailures.keys) {
+                        let current = shell.providers[id]
+                        if justConnected || current?.isReady != true || before.providers[id]?.models != current?.models {
+                            catalogFailures[id] = nil
+                        }
+                    }
                     syncUsage(with: client)
                     Task { await agentLibrary.load(self) }
                 }
@@ -347,7 +365,7 @@ final class HostStore {
         while threads.count > 16 {
             let victim = threads.compactMap { key, store -> (String, UInt64)? in
                 guard key != currentID,
-                      visibleThreads[key] == nil,
+                      mountedThreads[key] == nil,
                       (shell.threads[key]?.pendingRequests ?? 0) == 0,
                       !store.recentDecisions.contains(where: { $0.delivery == .pending }),
                       store.model.requests.isEmpty,
@@ -630,12 +648,27 @@ final class HostStore {
         let _: VPProviderListResponse? = await call(.providerRefresh, VPProviderRefreshRequest.with { $0.instanceID = instance })
     }
 
-    /// Only the picker's explicit refresh may request a scratch session.
-    func refreshModelCatalog(instance: String) async {
-        let _: VPProviderListResponse? = await call(.providerRefresh, VPProviderRefreshRequest.with {
-            $0.instanceID = instance
-            $0.refreshModelCatalog = true
-        })
+    func canRefreshCatalog(_ id: String) -> Bool {
+        isConnected && shell.providers[id]?.isReady == true && setups[id]?.isRunning != true && !refreshingCatalogs.contains(id)
+    }
+
+    /// The inspector and all open pickers share one request per account.
+    func refreshModelCatalog(instance id: String) async {
+        guard canRefreshCatalog(id) else { return }
+        refreshingCatalogs.insert(id)
+        defer { refreshingCatalogs.remove(id) }
+        catalogFailures[id] = nil
+        do {
+            let _: VPProviderListResponse = try await request(.providerRefresh, VPProviderRefreshRequest.with {
+                $0.instanceID = id
+                $0.refreshModelCatalog = true
+            })
+        } catch {
+            guard shell.providers[id]?.isReady == true else { return }
+            let failure = (error as? VPRemoteError)?.error ?? VPVeilError(code: VPErrorCode.connectionClosed)
+            catalogFailures[id] = failure.code == VPErrorCode.providerModelUnavailable
+                ? String(localized: "picker.catalog.unavailable") : VeilLabels.error(failure)
+        }
     }
 
     func createProvider(driver: String, displayName: String) async throws -> VPProviderInstance {

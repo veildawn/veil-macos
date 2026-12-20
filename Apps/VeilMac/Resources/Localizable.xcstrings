@@ -8342,31 +8342,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Model catalog loads after first session"
+            "value" : "No models listed yet"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "モデルカタログは初回セッション後に読み込まれます"
+            "value" : "モデルはまだありません"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "모델 카탈로그는 첫 세션 이후에 로드됩니다"
+            "value" : "아직 표시할 모델이 없습니다"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暂无目录，首次会话或刷新后加载"
+            "value" : "暂无模型"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暫無目錄，首次會話或刷新後加載"
+            "value" : "暫無模型"
           }
         }
       }
@@ -58813,31 +58813,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ lists its models once a session starts. Until then it uses its own default."
+            "value" : "Refresh to load models for %@. You can also use the agent’s default."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ はセッション開始後に利用可能なモデルを一覧表示します。それまでは独自のデフォルトモデルが使用されます。"
+            "value" : "%@ のモデルを読み込むには更新してください。デフォルトのモデルも使用できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@은(는) 세션이 시작된 후 모델 목록을 표시합니다. 그전까지는 자체 기본 모델을 사용합니다."
+            "value" : "%@ 모델을 불러오려면 새로 고침하세요. 에이전트의 기본 모델도 사용할 수 있습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 会在会话开始后列出它的模型，在那之前用它自己的默认模型。"
+            "value" : "刷新可获取 %@ 的模型，也可以先用智能体的默认模型。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 會在會話開始後列出它的模型，在那之前用它自己的默認模型。"
+            "value" : "重新整理即可取得 %@ 的模型，也可以先使用智能體的預設模型。"
           }
         }
       }
@@ -58873,6 +58873,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刷新供應商和模型"
+          }
+        }
+      }
+    },
+    "picker.catalog.unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load the model list. Try refreshing again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル一覧を読み込めませんでした。もう一度更新してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 목록을 불러오지 못했습니다. 다시 새로 고침해 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能获取模型列表，请稍后再刷新。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法取得模型列表，請稍後再重新整理。"
           }
         }
       }
@@ -101040,41 +101075,6 @@
         }
       }
     },
-    "thread.cancel_resume_on_reset" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel Auto-Resume"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動再開をキャンセル"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "자동 재개 취소"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消重置后继续"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消重置後繼續"
-          }
-        }
-      }
-    },
     "thread.convert_task.subtitle" : {
       "localizations" : {
         "en" : {
@@ -101143,37 +101143,72 @@
         }
       }
     },
+    "thread.limit_reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage limit reached"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用上限に達しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용량 한도에 도달했습니다"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "额度已用完"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "額度已用完"
+          }
+        }
+      }
+    },
     "thread.limit_reset_at %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quota resets at %@"
+            "value" : "Resets %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "クォータは %@ にリセットされます"
+            "value" : "%@ にリセット"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "할당량 초기화 시간: %@"
+            "value" : "%@에 초기화"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "额度预计于 %@ 重置"
+            "value" : "预计 %@ 重置"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "額度預計於 %@ 重置"
+            "value" : "預計 %@ 重置"
           }
         }
       }
@@ -101287,31 +101322,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resume After Reset"
+            "value" : "Auto-resume after reset"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リセット後に再開"
+            "value" : "リセット後に自動再開"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "초기화 후 재개"
+            "value" : "초기화 후 자동 재개"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重置后继续"
+            "value" : "重置后自动继续"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重置後繼續"
+            "value" : "重置後自動繼續"
           }
         }
       }

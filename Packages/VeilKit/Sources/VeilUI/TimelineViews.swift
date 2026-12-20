@@ -94,7 +94,7 @@ extension EnvironmentValues {
 
 public struct ActivityGroup: Identifiable, Equatable, Sendable {
     private struct Digest: Sendable {
-        var isInProgress = false
+        var runningCount = 0
         var commandCount = 0
         var runningCommandCount = 0
         var failedCommandCount = 0
@@ -110,52 +110,52 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         var webActionCount = 0
         var omittedWebCount = 0
         var summaryIcon = "globe"
-        var hasDetails = false
-        var allHaveDetails = true
+        var detailCount = 0
+        var reasoningCount = 0
         var resultCardItems: [VPItem] = []
+        var toolCardIndices: [Int: Int] = [:]
+        var latestToolOffset = -1
         var latestToolFailed = false
         var editedPaths: [String] = []
         var incompleteEditCount = 0
         var declinedCount = 0
         var historyFailureCount = 0
-        var hasFailure = false
+        var failureCount = 0
+
+        // Status updates keep the kind and position. Subtract the old contribution
+        // and add the new one without parsing unrelated calls or losing other failures.
+        mutating func record(_ item: VPItem, at offset: Int, by amount: Int = 1) {
+            if item.status == .inProgress { runningCount += amount }
+            if item.status == .declined { declinedCount += amount }
+            if item.hasActivityDetail { detailCount += amount }
+            let historyFailure = item.isHistoryToolFailure
+            if historyFailure { historyFailureCount += amount }
+            let failed = historyFailure || item.isEffectivelyFailed
+            if failed { failureCount += amount }
+            if item.kind == .reasoning {
+                reasoningCount += amount
+            } else if offset >= latestToolOffset {
+                latestToolOffset = offset
+                latestToolFailed = failed
+            }
+            if item.kind == .command {
+                commandCount += amount
+                if item.status == .inProgress { runningCommandCount += amount }
+                if failed { failedCommandCount += amount }
+            }
+        }
 
         init(_ items: [VPItem]) {
             var seenHosts: Set<String> = []
             var seenReads: Set<String> = []
             var seenEdited: Set<String> = []
-            var allWebSearch = true
-            var allReasoning = true
-            var hasNonReasoning = false
             var nonReasoningAllWebOrBrowser = true
             var nonReasoningAllRead = true
             var nonReasoningAllSearch = true
 
-            for item in items {
-                if item.status == .inProgress { isInProgress = true }
-                if item.status == .declined { declinedCount += 1 }
-                let itemHasDetail = item.hasActivityDetail
-                if itemHasDetail { hasDetails = true } else { allHaveDetails = false }
-                let historyFailure = item.isHistoryToolFailure
-                if historyFailure { historyFailureCount += 1 }
-                let failed = historyFailure || item.isEffectivelyFailed
-                if failed { hasFailure = true }
-
-                if item.kind != .webSearch { allWebSearch = false }
-                if item.kind != .reasoning {
-                    allReasoning = false
-                    hasNonReasoning = true
-                    latestToolFailed = failed
-                }
-
+            for (offset, item) in items.enumerated() {
+                record(item, at: offset)
                 switch item.kind {
-                case .command:
-                    commandCount += 1
-                    if item.status == .inProgress { runningCommandCount += 1 }
-                    if failed { failedCommandCount += 1 }
-                    nonReasoningAllWebOrBrowser = false
-                    nonReasoningAllRead = false
-                    nonReasoningAllSearch = false
                 case .fileChange:
                     resultCardItems.append(item)
                     if item.isAppliedFileChange {
@@ -169,6 +169,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                     nonReasoningAllRead = false
                     nonReasoningAllSearch = false
                 case .toolCall:
+                    toolCardIndices[offset] = resultCardItems.count
                     resultCardItems.append(item)
                     toolCount += 1
                     let cat = ToolCallPresentation.category(for: item.toolCall)
@@ -203,10 +204,10 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 case .webSearch:
                     webActionCount += 1
                     if item.webSearchDetail != nil { searchCount += 1 }
-                    if !itemHasDetail { omittedWebCount += 1 }
+                    else if item.status == .completed { omittedWebCount += 1 }
                     nonReasoningAllRead = false
                     nonReasoningAllSearch = false
-                case .reasoning:
+                case .command, .reasoning:
                     break
                 default:
                     nonReasoningAllWebOrBrowser = false
@@ -215,17 +216,11 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 }
             }
 
-            if allWebSearch {
+            if nonReasoningAllWebOrBrowser {
                 summaryIcon = "globe"
-            } else if commandCount > 0 && items.allSatisfy({ $0.kind == .command || $0.kind == .reasoning }) {
-                summaryIcon = "terminal"
-            } else if allReasoning {
-                summaryIcon = "brain"
-            } else if hasNonReasoning && nonReasoningAllWebOrBrowser {
-                summaryIcon = "globe"
-            } else if hasNonReasoning && nonReasoningAllRead {
+            } else if nonReasoningAllRead {
                 summaryIcon = "eye"
-            } else if hasNonReasoning && nonReasoningAllSearch {
+            } else if nonReasoningAllSearch {
                 summaryIcon = "magnifyingglass"
             } else {
                 summaryIcon = "hammer"
@@ -250,25 +245,68 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         lhs.items == rhs.items
     }
 
-    /// The presentation has validated kind, reasoning status and detail visibility.
-    /// Streaming thought text and command output leave the summary and cards intact.
+    /// The presentation has validated kind, position and reasoning visibility.
     mutating func applyValidated(_ changes: [(offset: Int, item: VPItem)]) {
         var rebuild = false
         for (offset, item) in changes {
             let old = storedItems[offset]
-            if item.kind != .reasoning && !(item.kind == .command && old.status == item.status
-                && old.isEffectivelyFailed == item.isEffectivelyFailed) {
-                rebuild = true
-            }
             storedItems[offset] = item
+            if rebuild { continue }
+            switch item.kind {
+            case .reasoning:
+                continue
+            case .command:
+                if old.status == item.status && old.isEffectivelyFailed == item.isEffectivelyFailed { continue }
+            case .toolCall:
+                // A browser result can add a host even when its arguments haven't changed.
+                let before = old.toolCall, after = item.toolCall
+                guard before.tool == after.tool, before.server == after.server,
+                      before.argumentsSummary == after.argumentsSummary,
+                      digest.browserActionCount == 0 || !ToolCallPresentation.isBrowserTool(after),
+                      let card = digest.toolCardIndices[offset] else {
+                    rebuild = true
+                    continue
+                }
+                digest.resultCardItems[card] = item
+            default:
+                rebuild = true
+                continue
+            }
+            digest.record(old, at: offset, by: -1)
+            digest.record(item, at: offset)
         }
         if rebuild { digest = Digest(storedItems) }
     }
 
+    /// The caller verifies the turn, order and kind before publishing this copy.
+    /// Only the previous tail and the changed steps can need implicit completion.
+    mutating func updateTail(_ changes: [(offset: Int, item: VPItem)], appending steps: [VPItem]) -> Bool {
+        let end = storedItems.count + steps.count
+        var changed = !steps.isEmpty
+        if !steps.isEmpty { storedItems.reserveCapacity(end) }
+        for (offset, raw) in changes {
+            let item = TimelineLayout.displayItem(raw, hasLaterStep: offset + 1 < end)
+            guard item != storedItems[offset] else { continue }
+            changed = true
+            digest.record(storedItems[offset], at: offset, by: -1)
+            storedItems[offset] = item
+            digest.record(item, at: offset)
+        }
+        for raw in steps {
+            let item = TimelineLayout.displayItem(raw, hasLaterStep: storedItems.count + 1 < end)
+            digest.record(item, at: storedItems.count)
+            storedItems.append(item)
+        }
+        return changed
+    }
+
+    var isHiddenReasoning: Bool { digest.reasoningCount == items.count && !hasDetails }
+
     public var id: String { items.first?.id ?? "" }
     public var turnID: String { items.first?.turnID ?? "" }
 
-    public var isInProgress: Bool { digest.isInProgress }
+    var runningCount: Int { digest.runningCount }
+    public var isInProgress: Bool { runningCount > 0 }
     public var commandCount: Int { digest.commandCount }
     var runningCommandCount: Int { digest.runningCommandCount }
     /// Commands already expose output and failures in the activity disclosure.
@@ -295,10 +333,12 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
     }
 
     var summaryIcon: String {
-        singleGeneratedImage.map { ToolCallPresentation.icon(for: $0) } ?? digest.summaryIcon
+        if commandCount > 0 { return commandCount + digest.reasoningCount == items.count ? "terminal" : "hammer" }
+        if !items.isEmpty, digest.reasoningCount == items.count { return "brain" }
+        return singleGeneratedImage.map { ToolCallPresentation.icon(for: $0) } ?? digest.summaryIcon
     }
-    var hasDetails: Bool { digest.hasDetails }
-    var detailItems: [VPItem] { digest.allHaveDetails ? items : items.filter(\.hasActivityDetail) }
+    var hasDetails: Bool { digest.detailCount > 0 }
+    var detailItems: [VPItem] { digest.detailCount == items.count ? items : items.filter(\.hasActivityDetail) }
     public var latestThoughtLine: String? {
         for item in items.reversed() where item.kind == .reasoning {
             if let line = ThoughtPreview.liveLine(item.text, streaming: item.status == .inProgress) { return line }
@@ -316,7 +356,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         guard !ids.isEmpty else { return nil }
         return items.last { ids.contains($0.id) && ($0.kind == .command || $0.kind == .fileChange) }
     }
-    public var hasFailure: Bool { digest.hasFailure }
+    public var hasFailure: Bool { digest.failureCount > 0 }
     /// The step the agent reports as running right now, if any.
     public var current: VPItem? { isInProgress ? items.last { $0.status == .inProgress } : nil }
 
@@ -337,6 +377,13 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
 public enum TimelineLayout {
     static let activityKinds: Set<VPItemKind> = [.reasoning, .command, .fileChange, .toolCall, .webSearch]
 
+    static func displayItem(_ item: VPItem, hasLaterStep: @autoclosure () -> Bool) -> VPItem {
+        guard item.kind == .reasoning, item.status == .inProgress, !item.turnID.isEmpty, hasLaterStep() else { return item }
+        var settled = item
+        settled.status = .completed
+        return settled
+    }
+
     public static func rows(_ items: [VPItem], includePlans: Bool = false, separateSteps: Bool = false) -> [TimelineRow] {
         var lastIndexByTurn: [String: Int] = [:]
         for (index, item) in items.enumerated() where !item.turnID.isEmpty {
@@ -348,17 +395,12 @@ public enum TimelineLayout {
         var activity: [VPItem] = []
         func flush() {
             guard !activity.isEmpty else { return }
-            if !activity.allSatisfy({ $0.kind == .reasoning && !$0.hasActivityDetail }) {
-                rows.append(.activity(ActivityGroup(items: activity)))
-            }
+            let group = ActivityGroup(items: activity)
+            if !group.isHiddenReasoning { rows.append(.activity(group)) }
             activity = []
         }
         for (index, rawItem) in items.enumerated() {
-            var item = rawItem
-            if item.kind == .reasoning, item.status == .inProgress, !item.turnID.isEmpty,
-               (lastIndexByTurn[item.turnID] ?? index) > index {
-                item.status = .completed
-            }
+            let item = displayItem(rawItem, hasLaterStep: (lastIndexByTurn[rawItem.turnID] ?? index) > index)
             if item.kind == .plan, !includePlans {
                 continue
             }

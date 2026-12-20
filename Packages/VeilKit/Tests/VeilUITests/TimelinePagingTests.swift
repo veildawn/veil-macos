@@ -5,6 +5,137 @@ import VeilProtocol
 @testable import VeilUI
 
 @Suite @MainActor struct TimelinePagingTests {
+    @Test func growingActivityMatchesFreshLayoutAcrossBatchesAndPages() throws {
+        func step(_ ordinal: UInt64, _ kind: VPItemKind) -> VPItem {
+            .with {
+                $0.id = "step-\(ordinal)"; $0.ordinal = ordinal; $0.turnID = "live"
+                $0.kind = kind; $0.status = .inProgress
+            }
+        }
+        let thought = step(20, .reasoning)
+        var model = ThreadModel()
+        model.prepend(.with { $0.items = [thought] })
+        var view = TimelinePresentation(model.timeline, activeTurnID: "live")
+        let row = try #require(view.rows.last)
+        func apply(_ delta: VPThreadDelta) throws {
+            let version = row.version
+            model.apply(.with { $0.delta = delta }, seq: 0)
+            let changed = try #require(view.patchRows(delta, items: model.items, order: model.order))
+            #expect(changed.count == 1 && changed.first === row)
+            #expect(row.version == version + 1)
+            let fresh = TimelinePresentation(model.timeline, turns: model.turns, activeTurnID: "live")
+            #expect(view.rows.map(\.value) == fresh.rows.map(\.value))
+            #expect(view.runningTurns == fresh.runningTurns)
+            #expect(view.settledWorkCount == fresh.settledWorkCount)
+            #expect(view.liveTrailingActivityRowID == fresh.liveTrailingActivityRowID)
+            #expect(view.workingAnchorRowID == fresh.workingAnchorRowID)
+            #expect(view.turnFoldsByAnchor == fresh.turnFoldsByAnchor)
+            for id in model.order { #expect(view.scrollRowID(for: id) == fresh.scrollRowID(for: id)) }
+        }
+
+        var first = step(21, .command)
+        var second = step(22, .command)
+        try apply(.with {
+            $0.items = [second, first, second]
+            $0.appends = [.with { $0.itemID = thought.id; $0.text = "Checking files" }]
+        })
+        let prefix = model.prepend(makePage(0))
+        let older = try #require(prefix)
+        view = try #require(view.prepending(older, turns: model.turns, activeTurnID: "live", chat: nil))
+        first.status = .completed
+        var next = step(23, .reasoning)
+        try apply(.with { $0.items = [first, next] })
+        try apply(.with { $0.appends = [.with { $0.itemID = next.id; $0.text = "Read results" }] })
+        next.status = .completed
+        try apply(.with { $0.items = [next] })
+        second.status = .failed
+        try apply(.with { $0.items = [second] })
+        #expect(view.runningTurns.isEmpty)
+        #expect(TimelineSearch.matches(row.value, needle: "results"))
+    }
+
+    @Test func sourceToolsCanExtendTheLiveActivityIncrementally() throws {
+        func source(_ id: String, _ ordinal: UInt64, _ kind: VPItemKind, _ status: VPItemStatus) -> VPItem {
+            .with {
+                $0.id = id; $0.ordinal = ordinal; $0.turnID = "live"
+                $0.kind = kind; $0.status = status
+                if kind == .toolCall {
+                    $0.toolCall.tool = "read_file"
+                    $0.toolCall.argumentsSummary = "Sources/Example.swift"
+                } else if kind == .webSearch {
+                    $0.text = "swift concurrency"
+                }
+            }
+        }
+
+        var model = ThreadModel()
+        let first = source("tool-1", 1, .toolCall, .completed)
+        model.prepend(.with { $0.items = [first] })
+        var view = TimelinePresentation(model.timeline, activeTurnID: "live")
+        let row = try #require(view.rows.last)
+        var itemMap = [first.id: first]
+        var order = [first.id]
+
+        var tool = source("tool-2", 2, .toolCall, .inProgress)
+        var delta = VPThreadDelta.with {
+            $0.appends = [.with { $0.itemID = tool.id }]
+        }
+        itemMap[tool.id] = tool
+        order.append(tool.id)
+        let changed = try #require(view.patchRows(delta, items: itemMap, order: order))
+        #expect(changed.first === row)
+        #expect(view.sources.map(\.id) == [first.id, tool.id])
+        #expect(view.runningTurns == ["live"])
+
+        tool.status = .completed
+        itemMap[tool.id] = tool
+        delta = VPThreadDelta.with { $0.items = [tool] }
+        _ = try #require(view.patchRows(delta, items: itemMap, order: order))
+        #expect(view.runningTurns.isEmpty)
+        #expect(view.settledWorkCount == 2)
+
+        let search = source("search-3", 3, .webSearch, .completed)
+        delta = VPThreadDelta.with { $0.appends = [.with { $0.itemID = search.id }] }
+        itemMap[search.id] = search
+        order.append(search.id)
+        _ = try #require(view.patchRows(delta, items: itemMap, order: order))
+        let fresh = TimelinePresentation([first, tool, search], activeTurnID: "live")
+        #expect(view.rows.map(\.value) == fresh.rows.map(\.value))
+        #expect(view.sources == fresh.sources)
+        #expect(view.settledWorkCount == fresh.settledWorkCount)
+    }
+
+    @Test func ambiguousActivityUpdatesRequireRebuildWithoutPartialChanges() throws {
+        let thought = VPItem.with {
+            $0.id = "thought"; $0.ordinal = 2; $0.turnID = "live"; $0.kind = .reasoning; $0.status = .inProgress
+        }
+        let command = VPItem.with {
+            $0.id = "command"; $0.ordinal = 3; $0.turnID = "live"; $0.kind = .command; $0.status = .completed
+        }
+        let view = TimelinePresentation([thought], activeTurnID: "live")
+        let row = try #require(view.rows.last)
+        let version = row.version
+        var blank = thought
+        blank.status = .completed
+        var edit = command
+        edit.kind = .fileChange
+        var other = command
+        other.turnID = "another"
+        var earlier = command
+        earlier.ordinal = 1
+        for updates in [[blank], [blank, edit], [blank, other], [blank, earlier]] {
+            let items = Dictionary(uniqueKeysWithValues: updates.map { ($0.id, $0) })
+            let order = updates.sorted { $0.ordinal < $1.ordinal }.map(\.id)
+            #expect(view.patchRows(.with { $0.items = updates }, items: items, order: order) == nil)
+        }
+        let delta = VPThreadDelta.with { $0.items = [command] }
+        #expect(view.patchRows(delta, items: [command.id: command], order: [thought.id, "plan", command.id]) == nil)
+        #expect(row.version == version)
+        #expect(view.runningTurns == ["live"])
+        #expect(view.settledWorkCount == 0)
+        #expect(view.scrollRowID(for: command.id) == nil)
+    }
+
     @Test func partialImportStartsAtPromptAndEarlierPageRestoresAllSteps() {
         let items = (1...150).map { index in
             VPItem.with {

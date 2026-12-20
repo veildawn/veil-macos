@@ -45,6 +45,7 @@ extension Inspector {
 /// MAC-01. The title bar owns the floating overview; this right sidebar manages
 /// a unified tab bar for New Tab, workspace tools, and browser pages.
 struct InspectorPanel: View {
+    @Environment(\.isThreadPageActive) private var pageActive
     @Environment(WindowModel.self) private var window
     @Environment(HostStore.self) private var host
     @Environment(\.displayScale) private var displayScale
@@ -224,7 +225,7 @@ struct InspectorPanel: View {
                 let isActive = tab.id == activeTabID
                 tabContent(
                     for: tab,
-                    isActive: isActive,
+                    isActive: pageActive && isActive,
                     children: children,
                     changedFiles: changedFiles,
                     running: running,

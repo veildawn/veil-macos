@@ -80,6 +80,109 @@ import VeilSystem
         #expect(final.models.isEmpty)
     }
 
+    @Test func newInstanceRefreshesOnlyItsOwnProbeCatalog() async throws {
+        let fixture = Fixture()
+        let driver = PlainCatalogDriver()
+        driver.result.withLock { $0.models = [ModelInfo(id: "original")] }
+        let host = try await fixture.start(others: [driver])
+        defer { Task { await host.shutdown() } }
+        let client = try await fixture.client()
+        defer { client.close() }
+        let created: VPProviderCreateResponse = try await client.call(.providerCreate, VPProviderCreateRequest.with {
+            $0.driver = driver.kind
+            $0.displayName = "Example"
+        })
+        #expect(created.provider.models.map(\.id) == ["original"])
+        driver.result.withLock { $0.models = [ModelInfo(id: "updated")] }
+        let request = VPProviderRefreshRequest.with {
+            $0.instanceID = created.provider.id
+            $0.refreshModelCatalog = true
+        }
+        let refreshed: VPProviderListResponse = try await client.call(.providerRefresh, request)
+        let siblings = refreshed.providers.filter { $0.driver == driver.kind }
+        #expect(siblings.count == 2)
+        #expect(siblings.first { $0.id == created.provider.id }?.models.map(\.id) == ["updated"])
+        #expect(siblings.first { $0.id != created.provider.id }?.models.map(\.id) == ["original"])
+
+        driver.result.withLock { $0.models = [] }
+        do {
+            let _: VPProviderListResponse = try await client.call(.providerRefresh, request)
+            Issue.record("An empty probe must not report a successful refresh")
+        } catch let error as VPRemoteError {
+            #expect(error.code == VPErrorCode.providerModelUnavailable)
+        }
+        let retained: VPProviderListResponse = try await client.call(.providerList)
+        #expect(retained.providers.first { $0.id == created.provider.id }?.models.map(\.id) == ["updated"])
+
+        driver.result.withLock { $0.state = .notLoggedIn }
+        do {
+            let _: VPProviderListResponse = try await client.call(.providerRefresh, request)
+            Issue.record("A signed-out probe must report the login requirement")
+        } catch let error as VPRemoteError {
+            #expect(error.code == VPErrorCode.providerNotLoggedIn)
+        }
+        let list: VPProviderListResponse = try await client.call(.providerList)
+        let signedOut = try #require(list.providers.first { $0.id == created.provider.id })
+        #expect(signedOut.state == .notLoggedIn && signedOut.models.isEmpty)
+    }
+
+    @Test func probeCannotRestoreModelsAfterAccountRoutesChange() async throws {
+        let fixture = Fixture()
+        let driver = PlainCatalogDriver()
+        driver.result.withLock {
+            $0.models = [ModelInfo(id: "former")]
+            $0.capabilities.accountLoginTargets = ["first": "First"]
+        }
+        let host = try await fixture.start(others: [driver])
+        defer { Task { await host.shutdown() } }
+        let id = try #require(await host.context.processor.read { $0.instances.values.first { $0.driver == driver.kind }?.id })
+        driver.result.withLock {
+            $0.models = []
+            $0.capabilities.accountLoginTargets = ["second": "Second"]
+        }
+        try await host.context.probe(only: id)
+        let current = try #require(await host.context.processor.read { $0.instances[id] })
+        #expect(current.capabilities.accountLoginTargets == ["second": "Second"])
+        #expect(current.models.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func aProbeCannotOverwriteANewerEnvironment(manual: Bool) async throws {
+        let fixture = Fixture()
+        let driver = PlainCatalogDriver()
+        let host = try await fixture.start(others: [driver])
+        defer { Task { await host.shutdown() } }
+        let record = try #require(await host.context.processor.read { $0.instances.values.first { $0.driver == driver.kind } })
+        let revision = (record.environmentRevision ?? 0) + 1
+        driver.result.withLock { $0.models = [ModelInfo(id: "stale")] }
+        let processor = host.context.processor
+        driver.duringProbe.withLock { action in
+            action = { _ = try? await processor.submit(.environmentRevisions([record.id: revision])) }
+        }
+        defer { driver.duringProbe.withLock { $0 = nil } }
+        if manual {
+            await #expect(throws: DomainError.self) { try await host.context.refreshModelCatalog(record.id) }
+        } else {
+            try await host.context.probe(only: record.id)
+        }
+        let current = try #require(await processor.read { $0.instances[record.id] })
+        #expect(current.environmentRevision == revision)
+        #expect(current.models.isEmpty)
+    }
+
+    @Test func pendingInstanceDoesNotReportAnUnsupportedDriver() async throws {
+        let fixture = CatalogFixture(result: HarvestResult(models: []))
+        let record = InstanceRecord(id: .make(), driver: "fake", authMode: .vendorCLI, state: .checking,
+                                    capabilities: Capabilities(), models: [])
+        fixture.instances.withLock { $0[record.id] = record }
+        do {
+            try await fixture.makeHarvester().refresh(record.id)
+            Issue.record("A pending instance must wait for setup")
+        } catch let error as DomainError {
+            #expect(error.code == VPErrorCode.setupNotReady)
+        }
+    }
+
     @Test func onlyANamedExplicitRequestHarvestsAnExistingCatalogOverVP() async throws {
         let fixture = Fixture()
         let driver = FakeHarvestingDriver(result: HarvestResult(models: [.init(id: "b/shared", providerID: "b", providerName: "Second")]),
@@ -198,6 +301,45 @@ import VeilSystem
         harvester.consider(updated: update, previous: previous)
         #expect(await fixture.harvestCount(atLeast: 2) == 2)
         #expect(await fixture.committed(atLeast: 2)?.models == partial)
+    }
+
+    @Test func commandsAloneDoNotCountAsAModelRefresh() async throws {
+        let commands = [SlashCommandInfo(name: "help", description: "Help", kind: .command)]
+        let fixture = CatalogFixture(result: HarvestResult(models: [], slashCommands: commands))
+        let record = InstanceRecord(id: .make(), driver: "fake", authMode: .vendorCLI, state: .ready,
+                                    capabilities: Capabilities(), models: [ModelInfo(id: "cached")])
+        fixture.instances.withLock { $0[record.id] = record }
+        let error = DomainError(VPErrorCode.providerModelUnavailable, ["driver": record.driver])
+        await #expect(throws: error) { try await fixture.makeHarvester().refresh(record.id) }
+        let current = try #require(fixture.instances.withLock { $0[record.id] })
+        #expect(current.models == record.models)
+        #expect(current.slashCommands == commands)
+    }
+
+    @Test func routeChangeDuringHarvestDiscardsTheOldResultAndReloads() async throws {
+        let driver = GatedHarvestingDriver(preliminary: HarvestResult(models: []),
+                                           final: HarvestResult(models: [ModelInfo(id: "sample")]))
+        let record = InstanceRecord(id: .make(), driver: driver.kind, authMode: .vendorCLI, state: .ready,
+                                    capabilities: Capabilities(), models: [])
+        let current = OSAllocatedUnfairLock(initialState: record)
+        let harvester = CatalogHarvester(hooks: .init(
+            instance: { _ in current.withLock { $0 } },
+            commit: { updated in current.withLock { $0 = updated } },
+            environment: { _ in [:] }, observer: NullCatalogObserver()
+        ), drivers: DriverRegistry([driver]), scratchRoot: NSTemporaryDirectory())
+        let refresh = Task { try await harvester.refresh(record.id) }
+        #expect(await driver.waitUntilEntered(1))
+        let changed = current.withLock {
+            $0.capabilities.accountLoginTargets = ["second": "Second"]
+            return $0
+        }
+        harvester.consider(updated: changed, previous: record)
+        driver.release()
+        await #expect(throws: DomainError.self) { try await refresh.value }
+        #expect(await driver.waitUntilEntered(2))
+        #expect(current.withLock { $0.models.isEmpty })
+        driver.release()
+        await harvester.stop()
     }
 
     @Test func failedRefreshKeepsTheLastGoodCatalog() async throws {
@@ -492,7 +634,14 @@ final class FakeHarvestingDriver: ProviderDriver, @unchecked Sendable {
 /// Same shape minus the harvesting conformance: the harvester must not touch it.
 final class PlainCatalogDriver: ProviderDriver, @unchecked Sendable {
     let kind = "plain"
-    func probe(_ context: ProbeContext) async -> ProbeResult { ProbeResult(state: .ready, capabilities: Capabilities()) }
+    let result = OSAllocatedUnfairLock(initialState: ProbeResult(state: .ready, capabilities: Capabilities()))
+    let duringProbe = OSAllocatedUnfairLock<(@Sendable () async -> Void)?>(initialState: nil)
+    func probe(_ context: ProbeContext) async -> ProbeResult {
+        let snapshot = result.withLock { $0 }
+        let action = duringProbe.withLock { $0 }
+        await action?()
+        return snapshot
+    }
     func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
         throw ProviderFailure(VPErrorCode.providerNotFound, ["driver": kind])
     }

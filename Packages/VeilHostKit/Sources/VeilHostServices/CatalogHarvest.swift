@@ -4,6 +4,62 @@ import VeilEngine
 import VeilProtocol
 import VeilProviders
 
+extension HostContext {
+    func refreshModelCatalog(_ id: InstanceID) async throws {
+        guard let record = await processor.read({ $0.instances[id] }) else { throw DomainError(VPErrorCode.providerNotFound) }
+        guard let driver = drivers[record.driver], !driver.descriptor.isPlaceholder else {
+            throw DomainError(VPErrorCode.providerUnsupported, ["driver": record.driver])
+        }
+        guard !(await setup.isRunning(id)) else { throw DomainError(VPErrorCode.setupAlreadyRunning) }
+        if driver.descriptor.supportsCatalogHarvest {
+            return try await harvester.refresh(id)
+        }
+
+        // Some drivers publish models directly during the isolated probe.
+        // Only the raw result proves a refresh, since merging may reuse a cache.
+        try record.requireCatalogReady()
+        let result = await Self.isolatedProbe(driver, record, library, observer: observer)
+        guard !(await setup.isRunning(id)) else { throw DomainError(VPErrorCode.setupAlreadyRunning) }
+        guard let current = await processor.read({ $0.instances[id] }) else { throw DomainError(VPErrorCode.providerNotFound) }
+        try current.requireCatalogReady()
+        guard current.environmentRevision == record.environmentRevision, current.checkedAt == record.checkedAt else {
+            throw DomainError("provider.probe_failed", ["driver": record.driver])
+        }
+        let updated = Self.applying(result, to: current, entry: manifest.first { $0.driver == current.driver },
+                                    latest: releases.latest(current.driver, path: result.executablePath))
+        if updated.state == .error {
+            throw result.error ?? DomainError("provider.probe_failed", ["driver": current.driver])
+        }
+        try await processor.submit(.updateInstances([updated]))
+        try updated.requireCatalogReady()
+        if result.models.isEmpty {
+            throw result.error ?? DomainError(VPErrorCode.providerModelUnavailable, ["driver": current.driver])
+        }
+    }
+}
+
+private extension InstanceRecord {
+    func matchesCatalogSource(_ other: InstanceRecord) -> Bool {
+        driver == other.driver && version == other.version && executablePath == other.executablePath
+            && environmentRevision == other.environmentRevision
+            && capabilities.accountLoginTargets == other.capabilities.accountLoginTargets
+    }
+
+    func requireCatalogReady() throws {
+        guard !state.isRunnable else { return }
+        if let error { throw error }
+        let code = switch state {
+        case .notInstalled: VPErrorCode.providerNotInstalled
+        case .notLoggedIn: VPErrorCode.providerNotLoggedIn
+        case .versionTooLow: VPErrorCode.providerVersionTooLow
+        case .unsupported: VPErrorCode.providerUnsupported
+        case .installing, .loggingIn: VPErrorCode.setupAlreadyRunning
+        default: VPErrorCode.setupNotReady
+        }
+        throw DomainError(code, ["driver": driver, "state": state.rawValue])
+    }
+}
+
 /// One-shot model-catalog harvests for agents whose catalog exists only inside
 /// a session (ACP, zcode): a short-lived scratch session reads it and closes
 /// (see `ProviderDriver.harvestCatalog`). Periodic probes stay passive (PRV-06); harvesting
@@ -55,8 +111,8 @@ actor CatalogHarvester {
         Task.detached { await self.evaluate(updated: updated, previous: previous) }
     }
 
-    private func evaluate(updated: InstanceRecord, previous: InstanceRecord?) {
-        guard !stopped, updated.state.isRunnable, inFlight[updated.id] == nil,
+    private func evaluate(updated: InstanceRecord, previous: InstanceRecord?) async {
+        guard !stopped, updated.state.isRunnable,
               let driver = drivers[updated.driver], driver.descriptor.supportsCatalogHarvest else { return }
         let becameRunnable = previous?.state.isRunnable == false
         let versionChanged = updated.version != nil && previous?.version != nil && updated.version != previous?.version
@@ -64,6 +120,14 @@ actor CatalogHarvester {
             || (previous?.state == .loggingIn && !updated.capabilities.accountLoginTargets.isEmpty)
         let needsSlashCommands = updated.slashCommands.isEmpty && driver.descriptor.harvestsSlashCommands
         guard updated.models.isEmpty || versionChanged || accountRouteChanged || needsSlashCommands else { return }
+        if let pending = inFlight[updated.id] {
+            // An old session cannot supply a new account's catalog. Wait for
+            // it to close before reusing this instance's scratch directory.
+            guard versionChanged || accountRouteChanged else { return }
+            _ = await pending.value
+            guard let current = await hooks.instance(updated.id), current.state.isRunnable,
+                  current.matchesCatalogSource(updated), !stopped, inFlight[updated.id] == nil else { return }
+        }
         if becameRunnable || versionChanged || accountRouteChanged {
             attempts[updated.id] = nil
         } else if let last = attempts[updated.id] {
@@ -78,8 +142,9 @@ actor CatalogHarvester {
     func refresh(_ id: InstanceID) async throws {
         guard !stopped else { throw DomainError(VPErrorCode.hostShuttingDown) }
         guard let record = await hooks.instance(id) else { throw DomainError(VPErrorCode.providerNotFound) }
-        guard record.state.isRunnable, let driver = drivers[record.driver], driver.descriptor.supportsCatalogHarvest else {
-            throw record.error ?? DomainError(VPErrorCode.providerUnsupported, ["driver": record.driver])
+        try record.requireCatalogReady()
+        guard let driver = drivers[record.driver], driver.descriptor.supportsCatalogHarvest else {
+            throw DomainError(VPErrorCode.providerUnsupported, ["driver": record.driver])
         }
         attempts[id] = nil
         if let error = await start(id, driver: driver).value { throw error }
@@ -185,11 +250,7 @@ actor CatalogHarvester {
 
     private func commitPreliminary(_ result: HarvestResult, matching record: InstanceRecord, reuseOptions: Bool) async {
         guard !stopped, !Task.isCancelled, !result.models.isEmpty || !result.slashCommands.isEmpty else { return }
-        guard var fresh = await hooks.instance(record.id), fresh.state.isRunnable, fresh.driver == record.driver,
-              fresh.version == record.version, fresh.executablePath == record.executablePath,
-              fresh.environmentRevision == record.environmentRevision else {
-            return
-        }
+        guard var fresh = await hooks.instance(record.id), fresh.state.isRunnable, fresh.matchesCatalogSource(record) else { return }
         Self.merge(result, into: &fresh, reuseOptions: reuseOptions)
         await hooks.commit(fresh)
         log.info("harvest \(record.id.rawValue, privacy: .public) preliminary: \(result.models.count, privacy: .public) models, \(result.slashCommands.count, privacy: .public) commands")
@@ -202,10 +263,10 @@ actor CatalogHarvester {
             await self?.commitPreliminary(preliminary, matching: record, reuseOptions: reuseOptions)
         })
         guard !stopped, !Task.isCancelled else { return nil }
-        guard var fresh = await hooks.instance(id), fresh.state.isRunnable, fresh.driver == record.driver,
-              fresh.version == record.version, fresh.executablePath == record.executablePath,
-              fresh.environmentRevision == record.environmentRevision else {
-            return DomainError(VPErrorCode.providerNotFound)
+        guard var fresh = await hooks.instance(id) else { return DomainError(VPErrorCode.providerNotFound) }
+        guard fresh.state.isRunnable, fresh.matchesCatalogSource(record) else {
+            attempts[id] = nil
+            return fresh.error ?? DomainError("provider.probe_failed", ["driver": record.driver])
         }
         if let error = result.error, error.code == VPErrorCode.providerNotLoggedIn {
             // The honest login state these agents only show when a session opens:
@@ -229,6 +290,8 @@ actor CatalogHarvester {
         } else {
             attempts[id] = (Date(), hard: result.error != nil)
             log.info("harvest \(id.rawValue, privacy: .public) failed: \(result.error?.code ?? "empty catalog", privacy: .public)")
+        }
+        if result.models.isEmpty {
             return result.error ?? DomainError(VPErrorCode.providerModelUnavailable, ["driver": record.driver])
         }
         return result.error

@@ -181,8 +181,11 @@ struct ChatsPage: View {
                     Task { await host.setLifecycle(thread: chat.id, lifecycle: .active, recordUndo: false) }
                 }
             }
-            ThreadPage(store: host.threadStore(for: chat.id), columns: columns, chat: chat, openTask: openTask)
-                .id(chat.id)
+            ThreadPages(selection: chat.id) { store in
+                if let item = store.threadID == chat.id ? chat : host.team.chat(id: store.threadID) {
+                    ThreadPage(store: store, columns: columns, chat: item, openTask: openTask)
+                }
+            }
         }
     }
 }

@@ -209,3 +209,77 @@ private actor CountingReplayDriver: ProviderDriver {
         client.close()
     }
 }
+
+extension AgentSwitchEndToEndTests {
+    @Test(arguments: [false, true])
+    func automaticSwitchCarriesImageOnlyRequestAndAnswers(limited: Bool) async throws {
+        let fixture = Fixture()
+        let target = ForgetfulDriver(kind: "backup", isSynthetic: false)
+        let script = ReplayScript(turns: [[
+            .question(id: "color", text: "Which color?", options: ["Blue", "Green"]),
+            limited ? .limit : .fail(code: VPErrorCode.providerTurnFailed),
+        ]])
+        let source = ReplayDriver(script: script, pace: .milliseconds(1), kind: "primary", isSynthetic: false)
+        let host = try await fixture.start(others: [source, target])
+        defer { Task { await host.shutdown() } }
+        let client = try await fixture.client()
+        defer { client.close() }
+        let providers: VPProviderListResponse = try await client.call(.providerList)
+        let main = try #require(providers.providers.first { $0.driver == source.kind })
+        let backup = try #require(providers.providers.first { $0.driver == target.kind })
+        let _: VPProviderUpdateResponse = try await client.call(.providerUpdate, VPProviderUpdateRequest.with {
+            $0.instanceID = main.id
+            $0.preferences = main.preferences
+            $0.preferences.fallbackInstanceID = backup.id
+            $0.preferences.autoSwitchAfterFailures = 1
+            $0.preferences.autoSwitchOnLimit = true
+        })
+        let png = Data([137, 80, 78, 71, 13, 10, 26, 10])
+        let uploaded: VPAttachment = try await client.call(.blobPut, VPBlobPutRequest.with {
+            $0.fileName = "design.png"
+            $0.mediaType = "image/png"
+            $0.data = png
+        })
+        let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = main.id
+            $0.runtimeMode = .fullAccess
+            $0.initialMessage.attachments = [uploaded]
+        })
+        let stream = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = created.threadID })
+        let apply: @Sendable (inout ThreadModel, VPClient.StreamItem) throws -> Void = { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }
+        var model = try await follow(stream.items, into: ThreadModel(), apply: apply, until: { !$0.openRequests.isEmpty })
+        let question = try #require(model.openRequests.first)
+        let _: VPEmpty = try await client.call(.requestRespond, VPRequestRespondRequest.with {
+            $0.requestID = question.id
+            $0.decision.kind = .answer
+            $0.decision.answers = [.with { $0.questionID = "color"; $0.values = ["Green"] }]
+        })
+        model = try await follow(stream.items, into: model, apply: apply, until: { $0.thread?.selection.instanceID == backup.id })
+        #expect(target.snapshot.delivered.isEmpty)
+        let sent: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
+            $0.threadID = created.threadID
+            $0.message.text = "Continue"
+        })
+        model = try await follow(stream.items, into: model, apply: apply, until: {
+            $0.turns[sent.turnID]?.status == .completed && $0.timeline.contains { $0.notice.args["mode"] != nil }
+        })
+        let input = try #require(target.snapshot.delivered.last)
+        #expect(input.count == 2)
+        #expect(input.last?.text == "Continue")
+        #expect(input.last?.attachments.isEmpty == true)
+        let block = try #require(input.first)
+        #expect(block.handoffFrom == source.kind)
+        #expect(block.text.contains(limited ? "(limited)" : "(failed)"))
+        #expect(block.text.contains("Which color? → Green"))
+        #expect(block.attachments.map(\.blobID) == [uploaded.blobID])
+        let path = try #require(block.attachments.first?.path)
+        #expect(FileManager.default.contents(atPath: path) == png)
+        #expect(!block.text.contains(path))
+        let marker = try #require(model.timeline.first { $0.notice.args["mode"] != nil })
+        #expect(marker.notice.args["attachments"] == "1")
+        #expect(marker.text == block.text)
+    }
+}

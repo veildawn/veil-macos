@@ -144,3 +144,32 @@ extension EngineStore {
         }
     }
 }
+
+extension EngineStore {
+    /// Questions are stored as requests, outside the timeline. Only read
+    /// answers from local turns in the gap. A fork must not see decisions
+    /// made on its parent after the fork point.
+    public func handoffAnswers(in thread: ThreadID, turns: [TurnID]) throws -> [ImportedMessage.Answer] {
+        guard !turns.isEmpty else { return [] }
+        let ids = turns.suffix(400).map(\.rawValue)
+        return try pool.read { db in
+            let rows = try Data.fetchAll(db, sql: """
+                SELECT data FROM request WHERE thread_id = ? AND turn_id IN (\(Self.placeholders(ids.count)))
+                  AND status = 'resolved' AND json_extract(CAST(data AS TEXT), '$.kind') = 'question'
+                ORDER BY \(Self.receiptTime) DESC, id DESC LIMIT 12
+                """, arguments: StatementArguments([thread.rawValue] + ids))
+            var answers: [ImportedMessage.Answer] = []
+            for row in rows.reversed() {
+                let request = try Self.decode(RequestRecord.self, row)
+                guard let decision = request.resolution?.decision, decision.kind == .answer else { continue }
+                let secret = Set(request.questions.filter(\.secret).map(\.id))
+                for question in request.questions where !secret.contains(question.id) {
+                    guard let answer = decision.answers.first(where: { $0.questionID == question.id }),
+                          !answer.values.isEmpty else { continue }
+                    answers.append(.init(question: question.text, answer: answer.values.joined(separator: ", ")))
+                }
+            }
+            return answers
+        }
+    }
+}

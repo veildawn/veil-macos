@@ -145,6 +145,25 @@ import Testing
         #expect(!tracker.isFollowing)
     }
 
+    @Test func initialDockLayoutReplayingOldOffsetKeepsFollowingUnlessReaderScrolls() {
+        var tracker = AutoScrollTracker()
+        let start = metrics(content: 5736, viewport: 540, minY: 5196)
+        let settled = metrics(content: 5756, viewport: 540, minY: 5216)
+        let replay = metrics(content: 5756, viewport: 540, minY: 5196)
+        _ = tracker.handleMetrics(start, observesScrollPhases: true, now: 1)
+        _ = tracker.handleMetrics(settled, observesScrollPhases: true, now: 1.01)
+        var reader = tracker
+        _ = reader.handleScrollPhase(interacting: true, now: 1.015)
+        #expect(reader.handleMetrics(replay, observesScrollPhases: true, now: 1.02) == .none)
+        #expect(!reader.isFollowing)
+
+        #expect(tracker.handleMetrics(replay, observesScrollPhases: true, now: 1.02) == .scrollToBottom(animated: false))
+        #expect(tracker.isFollowing)
+        _ = tracker.handleMetrics(settled, observesScrollPhases: true, now: 1.03)
+        #expect(tracker.handleMetrics(replay, observesScrollPhases: true, now: 1.04) == .none)
+        #expect(!tracker.isFollowing)
+    }
+
     @Test func staticUpwardUserScrollImmediatelyDisengages() {
         var tracker = AutoScrollTracker(following: true)
         _ = tracker.handleMetrics(metrics(content: 1200, viewport: 400, minY: 800), now: 1.0)

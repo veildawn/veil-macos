@@ -292,6 +292,11 @@ struct ComposerCard<Accessory: View>: View {
             ComposerImagePreview(name: item.name, data: item.previewPNG ?? item.thumbnailPNG ?? Data())
         }
         .onAppear { consumeQueuedDropsIfNeeded() }
+        .onChange(of: isEnabled) { _, enabled in
+            guard !enabled else { return }
+            picker.dismiss()
+            completionChanged(nil)
+        }
         .onChange(of: editorFocused) { embeddedFocus?.wrappedValue = editorFocused }
         .onChange(of: host.droppedURLsByThread[fileThreadID ?? ""]) { consumeQueuedDropsIfNeeded() }
         // Keep one panel alive when ViewThatFits moves the button to another row.
@@ -481,11 +486,11 @@ struct ComposerCard<Accessory: View>: View {
         }
         .buttonStyle(.plain)
         .disabled(!isStopButton && !canSend)
-        .keyboardShortcut(isStopButton ? KeyboardShortcut(".", modifiers: .command) : nil)
+        .keyboardShortcut(isEnabled && isStopButton ? KeyboardShortcut(".", modifiers: .command) : nil)
         .accessibilityLabel(isStopButton ? Text("composer.stop") : (customSendLabel.map { Text(verbatim: $0) } ?? Text("composer.send")))
         .help(isStopButton ? Text("composer.stop.help") : (customSendLabel.map { Text(verbatim: "\($0) (↩)") } ?? Text("composer.send.help")))
         .background {
-            if showsStop && !isStopButton {
+            if isEnabled && showsStop && !isStopButton {
                 Button("composer.stop", action: stop)
                     .buttonStyle(.plain)
                     .keyboardShortcut(".", modifiers: .command)

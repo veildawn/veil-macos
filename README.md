@@ -25,6 +25,8 @@ Once **Codex** fixes the filters, stay in the fix thread. Click the agent name a
 
 Claude Code continues in the same Git worktree. Between the two replies, Veil shows what it passed along, including the original request, recent messages, command results, and a list of changed files. Click **Show Handoff** to read the context Claude Code received.
 
+Veil forwards images and files from recent user messages to the next agent, prioritizing the newest messages. It adds attachments up to a total of 10 files and 12 MiB including your current message. The handoff shows how many attachments were skipped. Reattach any that you still need. Image support depends on the receiving agent and model.
+
 When you return to an existing session, Veil fills in the turns it missed. If the history is too long, the handoff marks partial messages and flags omitted history. Agents with access to Veil tools can use `veil_thread_read` to retrieve the full text in chunks by message ordinal.
 
 ![The handoff from Codex to Claude Code appears between the filter fix and a review finding that search.ts still accepts negative page numbers.](./Docs/screenshots/handoff-en.webp)

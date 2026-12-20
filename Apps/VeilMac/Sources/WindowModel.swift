@@ -281,7 +281,15 @@ final class WindowModel {
     var rightPane: RightPane? { rightPanes.pane(for: selectedThread) }
     var isInspectorExpanded: Bool { rightPanes.isExpanded(for: selectedThread) }
     var sidebarWidth: Double { didSet { defaults.set(sidebarWidth, forKey: Keys.width) } }
-    var reviewWidth: Double { didSet { defaults.set(reviewWidth, forKey: Keys.reviewWidth) } }
+    private var reviewWidths: [String: Double] = [:]
+    private let initialReviewWidth: Double
+
+    func reviewWidth(for id: String) -> Double { reviewWidths[id] ?? initialReviewWidth }
+
+    func setReviewWidth(_ width: Double, for id: String) {
+        reviewWidths[id] = width
+        defaults.set(width, forKey: Keys.reviewWidth)
+    }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private(set) var launchDraftStorageKey: String?
@@ -300,7 +308,7 @@ final class WindowModel {
         launchDraft = LaunchDraft()
         sidebarVisible = defaults.object(forKey: Keys.sidebar) as? Bool ?? true
         sidebarWidth = defaults.object(forKey: Keys.width) as? Double ?? 264
-        reviewWidth = defaults.object(forKey: Keys.reviewWidth) as? Double ?? 560
+        initialReviewWidth = defaults.object(forKey: Keys.reviewWidth) as? Double ?? 560
         let pref = defaults.string(forKey: Keys.startupRoute) ?? "home"
         if pref == "last", let saved = defaults.string(forKey: Keys.lastRoute), let restored = Route.fromPersistedToken(saved) {
             navigation = WindowNavigation<Route>(route: restored)
@@ -593,6 +601,7 @@ final class WindowModel {
         rightPanes.discard(ids)
         browserPresentation.discard(ids)
         for id in ids {
+            reviewWidths.removeValue(forKey: id)
             threadViewStates.removeValue(forKey: id)
             inspectorDecks.removeValue(forKey: id)
             initialInspectorTabIDs.removeValue(forKey: id)

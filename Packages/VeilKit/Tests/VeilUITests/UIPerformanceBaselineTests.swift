@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import VeilClientRuntime
 import VeilProtocol
 import Testing
 @testable import VeilUI
@@ -148,6 +149,114 @@ import Testing
         }
         #expect(row.version == version + 65)
         #expect(timeline.sources.last == items[tools.last!.id])
+    }
+
+    @Test(.enabled(if: enabled)) @MainActor
+    func commandStatusInMixedActivity() throws {
+        let steps = (0..<160).map { index in
+            VPItem.with {
+                $0.id = "step-\(index)"; $0.turnID = "turn"; $0.ordinal = UInt64(index + 1)
+                $0.status = .completed
+                if index < 9 {
+                    $0.kind = .toolCall; $0.toolCall.tool = "read_file"
+                    $0.toolCall.argumentsSummary = "Sources/Example\(index).swift"
+                } else if index.isMultiple(of: 3) && index < 159 {
+                    $0.kind = .reasoning; $0.text = "Checking sources."
+                } else {
+                    $0.kind = .command; $0.command.command = "ls Sources"
+                }
+            }
+        }
+        let view = TimelinePresentation(steps, activeTurnID: "turn")
+        let row = try #require(view.rows.last)
+        let version = row.version
+        var command = try #require(steps.last)
+        sample("command status in 160 mixed steps") { index in
+            command.status = index.isMultiple(of: 2) ? .inProgress : .completed
+            let delta = VPThreadDelta.with { $0.items = [command] }
+            _ = view.patchRows(delta, items: [command.id: command])
+        }
+        #expect(row.version == version + 65)
+    }
+
+    @Test(.enabled(if: enabled)) @MainActor
+    func sourceActivityStreaming() {
+        func source(_ index: Int) -> VPItem {
+            VPItem.with {
+                $0.id = "source-\(index)"; $0.turnID = "turn"
+                $0.ordinal = UInt64(index + 1); $0.status = .completed
+                if index.isMultiple(of: 4) {
+                    $0.kind = .webSearch; $0.text = "swift concurrency"
+                } else {
+                    $0.kind = .toolCall; $0.toolCall.tool = "read_file"
+                    $0.toolCall.argumentsSummary = "Sources/Example\(index).swift"
+                }
+            }
+        }
+
+        for incremental in [false, true] {
+            var items = [source(0)]
+            var lookup = [items[0].id: items[0]]
+            var order = [items[0].id]
+            var view = TimelinePresentation(items, activeTurnID: "turn")
+            sample("append source tool to 65-step activity incremental=\(incremental)") { index in
+                let item = source(index + 1)
+                items.append(item)
+                lookup[item.id] = item
+                order.append(item.id)
+                let delta = VPThreadDelta.with {
+                    $0.appends = [.with { $0.itemID = item.id }]
+                }
+                if incremental {
+                    if view.patchRows(delta, items: lookup, order: order) == nil {
+                        Issue.record("Unexpected full rebuild for source activity")
+                    }
+                } else {
+                    view = TimelinePresentation(items, activeTurnID: "turn", reusing: view)
+                }
+            }
+        }
+    }
+
+    @Test(.enabled(if: enabled)) @MainActor
+    func growingActivity() {
+        // A long thread with several folded turns and one growing activity.
+        let turns = (0..<15).map { index in
+            VPTurn.with {
+                $0.id = "turn-\(index)"; $0.ordinal = UInt32(index + 1)
+                $0.status = index == 14 ? .running : .completed
+            }
+        }
+        let active = turns[14].id
+        func step(_ index: Int) -> VPItem {
+            VPItem.with {
+                $0.id = "item-\(index)"; $0.ordinal = UInt64(index + 1)
+                $0.turnID = turns[min(14, index / 32)].id
+                $0.status = .completed
+                if index < 448 && index % 32 == 0 { $0.kind = .userMessage }
+                else if index < 448 && index % 32 == 31 { $0.kind = .assistantMessage }
+                else if index.isMultiple(of: 2) { $0.kind = .command }
+                else { $0.kind = .reasoning }
+                if $0.kind == .command { $0.command.command = "ls Sources" }
+                else { $0.text = "Checking the project files." }
+            }
+        }
+        for incremental in [false, true] {
+            var model = ThreadModel()
+            model.prepend(.with { $0.items = (0..<512).map(step); $0.turns = turns })
+            var view = TimelinePresentation(model.timeline, turns: model.turns, activeTurnID: active)
+            let initial = view
+            sample("append command or thought to long thread incremental=\(incremental)") { index in
+                let delta = VPThreadDelta.with { $0.items = [step(512 + index)] }
+                model.apply(.with { $0.delta = delta }, seq: UInt64(index + 1))
+                if view.patchRows(delta, items: model.items, order: incremental ? model.order : nil) == nil {
+                    view = TimelinePresentation(model.timeline, turns: model.turns, activeTurnID: active, reusing: view)
+                }
+            }
+            #expect((view === initial) == incremental)
+            let fresh = TimelinePresentation(model.timeline, turns: model.turns, activeTurnID: active)
+            #expect(view.rows.map(\.value) == fresh.rows.map(\.value))
+        }
     }
 
     @Test(.enabled(if: enabled)) @MainActor

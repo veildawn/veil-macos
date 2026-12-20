@@ -351,7 +351,9 @@ extension DecisionContext {
         var handoff: HandoffSpec?
         let seen = thread.seenTurns(session)
         let forkContextSynced = state.sessions.values.contains { $0.threadID == threadID && $0.lastSyncedTurnOrdinal > 0 }
-        if let sourceID = thread.forkedFromThreadID, !forkContextSynced, thread.importedThroughOrdinal == nil {
+        // After a failed first open the local request is part of the gap too.
+        // The regular full handoff reads both the fork prefix and local turns.
+        if turn.ordinal == 1, let sourceID = thread.forkedFromThreadID, !forkContextSynced, thread.importedThroughOrdinal == nil {
             if turn.compaction || Self.isSlashCommand(input.first?.text ?? "") {
                 turn.handoffDeferred = true
             } else {

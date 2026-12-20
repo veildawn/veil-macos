@@ -106,10 +106,11 @@ struct TeamTaskPane: View {
             .padding(.vertical, 7)
             Divider()
             if thread != nil {
-                ThreadPage(store: host.threadStore(for: threadID), columns: columns)
-                    .id(threadID)
-                    .environment(\.isSecondarySplitPane, true)
-                    .environment(\.closeTeamTask, close)
+                ThreadPages(selection: threadID) { store in
+                    ThreadPage(store: store, columns: columns)
+                }
+                .environment(\.isSecondarySplitPane, true)
+                .environment(\.closeTeamTask, close)
             }
         }
         .background(VeilTheme.background)

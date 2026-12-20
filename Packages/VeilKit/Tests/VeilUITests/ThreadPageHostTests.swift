@@ -1,0 +1,151 @@
+import AppKit
+import SwiftUI
+import Testing
+import VeilTestSupport
+@testable import VeilUI
+
+@MainActor @Suite(.serialized)
+struct ThreadPageHostTests {
+    @Observable final class Model {
+        var selection = "A"
+        var height: CGFloat = 1400
+        var closed: Set<String> = []
+        @ObservationIgnored var scrolls: [String: NSScrollView] = [:]
+        @ObservationIgnored var active: Set<String> = []
+        @ObservationIgnored var mounted: Set<String> = []
+        @ObservationIgnored var metrics: [String: ScrollViewportMetrics] = [:]
+    }
+
+    private struct Page: View {
+        let id: String
+        let model: Model
+        @Environment(\.isThreadPageActive) private var active
+        @State private var box = AutoScrollBox()
+        @State private var positions = TimelineRowPositions()
+
+        var body: some View {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: id == "A" ? model.height : 80)
+                        Color.clear.frame(height: 120).id("bottom")
+                    }
+                    .veilTimelineScroller { model.scrolls[id] = $0 }
+                    .trackTimelineDocument(positions) { metrics in
+                        model.metrics[id] = metrics
+                        if case .scrollToBottom = box.handleMetrics(metrics) {
+                            proxy.scrollTo("bottom", anchor: .bottom)
+                        }
+                    }
+                }
+                .contentMargins(.bottom, 100, for: .scrollIndicators)
+            }
+            .onAppear { model.mounted.insert(id) }
+            .onDisappear {
+                model.mounted.remove(id)
+                model.active.remove(id)
+            }
+            .onChange(of: active, initial: true) {
+                if active { model.active.insert(id) } else { model.active.remove(id) }
+            }
+        }
+    }
+
+    private func window(_ model: Model) -> NSWindow {
+        _ = NSApplication.shared
+        VeilScrollbars.install()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 500),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: Pages(model: model))
+        window.orderBack(nil)
+        return window
+    }
+
+    private struct Pages: View {
+        let model: Model
+
+        var body: some View {
+            ThreadPageHost(selection: model.selection, retain: { !model.closed.contains($0) }) { id in
+                HStack(spacing: 0) {
+                    Page(id: id, model: model)
+                    ScrollView {
+                        Color.clear.frame(height: 1200)
+                            .veilTimelineScroller { model.scrolls["sidebar-\(id)"] = $0 }
+                    }
+                    .frame(width: id == "A" ? 220 : 160)
+                }
+            }
+        }
+    }
+
+    @Test func shortPagePreservesLongPageAndBackgroundFollowing() async throws {
+        let model = Model()
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        try await waitUntil { model.metrics["A"]?.distanceFromBottom == 0 && model.scrolls["A"] != nil }
+        let original = try #require(model.scrolls["A"])
+        try await waitUntil { (original.verticalScroller?.knobProportion ?? 0) > 0 }
+        model.selection = "B"
+        try await waitUntil { model.active == ["B"] && model.metrics["B"]?.scrollRange == 0 }
+        #expect(model.scrolls["B"] !== original)
+        model.height += 200
+        try await waitUntil { model.metrics["A"]?.contentHeight == 1720 && model.metrics["A"]?.distanceFromBottom == 0 }
+        model.selection = "A"
+        try await waitUntil { model.active == ["A"] }
+        #expect(model.scrolls["A"] === original)
+        #expect(original.window === window)
+        #expect(original.hasVerticalScroller)
+        let knob = try #require(original.verticalScroller)
+        #expect(!(knob is LiquidGlassScroller))
+        #expect(knob.knobProportion > 0 && knob.knobProportion < 1)
+        #expect(knob.frame.maxY <= original.bounds.height - 100)
+        model.height += 80
+        try await waitUntil { model.metrics["A"]?.contentHeight == 1800 && model.metrics["A"]?.distanceFromBottom == 0 }
+
+        // A reader who scrolls up must keep their place through the same switch.
+        original.contentView.scroll(to: NSPoint(x: 0, y: 320))
+        original.reflectScrolledClipView(original.contentView)
+        try await waitUntil { model.metrics["A"]?.visibleMinY == 320 }
+        model.selection = "B"
+        try await waitUntil { model.active == ["B"] }
+        model.height += 100
+        try await waitUntil { model.metrics["A"]?.contentHeight == 1900 }
+        model.selection = "A"
+        try await waitUntil { model.active == ["A"] }
+        #expect(model.metrics["A"]?.visibleMinY == 320)
+    }
+
+    @Test func eachPageKeepsItsOwnSidebar() async throws {
+        let model = Model()
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        try await waitUntil { model.scrolls["sidebar-A"]?.bounds.width == 220 }
+        let first = try #require(model.scrolls["sidebar-A"])
+        first.contentView.scroll(to: NSPoint(x: 0, y: 175))
+        first.reflectScrolledClipView(first.contentView)
+        model.selection = "B"
+        try await waitUntil { model.scrolls["sidebar-B"]?.bounds.width == 160 }
+        let second = try #require(model.scrolls["sidebar-B"])
+        #expect(first !== second)
+        #expect(second.contentView.bounds.minY == 0)
+        model.selection = "A"
+        try await waitUntil { model.active == ["A"] }
+        #expect(model.scrolls["sidebar-A"] === first)
+        #expect(first.contentView.bounds.minY == 175)
+        #expect(first.bounds.width == 220)
+    }
+
+    @Test func releasesClosedAndLeastRecentlyUsedPages() async throws {
+        let model = Model()
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        try await waitUntil { model.active == ["A"] }
+        for id in ["B", "C", "D", "A", "E"] {
+            model.selection = id
+            try await waitUntil { model.active == [id] }
+        }
+        #expect(model.mounted == ["A", "C", "D", "E"])
+        model.closed.insert("D")
+        try await waitUntil { model.mounted == ["A", "C", "E"] }
+    }
+}

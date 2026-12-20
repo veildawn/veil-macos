@@ -798,7 +798,7 @@ public final class VeilHost: Sendable {
         // Members are named as they are now, whatever they were called when they spoke (MA-50).
         let memberNames: @Sendable (Set<String>) async -> [String: String] = { ids in await team.names(of: ids) }
         worker.start(executor: HostEffectExecutor(sessions: sessions, workspace: { context.workspace() },
-                                                  handoffs: HandoffReader(store: store, memberNames: memberNames),
+                                                  handoffs: HandoffReader(store: store, dataDirectory: data, memberNames: memberNames),
                                                   threadRefs: ThreadRefReader(store: store, memberNames: memberNames), promptSummary: promptSummary,
                                                   // A team member's identity and handbook are read when its turn starts (MA-50).
                                                   briefing: MemberBriefing(

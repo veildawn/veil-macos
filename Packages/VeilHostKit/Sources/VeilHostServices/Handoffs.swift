@@ -6,6 +6,7 @@ import VeilEngine
 /// first request for a fresh session.
 struct HandoffReader: Sendable {
     let store: EngineStore
+    let dataDirectory: DataDirectory
     /// The current names of team members by ID (MA-50): what a member said
     /// earlier reads under the name it has now. Nil keeps the turns' own.
     var memberNames: (@Sendable (Set<String>) async -> [String: String])? = nil
@@ -56,9 +57,45 @@ struct HandoffReader: Sendable {
             entries[index].truncated = false
             remaining[item.kind] = room - full.count
         }
-        return Handoff.Material(spec: spec, originalRequest: original?.text, originalRequestOrdinal: original?.item.ordinal,
-                                entries: entries, turnDrivers: turnDrivers, branch: branch,
-                                changeStats: thread?.changeStats ?? ChangeStats(),
-                                hasEarlierHistory: hasMore, team: team, turnCauses: turnCauses)
+        // The original request can fall outside even the backfilled window.
+        if let original, !entries.contains(where: { $0.item.id == original.item.id }) {
+            entries.insert(original, at: 0)
+        }
+        validateAttachments(in: &entries)
+        var material = Handoff.Material(spec: spec, originalRequest: original?.text, originalRequestOrdinal: original?.item.ordinal,
+                                        entries: entries, turnDrivers: turnDrivers, branch: branch,
+                                        changeStats: thread?.changeStats ?? ChangeStats(),
+                                        hasEarlierHistory: hasMore, team: team, turnCauses: turnCauses)
+        let local = turns.filter { $0.threadID == effect.threadID }
+        material.lastTurnStatus = local.last?.status
+        material.answers = try store.handoffAnswers(in: effect.threadID, turns: local.map(\.id))
+        return material
+    }
+
+    /// Resolve again under the same access rules as a new message. A stale
+    /// attachment must neither abort the turn nor silently follow a new target.
+    private func validateAttachments(in entries: inout [Handoff.Entry]) {
+        let blobs = Blobs(root: dataDirectory.path(DataDirectory.blobs))
+        var remaining = 4 * Blobs.maxPerMessage
+        for index in entries.indices.reversed() {
+            let item = entries[index].item
+            guard item.kind == .userMessage, item.status != .interrupted, let files = item.attachments else { continue }
+            entries[index].item.attachments = files.map { file in
+                var missing = file
+                missing.path = nil
+                guard remaining > 0 else { return missing }
+                remaining -= 1
+                var ref = VPMap.attachment(file)
+                if file.blobID.isEmpty { ref.path = file.path ?? "" }
+                guard let resolved = try? blobs.resolve([ref], dataDirectory: dataDirectory).first,
+                      resolved.byteSize == file.byteSize, let path = resolved.path else { return missing }
+                if file.blobID.isEmpty {
+                    guard path == file.path,
+                          let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                          let modified = attrs[.modificationDate] as? Date, modified <= item.createdAt else { return missing }
+                }
+                return resolved
+            }
+        }
     }
 }

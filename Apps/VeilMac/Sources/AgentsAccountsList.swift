@@ -289,7 +289,7 @@ private struct AgentAccountCard: View {
             if visibleModelsCount > 0 {
                 Text(verbatim: String(localized: "agents.models \(visibleModelsCount)"))
                     .foregroundStyle(VeilTheme.secondaryText)
-            } else {
+            } else if provider.isReady {
                 Text("agents.models.pending")
                     .foregroundStyle(VeilTheme.tertiaryText)
             }

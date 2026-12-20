@@ -351,6 +351,99 @@ import VeilProtocol
         }
     }
 
+    @Test @MainActor func mixedActivitySummariesStayInSyncWithTheSteps() throws {
+        func step(_ ordinal: UInt64, _ kind: VPItemKind) -> VPItem {
+            .with {
+                $0.id = "step-\(ordinal)"; $0.ordinal = ordinal; $0.turnID = "live"
+                $0.kind = kind; $0.status = .inProgress
+            }
+        }
+        var items = [step(1, .reasoning)]
+        let view = TimelinePresentation(items, activeTurnID: "live")
+        let row = try #require(view.rows.first)
+        func update(_ indices: Int...) throws {
+            let delta = VPThreadDelta.with { $0.items = indices.map { items[$0] } }
+            let current = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+            let changed = try #require(view.patchRows(delta, items: current, order: items.map(\.id)))
+            #expect(changed.count == 1 && changed.first === row)
+            let fresh = TimelinePresentation(items, activeTurnID: "live")
+            guard case let .activity(actual) = row.value,
+                  case let .activity(expected) = fresh.rows.first?.value else {
+                Issue.record("Expected one activity")
+                return
+            }
+            // ActivityGroup equality only compares the items, not the cached summary.
+            #expect(actual.items == expected.items)
+            #expect(actual.summaryIcon == expected.summaryIcon)
+            #expect(actual.detailItems == expected.detailItems)
+            #expect(actual.runningCount == expected.runningCount)
+            #expect(actual.commandCount == expected.commandCount)
+            #expect(actual.runningCommandCount == expected.runningCommandCount)
+            #expect(actual.failedCommandCount == expected.failedCommandCount)
+            #expect(actual.latestToolFailed == expected.latestToolFailed)
+            #expect(actual.declinedCount == expected.declinedCount)
+            #expect(actual.hasFailure == expected.hasFailure)
+            #expect(view.settledWorkCount == fresh.settledWorkCount)
+            #expect(view.liveTrailingActivityRowID == fresh.liveTrailingActivityRowID)
+        }
+
+        // The first blank thought and another one in the batch both stop streaming.
+        items += [step(2, .command), step(3, .reasoning), step(4, .command)]
+        try update(3, 1, 2)
+        items[1].status = .failed
+        items[3].status = .completed
+        items[3].command.exitCode = 1
+        try update(1, 3)
+        items[3].command.exitCode = 0
+        try update(3)
+        items[1].status = .declined
+        items.append(step(5, .reasoning))
+        try update(1, 4)
+        items[4].status = .completed
+        try update(4)
+        items[4].text = "Summary"
+        try update(4)
+    }
+
+    @Test @MainActor func toolResultUpdatesPreserveCardOrderAndRefreshDerivedLabels() throws {
+        var steps = [VPItemKind.command, .toolCall, .reasoning, .toolCall].enumerated().map { index, kind in
+            VPItem.with {
+                $0.id = "step-\(index)"; $0.kind = kind; $0.status = .completed
+                $0.turnID = "live"; $0.ordinal = UInt64(index + 1)
+                if kind == .toolCall {
+                    $0.toolCall.tool = "Read"
+                    $0.toolCall.argumentsSummary = #"{"path":"Example.swift"}"#
+                }
+            }
+        }
+        let view = TimelinePresentation(steps, activeTurnID: "live")
+        func update() throws -> ActivityGroup {
+            let delta = VPThreadDelta.with { $0.items = [steps[3], steps[1]] }
+            let items = Dictionary(uniqueKeysWithValues: steps.map { ($0.id, $0) })
+            let rows = try #require(view.patchRows(delta, items: items))
+            let group = try #require(rows.first.flatMap { row -> ActivityGroup? in
+                if case let .activity(group) = row.value { return group }
+                return nil
+            })
+            #expect(group.resultCardItems == [steps[1], steps[3]])
+            #expect(view.sources == group.resultCardItems)
+            return group
+        }
+        steps[1].toolCall.resultSummary = #"{"error":"missing"}"#
+        steps[3].toolCall.resultSummary = "Found"
+        let failed = try update()
+        #expect(failed.hasFailure && !failed.latestToolFailed && failed.readCount == 1)
+        steps[1].toolCall.resultSummary = "Found"
+        steps[3].toolCall.tool = "veil_browser_open"
+        steps[3].toolCall.server = "veil"
+        steps[3].toolCall.argumentsSummary = ""
+        let browser = try update()
+        #expect(!browser.hasFailure && browser.browserActionCount == 1)
+        steps[3].toolCall.resultSummary = #"{"url":"https://example.com/articles"}"#
+        let finished = try update()
+        #expect(finished.browserHosts == ["example.com"])
+    }
+
     @Test @MainActor func activityAndBodyUpdatesAgreeWithFreshLayout() throws {
         var items = [VPItemKind.userMessage, .command, .fileChange, .toolCall, .command].enumerated().map { index, kind in
             VPItem.with {

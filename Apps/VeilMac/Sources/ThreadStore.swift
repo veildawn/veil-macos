@@ -417,7 +417,7 @@ final class ThreadStore {
                             for pendingID in drainedStreamIDs {
                                 delta.appends.append(.with { $0.itemID = pendingID })
                             }
-                            patchedRows = timeline.patchRows(delta, items: model.items)
+                            patchedRows = timeline.patchRows(delta, items: model.items, order: model.order)
                         } else {
                             patchedRows = nil
                         }

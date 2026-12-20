@@ -21,8 +21,12 @@ final class ForgetfulDriver: ProviderDriver {
 
     let kind: String
 
-    init(kind: String = "forgetful") { self.kind = kind }
-    private let replay = ReplayDriver(pace: .milliseconds(1))
+    private let replay: ReplayDriver
+
+    init(kind: String = "forgetful", isSynthetic: Bool = true) {
+        self.kind = kind
+        replay = ReplayDriver(pace: .milliseconds(1), isSynthetic: isSynthetic)
+    }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     var snapshot: State { state.withLock { $0 } }

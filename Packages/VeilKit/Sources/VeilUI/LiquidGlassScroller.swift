@@ -376,25 +376,50 @@ private struct NativeScrollerAnchor: NSViewRepresentable {
     let onAttach: @MainActor (NSScrollView) -> Void
     final class Anchor: NSView {
         var onAttach: (@MainActor (NSScrollView) -> Void)?
+        var active = false
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if window != nil { synchronize() }
+        }
+
+        func synchronize() {
             guard let scroll = enclosingScrollView else { return }
             onAttach?(scroll)
-            guard let current = scroll.verticalScroller as? LiquidGlassScroller else { return }
-            let native = NativeOverlayScroller(frame: current.frame)
-            native.controlSize = current.controlSize
-            scroll.verticalScroller = native
+            guard active else { return }
+            if let current = scroll.verticalScroller as? LiquidGlassScroller {
+                let native = NativeOverlayScroller(frame: current.frame)
+                native.controlSize = current.controlSize
+                scroll.verticalScroller = native
+            }
+            // AppKit can leave a newly installed knob at zero until the next
+            // bounds change. Reflect the settled clip even on a stationary page.
+            DispatchQueue.main.async { [weak self, weak scroll] in
+                guard let self, active, let scroll, scroll.window != nil,
+                      enclosingScrollView === scroll else { return }
+                scroll.reflectScrolledClipView(scroll.contentView)
+                if scroll.contentView.documentRect.height > scroll.contentView.bounds.height {
+                    scroll.flashScrollers()
+                }
+            }
         }
     }
 
     func makeNSView(context: Context) -> Anchor {
         let view = Anchor()
         view.onAttach = onAttach
+        view.active = context.environment.isThreadPageActive
         return view
     }
     func updateNSView(_ nsView: Anchor, context: Context) {
         nsView.onAttach = onAttach
-        if let scroll = nsView.enclosingScrollView { onAttach(scroll) }
+        let active = context.environment.isThreadPageActive
+        if nsView.active != active {
+            nsView.active = active
+            if active { nsView.synchronize() }
+        } else if let scroll = nsView.enclosingScrollView {
+            onAttach(scroll)
+        }
     }
 }
 

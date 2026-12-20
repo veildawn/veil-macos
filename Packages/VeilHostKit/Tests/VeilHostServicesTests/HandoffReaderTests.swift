@@ -28,12 +28,36 @@ import Testing
                                      selection: .init(instance: instance), runtimeMode: .fullAccess, workspacePath: "/workspace", input: [])
         let spec = HandoffSpec(itemID: .make(), afterOrdinal: 0, beforeOrdinal: cutoff, fromDriver: "alpha",
                                toDriver: "beta", resumed: false, sourceThreadID: source)
-        let material = try await HandoffReader(store: store).material(for: effect, spec)
+        let material = try await HandoffReader(store: store, dataDirectory: DataDirectory(directory.path)).material(for: effect, spec)
         let result = Handoff.compose(material)
         #expect(result.text.contains("## Original request\nrequest-1"))
         #expect(result.text.contains("User: request-2"))
         #expect(!result.text.contains("request-\(cutoff)"))
         #expect(result.manifest["windowed"] == "1")
         #expect(result.manifest["commands"] == "12")
+    }
+}
+
+extension HandoffReaderTests {
+    @Test func excludesSecretsApprovalsAndDecisionsOutsideTheGap() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EngineStore(path: directory.appendingPathComponent("host.sqlite").path)
+        let thread = ThreadID.make(), turn = TurnID.make()
+        try await store.pool.write { db in
+            for (kind, id) in [(RequestKind.question, turn), (.mcpElicitation, turn), (.question, TurnID.make())] {
+                let answers = RequestDecision(kind: .answer, answers: [
+                    .init(questionID: "color", values: ["Blue"]),
+                    .init(questionID: "private", values: ["redacted"]),
+                ])
+                let request = RequestRecord(id: .make(), threadID: thread, presentThreadID: thread, turnID: id,
+                                            nativeID: "card", kind: kind, risk: .low, status: .resolved,
+                                            questions: [.init(id: "color", text: "Which color?"),
+                                                        .init(id: "private", text: "Private field", secret: true)],
+                                            resolution: .init(decision: answers, resolvedAt: Date()), createdAt: Date())
+                try EngineStore.project(.request(request), into: db)
+            }
+        }
+        #expect(try store.handoffAnswers(in: thread, turns: [turn]) == [.init(question: "Which color?", answer: "Blue")])
     }
 }

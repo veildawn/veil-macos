@@ -11,7 +11,6 @@ extension AgentAccountInspector {
         let showHidden = provider.preferences.showHiddenModels
         let list = provider.models.filter { model in
             (showHidden || !model.hidden)
-                && (modelProviderFilter.isEmpty || model.providerID == modelProviderFilter)
                 && (q.isEmpty || model.id.localizedCaseInsensitiveContains(q) || model.displayName.localizedCaseInsensitiveContains(q))
         }
         return VStack(alignment: .leading, spacing: 12) {
@@ -44,21 +43,12 @@ extension AgentAccountInspector {
                     .font(.system(size: 12))
                 }
                 Spacer(minLength: 8)
-                Button {
-                    refreshCatalog()
-                } label: {
-                    HStack(spacing: 5) {
-                        if refreshingCatalog { ProgressView().controlSize(.mini) }
-                        else { Image(systemName: "arrow.clockwise") }
-                        Text("picker.catalog.refresh")
-                    }
-                }
-                .buttonStyle(SecondaryCapsuleStyle())
-                .disabled(refreshingCatalog || host.connection != .connected)
+                catalogRefreshButton
             }
 
+            catalogFailureLabel
             if list.isEmpty {
-                Text(provider.models.isEmpty ? "agents.models.pending" : "picker.search.empty")
+                catalogEmptyLabel
                     .font(.system(size: 12.5))
                     .foregroundStyle(VeilTheme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .center)

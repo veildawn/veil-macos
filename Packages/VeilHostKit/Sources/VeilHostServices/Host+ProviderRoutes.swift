@@ -128,7 +128,7 @@ extension HostContext {
     func handleProviderRefresh(_ request: VPProviderRefreshRequest, _ call: CallContext) async throws -> VPProviderListResponse {
         var failures = [String]()
         if request.refreshModelCatalog {
-            try await harvester.refresh(Self.id(request.instanceID, "instance_id"))
+            try await refreshModelCatalog(Self.id(request.instanceID, "instance_id"))
         } else {
             await environment.refresh()
             let id: InstanceID? = request.instanceID.isEmpty ? nil : try Self.id(request.instanceID, "instance_id")

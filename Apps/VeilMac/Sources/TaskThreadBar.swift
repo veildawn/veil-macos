@@ -3,6 +3,43 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+/// Existing background stores stay subscribed without updating the host's
+/// access order. A split must never mount the same thread in both panes.
+struct ThreadPages<Content: View>: View {
+    @Environment(HostStore.self) private var host
+    let selection: String
+    var excluding: String?
+    @ViewBuilder let page: (ThreadStore) -> Content
+
+    var body: some View {
+        ThreadPageHost(selection: selection, retain: { id in
+            id != excluding && host.shell.threads[id] != nil && host.cachedThreadStore(for: id) != nil
+        }) { id in
+            let store = id == selection ? host.threadStore(for: id) : host.cachedThreadStore(for: id)
+            if let store { page(store) }
+        }
+    }
+}
+
+struct ThreadPresence: ViewModifier {
+    @Environment(HostStore.self) private var host
+    @Environment(\.isThreadPageActive) private var active
+    let id: String
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { host.threadMounted(id) }
+            .onDisappear { host.threadUnmounted(id) }
+            .background {
+                if active {
+                    Color.clear
+                        .onAppear { host.threadAppeared(id) }
+                        .onDisappear { host.threadDisappeared(id) }
+                }
+            }
+    }
+}
+
 /// Thin wrapper binding `ThreadStore` to `ThreadPageContent` (moved here to keep `ConversationView.swift` under 1000 lines).
 struct ThreadPage: View {
     @Environment(HostStore.self) private var host
@@ -25,6 +62,7 @@ struct ThreadPage: View {
             openTask: openTask
         )
         .equatable()
+        .modifier(ThreadPresence(id: store.threadID))
     }
 }
 
@@ -289,6 +327,7 @@ struct TaskComposerBanner: View {
 }
 
 struct ChatReadMarker: ViewModifier {
+    @Environment(\.isThreadPageActive) private var active
     let chatID: String?
     let store: ThreadStore
     @Environment(HostStore.self) private var host
@@ -296,7 +335,7 @@ struct ChatReadMarker: ViewModifier {
     @State private var atBottom = false
 
     private var completion: Int64? {
-        guard let chatID, let thread = store.thread, thread.id == chatID else { return nil }
+        guard active, let chatID, let thread = store.thread, thread.id == chatID else { return nil }
         return TeamPlan.seenCompletion(thread, atBottom: atBottom, focused: focus == .key,
                                        live: host.isConnected && store.snapshotGeneration > 0)
     }
@@ -313,6 +352,7 @@ struct ChatReadMarker: ViewModifier {
 }
 
 struct PendingItemScrollModifier: ViewModifier {
+    @Environment(\.isThreadPageActive) private var active
     @Environment(WindowModel.self) private var window
     let store: ThreadStore
     let viewport: ConversationViewport
@@ -321,7 +361,7 @@ struct PendingItemScrollModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: window.pendingScrollItemID, initial: true) { _, targetID in
+            .onChange(of: active ? window.pendingScrollItemID : nil, initial: true) { _, targetID in
                 scrollIfPresent(targetID)
             }
             .onChange(of: store.timeline.sources.count) {
@@ -330,7 +370,7 @@ struct PendingItemScrollModifier: ViewModifier {
     }
 
     private func scrollIfPresent(_ targetID: String?) {
-        guard let targetID, !targetID.isEmpty,
+        guard active, let targetID, !targetID.isEmpty,
               store.timeline.sources.contains(where: { $0.id == targetID }) else { return }
         window.pendingScrollItemID = nil
         viewport.scrollTracker.pauseFollowing()

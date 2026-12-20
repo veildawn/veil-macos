@@ -7,6 +7,15 @@ import VeilProtocol
 /// MA-50/51. A team chat shows the conversation between the user and its
 /// members; the bookkeeping of catching a member up stays out of it.
 @Suite @MainActor struct ChatTimelineTests {
+    @Test func switchRecommendationUsesDisplayNamesInTimelineSearch() {
+        var recommendation = item("switch", .notice, ordinal: 1, notice: "switch.recommended")
+        recommendation.notice.args = ["from": "codex", "to": "kiro"]
+        let text = NoticeRowView.text(recommendation.notice, status: .completed)
+        #expect(text.contains("Codex"))
+        #expect(text.contains("Kiro"))
+        #expect(TimelineSearch.matches(.notice(recommendation), needle: "Kiro", workspaceRoot: nil))
+    }
+
     @Test func guardrailNoticeUsesLocalizedTemplate() {
         let notice = VPNotice.with {
             $0.code = "guardrail.blocked"

@@ -91,13 +91,7 @@ struct MainView: View {
 
     private var workspaceLayout: some View {
         GeometryReader { geometry in
-            let columns = window.showsSidebarList
-                ? WorkspaceColumns(width: geometry.size.width,
-                                   sidebar: window.sidebarWidth,
-                                   inspector: inspector)
-                : WorkspaceColumns(width: max(0, geometry.size.width - VeilTheme.Metrics.railWidth),
-                                   sidebar: nil,
-                                   inspector: inspector)
+            let columns = columnsForThread(window.selectedThread, totalWidth: geometry.size.width)
             HStack(spacing: 0) {
                 LeftPane(columns: columns)
                     .zIndex(1)
@@ -125,8 +119,10 @@ struct MainView: View {
                 let primaryCols = WorkspaceColumns(width: halfWidth, sidebar: nil, inspector: .hidden)
                 let secondaryCols = WorkspaceColumns(width: halfWidth, sidebar: nil, inspector: .hidden)
                 HSplitView {
-                    ThreadPage(store: host.threadStore(for: id), columns: primaryCols).id(id)
-                        .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+                    ThreadPages(selection: id, excluding: splitID) { store in
+                        ThreadPage(store: store, columns: primaryCols)
+                    }
+                    .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
                     VStack(spacing: 0) {
                         HStack(spacing: 8) {
                             Text(verbatim: host.shell.threads[splitID].map(VeilLabels.title) ?? splitID)
@@ -146,14 +142,18 @@ struct MainView: View {
                         .padding(.vertical, 6)
                         .background(VeilTheme.background)
                         Divider()
-                        ThreadPage(store: host.threadStore(for: splitID), columns: secondaryCols)
-                            .id("split-\(splitID)")
-                            .environment(\.isSecondarySplitPane, true)
+                        ThreadPages(selection: splitID, excluding: id) { store in
+                            ThreadPage(store: store, columns: secondaryCols)
+                        }
+                        .environment(\.isSecondarySplitPane, true)
                     }
                     .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                ThreadPage(store: host.threadStore(for: id), columns: columns).id(id)
+                ThreadPages(selection: id) { store in
+                    let layout = store.threadID == id ? columns : columnsForThread(store.threadID, totalWidth: totalWidth)
+                    ThreadPage(store: store, columns: layout)
+                }
             }
         case let .compose(projectID, fromHome):
             LaunchPage(initialProject: projectID, fromHome: fromHome).id(projectID ?? "")
@@ -377,9 +377,16 @@ struct MainView: View {
     }
     #endif
 
-    private var inspector: WorkspaceColumns.Inspector {
-        guard window.selectedThread != nil, window.splitThreadID == nil, window.rightPane == .tools else { return .hidden }
-        return window.isInspectorExpanded ? .fullWidth : .expanded(preferredWidth: window.reviewWidth)
+    private func columnsForThread(_ id: String?, totalWidth: CGFloat) -> WorkspaceColumns {
+        let inspector: WorkspaceColumns.Inspector
+        if let id, window.splitThreadID == nil, window.rightPane(for: id) == .tools {
+            inspector = window.isInspectorExpanded(for: id) ? .fullWidth : .expanded(preferredWidth: window.reviewWidth(for: id))
+        } else {
+            inspector = .hidden
+        }
+        let list = window.showsSidebarList
+        return WorkspaceColumns(width: list ? totalWidth : max(0, totalWidth - VeilTheme.Metrics.railWidth),
+                                sidebar: list ? window.sidebarWidth : nil, inspector: inspector)
     }
 
     private func handlePromptLink(_ link: PromptLink) {

@@ -4,6 +4,27 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+struct ModelCatalogRefreshButton: View {
+    @Environment(HostStore.self) private var host
+    let provider: VPProviderInstance
+
+    var body: some View {
+        Button {
+            Task { await host.refreshModelCatalog(instance: provider.id) }
+        } label: {
+            Label {
+                Text("picker.catalog.refresh")
+            } icon: {
+                if host.refreshingCatalogs.contains(provider.id) { ProgressView().controlSize(.mini) }
+                else { Image(systemName: "arrow.clockwise") }
+            }
+        }
+        .disabled(!provider.isReady || !host.canRefreshCatalog(provider.id))
+        .help(Text("picker.catalog.refresh"))
+        .accessibilityIdentifier("picker.catalog.refresh")
+    }
+}
+
 /// The composer's model button. It opens the picker: agent, then model, then
 /// the options that model publishes (THR-01, MA-20, MA-21).
 struct ModelPickerButton: View {
@@ -96,7 +117,6 @@ struct ModelPickerPanel: View {
     @State private var browse: Browse = .favorites
     @State private var query = ""
     @State private var modelProviderID = ""
-    @State private var refreshingCatalog = false
     @State private var highlighted: String?
     /// Set by keyboard moves and on opening; hovering never scrolls the list.
     @State private var scrollTarget: String?
@@ -284,7 +304,9 @@ struct ModelPickerPanel: View {
             }
             Divider().padding(.horizontal, 10)
             if let note = switchNote { notice(note, icon: "arrow.left.arrow.right") }
-            if !searching, let provider = browsedProvider, provider.models.isEmpty {
+            if let provider = browsedProvider, !globalSearch, let failure = host.catalogFailures[provider.id] {
+                notice(failure, icon: "exclamationmark.triangle")
+            } else if !searching, let provider = browsedProvider, provider.models.isEmpty {
                 notice(String(localized: "picker.catalog.pending \(VeilLabels.instance(provider))"), icon: "clock")
             }
             Group {
@@ -337,25 +359,11 @@ struct ModelPickerPanel: View {
     }
 
     private func refreshButton(_ provider: VPProviderInstance) -> some View {
-        Button {
-            refreshingCatalog = true
-            Task {
-                defer { refreshingCatalog = false }
-                await host.refreshModelCatalog(instance: provider.id)
-            }
-        } label: {
-            Group {
-                if refreshingCatalog { ProgressView().controlSize(.mini) }
-                else { Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .medium)) }
-            }
+        ModelCatalogRefreshButton(provider: provider)
+            .labelStyle(.iconOnly)
+            .font(.system(size: 12, weight: .medium))
+            .buttonStyle(.borderless)
             .frame(width: 22, height: 22)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .disabled(refreshingCatalog || host.connection != .connected)
-        .help(Text("picker.catalog.refresh"))
-        .accessibilityLabel(Text("picker.catalog.refresh"))
-        .accessibilityIdentifier("picker.catalog.refresh")
     }
 
     private var providerPicker: some View {
@@ -726,11 +734,6 @@ struct ModelPickerPanel: View {
         if let text = defaults.string(forKey: "VeilPickerQuery") { query = text }
         #endif
         reveal(rows.first { $0.isSelected(selection) }?.id ?? rows.first?.id)
-        // Model lists are the agents' own: read them again when they are old.
-        let stale = Int64(Date().addingTimeInterval(-600).timeIntervalSince1970 * 1000)
-        for provider in providers where provider.checkedAtMs < stale {
-            Task { await host.refreshProviders(instance: provider.id) }
-        }
     }
 
     private func show(_ next: Browse) {

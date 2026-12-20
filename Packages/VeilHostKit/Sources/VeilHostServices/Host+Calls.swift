@@ -326,13 +326,12 @@ extension HostContext {
         let updated: [InstanceRecord] = results.compactMap { id, probeResult in
             guard let current = freshMap[id] else { return nil }
             if current.state == .loggingIn || current.state == .installing { return nil }
-            // A Pi probe can predate an edit or removal of a managed provider.
-            if drivers[current.driver]?.descriptor.supportsCustomModelProviders == true, current.environmentRevision != before[id]?.environmentRevision { return nil }
+            // A credential change or a newer probe can finish while any driver is reading its catalog.
+            guard current.environmentRevision == before[id]?.environmentRevision,
+                  current.checkedAt == before[id]?.checkedAt else { return nil }
             var merged = Self.applying(probeResult, to: current, entry: manifest.first { $0.driver == current.driver }, latest: releases.latest(current.driver, path: probeResult.executablePath))
             if drivers[current.driver]?.descriptor.requiresSessionForLogin == true, merged.state.isRunnable {
                 if verifyLogin || current.state == .notInstalled || (current.state == .checking && current.checkedAt == nil) {
-                    guard current.environmentRevision == before[id]?.environmentRevision,
-                          current.checkedAt == before[id]?.checkedAt else { return nil }
                     merged.models = []
                     merged.slashCommands = []
                     merged.account = nil
@@ -342,13 +341,8 @@ extension HostContext {
                 }
                 if !current.state.isRunnable { return nil }
             }
-            // Never resurrect a stale catalog if a newer harvest or config changed models while probing.
-            if probeResult.models.isEmpty, let latest = freshMap[id], !latest.models.isEmpty, merged.state.isRunnable {
-                merged.models = latest.models
-            }
-            if probeResult.slashCommands.isEmpty, let latest = freshMap[id], !latest.slashCommands.isEmpty, merged.state.isRunnable {
-                merged.slashCommands = latest.slashCommands
-            }
+            // applying() already merges against the latest record and discards
+            // cached models when the account routes changed.
             return merged
         }.sorted { $0.id < $1.id }
         guard !updated.isEmpty else { return failures.sorted() }

@@ -149,9 +149,9 @@ struct HostEffectExecutor: EffectExecutor {
             return (.turnStartFailed(turnID: effect.turnID, error: DomainError(VPErrorCode.turnStartFailed, ["step": "handoff"]),
                                      sessionIsLive: await sessions.isLive(effect.sessionID)), .skippedInactive)
         }
-        let handoff = Handoff.compose(material)
+        let handoff = Handoff.compose(material, currentAttachments: effect.input.flatMap(\.attachments))
         var turn = effect
-        turn.input.insert(TurnInput(itemID: spec.itemID, text: handoff.text, handoffFrom: spec.fromDriver), at: 0)
+        turn.input.insert(TurnInput(itemID: spec.itemID, text: handoff.text, attachments: handoff.attachments, handoffFrom: spec.fromDriver), at: 0)
         let (result, outcome) = await sessions.startTurn(turn)
         await note(briefed.told, on: effect.sessionID, outcome)
         guard outcome == .delivered, case .effectCompleted = result else { return (result, outcome) }

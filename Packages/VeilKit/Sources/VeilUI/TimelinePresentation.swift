@@ -554,7 +554,8 @@ public final class TimelinePresentation {
 
     /// Validate and apply a streaming delta in place, returning the rows whose
     /// value changed so incremental consumers (e.g. in-thread find) skip unchanged rows.
-    public func patchRows(_ delta: VPThreadDelta, items: [String: VPItem]) -> [Row]? {
+    /// Supplying the model's post-update order also lets a new step extend the last activity.
+    public func patchRows(_ delta: VPThreadDelta, items: [String: VPItem], order: [String]? = nil) -> [Row]? {
         guard delta.turns.isEmpty else { return nil }
         var ids = Set(delta.appends.map(\.itemID))
         for item in delta.items {
@@ -568,7 +569,9 @@ public final class TimelinePresentation {
         var activities: [Row] = []
         // Validate the entire delta before mutating rows or any navigation indexes.
         for id in ids {
-            guard let slot = streams[id], let item = items[id] else { return nil }
+            guard let slot = streams[id], let item = items[id] else {
+                return patchTrailingActivity(ids, items: items, order: order)
+            }
             switch slot.row.unobservedValue {
             case let .user(old):
                 guard item.kind == .userMessage, item.status == old.status,
@@ -591,7 +594,7 @@ public final class TimelinePresentation {
                 // Layout completes non-trailing thoughts and hides empty reasoning groups.
                 if item.kind == .reasoning,
                    item.status != old.status || item.hasActivityDetail != old.hasActivityDetail {
-                    return nil
+                    return patchTrailingActivity(ids, items: items, order: order)
                 }
                 if changes[slot.row.id] == nil { activities.append(slot.row) }
                 changes[slot.row.id, default: []].append((offset, item))
@@ -619,16 +622,10 @@ public final class TimelinePresentation {
                 }
             }
             group.applyValidated(updates)
-            if group.id == trailingActivityID {
-                let liveID = group.liveItem(trailing: true) == nil ? nil : group.id
-                if liveID != liveTrailingActivityRowID { liveTrailingActivityRowID = liveID }
-            }
-            row.publish(.activity(group))
+            publish(group, in: row)
         }
-        for (turn, change) in runningChanges where change != 0 {
-            runningCounts[turn, default: 0] += change
-            if runningCounts[turn] == 0 { runningTurns.remove(turn) }
-            else if !runningTurns.contains(turn) { runningTurns.insert(turn) }
+        for (turn, change) in runningChanges {
+            adjustRunningCount(in: turn, by: change)
         }
         if settledChange != 0 { settledWorkCount += settledChange }
         for (row, value) in messages {
@@ -638,6 +635,89 @@ public final class TimelinePresentation {
             row.publish(value)
         }
         return activities + messages.map(\.row)
+    }
+
+    private func publish(_ group: ActivityGroup, in row: Row) {
+        if group.id == trailingActivityID {
+            let liveID = group.liveItem(trailing: true) == nil ? nil : group.id
+            if liveID != liveTrailingActivityRowID { liveTrailingActivityRowID = liveID }
+        }
+        row.publish(.activity(group))
+    }
+
+    private func adjustRunningCount(in turn: String, by change: Int) {
+        guard change != 0 else { return }
+        runningCounts[turn, default: 0] += change
+        if runningCounts[turn] == 0 { runningTurns.remove(turn) }
+        else if !runningTurns.contains(turn) { runningTurns.insert(turn) }
+    }
+
+    /// Commands, thoughts and source-producing tools can extend a live
+    /// activity without regrouping the existing steps. File changes stay as a
+    /// boundary because they have a separate inline-diff presentation.
+    private func patchTrailingActivity(_ ids: Set<String>, items: [String: VPItem], order: [String]?) -> [Row]? {
+        guard let order, let row = rows.last, row.id == trailingActivityID,
+              case let .activity(old) = row.unobservedValue, !old.turnID.isEmpty,
+              let last = old.items.last, last.kind != .fileChange else { return nil }
+        var changes: [(offset: Int, item: VPItem)] = []
+        var added = Set<String>()
+        for id in ids {
+            guard let item = items[id], item.id == id, item.turnID == old.turnID, !item.toolCall.hasSubagent,
+                  item.kind == .command || item.kind == .reasoning
+                    || item.kind == .toolCall || item.kind == .webSearch else { return nil }
+            if let slot = streams[id] {
+                guard slot.row === row, let offset = slot.offset,
+                      old.items[offset].kind == item.kind, old.items[offset].ordinal == item.ordinal else { return nil }
+                changes.append((offset, item))
+            } else {
+                added.insert(id)
+            }
+        }
+        // A hidden item, insertion into history or a different turn can change
+        // grouping. Require the exact suffix, in model order even for batched events.
+        guard order.dropLast(added.count).last == last.id else { return nil }
+        var ordinal = last.ordinal
+        var steps: [VPItem] = []
+        for id in order.suffix(added.count) {
+            guard added.remove(id) != nil, let item = items[id], item.ordinal > ordinal else { return nil }
+            steps.append(item)
+            ordinal = item.ordinal
+        }
+        if !steps.isEmpty, last.kind == .reasoning, last.status == .inProgress, !ids.contains(last.id) {
+            changes.append((old.items.count - 1, last))
+        }
+        var next = old
+        guard next.updateTail(changes, appending: steps) else { return [] }
+        guard !next.isHiddenReasoning else { return nil }
+
+        for (index, item) in steps.enumerated() {
+            streams[item.id] = (row, old.items.count + index)
+            if item.kind == .toolCall || item.kind == .webSearch {
+                sources.append(item)
+                if chatRules != nil, item.status == .inProgress {
+                    chatSteps[item.id] = (item.turnID, row.id, item.ordinal, item.kind)
+                }
+            }
+        }
+        // `listIndices` stores offsets from the newest item. Appending a
+        // source shifts every existing offset, so refresh only this small
+        // navigation index instead of rebuilding the whole presentation.
+        for (index, item) in sources.reversed().enumerated() { listIndices[item.id] = index }
+        adjustRunningCount(in: old.turnID, by: next.runningCount - old.runningCount)
+        func settled(_ item: VPItem) -> Int {
+            guard item.status != .inProgress else { return 0 }
+            switch item.kind {
+            case .command, .toolCall, .fileChange: return 1
+            default: return 0
+            }
+        }
+        let changedSettled = changes.reduce(into: 0) { total, change in
+            total += settled(change.item) - settled(old.items[change.offset])
+        }
+        let settled = changedSettled + steps.reduce(into: 0) { $0 += settled($1) }
+        if settled != 0 { settledWorkCount += settled }
+        publish(next, in: row)
+        return [row]
     }
 }
 

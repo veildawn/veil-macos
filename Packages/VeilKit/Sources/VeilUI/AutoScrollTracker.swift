@@ -71,6 +71,7 @@ public struct AutoScrollTracker: Sendable {
     private var lastMetrics: ScrollViewportMetrics?
     private var programmaticDeadline: TimeInterval?
     private var reflowDeadline: TimeInterval?
+    private var priorBottom: (offset: CGFloat, deadline: TimeInterval)?
     private var lastUserScrollWasUpward = false
 
     public init(
@@ -112,6 +113,7 @@ public struct AutoScrollTracker: Sendable {
         lastMetrics = nil
         programmaticDeadline = nil
         reflowDeadline = nil
+        priorBottom = nil
         lastUserScrollWasUpward = false
     }
 
@@ -120,6 +122,7 @@ public struct AutoScrollTracker: Sendable {
         isFollowing = false
         programmaticDeadline = nil
         reflowDeadline = nil
+        priorBottom = nil
     }
 
     /// Re-engages auto-follow and arms the programmatic scroll guard.
@@ -143,6 +146,7 @@ public struct AutoScrollTracker: Sendable {
         if interacting {
             programmaticDeadline = nil
             reflowDeadline = nil
+            priorBottom = nil
             return .none
         }
         if wasInteracting {
@@ -180,6 +184,8 @@ public struct AutoScrollTracker: Sendable {
         now: TimeInterval
     ) -> Action {
         let previous = lastMetrics
+        let priorBottom = self.priorBottom
+        self.priorBottom = nil
         lastMetrics = metrics
         scrollRange = metrics.scrollRange
         distanceFromBottom = metrics.distanceFromBottom
@@ -210,7 +216,15 @@ public struct AutoScrollTracker: Sendable {
             // Lazy rows can change both origin and extent in a single frame
             // even without a resize (e.g. when a tool result replaces a spinner).
             // With explicit gesture phases, distinguish that from a wheel step.
-            let layoutCorrection = observesScrollPhases && !isUserInteracting && heightChanged
+            // On mount the dock can grow after the initial bottom anchor.
+            // SwiftUI may briefly replay the exact old offset one frame later.
+            let idle = observesScrollPhases && !isUserInteracting
+            if idle, isFollowing, metrics.scrollRange > previous.scrollRange,
+               previous.distanceFromBottom <= 1, metrics.distanceFromBottom <= 1 {
+                self.priorBottom = (previous.boundedMinY, now + programmaticGuardDuration)
+            }
+            let replayedBottom = priorBottom.map { now < $0.deadline && abs(metrics.boundedMinY - $0.offset) <= 1 } ?? false
+            let layoutCorrection = idle && (heightChanged || replayedBottom)
             let reflow = resizing || layoutCorrection || (settling && (heightChanged || staleOffset))
             contentOrRangeChanged = reflow || heightChanged
             // A whole wheel interaction can be just one quantized point. Applying

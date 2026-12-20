@@ -285,8 +285,8 @@ struct SidebarList: View {
                             }
                         }
                         needsYouSection(plan)
-                        projectsSection(plan)
                         recentSection(plan)
+                        projectsSection(plan)
                         SidebarClosedThreadsSection()
                     }
                 }

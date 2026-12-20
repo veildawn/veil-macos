@@ -74,7 +74,6 @@ struct ChatExchangeRow: View {
 }
 
 private struct ExchangeTranscript: View {
-    @Environment(HostStore.self) private var host
     let store: ThreadStore
     let asker: MessageAuthor
     let recipient: MessageAuthor
@@ -85,8 +84,7 @@ private struct ExchangeTranscript: View {
             ScrollView { messages }.frame(height: 340)
         }
         .frame(maxHeight: 340)
-        .onAppear { host.threadAppeared(store.threadID) }
-        .onDisappear { host.threadDisappeared(store.threadID) }
+        .modifier(ThreadPresence(id: store.threadID))
     }
 
     private var messages: some View {

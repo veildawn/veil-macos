@@ -11,6 +11,7 @@ struct ThreadPageContent: View, Equatable {
     @Environment(WindowModel.self) var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSecondarySplitPane) private var isSecondarySplitPane
+    @Environment(\.isThreadPageActive) private var pageActive
     let store: ThreadStore
     let columns: WorkspaceColumns
     let thread: VPThreadSummary?
@@ -110,7 +111,7 @@ struct ThreadPageContent: View, Equatable {
             if activeSubagentCount > 0 {
                 return .waitingSubagents(count: activeSubagentCount)
             }
-            return .processing
+            return store.timeline.processingStatus(in: activeTurn.id)
         }
         return thread.status == .queued ? .queued : nil
     }
@@ -123,7 +124,6 @@ struct ThreadPageContent: View, Equatable {
     }
 
     var body: some View {
-        @Bindable var window = window
         @Bindable var draft = host.draft(for: store.threadID)
         let _ = viewport.bind(
             host: host, store: store, window: window,
@@ -215,7 +215,7 @@ struct ThreadPageContent: View, Equatable {
                                     .animation(nil, value: size.width)
                             }
                             bottomDock(availableHeight: size.height, inset: inset, draft: draft, dockedPlan: activePlan)
-                                .disabled(store.failed != nil)
+                                .disabled(!pageActive || store.failed != nil)
                                 .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockHeight = $0 }
                         }
                     } overview: {
@@ -253,7 +253,9 @@ struct ThreadPageContent: View, Equatable {
                 }
                 .overlay(alignment: .leading) {
                     if !hidesConversation {
-                        ResizeHandle(width: $window.reviewWidth, range: columns.inspectorRange, growsLeading: true)
+                        ResizeHandle(width: Binding(get: { window.reviewWidth(for: store.threadID) },
+                                                    set: { window.setReviewWidth($0, for: store.threadID) }),
+                                     range: columns.inspectorRange, growsLeading: true)
                             .offset(x: -3)
                     }
                 }
@@ -261,32 +263,23 @@ struct ThreadPageContent: View, Equatable {
             }
         }
         .environment(\.chatTerminalTasksByMessage, chatTerminalTasksByMessage)
-        .onAppear {
-            window.focusComposer()
-            host.threadAppeared(store.threadID)
+        .onChange(of: pageActive, initial: true) {
+            guard pageActive else { return }
+            if !isSecondarySplitPane { window.focusComposer() }
             applyBrowserPresentation(store.browserSpace)
         }
         .onDisappear {
             saveViewState(for: store.threadID)
             viewport.navigationEpoch &+= 1
             detachFindObserver()
-            host.threadDisappeared(store.threadID)
         }
         .onChange(of: hidesConversation) { _, hidden in
             if hidden {
                 viewport.hiddenScrollAnchor = viewport.readingAnchor
             }
         }
-        .onChange(of: store.threadID) { oldID, _ in
-            saveViewState(for: oldID)
-            viewport.hiddenScrollAnchor = nil
-            viewport.restoredThreadID = nil
-            detachFindObserver()
-            find.close()
-            viewport.positions.reset()
-        }
         .onChange(of: store.browserSpace) { _, space in
-            applyBrowserPresentation(space)
+            if pageActive { applyBrowserPresentation(space) }
         }
         .onChange(of: chat?.chatID) { _, _ in chatTerminalTasksByMessage = [:] }
         .task(id: chatTerminalTasksLoadKey) { await loadChatTerminalTasks() }
@@ -744,17 +737,13 @@ struct ThreadPageContent: View, Equatable {
                     restoreViewState(for: store.threadID, proxy: proxy)
                 }
             }
-            .onChange(of: store.threadID) { _, newID in
-                viewport.restoredThreadID = newID
-                restoreViewState(for: newID, proxy: proxy)
-            }
             .onChange(of: window.findRequest) {
-                guard !isSecondarySplitPane else { return }
+                guard pageActive, !isSecondarySplitPane else { return }
                 attachFindObserver()
                 find.open(presentation: store.timeline, workspaceRoot: workspaceRoot)
             }
             .overlay(alignment: .topTrailing) {
-                if find.isOpen {
+                if pageActive && find.isOpen {
                     TimelineFindOverlay(
                         find: find, store: store, viewport: viewport, proxy: proxy,
                         expandedTurns: expandedTurns, focusRequest: window.findRequest,
@@ -795,7 +784,8 @@ struct ThreadPageContent: View, Equatable {
         let errorThread = thread.flatMap {
             $0.hasStatusError && [.failed, .cannotRun, .limited, .interrupted].contains($0.status) ? $0 : nil
         }
-        let hasRequestArea = errorThread != nil || !store.openRequests.isEmpty || !host.requestDrafts.withdrawnNotices(for: store.threadID).isEmpty
+        let hasRequests = !store.openRequests.isEmpty || !host.requestDrafts.withdrawnNotices(for: store.threadID).isEmpty
+        let hasRequestArea = errorThread != nil || hasRequests
         let effectivePlanHeight = dockedPlan == nil ? 0 : dockedPlanHeight
         // Keep a few lines of conversation visible even with a multiline draft.
         let maxRequestHeight = max(104, min(availableHeight / 2, availableHeight - composerHeight - effectivePlanHeight - 160))
@@ -836,17 +826,19 @@ struct ThreadPageContent: View, Equatable {
                             }
                             StatusBanner(thread: errorThread, openAgents: { window.go(.agents) }, onRetry: retryFailed, onDismiss: dismiss)
                         }
-                        if host.requestDrafts.activeApproval(in: store.threadID, among: store.openRequests) {
-                            ApprovalGuide()
+                        if hasRequests {
+                            if host.requestDrafts.activeApproval(in: store.threadID, among: store.openRequests) {
+                                ApprovalGuide()
+                            }
+                            RequestDockView(
+                                threadID: store.threadID,
+                                requests: store.openRequests,
+                                draftStore: host.requestDrafts,
+                                respond: { id, decision in await host.respond(request: id, decision: decision) }
+                            )
+                            .environment(\.veilOpenBrowser, viewport.openBrowserAction)
+                            .environment(\.veilBrowserVisible, window.rightPane(for: store.threadID) == .tools && window.splitThreadID == nil && window.isShowingBrowser(for: store.threadID))
                         }
-                        RequestDockView(
-                            threadID: store.threadID,
-                            requests: store.openRequests,
-                            draftStore: host.requestDrafts,
-                            respond: { id, decision in await host.respond(request: id, decision: decision) }
-                        )
-                        .environment(\.veilOpenBrowser, viewport.openBrowserAction)
-                        .environment(\.veilBrowserVisible, window.rightPane(for: store.threadID) == .tools && window.splitThreadID == nil && window.isShowingBrowser(for: store.threadID))
                     }
                     .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { requestHeight = $0 }
                 }
@@ -898,7 +890,7 @@ struct ThreadPageContent: View, Equatable {
                                  placeholder: chat?.placeholder ?? String(localized: "composer.placeholder.agent \(provider.map(VeilLabels.instance) ?? VeilLabels.driver(thread.driver))"),
                                  provider: provider, mode: thread.runtimeMode, selection: thread.selection, inThread: true, running: running, canStop: canStop && host.connection == .connected,
                                  enabled: canStartMessage, delivery: $draft.delivery,
-                                 focusRequest: isSecondarySplitPane ? 0 : window.focusRequest,
+                                 focusRequest: pageActive && !isSecondarySplitPane ? window.focusRequest : 0,
                                  changeMode: { mode in Task { await host.setSelection(thread: thread.id, runtimeMode: mode) } },
                                  changeSelection: { selection in choose(selection, for: thread) },
                                  send: send, stop: stop) {

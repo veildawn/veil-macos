@@ -368,6 +368,78 @@ struct TurnScrubber: View {
     }
 }
 
+private struct UsageLimitNotice: View {
+    let resetAtMs: Int64
+    let isConnected: Bool
+    @Binding var resumeOnReset: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(VeilTheme.warning)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    title
+                    resetTime
+                    Spacer(minLength: 0)
+                    resumeToggle
+                }
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        title
+                        resetTime
+                    }
+                    Spacer(minLength: 0)
+                    resumeToggle
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    resetTime
+                    resumeToggle
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 4)
+        .padding(.trailing, 16)
+        .padding(.vertical, 2)
+    }
+
+    private var title: some View {
+        Text("thread.limit_reached")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(VeilTheme.primaryText)
+            .textSelection(.enabled)
+    }
+
+    @ViewBuilder private var resetTime: some View {
+        if resetAtMs > 0 {
+            let date = Date(timeIntervalSince1970: TimeInterval(resetAtMs) / 1000)
+            let formatted = Calendar.current.isDateInToday(date)
+                ? date.formatted(date: .omitted, time: .shortened)
+                : date.formatted(.dateTime.month().day().hour().minute())
+            Text("thread.limit_reset_at \(formatted)")
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.composerSecondaryText)
+                .textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder private var resumeToggle: some View {
+        if isConnected {
+            Toggle("thread.resume_on_reset", isOn: $resumeOnReset)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.composerSecondaryText)
+                .fixedSize()
+        }
+    }
+}
+
 struct StatusBanner: View {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
@@ -379,37 +451,33 @@ struct StatusBanner: View {
     var onDismiss: (() -> Void)? = nil
 
     var body: some View {
+        if thread.status == .limited {
+            UsageLimitNotice(resetAtMs: thread.limitResetAtMs, isConnected: host.isConnected,
+                             resumeOnReset: Binding(get: { thread.resumeOnReset }, set: setResumeOnReset))
+                .disabled(togglingResetResume)
+        } else {
+            errorBanner
+        }
+    }
+
+    private func setResumeOnReset(_ enabled: Bool) {
+        togglingResetResume = true
+        let id = thread.id
+        Task {
+            defer { togglingResetResume = false }
+            await host.perform { try await $0.resumeOnReset(thread: id, enabled: enabled) }
+        }
+    }
+
+    private var errorBanner: some View {
         HStack(alignment: .top, spacing: 9) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(thread.status == .failed ? VeilTheme.danger : VeilTheme.warning)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: ErrorText.describe(thread.statusError))
-                    .font(.system(size: 13))
-                    .foregroundStyle(VeilTheme.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                if thread.status == .limited, thread.limitResetAtMs > 0 {
-                    let date = Date(timeIntervalSince1970: TimeInterval(thread.limitResetAtMs) / 1000)
-                    let formatted = Calendar.current.isDateInToday(date)
-                        ? date.formatted(date: .omitted, time: .shortened)
-                        : date.formatted(date: .abbreviated, time: .shortened)
-                    Text("thread.limit_reset_at \(formatted)")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                }
-            }
+            Text(verbatim: ErrorText.describe(thread.statusError))
+                .font(.system(size: 13))
+                .foregroundStyle(VeilTheme.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
             Spacer(minLength: 8)
-            if thread.status == .limited, host.isConnected {
-                Button(thread.resumeOnReset ? "thread.cancel_resume_on_reset" : "thread.resume_on_reset") {
-                    togglingResetResume = true
-                    let id = thread.id, enabled = !thread.resumeOnReset
-                    Task {
-                        defer { togglingResetResume = false }
-                        await host.perform { try await $0.resumeOnReset(thread: id, enabled: enabled) }
-                    }
-                }
-                .buttonStyle(SecondaryCapsuleStyle())
-                .disabled(togglingResetResume)
-            }
             if !thread.restartTurnID.isEmpty, host.isConnected {
                 Button("thread.resume_interrupted") {
                     resuming = true
