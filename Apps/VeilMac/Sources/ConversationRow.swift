@@ -453,7 +453,7 @@ struct StatusBanner: View {
     var body: some View {
         if thread.status == .limited {
             UsageLimitNotice(resetAtMs: thread.limitResetAtMs, isConnected: host.isConnected,
-                             resumeOnReset: Binding(get: { thread.resumeOnReset }, set: setResumeOnReset))
+                             resumeOnReset: Binding(get: { thread.resumeOnReset }, set: { setResumeOnReset($0) }))
                 .disabled(togglingResetResume)
         } else {
             errorBanner
