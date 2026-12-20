@@ -39,6 +39,16 @@ Track either conversation as a task on the **Board**. Its history and workspace 
 
 ![The Atlas board shows both search tasks awaiting review and a separate task waiting for approval.](./Docs/screenshots/board-en.webp)
 
+Acceptance badges on Home, Board, and Task Details distinguish **Project verified**, **Project verify failed**, **Verification expired**, **No valid verification**, **Turn commands only**, and **Agent self-report only**. A command exiting 0 or an agent saying tests passed is not project verification. To enable project verification and the **Merge Queue**, add a `verify` command to `.veil/project.json` in the repository root (the queue shows this example when missing) and keep the local base branch checked out and clean:
+
+```json
+{
+  "verify": "swift test"
+}
+```
+
+Open **Merge Queue** from a task card, Task Details, the task bar inside a thread, or the thread’s workspace popover. The source worktree is pre-selected when it has committed changes and a clean checkout; otherwise the queue explains what blocks it. The Host rebases and runs `verify` in order only after you review the command and confirm. If A merges while B stops on a rebase conflict or failed verification, C stays queued behind B and the queue is saved per project across refreshes. Choose **Open thread** or **View verify output** on B, resolve conflicts and commit the fix in that thread, then return and confirm the updated commit, base, or verify command to continue with B and C only—completed items are never re-run, conflicts are never resolved automatically, and an interrupted run is marked **Outcome unknown** for you to check rather than blindly retried.
+
 Click a local image in a conversation to open it in a separate window. You can zoom, copy the image, or download the original. Right-click the image and choose **Quote in Conversation** to add it to the original conversation’s draft.
 
 Click a workspace file in a conversation, terminal or file list to open it in **Files**. Unsupported formats stay in the panel. Choose **More → Reveal in Finder** to locate the file. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff.

@@ -171,9 +171,12 @@ struct TaskCardView: View {
         .contextMenu { cardContextMenu }
         .sheet(isPresented: $showWorktreeManager) {
             if !task.projectID.isEmpty {
-                WorktreeManager(projectID: task.projectID)
-                    .environment(host)
-                    .environment(window)
+                WorktreeManager(
+                    projectID: task.projectID,
+                    focus: WorktreeMergeQueueFocus(threadID: task.threadID, taskID: task.id, title: task.title)
+                )
+                .environment(host)
+                .environment(window)
             }
         }
     }

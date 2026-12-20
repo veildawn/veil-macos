@@ -119,9 +119,16 @@ struct TaskDetailView: View {
         }
         .sheet(isPresented: $showWorktreeManager) {
             if let projectID = summary?.projectID, !projectID.isEmpty {
-                WorktreeManager(projectID: projectID)
-                    .environment(host)
-                    .environment(window)
+                WorktreeManager(
+                    projectID: projectID,
+                    focus: WorktreeMergeQueueFocus(
+                        threadID: summary?.threadID ?? "",
+                        taskID: summary?.id ?? taskID,
+                        title: summary?.title ?? ""
+                    )
+                )
+                .environment(host)
+                .environment(window)
             }
         }
     }
@@ -288,6 +295,8 @@ struct TaskDetailView: View {
         let delivery = detail.currentDelivery
         let hasHostVerify = delivery.hasHostVerification
         let hasTurnCmds = !delivery.commandEvidence.isEmpty
+        let verification = TaskVerificationStatus(delivery: delivery)
+        let verifyTint = TaskStageStyle.verificationTint(verification)
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("task.section.delivery")
@@ -302,6 +311,14 @@ struct TaskDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
+                TaskVerificationBanner(
+                    status: verification,
+                    projectHasVerify: detail.projectHasVerify,
+                    verifying: verifying,
+                    disabled: host.connection != .connected,
+                    onRun: { runVerify(trustDigest: "") }
+                )
+
                 // Tier 3: Agent Self-Report Summary + expandable full final reply.
                 if !delivery.summary.isEmpty || !delivery.finalReplyText.isEmpty {
                     HStack(alignment: .top, spacing: 8) {
@@ -367,15 +384,10 @@ struct TaskDetailView: View {
                         Text("task.verify.exit_duration \(Int(v.exitCode)) \(TaskStageStyle.durationText(ms: v.durationMs))")
                             .font(.system(size: 11.5))
                             .foregroundStyle(VeilTheme.secondaryText)
-                        if v.invalidated {
-                            Text("task.verify.invalidated")
-                                .font(.system(size: 11))
-                                .foregroundStyle(VeilTheme.warning)
-                        }
                         Spacer()
-                        Text("task.evidence.host_verified")
+                        Text(TaskStageStyle.verificationLabel(verification))
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(VeilTheme.tertiaryText)
+                            .foregroundStyle(verifyTint)
                     }
                 }
 
@@ -397,30 +409,10 @@ struct TaskDetailView: View {
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(cmd.afterLastFileChange ? VeilTheme.secondaryText : VeilTheme.warning)
                             Spacer()
-                            Text("task.evidence.turn_commands")
+                            Text("task.verify.status.turn_commands")
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(VeilTheme.tertiaryText)
                         }
-                    }
-                }
-
-                // Unverified state + Run Verify button (MA-71).
-                if !hasHostVerify && !hasTurnCmds {
-                    HStack(spacing: 8) {
-                        Image(systemName: "shield.slash")
-                            .foregroundStyle(VeilTheme.tertiaryText)
-                        Text("task.evidence.unverified")
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                        Spacer()
-                        if detail.projectHasVerify {
-                            verifyButton
-                        }
-                    }
-                } else if detail.projectHasVerify {
-                    HStack {
-                        Spacer()
-                        verifyButton
                     }
                 }
             }
@@ -428,20 +420,6 @@ struct TaskDetailView: View {
             .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
         }
-    }
-
-    private var verifyButton: some View {
-        Button {
-            runVerify(trustDigest: "")
-        } label: {
-            if verifying {
-                ProgressView().controlSize(.mini)
-            } else {
-                Text("task.action.run_verify")
-            }
-        }
-        .buttonStyle(SecondaryCapsuleStyle())
-        .disabled(verifying || host.connection != .connected)
     }
 
     // MARK: Rounds, Subtasks, Source
