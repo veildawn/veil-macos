@@ -11,6 +11,23 @@ private func socketPath() -> String {
 private func ping(_ nonce: UInt64) -> VPFrame { .with { $0.ping = .with { $0.nonce = nonce } } }
 
 @Suite struct UnixSocketTests {
+    @Test func bundledHostAndAppAgreeOnInstallationAcrossVersions() {
+        typealias Installation = LocalEndpoint.Installation
+        for id in ["com.veildawn.veil", "com.veildawn.veil.veild", "com.veildawn.veil.cli", nil] {
+            #expect(Installation(bundleID: id) == .release)
+        }
+        for id in ["com.veildawn.veil.debug", "com.veildawn.veil.debug.veild"] {
+            #expect(Installation(bundleID: id) == .debug)
+        }
+        #expect(Installation.release.dataFolder == "Veil")
+        #expect(Installation.release.workspaceFolder == ".veil")
+        #expect(Installation.release.hostID == "com.veildawn.veil.veild")
+        #expect(Installation.debug.hostID != Installation.release.hostID)
+        #expect(Installation.debug.dataFolder != Installation.release.dataFolder)
+        #expect(Installation.debug.workspaceFolder != Installation.release.workspaceFolder)
+        #expect(Installation.debug.urlScheme != Installation.release.urlScheme)
+    }
+
     @Test func framesFlowBothWaysAndPeerIsVerified() async throws {
         let path = socketPath()
         let listener = try UnixSocketListener(path: path)

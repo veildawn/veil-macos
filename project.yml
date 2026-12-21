@@ -1,6 +1,9 @@
 # Xcode project for the app targets (generate with `xcodegen generate`).
 # Libraries live in Swift packages; this file only assembles bundles.
 name: Veil
+include:
+  - path: .build/debug-signing.yml
+    optional: true
 options:
   bundleIdPrefix: com.veildawn.veil
   deploymentTarget:
@@ -74,11 +77,6 @@ targets:
       - path: Apps/VeilMac/Resources/MCP.xcassets
       - path: Apps/VeilMac/Resources/Providers.xcassets
       - path: Apps/VeilMac/Resources/Team.xcassets
-      - path: Apps/VeilMac/Resources/LaunchAgents/com.veildawn.veil.veild.plist
-        buildPhase:
-          copyFiles:
-            destination: wrapper
-            subpath: Contents/Library/LaunchAgents
     dependencies:
       # SwiftPM links the framework into veild. The enclosing app embeds it.
       - framework: llama.framework
@@ -106,13 +104,16 @@ targets:
         path: Scripts/host-build-id.sh
         basedOnDependencyAnalysis: false
         shell: /bin/bash
+        inputFiles:
+          - "$(SRCROOT)/Apps/VeilMac/Resources/LaunchAgents/com.veildawn.veil.veild.plist"
         outputFiles:
           - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/veil-host-build"
+          - "$(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Library/LaunchAgents/$(PRODUCT_BUNDLE_IDENTIFIER).veild.plist"
     info:
       path: Apps/VeilMac/Info.plist
       properties:
-        CFBundleDisplayName: Veil
-        CFBundleName: Veil
+        CFBundleDisplayName: $(VEIL_DISPLAY_NAME)
+        CFBundleName: $(VEIL_DISPLAY_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         SUFeedURL: "https://github.com/$(VEIL_RELEASE_REPOSITORY)/releases/latest/download/appcast-$(VEIL_UPDATE_ARCH).xml"
         SUPublicEDKey: "3M3Q6rdvFs9eWQfolMe15Op2Ja2JTnysAK0PfqArjo0="
@@ -133,19 +134,21 @@ targets:
         NSRemovableVolumesUsageDescription: Veil uses your selected projects on removable volumes to run agents and show changes.
         NSHumanReadableCopyright: "© veildawn.com"
         CFBundleURLTypes:
-          - CFBundleURLName: com.veildawn.veil.url
-            CFBundleURLSchemes: [veil]
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).url
+            CFBundleURLSchemes: ["$(VEIL_URL_SCHEME)"]
         NSServices:
           - NSMenuItem:
-              default: Send to Veil
+              default: Send to $(VEIL_DISPLAY_NAME)
             NSMessage: sendToVeil
-            NSPortName: Veil
+            NSPortName: $(VEIL_DISPLAY_NAME)
             NSSendTypes:
               - NSStringPboardType
               - public.file-url
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.veildawn.veil
+        VEIL_DISPLAY_NAME: Veil
+        VEIL_URL_SCHEME: veil
         PRODUCT_NAME: Veil
         # Include the standalone veild executable in Xcode's Swift runtime scan.
         PRODUCT_TYPE_SWIFT_STDLIB_TOOL_FLAGS: '$(inherited) --scan-executable "$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/veild"'
@@ -153,9 +156,23 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_APP_SANDBOX: NO
         LM_SKIP_METADATA_EXTRACTION: YES
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.veildawn.veil.debug
+          VEIL_DISPLAY_NAME: Veil Debug
+          VEIL_URL_SCHEME: veil-debug
   veild:
     type: tool
     platform: macOS
+    # SwiftPM embeds the standalone host plist verbatim. Xcode expands the
+    # bundled host's identifier separately for Debug and Release.
+    info:
+      path: .build/BundledHost-Info.plist
+      properties:
+        CFBundleName: veild
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     sources:
       - path: Apps/VeilHost/Sources/veild
     dependencies:
@@ -168,9 +185,11 @@ targets:
         PRODUCT_NAME: veild
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path"
         PRODUCT_BUNDLE_IDENTIFIER: com.veildawn.veil.veild
-        INFOPLIST_FILE: Apps/VeilHost/Info.plist
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.veildawn.veil.debug.veild
 schemes:
   VeilMac:
     build:

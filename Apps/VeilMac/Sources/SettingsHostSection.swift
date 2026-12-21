@@ -437,9 +437,8 @@ struct SettingsHostSection: View {
                 Task {
                     if host.notificationStatus == .notDetermined {
                         await host.notifier.requestAuthorization()
-                    } else if host.notificationStatus == .denied,
-                              let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                        NSWorkspace.shared.open(url)
+                    } else if host.notificationStatus == .denied {
+                        NotificationSettings.openSystemSettings()
                     }
                     if HostLauncher.status != .enabled {
                         _ = try? await HostLauncher.register()

@@ -36,10 +36,12 @@ browser:
 
 project:
 	Scripts/setup-sparkle.sh
+	python3 Scripts/debug-signing.py
 	xcodegen generate
 
 app: project
 	xcodebuild -project Veil.xcodeproj -scheme VeilMac -configuration Debug -derivedDataPath .build/xcode -destination 'platform=macOS,arch=$(shell uname -m)' VEIL_LINK_EXECUTABLE="$(VEIL_LINK_EXECUTABLE)" build
+	Scripts/check-app-identity.sh .build/xcode/Build/Products/Debug/Veil.app Debug "$(VEIL_TEAM_ID)"
 
 # A development host with its own data, worktrees and socket; never touches ~/.veil.
 run-host:

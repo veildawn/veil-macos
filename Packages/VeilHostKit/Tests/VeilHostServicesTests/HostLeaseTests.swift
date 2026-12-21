@@ -8,6 +8,16 @@ import VeilSystem
 @testable import VeilHostServices
 
 @Suite struct HostLeaseTests {
+    @Test func debugKeychainServicesAreSeparateAndReleaseNamesStayCompatible() {
+        let release = Set(HostKeychain.allCases.map { $0.service(for: .release) })
+        let debug = Set(HostKeychain.allCases.map { $0.service(for: .debug) })
+        #expect(release == ["com.veildawn.veil.mcp", "com.veildawn.veil.oneshot-secrets",
+                            "com.veildawn.veil.provider-api-keys", "com.veildawn.veil.inbound-mcp",
+                            "com.veildawn.veil.mobile-access"])
+        #expect(debug.count == release.count)
+        #expect(debug.isDisjoint(with: release))
+    }
+
     @Test func anotherSocketCannotRecoverTheLiveDatabase() async throws {
         let fixture = Fixture()
         let original = try await fixture.start()

@@ -15,7 +15,7 @@ protocol MCPSecretStore: Sendable {
 
 struct KeychainMCPSecrets: MCPSecretStore {
     private func query(_ id: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.veildawn.veil.mcp",
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: HostKeychain.mcp.service(),
          kSecAttrAccount as String: id, kSecUseDataProtectionKeychain as String: false]
     }
     func read(_ id: String) throws -> [String: String] {
@@ -67,7 +67,7 @@ actor AgentLibrary {
 
     init(store: EngineStore, environment: AgentEnvironment, drivers: DriverRegistry = DriverRegistry([]),
          secrets: any MCPSecretStore = KeychainMCPSecrets(),
-         apiKeys: any SecretVault = KeychainSecretVault(service: "com.veildawn.veil.provider-api-keys")) throws {
+         apiKeys: any SecretVault = KeychainSecretVault(service: HostKeychain.provider.service())) throws {
         self.environment = environment
         self.store = store
         self.drivers = drivers

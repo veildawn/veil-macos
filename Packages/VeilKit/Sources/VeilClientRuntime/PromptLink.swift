@@ -22,8 +22,8 @@ public enum PromptLink: Equatable, Sendable {
             ?? AgentsDirectory.supportedRuntimeMode(current, for: target)
     }
 
-    public static func parse(_ url: URL) -> PromptLink? {
-        guard url.scheme?.lowercased() == "veil",
+    public static func parse(_ url: URL, scheme: String = "veil") -> PromptLink? {
+        guard url.scheme?.lowercased() == scheme,
               let host = url.host?.lowercased(), !host.isEmpty else {
             return nil
         }

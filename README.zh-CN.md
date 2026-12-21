@@ -171,6 +171,14 @@ make app
 
 `make app` 会生成 Xcode 工程并构建应用，无需下载 Chromium。运行 `open .build/xcode/Build/Products/Debug/Veil.app` 打开调试版。
 
+**Veil Debug** 使用独立的应用与宿主标识、登录项、偏好设置、钥匙串服务和 `veil-debug://` 链接。数据保存在 `~/Library/Application Support/Veil Debug`，工作区保存在 `~/.veil-debug`，全局快捷键默认关闭。正式版数据保留在原处。调试版需要单独配置账号和授权。要用 CLI 连接运行中的调试版宿主，可执行 `VEIL_SOCKET="$HOME/Library/Application Support/Veil Debug/run/veild.sock" .build/debug/veil status`。
+
+`make project` 和 `make app` 会在本机查找与已安装正式版团队匹配的 Apple Development 证书。未安装正式版时，若只有一个可用团队就选用该团队。可设置 `VEIL_TEAM_ID` 指定团队。重复构建时请保持签名身份一致，方便 macOS 识别同一应用。默认构建找不到匹配证书时使用临时签名，可能需要再次授权。显式指定团队时必须有匹配证书。
+
+要用临时数据预览窗口，构建后运行 `Scripts/preview-window.sh newThread 1180x800 light`。页面可换成 `home`、`newTask` 等，窗口尺寸以点为单位，外观可选 `light` 或 `dark`。脚本启动隔离宿主，输出应用窗口内容的 PNG 路径，再关闭这两个临时进程。此操作需要图形会话，无需录屏权限。
+
+截图失败时，智能体可用「设备与显示器」工具组中的 `veil_device_mac_capture_status` 分别检查活跃显示器数量和宿主的录屏权限。检查不会截取画面或请求授权。
+
 模型参数统一在 [ai-model-registry](https://github.com/veildawn/ai-model-registry) 维护。运行 `make update-model-presets` 从该仓库的 `main` 分支获取签名快照，检查[生成文件](./Packages/VeilHostKit/Sources/VeilProviders/Generated/ModelRegistry.swift)的差异后运行 `swift test --filter CustomModelPresetTests`。用 `python3 Scripts/model-presets.py --check` 可与快照对应的上游提交核对。更新和核对都会先验证签名，常规构建直接使用仓库内的快照。
 
 运行 `make browser` 下载集成测试用的固定版本。联调本地浏览器时，在运行 `make run-host` 前设置 `VEIL_BROWSER_APP` 指向自己构建的应用。

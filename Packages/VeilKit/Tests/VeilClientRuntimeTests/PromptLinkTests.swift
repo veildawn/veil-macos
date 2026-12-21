@@ -4,6 +4,14 @@ import VeilProtocol
 @testable import VeilClientRuntime
 
 @Suite struct PromptLinkTests {
+    @Test func debugLinksOnlyOpenInTheMatchingApp() throws {
+        let debug = try #require(URL(string: "veil-debug://thread/thr_example"))
+        let release = try #require(URL(string: "veil://thread/thr_example"))
+        #expect(PromptLink.parse(debug) == nil)
+        #expect(PromptLink.parse(release, scheme: "veil-debug") == nil)
+        #expect(PromptLink.parse(debug, scheme: "veil-debug") == .openThread(threadID: "thr_example"))
+    }
+
     @Test func explicitModeOverridesInstanceDefaultsAndFullAccessIsRestricted() {
         let target = VPProviderInstance.with {
             $0.id = "pin_target"

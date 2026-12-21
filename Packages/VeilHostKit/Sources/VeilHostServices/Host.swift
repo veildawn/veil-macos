@@ -148,7 +148,7 @@ final class HostContext: Sendable {
         self.mobileAccess = MobileRemoteAccess(
             executable: mobileLinkExecutable, dataDirectory: dataDirectory,
             hostName: Host.current().localizedName ?? "Veil Mac",
-            vault: mobileLinkVault ?? KeychainSecretVault(service: "com.veildawn.veil.mobile-access"),
+            vault: mobileLinkVault ?? KeychainSecretVault(service: HostKeychain.mobile.service()),
             relayURL: mobileRelayURL
         )
         self.power = HostPower(controller: keepAwake)
@@ -450,7 +450,7 @@ public final class VeilHost: Sendable {
         /// `~/Library/Application Support/Veil` for data, `~/.veil` for
         /// worktrees and scratch (paths without spaces, ADR-10).
         public static func standard(appVersion: String, drivers: [any ProviderDriver], dataDirectory: String = LocalEndpoint.dataDirectory) -> Configuration {
-            let dot = (NSHomeDirectory() as NSString).appendingPathComponent(".veil") as NSString
+            let dot = (NSHomeDirectory() as NSString).appendingPathComponent(LocalEndpoint.installation.workspaceFolder) as NSString
             var configuration = Configuration(dataDirectory: dataDirectory, socketPath: LocalEndpoint.socketPath(dataDirectory: dataDirectory),
                                               worktreesRoot: dot.appendingPathComponent("worktrees"), scratchRoot: dot.appendingPathComponent("scratch"),
                                               drivers: drivers, appVersion: appVersion)
@@ -617,7 +617,7 @@ public final class VeilHost: Sendable {
         let library = try AgentLibrary(store: store, environment: AgentEnvironment(
             data: URL(fileURLWithPath: configuration.dataDirectory).resolvingSymlinksInPath(), base: { environment.current }),
             drivers: drivers,
-            apiKeys: configuration.apiKeyVault ?? KeychainSecretVault(service: "com.veildawn.veil.provider-api-keys"))
+            apiKeys: configuration.apiKeyVault ?? KeychainSecretVault(service: HostKeychain.provider.service()))
         let records = await processor.read { Array($0.instances.values) }
         await library.prepareBundledSkills(records: records)
         try await processor.submit(.environmentRevisions(await library.revisions(records)))
@@ -720,7 +720,7 @@ public final class VeilHost: Sendable {
         let inboundMCP = InboundMCPService(
             store: store,
             processor: processor,
-            vault: configuration.inboundMCPSecretVault ?? KeychainSecretVault(service: "com.veildawn.veil.inbound-mcp"),
+            vault: configuration.inboundMCPSecretVault ?? KeychainSecretVault(service: HostKeychain.inbound.service()),
             appVersion: configuration.appVersion,
             dataDirectory: configuration.dataDirectory
         )

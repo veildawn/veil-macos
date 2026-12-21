@@ -171,6 +171,14 @@ make app
 
 `make app` generates the Xcode project and builds the app without Chromium. Open the debug build with `open .build/xcode/Build/Products/Debug/Veil.app`.
 
+**Veil Debug** uses its own app and host identifiers, login item, preferences, Keychain services and `veil-debug://` links. It stores data in `~/Library/Application Support/Veil Debug` and workspaces in `~/.veil-debug`. The global shortcut defaults to off. Release data stays in place. Configure accounts and grant permissions separately in Debug. To connect the CLI to a running Debug host, use `VEIL_SOCKET="$HOME/Library/Application Support/Veil Debug/run/veild.sock" .build/debug/veil status`.
+
+`make project` and `make app` look for a local Apple Development certificate for the installed release’s team, or the only available team when there is no installed release. Set `VEIL_TEAM_ID` to select a team explicitly. Use the same signing identity across rebuilds so macOS can recognize the app. Without a matching certificate the default build uses an ad-hoc signature and may require new permissions. An explicitly selected team requires a matching certificate.
+
+To preview a window with temporary data, run `Scripts/preview-window.sh newThread 1180x800 light` after building. Substitute a route such as `home` or `newTask`, a window size in points and `light` or `dark`. The script starts an isolated host, prints the path to a PNG of the app's own content and closes both processes. It requires a graphical session but no Screen Recording permission.
+
+For screenshot diagnostics, agents can use `veil_device_mac_capture_status` in the **Devices and displays** tool group. It checks the active display count and the host's Screen Recording permission separately without capturing pixels or asking for permission.
+
 Update model facts in [ai-model-registry](https://github.com/veildawn/ai-model-registry). Run `make update-model-presets` to fetch a signed snapshot from its `main` branch, then review the [generated changes](./Packages/VeilHostKit/Sources/VeilProviders/Generated/ModelRegistry.swift) and run `swift test --filter CustomModelPresetTests`. To compare the local snapshot with the same upstream commit, run `python3 Scripts/model-presets.py --check`. Both update and comparison verify the signature before using the data. Regular builds use the checked-in snapshot.
 
 Run `make browser` to fetch the pinned component for integration tests. For local browser development, set `VEIL_BROWSER_APP` to the built app path when running `make run-host`.

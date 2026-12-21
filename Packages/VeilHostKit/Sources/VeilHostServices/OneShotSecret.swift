@@ -6,6 +6,7 @@ import VeilEngine
 import VeilProtocol
 import VeilProviders
 import VeilSystem
+import VeilTransport
 
 public protocol SecretVault: Sendable {
     func listNames() throws -> [String]
@@ -38,10 +39,28 @@ public final class InMemorySecretVault: SecretVault, @unchecked Sendable {
     }
 }
 
+/// Service names are part of the persistent Keychain identity. Never include
+/// the marketing version, build number or a transient signing fingerprint.
+enum HostKeychain: String, CaseIterable {
+    case oneShot = "oneshot-secrets"
+    case provider = "provider-api-keys"
+    case mcp
+    case inbound = "inbound-mcp"
+    case mobile = "mobile-access"
+
+    func service(for installation: LocalEndpoint.Installation = LocalEndpoint.installation) -> String {
+        installation.rawValue + "." + rawValue
+    }
+}
+
 public struct KeychainSecretVault: SecretVault {
     public let service: String
 
-    public init(service: String = "com.veildawn.veil.oneshot-secrets") {
+    public init() {
+        self.init(service: HostKeychain.oneShot.service())
+    }
+
+    public init(service: String) {
         self.service = service
     }
 

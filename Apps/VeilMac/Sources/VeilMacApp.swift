@@ -3,6 +3,7 @@ import TipKit
 import SwiftUI
 import VeilClientRuntime
 import VeilProtocol
+import VeilTransport
 import VeilUI
 
 @MainActor
@@ -88,7 +89,7 @@ struct VeilMacApp: App {
                     host.start()
                 }
                 .onOpenURL { url in
-                    if let link = PromptLink.parse(url) {
+                    if let link = PromptLink.parse(url, scheme: LocalEndpoint.installation.urlScheme) {
                         NotificationCenter.default.post(name: .veilOpenPromptLink, object: link)
                     }
                 }

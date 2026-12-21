@@ -11,7 +11,7 @@ import VeilTransport
 /// active login item, track the host started for this app session
 /// so quitting Veil.app never leaves orphaned processes in the app's coalition.
 enum HostLauncher {
-    static let plistName = "com.veildawn.veil.veild.plist"
+    static let plistName = LocalEndpoint.installation.hostID + ".plist"
     private static let log = Logger(subsystem: "com.veildawn.veil", category: "launch")
 
     static var isBundled: Bool {

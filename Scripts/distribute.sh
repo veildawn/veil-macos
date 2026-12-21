@@ -24,7 +24,7 @@ if [[ ${3:-} != export ]]; then
     lipo "$VEIL_LINK_EXECUTABLE" -verify_arch "$arch"
     link="$app/Contents/MacOS/veil-link"
     install -m 755 "$VEIL_LINK_EXECUTABLE" "$link"
-    codesign --force --sign - --options runtime --timestamp=none "$link"
+    codesign --force --sign - --identifier com.veildawn.veil.link --options runtime --timestamp=none "$link"
   fi
   test -x "$app/Contents/MacOS/BinaryDelta"
   cmp .build/update-tools/LICENSE "$app/Contents/Resources/Licenses/LICENSE"
@@ -60,7 +60,7 @@ done
 signed="$work/notarized/Veil.app"
 Scripts/check-app-dependencies.sh "$signed" "$arch"
 codesign --verify --deep --strict "$signed"
-codesign -dv --verbose=4 "$signed" 2>&1 | grep -Fx "TeamIdentifier=$team"
+Scripts/check-app-identity.sh "$signed" Release "$team"
 xcrun stapler validate "$signed"
 spctl --assess --type execute -vv "$signed"
 stage=$(mktemp -d)

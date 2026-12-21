@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import SwiftUI
 import VeilClientRuntime
 import VeilProtocol
+import VeilTransport
 import VeilUI
 
 /// MAC-05. Register one named system shortcut. No event tap, keystroke
@@ -11,6 +12,7 @@ import VeilUI
 final class QuickEntry {
     static let shared = QuickEntry()
     static let key = "veil.quickEntry.shortcut"
+    static let defaultOption = LocalEndpoint.installation == .debug ? "off" : "option"
     private(set) var unavailable = false
     @ObservationIgnored private var registration: EventHotKeyRef?
     @ObservationIgnored private var handler: EventHandlerRef?
@@ -20,7 +22,7 @@ final class QuickEntry {
 
     func install(host: HostStore) {
         self.host = host
-        configure(UserDefaults.standard.string(forKey: Self.key) ?? "option")
+        configure(UserDefaults.standard.string(forKey: Self.key) ?? Self.defaultOption)
     }
 
     func configure(_ option: String) {
@@ -75,7 +77,7 @@ final class QuickEntry {
 }
 
 struct QuickEntrySettings: View {
-    @AppStorage(QuickEntry.key) private var option = "option"
+    @AppStorage(QuickEntry.key) private var option = QuickEntry.defaultOption
     var body: some View {
         SettingsCard(title: "quick.title", subtitle: "quick.explain", scope: .device) {
             HStack {

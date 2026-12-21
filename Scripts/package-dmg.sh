@@ -26,6 +26,7 @@ codesign --force --sign - --options runtime --timestamp=none --entitlements Apps
 # the app. Seal only the outer bundle, preserving the helpers' entitlements.
 codesign --force --sign - --options runtime --timestamp=none --entitlements Apps/VeilMac/AdHoc.entitlements "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+Scripts/check-app-identity.sh "$app" Release
 contents="$app/Contents"
 test -x "$contents/MacOS/BinaryDelta"
 lipo "$contents/MacOS/BinaryDelta" -verify_arch "$arch"

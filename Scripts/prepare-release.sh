@@ -49,7 +49,7 @@ prepare_arch() {
   hdiutil attach -readonly -nobrowse -mountpoint "$mount" "dist/$image" >/dev/null
   app="$mount/Veil.app"
   codesign --verify --deep --strict "$app"
-  codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$team"
+  Scripts/check-app-identity.sh "$app" Release "$team"
   xcrun stapler validate "$app"
   spctl --assess --type execute -vv "$app"
   Scripts/check-app-dependencies.sh "$app" "$arch"
