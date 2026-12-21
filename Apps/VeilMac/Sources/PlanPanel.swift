@@ -31,6 +31,10 @@ struct PlanPanel: View {
                 .overlay(shape.fill(VeilTheme.primaryText.opacity(0.03)))
                 .overlay(shape.strokeBorder(VeilTheme.primaryText.opacity(contrast == .increased ? 0.40 : 0.10)))
         }
+        // Keep the inner detail and disclosure layers inside the card's single
+        // continuous outline. A second rounded background on the disclosure
+        // creates a visible notch where the bottom corners meet the card.
+        .clipShape(shape)
         .onChange(of: presentation.phase) { _, phase in
             if phase == .completed && isExpanded { setExpanded(false) }
         }
@@ -65,7 +69,14 @@ struct PlanPanel: View {
             }
             .padding(.horizontal, inset)
             .padding(.vertical, 10)
-            .background(hovered ? VeilTheme.primaryText.opacity(0.05) : .clear, in: shape)
+            .frame(maxWidth: .infinity)
+            .background {
+                // This row is a straight-edged interaction layer. The outer
+                // card supplies the only rounded outline.
+                if hovered {
+                    Rectangle().fill(VeilTheme.primaryText.opacity(0.05))
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

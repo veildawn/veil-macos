@@ -56,11 +56,11 @@ public struct ThreadOverviewLayout: RawRepresentable, Equatable, Sendable {
     }
 
     public enum ButtonContent: String, CaseIterable, Sendable {
-        case icon, lowestQuota, modelQuota, modelName, branch
+        case icon, modelName, branch
     }
 
     public static let storageKey = "thread.overview.layout"
-    public var button: ButtonContent = .lowestQuota
+    public var button: ButtonContent = .icon
     public private(set) var order = Section.allCases
     public var hidden: Set<Section> = []
 
@@ -84,7 +84,7 @@ public struct ThreadOverviewLayout: RawRepresentable, Equatable, Sendable {
     public init?(rawValue: String) {
         let fields = rawValue.components(separatedBy: "|")
         guard fields.count == 3 else { return nil }
-        button = ButtonContent(rawValue: fields[0]) ?? .lowestQuota
+        button = ButtonContent(rawValue: fields[0]) ?? .icon
         order = []
         for section in fields[1].components(separatedBy: ",").compactMap(Section.init(rawValue:)) + Section.allCases {
             if !order.contains(section) { order.append(section) }

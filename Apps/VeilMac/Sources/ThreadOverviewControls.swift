@@ -19,8 +19,6 @@ private extension ThreadOverviewLayout.ButtonContent {
     var title: LocalizedStringKey {
         switch self {
         case .icon: "overview.icon"
-        case .lowestQuota: "overview.lowest"
-        case .modelQuota: "overview.prefer_model"
         case .modelName: "overview.model_name"
         case .branch: "inspector.branch"
         }
@@ -169,26 +167,11 @@ struct ThreadOverviewButton: View {
                 Image(systemName: "rectangle.grid.1x2").font(.system(size: 13))
                 if let label {
                     ViewThatFits(in: .horizontal) {
-                        if let remaining = label.remaining {
-                            HStack(spacing: 5) {
-                                Circle().stroke(VeilTheme.secondaryText.opacity(0.25), lineWidth: 2)
-                                    .overlay {
-                                        Circle().trim(from: 0, to: remaining / 100)
-                                            .stroke(UsageMetrics.quotaTint(remaining), lineWidth: 2)
-                                            .rotationEffect(.degrees(-90))
-                                    }
-                                    .frame(width: 10, height: 10)
-                                label.text
-                            }
-                            Text("usage.remaining \(UsageMetrics.composerPercent(remaining))")
-                        } else {
-                            label.text.truncationMode(.middle).frame(maxWidth: 140)
-                        }
+                        Text(verbatim: label).truncationMode(.middle).frame(maxWidth: 140)
                         Color.clear.frame(width: 0, height: 0)
                     }
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(label.tint)
-                    .monospacedDigit()
+                    .foregroundStyle(VeilTheme.primaryText)
                     .lineLimit(1)
                 }
             }
@@ -201,38 +184,18 @@ struct ThreadOverviewButton: View {
         .buttonStyle(HoverHighlightStyle())
         .help(Text("menu.toggle_overview"))
         .accessibilityLabel(Text("menu.toggle_overview"))
-        .accessibilityValue(label?.text ?? Text(verbatim: ""))
+        .accessibilityValue(Text(verbatim: label ?? ""))
         .contextMenu {
             Button("overview.customize_title") { customizing = true }
         }
         .popover(isPresented: $customizing) { OverviewCustomization(layout: $layout) }
     }
 
-    private struct ButtonLabel {
-        let text: Text
-        var remaining: Double?
-        var tint: Color {
-            guard let remaining, remaining <= 15 else { return VeilTheme.primaryText }
-            return UsageMetrics.quotaTint(remaining)
-        }
-    }
-
-    private var buttonLabel: ButtonLabel? {
+    private var buttonLabel: String? {
         switch layout.button {
-        case .icon:
-            return nil
-        case .branch:
-            return thread.branch.isEmpty ? nil : ButtonLabel(text: Text(verbatim: thread.branch))
-        case .modelName:
-            return ButtonLabel(text: Text(verbatim: OverviewUsage(thread: thread, host: host).modelName))
-        case .lowestQuota, .modelQuota:
-            let usage = OverviewUsage(thread: thread, host: host)
-            guard let window = usage.quota.summary(preferModel: layout.button == .modelQuota) else {
-                return ButtonLabel(text: Text("overview.no_value"))
-            }
-            let remaining = UsageMetrics.remainingPercent(window)
-            let percent = UsageMetrics.composerPercent(remaining)
-            return ButtonLabel(text: Text("overview.summary \(usage.title(window)) \(percent)"), remaining: remaining)
+        case .icon: nil
+        case .branch: thread.branch.isEmpty ? nil : thread.branch
+        case .modelName: OverviewUsage(thread: thread, host: host).modelName
         }
     }
 }

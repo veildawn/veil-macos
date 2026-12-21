@@ -10,7 +10,11 @@ extension ACPProfile {
                                            "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin",
                                            "~/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin"],
                                        minimumVersion: SemanticVersion("0.3.0-rc.2")!,
-                                       sessionModes: [:], approvesEverything: [], resume: true, imageInput: false,
+                                       // DSH exposes its permission presets through a process environment
+                                       // variable instead of ACP's session mode list. Veil handles the
+                                       // permission requests for the supervised mode and lets DSH run
+                                       // without its sandbox in full access mode.
+                                       sessionModes: [:], approvesEverything: [.fullAccess], resume: true, imageInput: false,
                                        usageReporting: true, loginTargetKind: .modelProvider, probeModelOptions: true,
                                        isolation: AgentIsolation("0.3.0-rc.2", ".dsh/skills", homeDirectories: [".dsh"],
                                                                  homePathVariables: ["DSH_HOME": ".dsh"]),
@@ -24,6 +28,13 @@ public struct DSHDriver: ProviderDriver {
     static let key = "DEEPSEEK_API_KEY"
     public let kind = "dsh"
     public init() {}
+
+    /// DSH reads this once while the ACP process starts. Keep the mapping in
+    /// the driver so a full-access session gets DSH's actual unrestricted
+    /// sandbox together with Veil's ACP permission handling.
+    static func permissionMode(_ runtimeMode: RuntimeMode) -> String {
+        runtimeMode == .fullAccess ? "danger-full-access" : "workspace-write"
+    }
 
     public var descriptor: DriverDescriptor {
         var descriptor = ACPDriver(.dsh).descriptor
@@ -110,6 +121,7 @@ public struct DSHDriver: ProviderDriver {
 
     public func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
         var request = request
+        request.environment["DSH_PERMISSION_MODE"] = Self.permissionMode(request.runtimeMode)
         var routes = try Routes(&request.environment)
         routes.profile.providerRelays = try ProviderRelay.start(for: routes.providers, environment: &request.environment)
         return try await routes.launch { try await $0.openSession(request) }

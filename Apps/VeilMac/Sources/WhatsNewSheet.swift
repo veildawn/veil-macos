@@ -3,7 +3,7 @@ import VeilUI
 
 struct WhatsNewSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var updates = AppUpdates.shared
+    private let source = AppUpdates.shared.source
 
     static let version = HostLauncher.appVersion
 
@@ -16,7 +16,7 @@ struct WhatsNewSheet: View {
     }
 
     private func load() async {
-        guard let source = updates.source else { return }
+        guard let source else { return }
         state = .loading
         do {
             let notes = try await source.releaseNotes(chinese: locale.language.languageCode == "zh")
@@ -32,16 +32,15 @@ struct WhatsNewSheet: View {
         case .loading:
             ProgressView("whatsNew.loading").controlSize(.small)
         case .loaded(let notes):
-            let markdown = MarkdownView(notes, fontSize: 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .environment(\.openURL, OpenURLAction { url in
-                    url.scheme?.lowercased() == "https" ? .systemAction : .discarded
-                })
-            ViewThatFits(in: .vertical) {
-                markdown.fixedSize(horizontal: false, vertical: true)
-                ScrollView { markdown }
+            ScrollView {
+                MarkdownView(notes, fontSize: 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .environment(\.openURL, OpenURLAction { url in
+                        url.scheme?.lowercased() == "https" ? .systemAction : .discarded
+                    })
             }
+            .scrollBounceBehavior(.basedOnSize)
         case .empty, .failed:
             VStack(spacing: 12) {
                 if case .empty = state {
@@ -64,7 +63,7 @@ struct WhatsNewSheet: View {
                     Text(verbatim: Self.version).monospacedDigit().foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let source = updates.source,
+                if let source,
                    let url = URL(string: "https://github.com/\(source.repository)/releases") {
                     Link(destination: url) {
                         Label("whatsNew.history", systemImage: "arrow.up.right")
@@ -73,10 +72,10 @@ struct WhatsNewSheet: View {
             }
             .padding(.horizontal, 22).padding(.top, 22)
 
-            if updates.source != nil {
+            if source != nil {
                 content
                     .frame(maxWidth: .infinity)
-                    .frame(minHeight: 132, maxHeight: 320)
+                    .frame(height: 320)
                     .padding(.horizontal, 28).padding(.vertical, 20)
                     .task(id: attempt) { await load() }
             } else {
@@ -85,9 +84,6 @@ struct WhatsNewSheet: View {
 
             Divider()
             HStack {
-                if updates.source != nil {
-                    Button("release.check") { updates.check() }.disabled(!updates.canCheck)
-                }
                 Spacer()
                 Button("palette.close") { dismiss() }.keyboardShortcut(.defaultAction)
             }

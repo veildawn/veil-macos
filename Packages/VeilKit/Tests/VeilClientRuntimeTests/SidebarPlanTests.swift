@@ -8,7 +8,7 @@ import VeilProtocol
     }
 
     private func thread(_ id: String, project: String = "", group: VPThreadGroup = .inProgress, status: VPThreadStatus = .running,
-                        pendingRequests: UInt32 = 0, pinned: Bool = false, title: String? = nil, updatedAtMs: Int64 = 0) -> VPThreadSummary {
+                        pendingRequests: UInt32 = 0, pinned: Bool = false, title: String? = nil, createdAtMs: Int64 = 0) -> VPThreadSummary {
         .with {
             $0.id = id
             $0.projectID = project
@@ -17,7 +17,7 @@ import VeilProtocol
             $0.pendingRequests = pendingRequests
             $0.pinned = pinned
             $0.title = title ?? id
-            $0.updatedAtMs = updatedAtMs
+            $0.createdAtMs = createdAtMs
         }
     }
 
@@ -65,13 +65,13 @@ import VeilProtocol
 
     @Test func mixedProjectRowsKeepOrderCountsAndSearchMatches() {
         let rows = [
-            thread("old", project: "a", updatedAtMs: 1),
+            thread("old", project: "a", createdAtMs: 1),
             thread("wait", project: "b", group: .needsYou),
-            thread("missing", project: "removed", updatedAtMs: 4),
-            thread("collapsed", project: "b", updatedAtMs: 3),
+            thread("missing", project: "removed", createdAtMs: 4),
+            thread("collapsed", project: "b", createdAtMs: 3),
             thread("pin", project: "a", pinned: true),
             thread("request", project: "a", pendingRequests: 1, pinned: true),
-            thread("new", project: "a", updatedAtMs: 5)
+            thread("new", project: "a", createdAtMs: 5)
         ]
         let plan = SidebarPlan(threads: rows, projects: [project("a"), project("b"), project("c")],
                                query: "body", filter: .all, expandedProjects: ["a", "removed"],
@@ -83,5 +83,12 @@ import VeilProtocol
         #expect(plan.projects["b"]?.rows.isEmpty == true)
         #expect(plan.projects["c"]?.count == 0)
         #expect(plan.recent.map(\.id) == ["missing", "collapsed"])
+    }
+
+    @Test func activityDoesNotMoveRows() {
+        var busy = thread("busy", createdAtMs: 1)
+        busy.updatedAtMs = 9
+        let plan = SidebarPlan(threads: [busy, thread("new", createdAtMs: 2)], projects: [], query: "", filter: .all, expandedProjects: [])
+        #expect(plan.recent.map(\.id) == ["new", "busy"])
     }
 }

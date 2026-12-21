@@ -5,6 +5,13 @@ import VeilProtocol
 @testable import VeilProviders
 
 struct DSHTests {
+    @Test func fullAccessUsesDSHsUnrestrictedPermissionPreset() {
+        #expect(ACPProfile.dsh.capabilities.permissionModes == [.supervised, .fullAccess])
+        #expect(ACPProfile.dsh.capabilities.modeSupport[.fullAccess]?.nativeID == nil)
+        #expect(DSHDriver.permissionMode(.fullAccess) == "danger-full-access")
+        #expect(DSHDriver.permissionMode(.supervised) == "workspace-write")
+    }
+
     @Test func nativeToolRowsKeepSourceAndTrackEdits() throws {
         let lines = (1...14).map { "    value \($0)" }
         let body = lines.enumerated().map { "\($0.offset + 1): \($0.element)" }.joined(separator: "\n")

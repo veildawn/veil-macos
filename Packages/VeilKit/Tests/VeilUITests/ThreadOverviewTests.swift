@@ -38,6 +38,7 @@ import VeilUI
         layout.hidden = Set(layout.order)
         #expect(ThreadOverviewLayout(rawValue: layout.rawValue)?.visible(hasTools: true, hasOverlap: true) == [])
         #expect(ThreadOverviewLayout().visible(hasTools: true, hasOverlap: true) == [.quota, .workspace, .tools, .overlap, .sources])
+        #expect(ThreadOverviewLayout(rawValue: "lowestQuota|quota,workspace,tools,overlap,sources|")?.button == .icon)
     }
 
     @Test func draggingAcrossMultipleRowsPreservesTheOrderOfOtherSections() throws {

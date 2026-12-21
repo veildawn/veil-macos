@@ -44,7 +44,7 @@ public struct SidebarPlan: Sendable, Equatable {
                 }
             }
             .filter { needle.isEmpty || searchMatches.contains($0.id) || title($0).localizedCaseInsensitiveContains(needle) || $0.branch.localizedCaseInsensitiveContains(needle) }
-            .sorted { ($0.pinned ? 1 : 0, $0.updatedAtMs, $0.id) > ($1.pinned ? 1 : 0, $1.updatedAtMs, $1.id) }
+            .sorted { ($0.pinned ? 1 : 0, $0.createdAtMs, $0.id) > ($1.pinned ? 1 : 0, $1.createdAtMs, $1.id) }
 
         // Group once in display order. Collapsed projects need their count,
         // but the rows themselves stay in Recent (as do removed projects).

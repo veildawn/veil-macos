@@ -32,12 +32,14 @@ struct RightPanel: View {
             HStack {
                 Text("overview.title").font(.system(size: 14, weight: .semibold))
                 Spacer(minLength: 4)
-                Button { customizing = true } label: {
-                    Label("overview.customize", systemImage: "slider.horizontal.3")
+                RoundToolbarButton(
+                    icon: "slider.horizontal.3",
+                    help: "overview.customize",
+                    diameter: 26,
+                    selected: customizing
+                ) {
+                    customizing = true
                 }
-                .font(.system(size: 12))
-                .buttonStyle(.plain)
-                .foregroundStyle(VeilTheme.accent)
             }
             if visible.isEmpty {
                 Text("overview.empty").font(.callout).foregroundStyle(VeilTheme.secondaryText)
@@ -146,6 +148,25 @@ struct RightPanel: View {
             }
         }
     }
+}
+
+#Preview("Overview customize button") {
+    HStack(spacing: 8) {
+        Text("overview.title")
+            .font(.system(size: 14, weight: .semibold))
+        Spacer(minLength: 4)
+        RoundToolbarButton(
+            icon: "slider.horizontal.3",
+            help: "overview.customize",
+            diameter: 26
+        ) { }
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 11)
+    .frame(width: 280)
+    .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .padding(12)
+    .background(VeilTheme.background)
 }
 
 /// Non-Git workspaces have agent-reported edits but no checkpoint diff.
