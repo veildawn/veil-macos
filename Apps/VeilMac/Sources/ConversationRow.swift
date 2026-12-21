@@ -204,7 +204,7 @@ final class ConversationViewport {
 
     func openBrowser() {
         guard let store, let window else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
             window.presentBrowser(surfaceID: nil, for: store.threadID)
         }
     }
@@ -232,7 +232,7 @@ final class ConversationViewport {
         let resolution = direct ? nil : MarkdownFileLinks.resolve(ref, workspaceRoot: workspaceRoot, changedPaths: changedPaths)
         if direct || resolution?.diffPath != nil || resolution?.filePath != nil || host == nil {
             let path = resolution?.diffPath ?? query
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
                 window.openTool(.files, for: store.threadID, filePath: path, fileLine: ref.line, fileEndLine: ref.endLine)
             }
         } else if let host {

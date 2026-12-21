@@ -21,12 +21,12 @@ struct LeftPane: View {
             if showsList {
                 HStack(spacing: 2) {
                     Color.clear.frame(width: max(0, chrome.leadingInset - 8), height: 1)
-                    ChromeButton("sidebar.left", help: "sidebar.toggle") {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { window.sidebarVisible = false }
+                    InspectorButton(icon: .leftPanel, help: "sidebar.toggle") {
+                        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible = false }
                     }
                     Spacer(minLength: 0)
-                    ChromeButton("chevron.left", help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
-                    ChromeButton("chevron.right", help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)
+                    InspectorButton(icon: .back, help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
+                    InspectorButton(icon: .forward, help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)
                 }
                 .padding(.horizontal, 8)
                 .frame(height: chrome.barHeight)
@@ -276,7 +276,7 @@ struct SidebarList: View {
                         GettingStarted()
                         if !host.schedules.allTasks.isEmpty {
                             SidebarActionRow(
-                                systemImage: NavigationSymbol.scheduled,
+                                icon: .alarm,
                                 title: "scheduled.title",
                                 selected: false,
                                 badge: host.schedules.activeCount
@@ -298,15 +298,13 @@ struct SidebarList: View {
                 Divider()
                 Button { window.go(.agents) } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 13))
+                        InspectorGlyph(.update)
                             .foregroundStyle(VeilTheme.accent)
                         Text("sidebar.agents_update \(updatesAvailable)")
                             .font(.system(size: 12.5))
                             .foregroundStyle(VeilTheme.primaryText)
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
+                        InspectorGlyph(.forward, size: 14)
                             .foregroundStyle(VeilTheme.tertiaryText)
                     }
                     .padding(.horizontal, 12)
@@ -349,7 +347,7 @@ struct SidebarList: View {
 
     private var header: some View {
         HStack(spacing: 2) {
-            SidebarActionRow(systemImage: "square.and.pencil", title: "sidebar.new_thread",
+            SidebarActionRow(icon: .compose, title: "sidebar.new_thread",
                              selected: window.route.isConversation && window.selectedThread == nil
                                 && window.launchDraft.effectiveIntent == .thread) {
                 window.beginNewThread(projectID: nil)
@@ -428,7 +426,7 @@ struct SidebarList: View {
 
     @ViewBuilder private func needsYouSection(_ plan: SidebarPlan) -> some View {
         if !plan.waiting.isEmpty {
-            SidebarActionRow(systemImage: "bell", title: "sidebar.needs_you", selected: false,
+            SidebarActionRow(icon: .bell, title: "sidebar.needs_you", selected: false,
                              badge: Int(host.shell.counts.needsYou), disclosure: needsYouExpanded) {
                 needsYouExpanded.toggle()
             }
@@ -441,27 +439,22 @@ struct SidebarList: View {
     @ViewBuilder private func projectsSection(_ plan: SidebarPlan) -> some View {
         SectionHeader(title: "sidebar.projects") {
             Button(action: addProject) {
-                Image(systemName: "plus").font(.system(size: 11, weight: .medium)).frame(width: 22, height: 20).contentShape(Rectangle())
+                InspectorGlyph(.plus, size: 14).frame(width: 22, height: 20).contentShape(Rectangle())
             }
             .buttonStyle(HoverHighlightStyle())
             .foregroundStyle(VeilTheme.secondaryText)
             .help(Text("sidebar.add_project"))
         }
-        let projects = host.shell.projects.values.sorted {
-            let lhs = $0.displayName(in: host.shell.projects)
-            let rhs = $1.displayName(in: host.shell.projects)
-            let cmp = lhs.localizedStandardCompare(rhs)
-            return cmp == .orderedSame
-                ? $0.rootPath.localizedStandardCompare($1.rootPath) == .orderedAscending
-                : cmp == .orderedAscending
-        }
+        let projects = VPProject.sidebarProjects(host.shell.projects)
+        let expandedIDs = expandedProjects
         if projects.isEmpty {
             Text("sidebar.projects.empty").font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText).padding(.horizontal, 10).padding(.vertical, 4)
         }
-        ForEach(projects, id: \.id) { project in
+        ForEach(projects, id: \.project.id) { entry in
+            let project = entry.project
             let projectRows = plan.projects[project.id] ?? .init()
-            let expanded = expandedProjects.contains(project.id)
-            SidebarProjectRow(project: project, expanded: expanded, count: projectRows.count,
+            let expanded = expandedIDs.contains(project.id)
+            SidebarProjectRow(project: project, label: entry.label, expanded: expanded, count: projectRows.count,
                               toggle: { toggle(project.id) },
                               onRename: { renamingProject = ProjectSheetItem(project: project) },
                               onDelete: { deletingProject = project })
@@ -605,8 +598,7 @@ struct SectionHeader<Accessory: View>: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(VeilTheme.secondaryText)
                             .accessibilityAddTraits(.isHeader)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
+                        InspectorGlyph(.forward, size: 14)
                             .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
                             .foregroundStyle(VeilTheme.tertiaryText)
                             .accessibilityHidden(true)
@@ -636,7 +628,7 @@ struct SectionHeader<Accessory: View>: View {
 }
 
 struct SidebarActionRow: View {
-    let systemImage: String
+    let icon: InspectorGlyph.Symbol
     let title: LocalizedStringKey
     let selected: Bool
     var badge = 0
@@ -647,11 +639,10 @@ struct SidebarActionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: systemImage).font(.system(size: 13)).frame(width: 18).foregroundStyle(VeilTheme.secondaryText)
+                InspectorGlyph(icon).frame(width: 18).foregroundStyle(VeilTheme.secondaryText)
                 Text(title).font(.system(size: 13)).foregroundStyle(VeilTheme.primaryText).lineLimit(1)
                 if let disclosure {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                    InspectorGlyph(.forward, size: 14)
                         .rotationEffect(.degrees(disclosure ? 90 : 0))
                         .foregroundStyle(VeilTheme.tertiaryText)
                 }
@@ -670,9 +661,9 @@ struct SidebarActionRow: View {
 }
 
 struct SidebarProjectRow: View {
-    @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
     let project: VPProject
+    let label: String
     let expanded: Bool
     let count: Int
     let toggle: () -> Void
@@ -681,13 +672,11 @@ struct SidebarProjectRow: View {
     @State private var hovering = false
 
     var body: some View {
-        let label = project.displayName(in: host.shell.projects)
         let tooltip = project.rootPath.isEmpty ? label : project.rootPath
         let accessibilityText = project.rootPath.isEmpty ? label : "\(label), \(project.rootPath)"
         Button(action: toggle) {
             HStack(spacing: 8) {
-                Image(systemName: expanded ? "folder.fill" : "folder")
-                    .font(.system(size: 13))
+                InspectorGlyph(.folder, filled: expanded)
                     .frame(width: 18)
                     .foregroundStyle(VeilTheme.secondaryText)
                 Text(verbatim: label).font(.system(size: 13)).foregroundStyle(VeilTheme.primaryText)
@@ -695,7 +684,7 @@ struct SidebarProjectRow: View {
                 Spacer(minLength: 0)
                 if hovering {
                     Button { window.beginNewThread(projectID: project.id) } label: {
-                        Image(systemName: "square.and.pencil").font(.system(size: 11)).frame(width: 20, height: 20).contentShape(Rectangle())
+                        InspectorGlyph(.compose, size: 14).frame(width: 20, height: 20).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(VeilTheme.secondaryText)
@@ -735,7 +724,7 @@ struct ThreadIndicator: View {
             case .starting, .running:
                 ProgressView().controlSize(.mini).scaleEffect(0.8)
             case .queued, .preparing:
-                Image(systemName: "clock").font(.system(size: 10)).foregroundStyle(VeilTheme.tertiaryText)
+                InspectorGlyph(.clock, size: 12).foregroundStyle(VeilTheme.tertiaryText)
             case .failed, .limited:
                 Circle().fill(VeilTheme.danger).frame(width: 6, height: 6)
             case .cannotRun, .interrupted, .waitingApproval, .waitingAnswer, .waitingGate:

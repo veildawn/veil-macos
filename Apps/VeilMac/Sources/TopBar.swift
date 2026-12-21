@@ -23,12 +23,12 @@ struct TopBar<Leading: View, Trailing: View>: View {
             if showsWindowChromeControls {
                 HStack(spacing: 2) {
                     if window.route.isConversation {
-                        ChromeButton("sidebar.left", help: "sidebar.toggle") {
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { window.sidebarVisible = true }
+                        InspectorButton(icon: .leftPanel, help: "sidebar.toggle") {
+                            withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible = true }
                         }
                     }
-                    ChromeButton("chevron.left", help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
-                    ChromeButton("chevron.right", help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)
+                    InspectorButton(icon: .back, help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
+                    InspectorButton(icon: .forward, help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)
                 }
                 .padding(.trailing, 4)
             }

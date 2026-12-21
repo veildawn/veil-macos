@@ -247,7 +247,7 @@ struct FilesPanel: View {
         } else if !query.isEmpty {
             if searchPaths.isEmpty, !loadingList {
                 InspectorMessage(
-                    icon: "folder",
+                    icon: .folder,
                     title: "inspector.files.empty.title",
                     message: "inspector.files.empty.message"
                 )
@@ -269,7 +269,7 @@ struct FilesPanel: View {
             }
         } else if flattenedTree.isEmpty, !loadingList {
             InspectorMessage(
-                icon: "folder",
+                icon: .folder,
                 title: "inspector.files.empty.title",
                 message: "inspector.files.empty.message"
             )
@@ -309,7 +309,7 @@ struct FilesPanel: View {
             editorPane(path: selectedPath)
         } else {
             InspectorMessage(
-                icon: "doc.text",
+                icon: .document,
                 title: "inspector.files.select.title",
                 message: "inspector.files.select.message"
             )
@@ -599,7 +599,7 @@ struct FilesPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             InspectorMessage(
-                icon: "doc.text",
+                icon: .document,
                 title: "inspector.files.select.title",
                 message: "inspector.files.select.message"
             )

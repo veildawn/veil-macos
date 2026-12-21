@@ -160,8 +160,7 @@ struct SidebarClosedThreadsSection: View {
                                 window.go(.thread(thread.id))
                             }
                         } label: {
-                            Image(systemName: "arrow.uturn.backward.circle")
-                                .font(.system(size: 12))
+                            InspectorGlyph(.reopen, size: 14)
                                 .foregroundStyle(VeilTheme.secondaryText)
                                 .frame(width: 24, height: 24)
                                 .contentShape(Rectangle())

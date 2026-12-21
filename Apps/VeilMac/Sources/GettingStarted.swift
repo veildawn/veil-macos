@@ -123,7 +123,7 @@ struct GettingStarted: View {
         if show && acceptedTask.isEmpty {
             HStack(spacing: 4) {
                 Button { window.go(.home) } label: {
-                    Label("guide.steps", systemImage: "checklist")
+                    Label { Text("guide.steps") } icon: { InspectorGlyph(.checklist) }
                         .font(.system(size: 12.5, weight: .medium))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
@@ -143,8 +143,7 @@ struct GuideCloseButton: View {
 
     var body: some View {
         Button(action: close) {
-            Image(systemName: "xmark")
-                .font(.system(size: 11, weight: .medium))
+            InspectorGlyph(.close)
                 .frame(width: 26, height: 26)
                 .contentShape(Rectangle())
         }

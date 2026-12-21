@@ -34,6 +34,7 @@ public struct ThreadPageHost<Content: View>: View {
             ForEach(ids, id: \.self) { id in
                 let active = id == selection
                 page(id)
+                    .modifier(RetainedPageWidth(active: active))
                     .environment(\.isThreadPageActive, active)
                     .opacity(active ? 1 : 0)
                     .allowsHitTesting(active)
@@ -42,5 +43,23 @@ public struct ThreadPageHost<Content: View>: View {
             }
         }
         .onChange(of: ids, initial: true) { recent = ids }
+    }
+}
+
+/// Keep streaming into retained pages at their last visible width. Only the
+/// front page should rewrap Markdown when a sidebar or window changes width.
+private struct RetainedPageWidth: ViewModifier {
+    let active: Bool
+    @State private var retainedWidth: CGFloat?
+
+    func body(content: Content) -> some View {
+        GeometryReader { geometry in
+            content
+                .frame(width: active ? geometry.size.width : retainedWidth ?? geometry.size.width,
+                       height: geometry.size.height)
+                .onChange(of: active) {
+                    if !active { retainedWidth = geometry.size.width }
+                }
+        }
     }
 }

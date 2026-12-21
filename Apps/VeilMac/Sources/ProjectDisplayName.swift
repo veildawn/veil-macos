@@ -8,11 +8,30 @@ extension VPProject {
     /// falling back to the folder's own path components when aliases collide
     /// in the same parent directory. Never leaks internal project IDs.
     func displayName(in projects: [String: VPProject]) -> String {
-        let baseName = name
-        let normalizedBase = Self.normalizedName(baseName)
+        let normalizedBase = Self.normalizedName(name)
         let peers = projects.values.filter { other in
             other.id != id && Self.normalizedName(other.name) == normalizedBase
         }
+        return displayName(among: peers)
+    }
+
+    /// Group once before sorting so each comparison only reads the prepared labels.
+    static func sidebarProjects(_ projects: [String: VPProject]) -> [(project: VPProject, label: String)] {
+        let groups = Dictionary(grouping: projects.values) { normalizedName($0.name) }
+        return groups.values.flatMap { group in
+            group.map { project in
+                (project: project, label: project.displayName(among: group.filter { $0.id != project.id }))
+            }
+        }.sorted {
+            let order = $0.label.localizedStandardCompare($1.label)
+            return order == .orderedSame
+                ? $0.project.rootPath.localizedStandardCompare($1.project.rootPath) == .orderedAscending
+                : order == .orderedAscending
+        }
+    }
+
+    private func displayName(among peers: [VPProject]) -> String {
+        let baseName = name
         guard !peers.isEmpty else { return baseName }
 
         let ownParents = Self.parentPathComponents(of: rootPath)

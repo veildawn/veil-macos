@@ -17,15 +17,15 @@ extension Inspector {
         }
     }
 
-    var icon: String {
+    var icon: InspectorGlyph.Symbol {
         switch self {
-        case .changes: "plus.forwardslash.minus"
-        case .files: "folder"
-        case .browser: "globe"
-        case .subagents: "person.badge.gearshape"
-        case .terminal: "terminal"
-        case .devices: "iphone"
-        case .pipelines: "arrow.triangle.branch"
+        case .changes: .changes
+        case .files: .folder
+        case .browser: .globe
+        case .subagents: .subagents
+        case .terminal: .terminal
+        case .devices: .phone
+        case .pipelines: .branch
         }
     }
 
@@ -303,7 +303,7 @@ struct InspectorPanel: View {
             } else if !reportedChanges.isEmpty {
                 ReportedChanges(thread: thread, files: reportedChanges)
             } else {
-                InspectorMessage(icon: "plus.forwardslash.minus", title: "inspector.changes.empty.title", message: "inspector.changes.empty.message")
+                InspectorMessage(icon: .changes, title: "inspector.changes.empty.title", message: "inspector.changes.empty.message")
             }
         case .tool(.files):
             FilesPanel(
@@ -380,7 +380,7 @@ struct InspectorPanel: View {
             )
         case .tool(.browser), .browserUnavailable:
             ContentUnavailableView {
-                Label("browser.unavailable.title", systemImage: "globe")
+                Label { Text("browser.unavailable.title") } icon: { InspectorGlyph(.globe, size: 44) }
             } description: {
                 Text("browser.unavailable.message")
             }
@@ -419,13 +419,13 @@ struct InspectorPanel: View {
             if host.isConnected {
                 MobilePanel(threadID: thread.id, isActive: isActive).id(thread.id)
             } else {
-                InspectorMessage(icon: "iphone", title: "inspector.devices.unavailable.title", message: "inspector.devices.unavailable.message")
+                InspectorMessage(icon: .phone, title: "inspector.devices.unavailable.title", message: "inspector.devices.unavailable.message")
             }
         case .tool(.pipelines):
             if host.isConnected {
                 PipelineInspector(thread: thread, isGit: isGit).id(thread.id)
             } else {
-                InspectorMessage(icon: "arrow.triangle.branch", title: "inspector.pipelines.unavailable.title", message: "inspector.pipelines.unavailable.message")
+                InspectorMessage(icon: .branch, title: "inspector.pipelines.unavailable.title", message: "inspector.pipelines.unavailable.message")
             }
         }
     }
@@ -704,13 +704,13 @@ struct InspectorPanel: View {
 /// Centered, truthful empty/unavailable state for tabs whose backing feature
 /// has not landed yet. These never pretend that an unsupported capability exists.
 struct InspectorMessage: View {
-    let icon: String
+    let icon: InspectorGlyph.Symbol
     let title: LocalizedStringKey
     let message: LocalizedStringKey
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: icon)
+            Label { Text(title) } icon: { InspectorGlyph(icon, size: 44) }
         } description: {
             Text(message)
         }
@@ -732,13 +732,13 @@ struct NativeSubagentRow: View {
         child.name.isEmpty ? VeilLabels.driver(child.driver) : child.name
     }
 
-    private var status: (LocalizedStringKey, String, Color) {
+    private var status: (LocalizedStringKey, InspectorGlyph.Symbol, Color) {
         switch item.status {
-        case .inProgress: ("inspector.subagents.running", "circle.dotted", VeilTheme.link)
-        case .completed where child.reportedOutcome: ("inspector.subagents.completed", "checkmark.circle", VeilTheme.added)
-        case .failed: ("inspector.subagents.failed", "exclamationmark.circle", VeilTheme.danger)
-        case .interrupted, .declined: ("inspector.subagents.stopped", "stop.circle", VeilTheme.secondaryText)
-        default: ("inspector.subagents.unconfirmed", "questionmark.circle", VeilTheme.secondaryText)
+        case .inProgress: ("inspector.subagents.running", .clock, VeilTheme.link)
+        case .completed where child.reportedOutcome: ("inspector.subagents.completed", .completed, VeilTheme.added)
+        case .failed: ("inspector.subagents.failed", .failed, VeilTheme.danger)
+        case .interrupted, .declined: ("inspector.subagents.stopped", .stopped, VeilTheme.secondaryText)
+        default: ("inspector.subagents.unconfirmed", .unknown, VeilTheme.secondaryText)
         }
     }
 
@@ -758,14 +758,13 @@ struct NativeSubagentRow: View {
                         Text("inspector.subagents.number \(Int(clamping: item.ordinal))")
                             .foregroundStyle(VeilTheme.secondaryText).monospacedDigit()
                         Spacer(minLength: 0)
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10, weight: .medium)).foregroundStyle(VeilTheme.secondaryText)
+                        InspectorGlyph(expanded ? .down : .forward, size: 14).foregroundStyle(VeilTheme.secondaryText)
                     }
                     HStack(spacing: 5) {
                         if running {
                             ProgressView().controlSize(.mini)
                         } else {
-                            Image(systemName: status.1).foregroundStyle(status.2)
+                            InspectorGlyph(status.1, size: 13).foregroundStyle(status.2)
                         }
                         Text(status.0)
                         if child.toolCount > 0 {
@@ -853,8 +852,8 @@ private struct NativeSubagentContext: View {
                 ForEach(history.steps, id: \.ordinal) { step in
                     if !(step.isMessage && step.ordinal == history.steps.last?.ordinal && step.text == result) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: step.isMessage ? "text.bubble" : "wrench.and.screwdriver")
-                                .frame(width: 13).foregroundStyle(VeilTheme.secondaryText)
+                            InspectorGlyph(step.isMessage ? .message : .wrench, size: 13)
+                                .foregroundStyle(VeilTheme.secondaryText)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(Date(timeIntervalSince1970: Double(step.createdAtMs) / 1000), format: .dateTime.hour().minute().second())
                                     .monospacedDigit().foregroundStyle(VeilTheme.secondaryText)

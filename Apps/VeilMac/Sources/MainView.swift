@@ -42,11 +42,11 @@ struct MainView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .veilToggleSidebar)) { _ in
                 guard WindowRegistry.key === window, window.route.isConversation else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { window.sidebarVisible.toggle() }
+                withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible.toggle() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .veilTogglePanel)) { note in
                 guard WindowRegistry.key === window, let pane = note.object as? RightPane else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { window.togglePane(pane) }
+                withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.togglePane(pane) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .veilToggleTerminal)) { _ in
                 toggleTerminalFromNotification()
@@ -310,7 +310,7 @@ struct MainView: View {
         guard WindowRegistry.key === window, let threadID = window.selectedThread else { return }
         let showingTerminal = window.rightPane(for: threadID) == .tools
             && window.inspectorDeck(for: threadID).activeTab?.isTerminal == true
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
             if showingTerminal {
                 window.setRightPane(nil, for: threadID)
             } else {
@@ -327,7 +327,7 @@ struct MainView: View {
                 .filter { $0.id != current }
                 .sorted { ($0.updatedAtMs, $0.id) > ($1.updatedAtMs, $1.id) }
                 .first?.id
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
             window.toggleSplit(fallbackThreadID: fallback)
         }
     }

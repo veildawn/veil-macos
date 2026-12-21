@@ -35,7 +35,7 @@ struct InspectorTabBar: View {
                 HStack(spacing: 2) {
                     if window.route.isConversation {
                         InspectorButton(icon: .leftPanel, help: "sidebar.toggle") {
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { window.sidebarVisible = true }
+                            withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible = true }
                         }
                     }
                     InspectorButton(icon: .back, help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
@@ -51,8 +51,8 @@ struct InspectorTabBar: View {
                     icon: window.isInspectorExpanded ? .restore : .expand,
                     help: window.isInspectorExpanded ? "inspector.restore" : "inspector.expand"
                 ) {
-                    let shouldAnimate = !reduceMotion && deck.activeTab?.isBrowser != true
-                    withAnimation(shouldAnimate ? .easeOut(duration: 0.18) : nil) {
+                    let skipMotion = reduceMotion || deck.activeTab?.isBrowser == true
+                    withAnimation(WindowChrome.paneAnimation(reduceMotion: skipMotion)) {
                         window.toggleExpandInspector()
                     }
                 }
@@ -385,13 +385,7 @@ private struct InspectorTabPill: View {
             InspectorGlyph(.plus)
                 .foregroundStyle(iconColor)
         case let .tool(tool):
-            if tool == .files {
-                InspectorGlyph(.folder).foregroundStyle(iconColor)
-            } else {
-                Image(systemName: tool.icon)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(iconColor)
-            }
+            InspectorGlyph(tool.icon, size: 14).foregroundStyle(iconColor)
         case .browserOpening:
             ProgressView().controlSize(.mini)
         case .browser:
@@ -402,19 +396,16 @@ private struct InspectorTabPill: View {
             } else if agentControlling {
                 AgentActivityPulseDot(size: 11, animated: !reduceMotion)
             } else {
-                Image(systemName: isIncognito ? "eye.slash" : "globe")
-                    .font(.system(size: 11.5))
+                InspectorGlyph(isIncognito ? .incognito : .globe, size: 14)
                     .foregroundStyle(iconColor)
             }
         case .browserUnavailable:
-            Image(systemName: "globe")
-                .font(.system(size: 11.5))
+            InspectorGlyph(.globe, size: 14)
                 .foregroundStyle(iconColor)
         case .terminalOpening:
             ProgressView().controlSize(.mini)
         case .terminal:
-            Image(systemName: "terminal")
-                .font(.system(size: 11.5))
+            InspectorGlyph(.terminal, size: 14)
                 .foregroundStyle(iconColor)
         }
     }

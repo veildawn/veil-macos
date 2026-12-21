@@ -135,6 +135,23 @@ struct ThreadPageHostTests {
         #expect(first.bounds.width == 220)
     }
 
+    @Test func retainedPageReflowsOnlyWhenSelectedAgain() async throws {
+        let model = Model()
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        try await waitUntil { model.scrolls["A"]?.bounds.width == 400 }
+        let first = try #require(model.scrolls["A"])
+        model.selection = "B"
+        try await waitUntil { model.scrolls["B"]?.bounds.width == 460 }
+        window.setContentSize(CGSize(width: 520, height: 500))
+        try await waitUntil { model.scrolls["B"]?.bounds.width == 360 }
+        #expect(first.bounds.width == 400)
+        model.selection = "A"
+        try await waitUntil { first.bounds.width == 300 }
+        #expect(model.scrolls["A"] === first)
+        #expect(model.scrolls["B"]?.bounds.width == 360)
+    }
+
     @Test func releasesClosedAndLeastRecentlyUsedPages() async throws {
         let model = Model()
         let window = window(model)

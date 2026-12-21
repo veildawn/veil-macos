@@ -1,35 +1,26 @@
 import SwiftUI
 
-/// The 36 pt rail buttons use a 20 pt drawing area. Each symbol's point
-/// size compensates for its aspect ratio and alignment insets.
+/// The 36 pt rail buttons share a 20 pt drawing area.
 enum RailIcon {
     case home, threads, chats, members, board, scheduled, agents, usage, library(AgentLibrarySection), settings
 
     @MainActor func view(selected: Bool = false) -> some View {
-        artwork(selected: selected)
-            .symbolVariant(selected ? .fill : .none)
-            .frame(width: 20, height: 20)
+        drawing.view(selected).frame(width: 20, height: 20)
     }
 
-    @MainActor @ViewBuilder private func artwork(selected: Bool) -> some View {
+    private var drawing: RailDrawing {
         switch self {
-        case .home:
-            Image(systemName: NavigationSymbol.home).font(.system(size: 17)).offset(y: -0.5)
-        case .threads:
-            Image(systemName: NavigationSymbol.threads).font(.system(size: 17.5))
-        case .chats:
-            Image(systemName: NavigationSymbol.chats).font(.system(size: 14, weight: .medium)).offset(y: 0.5)
-        case .members: RailDrawing.members.view(selected)
-        case .board: RailDrawing.board.view(selected)
-        case .scheduled:
-            Image(systemName: NavigationSymbol.scheduled).font(.system(size: 18))
-        case .agents: RailDrawing.robot.view(selected)
-        case .usage: RailDrawing.usage.view(selected)
-        case .library(.skills):
-            AgentLibrarySection.skills.icon.font(.system(size: 17)).offset(x: 0.5)
-        case .library(.mcp): RailDrawing.mcp.view(selected)
-        case .settings:
-            Image(systemName: NavigationSymbol.settings).font(.system(size: 17.5))
+        case .home: .home
+        case .threads: .threads
+        case .chats: .chats
+        case .members: .members
+        case .board: .board
+        case .scheduled: .scheduled
+        case .agents: .robot
+        case .usage: .usage
+        case .library(.skills): .skills
+        case .library(.mcp): .mcp
+        case .settings: .settings
         }
     }
 }
@@ -43,6 +34,89 @@ private struct RailDrawing {
     func view(_ selected: Bool) -> some View {
         (selected ? filled : outline).fill(style: FillStyle(eoFill: true))
     }
+
+    private static func stroke(_ path: Path, width: CGFloat = 1.5) -> Path {
+        path.strokedPath(StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+    }
+
+    static let home: Self = {
+        var house = Path()
+        house.addLines([.init(x: 3, y: 8), .init(x: 10, y: 1.75), .init(x: 17, y: 8),
+                        .init(x: 17, y: 18), .init(x: 12, y: 18), .init(x: 12, y: 12),
+                        .init(x: 8, y: 12), .init(x: 8, y: 18), .init(x: 3, y: 18)])
+        house.closeSubpath()
+        var roof = Path()
+        roof.addLines([.init(x: 1, y: 9.75), .init(x: 10, y: 1.75), .init(x: 19, y: 9.75)])
+        let outline = stroke(house).union(stroke(roof))
+        return Self(outline: outline, filled: house.union(outline))
+    }()
+
+    static let threads: Self = {
+        var sheet = Path()
+        sheet.addLines([.init(x: 1, y: 6), .init(x: 10, y: 1.5), .init(x: 19, y: 6), .init(x: 10, y: 10.5)])
+        sheet.closeSubpath()
+        var layers = Path()
+        for y: CGFloat in [10, 14] {
+            layers.addLines([.init(x: 1, y: y), .init(x: 10, y: y + 4.5), .init(x: 19, y: y)])
+        }
+        let outline = stroke(sheet).union(stroke(layers))
+        return Self(outline: outline, filled: sheet.union(outline))
+    }()
+
+    static let chats: Self = {
+        var front = Path()
+        front.move(to: .init(x: 3, y: 11))
+        front.addCurve(to: .init(x: 7, y: 2.5), control1: .init(x: -1, y: 8.5), control2: .init(x: 1, y: 2.5))
+        front.addCurve(to: .init(x: 7, y: 12), control1: .init(x: 15, y: 2.5), control2: .init(x: 15, y: 12))
+        front.addLine(to: .init(x: 3, y: 14))
+        front.closeSubpath()
+        var back = Path()
+        back.move(to: .init(x: 8, y: 14.5))
+        back.addQuadCurve(to: .init(x: 14, y: 16), control: .init(x: 10, y: 16.75))
+        back.addLine(to: .init(x: 17.5, y: 18))
+        back.addLine(to: .init(x: 17, y: 14.75))
+        back.addQuadCurve(to: .init(x: 15.5, y: 7.25), control: .init(x: 21.5, y: 10))
+        let outline = stroke(front).union(stroke(back))
+        back.addQuadCurve(to: .init(x: 8, y: 14.5), control: .init(x: 15, y: 13))
+        return Self(outline: outline, filled: front.union(back).union(outline))
+    }()
+
+    static let scheduled: Self = {
+        let face = Path(ellipseIn: CGRect(x: 3, y: 3.5, width: 14, height: 14))
+        var bells = Path()
+        bells.addLines([.init(x: 1.5, y: 4.5), .init(x: 5, y: 1.5)])
+        bells.addLines([.init(x: 15, y: 1.5), .init(x: 18.5, y: 4.5)])
+        bells.addLines([.init(x: 5.5, y: 16), .init(x: 4, y: 18.5)])
+        bells.addLines([.init(x: 14.5, y: 16), .init(x: 16, y: 18.5)])
+        var hands = Path()
+        hands.addLines([.init(x: 10, y: 6.5), .init(x: 10, y: 10.5), .init(x: 13, y: 12)])
+        let rim = stroke(face).union(stroke(bells))
+        return Self(outline: rim.union(stroke(hands)), filled: face.union(rim).subtracting(stroke(hands)))
+    }()
+
+    static let skills: Self = {
+        var piece = Path(roundedRect: CGRect(x: 2, y: 5, width: 13, height: 13), cornerRadius: 1.5)
+        piece = piece.union(Path(ellipseIn: CGRect(x: 6, y: 1, width: 5, height: 5)))
+        piece = piece.union(Path(ellipseIn: CGRect(x: 14, y: 9, width: 5, height: 5)))
+        piece = piece.subtracting(Path(ellipseIn: CGRect(x: 6, y: 14.5, width: 5, height: 5)))
+        let outline = stroke(piece)
+        return Self(outline: outline, filled: piece.union(outline))
+    }()
+
+    static let settings: Self = {
+        var gear = Path()
+        for tooth in 0..<8 {
+            for (offset, radius) in [(-0.35, 7.0), (-0.2, 9.0), (0.2, 9.0), (0.35, 7.0)] {
+                let angle = (Double(tooth) + offset) * Double.pi / 4
+                let point = CGPoint(x: 10 + radius * cos(angle), y: 10 + radius * sin(angle))
+                if gear.isEmpty { gear.move(to: point) } else { gear.addLine(to: point) }
+            }
+        }
+        gear.closeSubpath()
+        let hub = Path(ellipseIn: CGRect(x: 7, y: 7, width: 6, height: 6))
+        let edge = stroke(gear, width: 1.35)
+        return Self(outline: edge.union(stroke(hub)), filled: gear.union(edge).subtracting(hub))
+    }()
 
     static let board = tiles([
         CGRect(x: 1, y: 2, width: 8.5, height: 7),

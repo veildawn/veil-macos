@@ -97,7 +97,7 @@ struct SubagentsPanel: View {
                         Text(verbatim: summary).lineLimit(1).font(.system(size: 11)).foregroundStyle(VeilTheme.tertiaryText)
                     }
                     Spacer(minLength: 6)
-                    Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(VeilTheme.tertiaryText)
+                    InspectorGlyph(.forward, size: 14).foregroundStyle(VeilTheme.tertiaryText)
                 }
                 if let band { band.tintColor(child.status.tint) }
             }
@@ -137,7 +137,7 @@ private struct SubagentScale: View {
             }
             if let turn = group.turn {
                 if turn.status == .waitingRequest {
-                    Label("subagents.timeline.waiting", systemImage: "pause.circle").foregroundStyle(VeilTheme.warning)
+                    Label { Text("subagents.timeline.waiting") } icon: { InspectorGlyph(.pause, size: 13) }.foregroundStyle(VeilTheme.warning)
                 }
                 if turn.hasUsage {
                     Text("subagents.timeline.turnTokens \(TokenFormat.compact(TokenFormat.totalTokens(turn.usage)))")

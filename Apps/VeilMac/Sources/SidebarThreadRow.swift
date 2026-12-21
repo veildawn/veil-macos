@@ -29,7 +29,7 @@ struct SidebarThreadRow: View {
         let taskMember = task.flatMap { TaskStageStyle.assigneeMember(for: $0, host: host) }
             ?? (!thread.taskID.isEmpty && !thread.memberID.isEmpty ? host.team.member(id: thread.memberID) : nil)
         let title = VeilLabels.title(thread)
-        let projectName = thread.projectID.isEmpty ? nil : host.shell.projects[thread.projectID]?.displayName(in: host.shell.projects)
+        let projectName = !showProjectSubtitle || thread.projectID.isEmpty ? nil : host.shell.projects[thread.projectID]?.displayName(in: host.shell.projects)
         let details = [
             taskMember?.name ?? VeilLabels.driver(thread.driver),
             thread.pinned ? VeilLabels.group(.pinned) : "",
@@ -77,11 +77,11 @@ struct SidebarThreadRow: View {
                 if thread.pinned || !thread.taskID.isEmpty {
                     HStack(spacing: 5) {
                         if thread.pinned {
-                            Image(systemName: "pin.fill").font(.system(size: 10))
+                            InspectorGlyph(.pin, size: 12, filled: true)
                                 .help(Text(verbatim: VeilLabels.group(.pinned)))
                         }
                         if !thread.taskID.isEmpty {
-                            Image(systemName: "checklist").font(.system(size: 11))
+                            InspectorGlyph(.checklist, size: 14)
                                 .help(Text("launch.intent.task"))
                         }
                         if let task {

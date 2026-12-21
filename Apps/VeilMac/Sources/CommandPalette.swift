@@ -21,9 +21,11 @@ struct CommandPalette: View {
     private enum CommandIcon: View {
         case system(String)
         case rail(RailIcon)
+        case glyph(InspectorGlyph.Symbol)
 
         var body: some View {
             switch self {
+            case .glyph(let symbol): InspectorGlyph(symbol)
             case .system(let name): Image(systemName: name)
             case .rail(let icon): icon.view().scaleEffect(0.75).frame(width: 15, height: 15)
             }
@@ -99,10 +101,10 @@ struct CommandPalette: View {
 
         var actions: [Command] = [
             Command("home", String(localized: "menu.home"), .rail(.home)) { window.go(.home) },
-            Command("new-task", String(localized: "palette.action.new_task"), .system("checklist"), focusComposerAfterDismiss: true) {
+            Command("new-task", String(localized: "palette.action.new_task"), .glyph(.checklist), focusComposerAfterDismiss: true) {
                 window.openLaunchDraft(.task)
             },
-            Command("new", String(localized: "menu.new_thread"), .system("square.and.pencil"), keywords: ["新线程", "New Thread"], focusComposerAfterDismiss: true) {
+            Command("new", String(localized: "menu.new_thread"), .glyph(.compose), keywords: ["新线程", "New Thread"], focusComposerAfterDismiss: true) {
                 window.beginNewThread(projectID: window.route.threadID.flatMap { host.shell.threads[$0]?.projectID })
             },
             Command("board", String(localized: "menu.board"), .rail(.board)) { window.go(.board) },
@@ -132,13 +134,13 @@ struct CommandPalette: View {
             actions.append(Command("members", String(localized: "team.section.members"), .rail(.members)) { window.go(.members) })
         }
         if window.route.threadID != nil || window.route.isChats {
-            actions.append(Command("find", String(localized: "menu.find"), .system("magnifyingglass")) { window.openFind() })
+            actions.append(Command("find", String(localized: "menu.find"), .glyph(.search)) { window.openFind() })
         }
         if let id = window.route.threadID {
             let tools: [InspectorTool] = [.changes, .files, .browser, .terminal, .subagents, .pipelines, .devices]
             for tool in tools {
                 if tool == .pipelines && !host.isConnected || tool == .devices && !host.isConnected { continue }
-                actions.append(Command("tool-\(tool)", tool.localizedTitle, .system(tool.icon)) { window.openTool(tool, for: id) })
+                actions.append(Command("tool-\(tool)", tool.localizedTitle, .glyph(tool.icon)) { window.openTool(tool, for: id) })
             }
         }
         var rows = actions.filter { action in
@@ -156,7 +158,7 @@ struct CommandPalette: View {
             rows.append(Command(
                 "task-\(task.id)",
                 task.title,
-                .system("checklist"),
+                .glyph(.checklist),
                 subtitle: [projectName, assignee, stage].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             ) {
                 window.presentedTaskID = task.id

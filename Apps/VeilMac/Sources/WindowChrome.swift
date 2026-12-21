@@ -5,6 +5,15 @@ import VeilUI
 /// Where the window's traffic lights sit, so the custom top bars line up with
 /// them on every macOS version (their size and inset changed in macOS 26).
 struct WindowChrome: Equatable {
+    /// Resizing a pane reflows the visible conversation at each intermediate width.
+    /// On Intel running Sonoma, jump straight to the final layout.
+    static func paneAnimation(reduceMotion: Bool) -> Animation? {
+        #if arch(x86_64)
+        guard #available(macOS 15, *) else { return nil }
+        #endif
+        return reduceMotion ? nil : .easeOut(duration: 0.18)
+    }
+
     /// Space to leave at the leading edge of the top-left bar.
     var leadingInset: CGFloat = 80
     /// Height of a top bar whose vertical center matches the traffic lights.

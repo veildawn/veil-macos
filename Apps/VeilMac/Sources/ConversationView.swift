@@ -172,7 +172,7 @@ struct ThreadPageContent: View, Equatable {
                                 .accessibilityAddTraits(showsOverview ? .isSelected : [])
                                 .accessibilityIdentifier("thread.overview")
                                 if !showsInspector {
-                                    ChromeButton("sidebar.right", help: "menu.toggle_panel", active: false) {
+                                    InspectorButton(icon: .rightPanel, help: "menu.toggle_panel") {
                                         toggle(.tools)
                                     }
                                     .accessibilityIdentifier("thread.tools")
@@ -297,13 +297,13 @@ struct ThreadPageContent: View, Equatable {
                 window.surfaceWindows.browser(targetSurface, space: space, thread: thread, host: host, owner: window, requested: true)
                 return
             }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
                 window.presentBrowser(surfaceID: targetSurface, pages: pageIDs, for: store.threadID)
             }
         case .hideIfShowingBrowser:
             window.surfaceWindows.finishPresentation(store.threadID)
             if window.rightPane(for: store.threadID) == .tools, window.isShowingBrowser(for: store.threadID) {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
                     window.setRightPane(nil, for: store.threadID)
                 }
             }
@@ -311,13 +311,13 @@ struct ThreadPageContent: View, Equatable {
     }
 
     private func toggle(_ pane: RightPane) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { window.togglePane(pane, for: store.threadID) }
+        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.togglePane(pane, for: store.threadID) }
     }
 
     private func openFileDiff(_ path: String, turnID: String) {
         focusDiffTurnID = turnID.isEmpty ? nil : turnID
         focusDiffPath = path
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
             window.openTool(.changes, for: store.threadID)
         }
     }
@@ -325,7 +325,7 @@ struct ThreadPageContent: View, Equatable {
     private func openTurnDiff(_ turnID: String) {
         focusDiffPath = nil
         focusDiffTurnID = turnID
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
             window.openTool(.changes, for: store.threadID)
         }
     }

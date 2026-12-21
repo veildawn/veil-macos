@@ -113,8 +113,7 @@ struct InspectorNewTabView: View {
         filteredTools: [InspectorTool]
     ) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: detectedURL != nil ? "globe" : "magnifyingglass")
-                .font(.system(size: 13.5))
+            InspectorGlyph(detectedURL != nil ? .globe : .search)
                 .foregroundStyle(detectedURL != nil ? VeilTheme.accent : VeilTheme.secondaryText)
 
             TextField(text: $query, prompt: Text("inspector.new_tab.search_placeholder")) {
@@ -143,8 +142,7 @@ struct InspectorNewTabView: View {
                     matchedFiles = []
                     searchFocused = true
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
+                    InspectorGlyph(.clear, size: 15)
                         .foregroundStyle(VeilTheme.tertiaryText)
                 }
                 .buttonStyle(.plain)
@@ -156,8 +154,7 @@ struct InspectorNewTabView: View {
                 Button {
                     onOpenURL(url)
                 } label: {
-                    Image(systemName: "arrow.right.circle.fill")
-                        .font(.system(size: 16))
+                    InspectorGlyph(.go, size: 19)
                         .foregroundStyle(VeilTheme.accent)
                 }
                 .buttonStyle(.plain)
@@ -183,8 +180,7 @@ struct InspectorNewTabView: View {
                 onOpenURL(url)
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "globe")
-                        .font(.system(size: 13.5))
+                    InspectorGlyph(.globe)
                         .foregroundStyle(VeilTheme.accent)
                         .frame(width: 20)
                     Text("inspector.new_tab.open_url \(url)")
@@ -196,8 +192,7 @@ struct InspectorNewTabView: View {
                     Text("inspector.new_tab.open_in_browser")
                         .font(.system(size: 11.5))
                         .foregroundStyle(VeilTheme.secondaryText)
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 11, weight: .medium))
+                    InspectorGlyph(.external, size: 13)
                         .foregroundStyle(VeilTheme.secondaryText)
                 }
                 .padding(.horizontal, 14)
@@ -215,7 +210,7 @@ struct InspectorNewTabView: View {
                 Button {
                     onOpenURLIncognito(url)
                 } label: {
-                    Label("inspector.new_tab.open_incognito", systemImage: "eye.slash")
+                    Label { Text("inspector.new_tab.open_incognito") } icon: { InspectorGlyph(.incognito) }
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(VeilTheme.secondaryText)
                         .padding(.horizontal, 12)
@@ -270,7 +265,7 @@ struct InspectorNewTabView: View {
                     Button {
                         onOpenBrowserIncognito()
                     } label: {
-                        Label("inspector.new_tab.open_incognito_browser", systemImage: "eye.slash")
+                        Label { Text("inspector.new_tab.open_incognito_browser") } icon: { InspectorGlyph(.incognito) }
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(VeilTheme.secondaryText)
                     }
@@ -387,8 +382,7 @@ private struct InspectorToolRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: tool.icon)
-                    .font(.system(size: 14))
+                InspectorGlyph(tool.icon, size: 18)
                     .frame(width: 20)
                     .foregroundStyle(VeilTheme.secondaryText)
                 Text(tool.title)
