@@ -215,7 +215,7 @@ eval "$(make cli-dev)"
 <details>
 <summary><strong>打包与发布</strong></summary>
 
-分别为两种架构运行 [package-dmg.sh](./Scripts/package-dmg.sh)，传入架构名（`arm64` 或 `x86_64`）和不带 `v` 的版本号。两个架构共用暂存目录，请依次构建。
+分别为两种架构运行 [package-dmg.sh](./Scripts/package-dmg.sh)，传入架构名（`arm64` 或 `x86_64`）和不带 `v` 的版本号。两个架构共用暂存目录，请依次构建。首次打包时，脚本会在缺少调试签名配置时创建空配置，无需先构建调试版。
 
 构建应用时会扫描 `veild` 所需的 Swift 兼容库，并将其放入 `Contents/Frameworks`。打包和发布前会检查 `Veil` 和 `veild` 的包内依赖是否齐全并支持目标架构。
 

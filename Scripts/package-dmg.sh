@@ -7,6 +7,11 @@ version="${2:?Expected a version like 0.1.0}"
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 2
 
 Scripts/setup-sparkle.sh
+# XcodeGen can still open optional includes on a clean checkout. Release
+# needs no Debug signing overrides. Preserve any existing local settings.
+if [[ ! -f .build/debug-signing.yml ]]; then
+  printf '{}\n' > .build/debug-signing.yml
+fi
 xcodegen generate
 lock_dir=Veil.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 mkdir -p "$lock_dir"

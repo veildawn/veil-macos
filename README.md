@@ -215,7 +215,7 @@ Client code lives in [VeilKit](./Packages/VeilKit) and host services in [VeilHos
 <details>
 <summary><strong>Package a release</strong></summary>
 
-Run [package-dmg.sh](./Scripts/package-dmg.sh) once per architecture, passing `arm64` or `x86_64` and the version without a leading `v`. Build sequentially because both targets share a staging directory.
+Run [package-dmg.sh](./Scripts/package-dmg.sh) once per architecture, passing `arm64` or `x86_64` and the version without a leading `v`. Build sequentially because both targets share a staging directory. On a clean checkout, the script creates an empty Debug signing configuration so you can package a release without first building the Debug app.
 
 The app build scans `veild` for Swift compatibility libraries and embeds them in `Contents/Frameworks`. Packaging and release checks verify that bundled dependencies for both `Veil` and `veild` support the target architecture.
 
