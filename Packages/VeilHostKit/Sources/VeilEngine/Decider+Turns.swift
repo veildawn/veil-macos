@@ -1,6 +1,16 @@
 import Foundation
 import VeilProtocol
 
+enum MediaPresentation {
+    static let instructions = """
+    Veil previews local images, audio, and video in chat. To show results, use Markdown image syntax with each file's absolute path.
+    Put each preview on its own line outside code spans and code blocks, as shown below.
+    ![Screenshot](/workspace/screenshot.png)
+    ![Audio](/workspace/audio.mp3)
+    ![Video](/workspace/video.mp4)
+    """
+}
+
 extension DecisionContext {
     // MARK: Turns
 
@@ -423,12 +433,12 @@ extension DecisionContext {
         // hears the branch rule directly where the agent has a channel for it.
         // I18N-08: also include the host reply language preference when configured.
         // A member's own instructions are read by the host when it opens the session (MA-50).
-        let instructionParts: [String] = [
+        let instructions = [
+            MediaPresentation.instructions,
             thread.workspaceMode == .main && isGit ? BranchGuard.instructions : nil,
             config.replyLanguage.systemInstruction,
             turn.role?.instructions ?? (thread.workMode == .orchestrated && !turn.isRouted ? thread.orchestrationPrompt : nil),
-        ].compactMap { $0 }.filter { !$0.isEmpty }
-        let instructions = instructionParts.isEmpty ? nil : instructionParts.joined(separator: "\n\n")
+        ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
         if state.liveSessions.contains(session.id) { state.sessionLastActivity[session.id] = now }
         var launch = StartTurnEffect(threadID: threadID, turnID: turnID, sessionID: session.id, instanceID: instance.id, driver: instance.driver,
                                            selection: turn.selection, runtimeMode: effectiveMode,

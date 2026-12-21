@@ -127,7 +127,7 @@ import VeilProtocol
         try h.run(.workspacePrepared(threadID: thread, result: .success(PreparedWorkspace(path: prep.path!, branch: prep.branch, isGit: true,
                                                                                         baseCheckpoint: nil))), origin: .system)
         guard case let .startTurn(start) = h.takeOutbox().last else { Issue.record("expected startTurn"); return }
-        #expect(start.systemInstructions == nil)
+        #expect(start.systemInstructions == MediaPresentation.instructions)
     }
 
     @Test func branchDriftIsReportedAndTracked() throws {

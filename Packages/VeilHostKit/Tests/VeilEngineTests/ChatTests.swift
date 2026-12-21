@@ -117,8 +117,8 @@ import VeilProtocol
         let opening = try launch(&h, first)
         #expect(opening.member == lead.member)
         #expect(opening.handoff == nil)
-        // The host reads a member's instructions when it opens the session: nothing is left blank here.
-        #expect(opening.systemInstructions == nil)
+        // The host adds each member's own instructions when it opens the session.
+        #expect(opening.systemInstructions == MediaPresentation.instructions)
         let rows = h.state.items.values.filter { $0.threadID == chat }
         #expect(rows.map(\.kind) == [.userMessage])
         #expect(h.turn(first).cause == nil)
@@ -135,6 +135,7 @@ import VeilProtocol
         let second = try say(&h, chat, role: tester, "Check the plan", cause: TurnCause(.mention))
         let openingTester = try launch(&h, second)
         #expect(openingTester.member == tester.member)
+        #expect(openingTester.systemInstructions == MediaPresentation.instructions)
         #expect(openingTester.handoff?.resumed == false)
         #expect(openingTester.handoff?.afterTurnOrdinal == 0)
         #expect(h.session(of: second) != leadSession)

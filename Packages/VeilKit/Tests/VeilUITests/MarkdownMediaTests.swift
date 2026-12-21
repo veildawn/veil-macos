@@ -5,6 +5,19 @@ import Testing
 @Suite struct MarkdownMediaTests {
     private let context = MarkdownMediaContext(workspaceRoot: "/workspace")
 
+    @Test func agentMediaExamplesRenderInOrder() {
+        let source = """
+        ![Screenshot](/workspace/screenshot.png)
+        ![Audio](/workspace/audio.mp3)
+        ![Video](/workspace/video.mp4)
+        """
+        #expect(MarkdownMedia.parts(source, context: context) == [
+            .local(URL(fileURLWithPath: "/workspace/screenshot.png"), .image, "Screenshot"),
+            .local(URL(fileURLWithPath: "/workspace/audio.mp3"), .audio, "Audio"),
+            .local(URL(fileURLWithPath: "/workspace/video.mp4"), .video, "Video")
+        ])
+    }
+
     @Test func screenshotsAndMediaKeepTheirOrder() {
         let source = """
         截图如下

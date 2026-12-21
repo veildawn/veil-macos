@@ -390,7 +390,8 @@ import VeilProtocol
             if case let .startTurn(start) = effect { return start }
             return nil
         }.first)
-        #expect(nonGitTurn.systemInstructions == ReplyLanguagePreference.zhHans.systemInstruction)
+        let language = try #require(ReplyLanguagePreference.zhHans.systemInstruction)
+        #expect(nonGitTurn.systemInstructions == MediaPresentation.instructions + "\n\n" + language)
 
         let gitProject = try h.addProject(git: true, path: "/Users/me/src/git-app")
         _ = h.takeOutbox()
@@ -400,7 +401,8 @@ import VeilProtocol
             return nil
         }.first)
         #expect(gitTurn.systemInstructions?.contains(BranchGuard.instructions) == true)
-        #expect(gitTurn.systemInstructions?.contains(ReplyLanguagePreference.zhHans.systemInstruction ?? "") == true)
+        #expect(gitTurn.systemInstructions?.contains(language) == true)
+        #expect(gitTurn.systemInstructions?.contains(MediaPresentation.instructions) == true)
 
         try h.run(.updateReplyLanguage(.system))
         _ = h.takeOutbox()
@@ -409,7 +411,7 @@ import VeilProtocol
             if case let .startTurn(start) = effect { return start }
             return nil
         }.first)
-        #expect(resetTurn.systemInstructions == nil)
+        #expect(resetTurn.systemInstructions == MediaPresentation.instructions)
     }
 
     @Test func notLoggedInBlocksWithSetupRecoveryUntilReady() throws {
