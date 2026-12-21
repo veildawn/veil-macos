@@ -701,6 +701,101 @@ import VeilProtocol
         }
     }
 
+    private func promptServer() -> ScriptedACPServer {
+        ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentCapabilities": [:]], "session/new": ["sessionId": "s"]
+        ])
+    }
+
+    private func startPrompt(on server: ScriptedACPServer, profile: ACPProfile = .kimi) async throws -> ACPSession {
+        let rpc = JSONRPCConnection(input: server.toClient, writer: { server.receive($0) }, includeVersion: true)
+        let selection = ModelSelection(instance: .make())
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: selection.instance, workspacePath: "/w",
+                                     selection: selection, runtimeMode: .supervised, environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: profile, request: request)
+        try await session.startTurn(TurnStart(turnID: .make(), input: [TurnInput(itemID: .make(), text: "follow up")],
+                                              selection: selection, runtimeMode: .supervised))
+        return session
+    }
+
+    private static let busy: JSONValue = ["code": -32600, "message": "Invalid request: another turn is already in progress",
+                                          "data": ["code": "turn.agent_busy"]]
+
+    @Test func kimiBusyDuringConsecutiveBackgroundTurns() async throws {
+        let server = promptServer()
+        defer { server.finish() }
+        let session = try await startPrompt(on: server)
+        let first = try #require(await server.waitForRequests(3).last)
+        server.reply(to: first, error: Self.busy)
+        var events: [AgentEvent] = []
+        for await event in session.events {
+            events.append(event.event)
+            switch event.event {
+            case let .itemStarted(item) where item.error?.code == "provider.upstream_retrying":
+                server.update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "background"]], session: "s")
+                server.update(["sessionUpdate": "usage_update", "used": 100], session: "s")
+                let calls = await server.waitForRequests(4)
+                try #require(calls.count == 4)
+                server.reply(to: calls[3], error: Self.busy)
+            case let .itemUpdated(item) where item.error?.code == "provider.upstream_retrying":
+                server.update(["sessionUpdate": "usage_update", "used": 200], session: "s")
+                let calls = await server.waitForRequests(5)
+                try #require(calls.count == 5)
+                server.update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "answer"]], session: "s")
+                server.reply(to: calls[4], result: ["stopReason": "end_turn"])
+            default: break
+            }
+            if case .turnCompleted = event.event { break }
+        }
+        await session.close()
+        #expect(events.last == .turnCompleted(.completed))
+        #expect(events.filter { if case .turnStarted = $0 { true } else { false } }.count == 1)
+        #expect(events.compactMap { if case let .textDelta(_, _, text) = $0 { text } else { nil } } == ["answer"])
+        let prompts = server.requests.withLock { $0.filter { $0["method"] == "session/prompt" } }
+        #expect(prompts.count == 3)
+        #expect(prompts.allSatisfy { $0["params"] == first["params"] })
+        #expect(Set(prompts.compactMap { $0["id"]?.int }).count == 3)
+    }
+
+    @Test(arguments: [false, true])
+    func kimiBusyStopsWaitingOnInterruptOrDisconnect(disconnect: Bool) async throws {
+        let server = promptServer()
+        defer { server.finish() }
+        let session = try await startPrompt(on: server)
+        let first = try #require(await server.waitForRequests(3).last)
+        server.reply(to: first, error: Self.busy)
+        var outcome: TurnOutcome?
+        for await event in session.events {
+            if case let .itemStarted(item) = event.event, item.error?.code == "provider.upstream_retrying" {
+                if disconnect { server.finish() } else { try await session.interrupt() }
+            }
+            if case let .turnCompleted(result) = event.event { outcome = result; break }
+        }
+        await session.close()
+        let exited = DomainError(VPErrorCode.providerProcessExited, ["driver": "kimi"])
+        #expect(outcome == (disconnect ? .failed(exited) : .interrupted))
+        #expect(server.requests.withLock { $0.count } == 3)
+    }
+
+    @Test func busyRetryRequiresKimiAndExplicitRejection() async throws {
+        for profile in [ACPProfile.kimi, .antigravity] {
+            let server = promptServer()
+            defer { server.finish() }
+            let session = try await startPrompt(on: server, profile: profile)
+            let first = try #require(await server.waitForRequests(3).last)
+            let other: JSONValue = ["code": -32600, "message": Self.busy["message"]!, "data": ["code": "session.occupied"]]
+            server.reply(to: first, error: profile.kind == "kimi" ? other : Self.busy)
+            var iterator = session.events.makeAsyncIterator()
+            _ = await iterator.next() // sessionReady
+            _ = await iterator.next() // turnStarted
+            guard case .turnCompleted(.failed) = await iterator.next()?.event else {
+                Issue.record("Expected the original rejection without a retry")
+                return
+            }
+            await session.close()
+        }
+    }
+
     @Test func editAndVerifyTurnRecordedOnKimi2_9_1() async throws {
         // Recorded 2026-12-09 against the real `kimi acp` (2.9.1): a Write with
         // its approval, then a cp command with its own, in supervised mode.
@@ -1391,6 +1486,12 @@ final class ScriptedACPServer: Sendable {
             }
         }
         return true
+    }
+
+    func reply(to request: JSONValue, result: JSONValue = .null, error: JSONValue? = nil) {
+        var frame: [String: JSONValue] = ["jsonrpc": "2.0", "id": request["id"]!]
+        if let error { frame["error"] = error } else { frame["result"] = result }
+        output.yield(try! JSONValue.object(frame).serialized() + Data([0x0A]))
     }
 
     func announce(_ options: JSONValue, session: String) {

@@ -65610,41 +65610,7 @@
         }
       }
     },
-    "providers.custom.auto" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fetch models automatically on save"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存時にモデル一覧を自動取得"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "저장 시 모델 목록 자동으로 가져오기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存时自动获取模型列表"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "儲存時自動取得模型列表"
-          }
-        }
-      }
-    },
+
     "providers.custom.badConfig" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -65896,105 +65862,108 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save & fetch models"
+            "value" : "Fetch models"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存してモデルを取得"
+            "value" : "モデルを取得"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "저장 및 모델 가져오기"
+            "value" : "모델 가져오기"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存并获取模型"
+            "value" : "获取模型列表"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "儲存並取得模型"
+            "value" : "取得模型列表"
           }
         }
       }
     },
+
     "providers.custom.fetchFailed" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t load a usable list from /models. Check the URL or turn off automatic discovery and enter model IDs. Nothing was saved."
+            "value" : "Couldn’t load models from /models. Check the URL or add model IDs manually."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "/models から有効な一覧を取得できませんでした。URL を確認するか、自動取得をオフにして ID を入力してください。変更は保存されていません。"
+            "value" : "/models からモデルを取得できませんでした。URL を確認するか、モデル ID を手動で追加してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "/models에서 유효한 목록을 가져올 수 없습니다. 주소를 확인하거나 자동 검색을 끄고 모델 ID를 입력하세요. 변경 사항은 저장되지 않았습니다."
+            "value" : "/models에서 모델을 가져오지 못했습니다. URL을 확인하거나 모델 ID를 직접 추가하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未能从 /models 获取可用列表。请检查地址，或关闭自动获取并手填模型 ID。本次未保存。"
+            "value" : "无法从 /models 获取模型。请检查接口地址，或手动添加模型 ID。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法從 /models 取得可用列表。請檢查位址，或關閉自動取得並手動填寫模型 ID。本次未儲存。"
+            "value" : "無法從 /models 取得模型。請檢查介面位址，或手動加入模型 ID。"
           }
         }
       }
     },
+
     "providers.custom.help" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The key is stored in Keychain. Automatic discovery combines /models with additional IDs."
+            "value" : "Keys are saved in Keychain."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キーはキーチェーンに保存されます。自動取得では /models と追加 ID を統合します。"
+            "value" : "キーはキーチェーンに保存されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "키는 키체인에 저장됩니다. 자동으로 가져올 때 /models와 추가 ID를 합칩니다."
+            "value" : "키는 키체인에 저장됩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "密钥保存在钥匙串中。自动获取时会合并 /models 返回的列表和补充的 ID。"
+            "value" : "密钥保存在钥匙串中。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "密鑰儲存在鑰匙圈中。自動取得時會合併 /models 傳回的列表和補充的 ID。"
+            "value" : "密鑰儲存在鑰匙圈中。"
           }
         }
       }
     },
+
     "providers.custom.id" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -66246,35 +66215,36 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save IDs only"
+            "value" : "Add manually"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "入力した ID のみ保存"
+            "value" : "手動で追加"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "입력한 ID만 저장"
+            "value" : "직접 추가"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅保存填写的 ID"
+            "value" : "手动添加"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "僅儲存填寫的 ID"
+            "value" : "手動加入"
           }
         }
       }
     },
+
     "providers.custom.prefix" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -66411,6 +66381,251 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "my-gateway"
+          }
+        }
+      }
+    },
+    "providers.custom.refresh" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh list"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一覧を更新"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목록 새로 고침"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新获取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新取得"
+          }
+        }
+      }
+    },
+    "providers.custom.intro" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil fills in parameters for recognized models. Review the selection and edit parameters before saving."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既知のモデルのパラメータは自動入力されます。保存前にモデルの選択とパラメータを変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알려진 모델의 매개변수를 자동으로 채웁니다. 저장 전에 선택한 모델과 매개변수를 변경할 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取后默认全选，自动填入已知模型的参数。保存前可取消勾选或修改参数。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取得後預設全選，自動填入已知模型的參數。儲存前可取消勾選或修改參數。"
+          }
+        }
+      }
+    },
+    "providers.custom.changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection changed. Refresh the list or save the current selection."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続情報が変更されました。一覧を更新するか、現在の選択を保存してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 정보가 변경되었습니다. 목록을 새로 고치거나 현재 선택을 저장하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接信息已更改。可重新获取列表，或保存当前选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線資訊已更改。可重新取得列表，或儲存目前的選擇。"
+          }
+        }
+      }
+    },
+    "providers.custom.selected %lld %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld selected"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld 件を選択"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld개 선택"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 %lld / %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已選 %lld / %lld"
+          }
+        }
+      }
+    },
+    "providers.custom.matched %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld matched"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件が一致"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개 일치"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已匹配 %lld 个预设"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已符合 %lld 個預設"
+          }
+        }
+      }
+    },
+    "providers.custom.selectAll" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select all"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて選択"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 선택"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全選"
+          }
+        }
+      }
+    },
+    "providers.custom.clearSelection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deselect all"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて解除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 선택 해제"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消全选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消全選"
           }
         }
       }
@@ -66940,41 +67155,7 @@
         }
       }
     },
-    "models.connection.supplement" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Additional model IDs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モデル ID を追加"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "추가 모델 ID"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "补充模型 ID"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "補充模型 ID"
-          }
-        }
-      }
-    },
+
     "models.inputs.title" : {
       "extractionState" : "manual",
       "localizations" : {

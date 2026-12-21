@@ -887,6 +887,11 @@ extension AgentLibrary {
         return key
     }
 
+    func sharedPreview(_ id: String, needsKey: Bool) throws -> (PiCustomProvider?, String?) {
+        let entry = state.sharedProviders?[id]
+        return (entry?.provider, try needsKey ? entry.map(sharedKey) : nil)
+    }
+
     /// Stage the proposal without modifying either the live environments or the vault.
     func prepareSharedChange(_ request: VPSharedProviderChangeRequest, command: String) async throws -> SharedChange? {
         if state.commands.contains(command) { return nil }

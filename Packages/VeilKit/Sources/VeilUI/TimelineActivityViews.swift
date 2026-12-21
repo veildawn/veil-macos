@@ -9,10 +9,8 @@ public enum WorkingHeader: Equatable, Sendable {
 
 public struct WorkingHeaderRowView: View {
     let header: WorkingHeader
-    let awaitingUser: Bool
-    public init(_ header: WorkingHeader, awaitingUser: Bool = false) {
+    public init(_ header: WorkingHeader) {
         self.header = header
-        self.awaitingUser = awaitingUser
     }
 
     public var body: some View {
@@ -36,10 +34,6 @@ public struct WorkingHeaderRowView: View {
                             .modifier(LiveShimmer(active: true))
                     }
                 case let .working(startedAtMs):
-                    // Keep one orb alive across step changes and outside the timer's updates.
-                    if !awaitingUser {
-                        ThinkingOrbView(size: 18)
-                    }
                     if startedAtMs > 0 {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(verbatim: VeilLabels.string("turn.working \(elapsed(from: startedAtMs, now: context.date))"))
@@ -208,10 +202,8 @@ extension TimelinePresentation {
 public struct BottomLiveStatusView: View {
     let status: BottomLiveStatus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let showsOrb: Bool
-    public init(_ status: BottomLiveStatus, showsOrb: Bool = true) {
+    public init(_ status: BottomLiveStatus) {
         self.status = status
-        self.showsOrb = showsOrb
     }
 
     private func processingLabel(_ subject: BottomLiveStatus.Subject?) -> String {
@@ -238,12 +230,17 @@ public struct BottomLiveStatusView: View {
         }
     }
 
-    @ViewBuilder private var orb: some View {
-        if showsOrb { ThinkingOrbView(size: 18).frame(width: 16, height: 16) }
+    private var showsOrb: Bool {
+        switch status {
+        case .runningCommands, .processing, .reviewing: true
+        case .startingAgent, .waitingSubagents, .queued: false
+        }
     }
 
     public var body: some View {
         HStack(spacing: 7) {
+            // Keep the animation running as the processing label changes.
+            if showsOrb { ThinkingOrbView(size: 18).frame(width: 16, height: 16) }
             switch status {
             case let .startingAgent(driver):
                 AgentLogo(driver, size: 13)
@@ -258,14 +255,11 @@ public struct BottomLiveStatusView: View {
                     .font(.system(size: 11))
                 Text(verbatim: VeilLabels.status(.queued))
             case let .runningCommands(count):
-                orb
                 Text(verbatim: VeilLabels.string("activity.running.commands \(count)"))
                     .modifier(LiveShimmer(active: true))
             case .processing:
-                orb
                 processing(nil)
             case let .reviewing(subject):
-                orb
                 processing(subject)
             }
         }

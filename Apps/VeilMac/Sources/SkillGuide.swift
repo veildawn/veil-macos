@@ -10,11 +10,21 @@ struct SkillArtwork: View {
     // Only use images shipped with Veil, even when a package introduces new names.
     private static let icons: [String: NSImage] = {
         let urls = Bundle.main.urls(forResourcesWithExtension: "png", subdirectory: "SkillIcons") ?? []
-        return Dictionary(uniqueKeysWithValues: urls.compactMap { url in
-            guard let image = NSImage(contentsOf: url) else { return nil }
+        return Dictionary(uniqueKeysWithValues: urls.map { url in
+            let image = NSImage(byReferencing: url)
             return (url.deletingPathExtension().lastPathComponent, image)
         })
     }()
+
+    private static let available = Set(icons.keys)
+
+    static func commandIcon(_ name: String, isSkill: Bool) -> Image {
+        let asset = SlashCommandArtwork.asset(for: name, isSkill: isSkill, available: available)
+        if let icon = icons[asset] ?? icons["fallback"] {
+            return Image(nsImage: icon)
+        }
+        return Image(systemName: "puzzlepiece.extension")
+    }
 
     var body: some View {
         Group {

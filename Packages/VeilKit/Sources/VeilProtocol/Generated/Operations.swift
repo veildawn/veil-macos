@@ -101,6 +101,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     case providerCreate = "provider.create"
     case providerUpdate = "provider.update"
     case providerDelete = "provider.delete"
+    case providerCatalogPreview = "provider.catalog.preview"
     case providerAPIKeyPut = "provider.apiKey.put"
     case providerAPIKeyDelete = "provider.apiKey.delete"
     case providerCloudConfigPut = "provider.cloud_config.put"
@@ -313,6 +314,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .providerCreate: VPProviderCreateRequest.self
         case .providerUpdate: VPProviderUpdateRequest.self
         case .providerDelete: VPProviderDeleteRequest.self
+        case .providerCatalogPreview: VPProviderCatalogPreviewRequest.self
         case .providerAPIKeyPut: VPProviderAPIKeyPutRequest.self
         case .providerAPIKeyDelete: VPProviderAPIKeyDeleteRequest.self
         case .providerCloudConfigPut: VPProviderCloudConfigPutRequest.self
@@ -501,6 +503,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .providerCreate: VPProviderCreateResponse.self
         case .providerUpdate: VPProviderUpdateResponse.self
         case .providerDelete: VPEmpty.self
+        case .providerCatalogPreview: VPProviderCatalogPreviewResponse.self
         case .providerAPIKeyPut: VPProviderUpdateResponse.self
         case .providerAPIKeyDelete: VPProviderUpdateResponse.self
         case .providerCloudConfigPut: VPProviderUpdateResponse.self
@@ -981,6 +984,10 @@ extension VPOp where Request == VPProviderDeleteRequest, Response == VPEmpty {
     public static var providerDelete: Self { Self(.providerDelete) }
 }
 
+extension VPOp where Request == VPProviderCatalogPreviewRequest, Response == VPProviderCatalogPreviewResponse {
+    public static var providerCatalogPreview: Self { Self(.providerCatalogPreview) }
+}
+
 extension VPOp where Request == VPProviderAPIKeyPutRequest, Response == VPProviderUpdateResponse {
     public static var providerAPIKeyPut: Self { Self(.providerAPIKeyPut) }
 }
@@ -1292,5 +1299,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "56c691c104657e206d957aa1ebba7e8cf14e568113fc37a87814d4c72992fe79"
+    public static let schemaFingerprint = "c56f79e5bf18b50f0540fa0c42a549003794b2bb48fbf30fc6d9060deae49fac"
 }

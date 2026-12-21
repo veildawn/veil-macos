@@ -24,7 +24,6 @@ struct ThreadPageContent: View, Equatable {
     @State private var orchestration: VPOrchestratorState?
     @State private var missingWorkspacePath: String?
     @State var viewport = ConversationViewport()
-    @State var showsScrollToBottom = false
     @State var scrollToBottomToken = 0
     @State private var requestHeight: CGFloat = 0
     @State private var composerHeight: CGFloat = 0
@@ -381,8 +380,6 @@ struct ThreadPageContent: View, Equatable {
             expandedTurns = saved.expandedTurns
             expandedActivityGroups = saved.expandedActivityGroups
             viewport.scrollTracker.reset(following: saved.atBottom)
-            let shouldShow = viewport.scrollTracker.shouldShowJumpToBottom
-            if showsScrollToBottom != shouldShow { showsScrollToBottom = shouldShow }
             if !saved.atBottom, let anchor = saved.anchor {
                 viewport.pendingRestore = anchor
             } else {
@@ -392,7 +389,6 @@ struct ThreadPageContent: View, Equatable {
             expandedTurns = []
             expandedActivityGroups = []
             viewport.scrollTracker.reset(following: true)
-            if showsScrollToBottom { showsScrollToBottom = false }
             viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
         }
     }
@@ -514,7 +510,7 @@ struct ThreadPageContent: View, Equatable {
                                      measurements: chat == nil ? historyMeasurements : nil) { row in
                         if let gap = timeLeads[row.id] { ChatTimeSeparator(gap: gap) }
                         if store.timeline.workingAnchorRowID == row.id, let workingHeader {
-                            WorkingHeaderRowView(workingHeader, awaitingUser: awaitingUser)
+                            WorkingHeaderRowView(workingHeader)
                                 .id("working-header")
                         }
                         if let fold = store.timeline.turnFoldsByAnchor[row.id] {
@@ -612,7 +608,7 @@ struct ThreadPageContent: View, Equatable {
                         }
                     }
                     if store.timeline.workingAnchorRowID == nil, let workingHeader {
-                        WorkingHeaderRowView(workingHeader, awaitingUser: awaitingUser)
+                        WorkingHeaderRowView(workingHeader)
                             .id("working-header")
                     }
                     if let bottomLiveStatus {
@@ -630,7 +626,7 @@ struct ThreadPageContent: View, Equatable {
                             .buttonStyle(.plain)
                             .padding(.leading, ChatLayout.gutter)
                         } else {
-                            BottomLiveStatusView(bottomLiveStatus, showsOrb: chat != nil)
+                            BottomLiveStatusView(bottomLiveStatus)
                                 .padding(.leading, chat == nil ? 0 : ChatLayout.gutter)
                         }
                     }
@@ -653,9 +649,12 @@ struct ThreadPageContent: View, Equatable {
                 .environment(\.timelineApprovalItemIDs, approvals)
                 .environment(\.timelineDetails, window.threadViewStates[store.threadID]?.details ?? viewport.details)
                 .modifier(ChatReadMarker(chatID: chat?.chatID, store: store))
-                .veilTimelineScroller { [weak viewport] in viewport?.scrollView = $0 }
+                .veilTimelineScroller(onAttach: { [weak viewport] in viewport?.scrollView = $0 },
+                                      onLiveScroll: { [weak viewport, reduceMotion] event in
+                    viewport?.syncLiveScroll(event, proxy: proxy, reduceMotion: reduceMotion)
+                })
                 .trackTimelineDocument(viewport.positions) { metrics in
-                    viewport.syncMetrics(metrics, proxy: proxy, reduceMotion: reduceMotion, showsScrollToBottom: $showsScrollToBottom)
+                    viewport.syncMetrics(metrics, proxy: proxy, reduceMotion: reduceMotion)
                 }
             }
     }
@@ -685,13 +684,7 @@ struct ThreadPageContent: View, Equatable {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
             }
-            .veilScrollInteractionObserver { interacting in
-                if interacting {
-                    viewport.pendingRestore = nil
-                    viewport.navigationEpoch &+= 1
-                }
-                viewport.syncScrollPhase(interacting: interacting, proxy: proxy, reduceMotion: reduceMotion, showsScrollToBottom: $showsScrollToBottom)
-            }
+            .modifier(TimelineCommandCatalog(thread: thread, provider: provider, messages: messages, isChat: chat != nil))
             .environment(\.timelineFindQuery, find.query.trimmingCharacters(in: .whitespacesAndNewlines))
             .environment(\.veilToolDensity, toolDensity)
             .environment(\.veilMarkdownMedia, MarkdownMediaContext(
@@ -720,7 +713,6 @@ struct ThreadPageContent: View, Equatable {
             .onChange(of: scrollToBottomToken) {
                 viewport.pendingRestore = nil
                 viewport.navigationEpoch &+= 1
-                if showsScrollToBottom { showsScrollToBottom = false }
                 viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
             }
             .onAppear {
@@ -894,7 +886,7 @@ struct ThreadPageContent: View, Equatable {
                                  changeMode: { mode in Task { await host.setSelection(thread: thread.id, runtimeMode: mode) } },
                                  changeSelection: { selection in choose(selection, for: thread) },
                                  send: send, stop: stop) {
-                        if usesChatJump && showsScrollToBottom {
+                        if usesChatJump && viewport.follow.showsJump {
                             Button { scrollToBottomToken &+= 1 } label: {
                                 Image(systemName: "arrow.down.to.line")
                                     .font(.system(size: 13, weight: .semibold))
@@ -907,7 +899,7 @@ struct ThreadPageContent: View, Equatable {
                             .help(Text("conversation.scroll_to_bottom"))
                         }
                         if thread.hasContextUsage {
-                            ContextUsageButton(usage: thread.contextUsage, showsTitle: chat != nil && !showsScrollToBottom)
+                            ContextUsageButton(usage: thread.contextUsage, showsTitle: chat != nil && !viewport.follow.showsJump)
                         }
                         if let chat {
                             ChatDispatchTaskButton(chat: chat, draft: draft, enabled: canStartMessage)
@@ -975,7 +967,6 @@ struct ThreadPageContent: View, Equatable {
     func submit(_ message: OutgoingMessage) {
         let draft = host.draft(for: store.threadID)
         scrollToBottomToken &+= 1
-        if showsScrollToBottom { showsScrollToBottom = false }
         Task { await host.send(message, from: draft) }
     }
 

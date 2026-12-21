@@ -13,39 +13,28 @@ struct MCPMasterList: View {
     let onAddServer: () -> Void
 
     @State private var showTrustDetail = false
+    @State private var hoveredRow: MCPListItem.ID?
 
     private var library: AgentLibraryModel { host.agentLibrary }
     private var catalog: VPAgentLibrary { library.catalog }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                    TextField(String(localized: "mcp.search"), text: $search)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
-                    if !search.isEmpty {
-                        Button { search = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 12))
-                                .foregroundStyle(VeilTheme.secondaryText)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("library.clear"))
-                    }
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+            VStack(alignment: .leading, spacing: 10) {
+                mcpSearchField(text: $search, placeholder: "mcp.search")
 
-                FlowWrap(spacing: 4) {
-                    ForEach(MCPFilter.allCases) { category in
-                        let count = counts[category, default: 0]
-                        filterPill(category, count: count, alert: category == .error && count > 0)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 5) {
+                        filterPill(.all, count: counts[.all, default: 0])
+                        filterPill(.enabled, count: counts[.enabled, default: 0])
+                        filterPill(.error, count: counts[.error, default: 0], alert: counts[.error, default: 0] > 0)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 5) {
+                        filterPill(.builtin, count: counts[.builtin, default: 0])
+                        filterPill(.stdio, count: counts[.stdio, default: 0])
+                        filterPill(.http, count: counts[.http, default: 0])
+                        Spacer(minLength: 0)
                     }
                 }
             }
@@ -86,7 +75,7 @@ struct MCPMasterList: View {
     private func filterPill(_ value: MCPFilter, count: Int, alert: Bool = false) -> some View {
         let active = filter == value
         let tint: Color = active ? VeilTheme.primaryText : (alert ? VeilTheme.danger : VeilTheme.secondaryText)
-        let bg: Color = active ? VeilTheme.surfaceRaised : (alert ? VeilTheme.danger.opacity(0.1) : Color.clear)
+        let bg: Color = active ? VeilTheme.rowSelected : (alert ? VeilTheme.danger.opacity(0.1) : Color.clear)
         let border: Color = active ? VeilTheme.border : (alert ? VeilTheme.danger.opacity(0.28) : Color.clear)
 
         return Button {
@@ -101,10 +90,10 @@ struct MCPMasterList: View {
             .font(.system(size: 11.5, weight: (active || alert) ? .semibold : .medium))
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(bg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(border))
-            .contentShape(Rectangle())
+            .padding(.vertical, 4.5)
+            .background(bg, in: Capsule())
+            .overlay(Capsule().strokeBorder(border))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -153,10 +142,14 @@ struct MCPMasterList: View {
                 trailingText: available ? String(localized: "mcp.row.tools \(tools.count)") : String(localized: "mcp.status.unavailable"),
                 trailingTint: available ? VeilTheme.secondaryText : VeilTheme.warning,
                 selected: selected,
+                hovered: hoveredRow == .builtin(group),
                 dimmed: !policy.isActiveAnywhere
             )
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            updateHover(.builtin(group), hovering: hovering)
+        }
         .help(Text(group.summary))
         .accessibilityIdentifier("mcp.builtin.\(group.rawValue)")
     }
@@ -178,10 +171,14 @@ struct MCPMasterList: View {
                 trailingText: String(localized: "mcp.catalog.variables"),
                 trailingTint: VeilTheme.link,
                 selected: selection == .pending(entry.compatID),
+                hovered: hoveredRow == .pending(entry.compatID),
                 dimmed: false
             )
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            updateHover(.pending(entry.compatID), hovering: hovering)
+        }
         .help(Text(entry.summary))
         .accessibilityIdentifier("mcp.integration.\(entry.compatID)")
     }
@@ -253,10 +250,15 @@ struct MCPMasterList: View {
                 trailingText: trailingText,
                 trailingTint: trailingTint,
                 selected: selected,
+                hovered: hoveredRow == .server(server.id),
                 dimmed: !server.isActiveAnywhere
             )
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            updateHover(.server(server.id), hovering: hovering)
+        }
+        .accessibilityIdentifier("mcp.server.\(server.id)")
     }
 
     private func masterRowBody(
@@ -272,23 +274,18 @@ struct MCPMasterList: View {
         trailingText: String,
         trailingTint: Color,
         selected: Bool,
+        hovered: Bool,
         dimmed: Bool
     ) -> some View {
         HStack(spacing: 10) {
             MCPIcon(artwork: icon, size: 32)
 
-            VStack(alignment: .leading, spacing: 2.5) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(verbatim: name)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(VeilTheme.primaryText)
                         .lineLimit(1)
-                    Text(tag)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(highlighted ? VeilTheme.link : VeilTheme.secondaryText)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(highlighted ? VeilTheme.accent.opacity(0.12) : VeilTheme.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     Spacer(minLength: 4)
                     if isTesting {
                         ProgressView().controlSize(.mini)
@@ -297,13 +294,20 @@ struct MCPMasterList: View {
                     }
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
+                    Text(tag)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(highlighted ? VeilTheme.link : VeilTheme.secondaryText)
+                        .lineLimit(1)
+                    Text(verbatim: "·")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(VeilTheme.tertiaryText)
                     Text(verbatim: scopeText)
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(scopeTint)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 2)
                     if hasSecrets {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 10))
@@ -313,16 +317,24 @@ struct MCPMasterList: View {
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(trailingTint)
+                        .lineLimit(1)
+                        .layoutPriority(1)
                 }
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
         .opacity(dimmed ? 0.72 : 1)
-        .background(selected ? VeilTheme.surfaceRaised : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
+        .background(
+            selected ? VeilTheme.rowSelected : (hovered ? VeilTheme.rowHover : Color.clear),
+            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+        )
+        .overlay(alignment: .leading) {
             if selected {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.accent.opacity(0.55), lineWidth: 1)
+                Capsule()
+                    .fill(VeilTheme.accent)
+                    .frame(width: 3, height: 30)
+                    .padding(.leading, 2)
             }
         }
         .contentShape(Rectangle())
@@ -367,9 +379,11 @@ struct MCPMasterList: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(VeilTheme.primaryText)
                     Spacer(minLength: 4)
-                    Text(showTrustDetail ? "mcp.footer.less" : "mcp.footer.more")
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeilTheme.secondaryText)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(VeilTheme.tertiaryText)
+                        .rotationEffect(.degrees(showTrustDetail ? 90 : 0))
+                        .frame(width: 12, height: 12)
                 }
                 .contentShape(Rectangle())
             }
@@ -388,6 +402,14 @@ struct MCPMasterList: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
+    }
+
+    private func updateHover(_ id: MCPListItem.ID, hovering: Bool) {
+        if hovering {
+            hoveredRow = id
+        } else if hoveredRow == id {
+            hoveredRow = nil
+        }
     }
 
     private func isFailure(_ id: String) -> Bool {

@@ -348,20 +348,39 @@ extension MarkdownFileLinks {
     }
 }
 
-/// Outgoing messages remain plain text except for explicit file references.
+/// Outgoing messages keep their literal text apart from explicit file references.
 public struct MessageFileText: View {
     @Environment(\.veilOpenFileLink) private var openFile
+    @Environment(\.timelineFindQuery) private var query
+    @Environment(\.timelineCommands) private var commands
     private let text: String
+    private let highlightsSlashCommand: Bool
 
-    public init(_ text: String) { self.text = text }
+    public init(_ text: String, highlightsSlashCommand: Bool = false) {
+        self.text = text
+        self.highlightsSlashCommand = highlightsSlashCommand
+    }
 
     public var body: some View {
-        if let openFile, text.contains("<ref_file") {
-            MarkdownFileLinks.decoratedText(MarkdownFileLinks.renderReferences(AttributedString(text)), size: 15)
+        if highlightsSlashCommand, let match = TimelineCommand.match(text, in: commands) {
+            let value = rendered()
+            if let range = value.range(of: match.token) {
+                TimelineCommandText(command: match.command, label: AttributedString(value[range]),
+                                    rest: AttributedString(value[range.upperBound...]))
+                    .interceptMarkdownFileLinks(openFile)
+            }
+        } else if openFile != nil, text.contains("<ref_file") {
+            MarkdownFileLinks.decoratedText(rendered(), size: 15)
                 .tint(.primary)
                 .interceptMarkdownFileLinks(openFile)
         } else {
             TimelineText(text)
         }
+    }
+
+    private func rendered() -> AttributedString {
+        let source = AttributedString(text)
+        let value = openFile != nil && text.contains("<ref_file") ? MarkdownFileLinks.renderReferences(source) : source
+        return TimelineHighlight.apply(to: value, query: query, foreground: .primary)
     }
 }

@@ -107,7 +107,7 @@ Open **Settings → Model settings → Add custom provider**, then choose **Link
 
 Existing custom providers stay private to their original instance. Under **Settings → Model settings → Instance providers**, choose **Move to model settings** to keep the saved key and models and automatically link the original instance. Providers with the same ID are never merged automatically. You can still add a private custom provider in the instance’s **Model Providers** panel.
 
-Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Saving fetches `GET <base URL>/models`; a bare origin uses `/v1`. Use **Edit & refresh** to update the list, or disable discovery and enter model IDs manually. Keys stay in Keychain. Listing a model does not verify chat access.
+Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Choose **Fetch models** to request `GET <base URL>/models` (a bare origin uses `/v1`), or **Add manually** to enter IDs. Models are selected by default and known parameters are filled in automatically. Deselect unwanted models and adjust parameters before saving. Saving stores the key in Keychain and uses the reviewed list without fetching it again. Listing a model does not verify chat access.
 
 Choose **Parameters** beside a model to edit its thinking levels, image input, context window and maximum output. Other models on the same provider keep their settings. Manual settings take priority until you choose **Restore preset** and save.
 

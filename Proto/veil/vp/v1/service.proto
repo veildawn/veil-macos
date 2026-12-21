@@ -232,6 +232,8 @@ service Host {
   rpc ProviderUpdate(ProviderUpdateRequest) returns (ProviderUpdateResponse);
   // @op provider.delete mutating
   rpc ProviderDelete(ProviderDeleteRequest) returns (Empty);
+  // @op provider.catalog.preview
+  rpc ProviderCatalogPreview(ProviderCatalogPreviewRequest) returns (ProviderCatalogPreviewResponse);
   // @op provider.apiKey.put mutating
   rpc ProviderAPIKeyPut(ProviderAPIKeyPutRequest) returns (ProviderUpdateResponse);
   // @op provider.apiKey.delete mutating

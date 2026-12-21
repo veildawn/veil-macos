@@ -19,27 +19,37 @@ extension ThreadPageContent {
         return ZStack {
             chatWaitingHint(scrollToBottom: scrollToBottom)
                 .padding(.horizontal, chat == nil ? 0 : 58)
-            if showsScrollToBottom && !usesChatJump {
-                Button {
-                    showsScrollToBottom = false
-                    scrollToBottom()
-                } label: {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(VeilTheme.primaryText)
-                        .frame(width: chat == nil ? 30 : 32, height: chat == nil ? 30 : 32)
-                        .background(VeilTheme.surfaceRaised, in: Circle())
-                        .overlay(Circle().strokeBorder(VeilTheme.border))
-                        .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
-                }
-                .buttonStyle(.plain)
-                .help(Text("conversation.scroll_to_bottom"))
-                .accessibilityLabel(Text("conversation.scroll_to_bottom"))
-                .frame(maxWidth: chat == nil ? nil : ChatLayout.column, alignment: .trailing)
-                .padding(.horizontal, chat == nil ? 0 : ChatLayout.inset)
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            if !usesChatJump {
+                TimelineJumpButton(follow: viewport.follow, chat: chat != nil, scrollToBottom: scrollToBottom)
             }
         }
         .padding(.bottom, dockHeight + 12)
+    }
+}
+
+/// Crossing the jump threshold should only update the floating button.
+private struct TimelineJumpButton: View {
+    let follow: TimelineFollowState
+    let chat: Bool
+    let scrollToBottom: () -> Void
+
+    var body: some View {
+        if follow.showsJump {
+            Button { scrollToBottom() } label: {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(VeilTheme.primaryText)
+                    .frame(width: chat ? 32 : 30, height: chat ? 32 : 30)
+                    .background(VeilTheme.surfaceRaised, in: Circle())
+                    .overlay(Circle().strokeBorder(VeilTheme.border))
+                    .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+            }
+            .buttonStyle(.plain)
+            .help(Text("conversation.scroll_to_bottom"))
+            .accessibilityLabel(Text("conversation.scroll_to_bottom"))
+            .frame(maxWidth: chat ? ChatLayout.column : nil, alignment: .trailing)
+            .padding(.horizontal, chat ? ChatLayout.inset : 0)
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        }
     }
 }

@@ -9,6 +9,7 @@ import VeilUI
 @MainActor @Observable
 final class TimelineFollowState {
     var enabled = true
+    var showsJump = false
 }
 
 struct TimelinePosition: ViewModifier {
@@ -42,8 +43,12 @@ final class ConversationViewport {
     let follow = TimelineFollowState()
     var scrollTracker = AutoScrollTracker(following: true) {
         didSet {
-            if oldValue.isFollowing != scrollTracker.isFollowing || oldValue.isUserInteracting != scrollTracker.isUserInteracting {
-                follow.enabled = scrollTracker.isFollowing && !scrollTracker.isUserInteracting
+            let enabled = scrollTracker.isFollowing && !scrollTracker.isUserInteracting
+            if enabled != (oldValue.isFollowing && !oldValue.isUserInteracting) {
+                follow.enabled = enabled
+            }
+            if oldValue.shouldShowJumpToBottom != scrollTracker.shouldShowJumpToBottom {
+                follow.showsJump = scrollTracker.shouldShowJumpToBottom
             }
         }
     }
@@ -123,14 +128,8 @@ final class ConversationViewport {
     }
 
     func handleMetrics(_ metrics: ScrollViewportMetrics) -> AutoScrollTracker.Action {
-        let observesPhases: Bool
-        if #available(macOS 15, *) { observesPhases = true } else { observesPhases = false }
-        return scrollTracker.handleMetrics(metrics, isResizing: panelTransitions > 0,
-                                           observesScrollPhases: observesPhases, now: ProcessInfo.processInfo.systemUptime)
-    }
-
-    func handleScrollPhase(interacting: Bool) -> AutoScrollTracker.Action {
-        scrollTracker.handleScrollPhase(interacting: interacting, now: ProcessInfo.processInfo.systemUptime)
+        scrollTracker.handleMetrics(metrics, isResizing: panelTransitions > 0,
+                                    observesScrollPhases: true, now: ProcessInfo.processInfo.systemUptime)
     }
 
     func handleContentSignal() -> AutoScrollTracker.Action {
@@ -168,7 +167,7 @@ final class ConversationViewport {
         }
     }
 
-    func syncMetrics(_ metrics: ScrollViewportMetrics, proxy: ScrollViewProxy, reduceMotion: Bool, showsScrollToBottom: Binding<Bool>) {
+    func syncMetrics(_ metrics: ScrollViewportMetrics, proxy: ScrollViewProxy, reduceMotion: Bool) {
         // Apply the height delta in the layout pass that inserts the page.
         // The saved row then only needs refinement if grouping also changed.
         let previousRange = scrollRange
@@ -176,14 +175,15 @@ final class ConversationViewport {
         if metrics.scrollRange != previousRange { restorePrependPosition() }
         if pendingRestore != nil { scrollTracker.pauseFollowing() }
         else { perform(action, proxy: proxy, reduceMotion: reduceMotion) }
-        let shouldShow = scrollTracker.shouldShowJumpToBottom
-        if showsScrollToBottom.wrappedValue != shouldShow { showsScrollToBottom.wrappedValue = shouldShow }
     }
 
-    func syncScrollPhase(interacting: Bool, proxy: ScrollViewProxy, reduceMotion: Bool, showsScrollToBottom: Binding<Bool>) {
-        perform(handleScrollPhase(interacting: interacting), proxy: proxy, reduceMotion: reduceMotion)
-        let shouldShow = scrollTracker.shouldShowJumpToBottom
-        if showsScrollToBottom.wrappedValue != shouldShow { showsScrollToBottom.wrappedValue = shouldShow }
+    func syncLiveScroll(_ event: TimelineScrollEvent, proxy: ScrollViewProxy, reduceMotion: Bool) {
+        if event == .began {
+            pendingRestore = nil
+            navigationEpoch &+= 1
+        }
+        let action = scrollTracker.handleLiveScroll(event, now: ProcessInfo.processInfo.systemUptime)
+        perform(action, proxy: proxy, reduceMotion: reduceMotion)
     }
 
     private weak var host: HostStore?

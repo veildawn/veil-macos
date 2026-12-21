@@ -330,47 +330,71 @@ struct MCPPage: View {
                 }
             }
         } trailing: {
-            HStack(spacing: 8) {
-                Button {
-                    showInboundSheet = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle().fill(inboundDotTint).frame(width: 6, height: 6)
+            ViewThatFits(in: .horizontal) {
+                topBarActions(compact: false, enabledItemCount: enabledItemCount)
+                topBarActions(compact: true, enabledItemCount: enabledItemCount)
+            }
+        }
+    }
+
+    private func topBarActions(compact: Bool, enabledItemCount: Int) -> some View {
+        HStack(spacing: compact ? 6 : 8) {
+            Button {
+                showInboundSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(inboundDotTint).frame(width: 6, height: 6)
+                    if compact {
+                        Image(systemName: "network")
+                    } else {
                         Text("mcp.inbound.open_button")
                     }
                 }
-                .buttonStyle(SecondaryCapsuleStyle())
-                .disabled(host.connection != .connected)
-                .accessibilityIdentifier("mcp.inbound.open")
+            }
+            .buttonStyle(SecondaryCapsuleStyle())
+            .disabled(host.connection != .connected)
+            .help(Text("mcp.inbound.open_button"))
+            .accessibilityLabel(Text("mcp.inbound.open_button"))
+            .accessibilityIdentifier("mcp.inbound.open")
 
-                Button {
-                    Task { await library.testAll(host) }
-                } label: {
-                    HStack(spacing: 5) {
-                        if library.batchTesting {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: "play.fill")
-                        }
+            Button {
+                Task { await library.testAll(host) }
+            } label: {
+                HStack(spacing: 5) {
+                    if library.batchTesting {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "play.fill")
+                    }
+                    if !compact {
                         Text(library.batchTesting ? "mcp.testing" : "mcp.test_all")
                     }
                 }
-                .buttonStyle(SecondaryCapsuleStyle())
-                .disabled(!library.loaded || library.batchTesting || host.connection != .connected || (!catalog.hasBuiltinMcp && enabledItemCount == 0))
-
-                Button {
-                    showAddSheet = true
-                } label: {
-                    Label { Text("mcp.add_short") } icon: { Image(systemName: "plus") }
-                }
-                .buttonStyle(PrimaryCapsuleStyle())
-                .disabled(!library.loaded || library.saving || host.connection != .connected)
-
-                ChromeButton("arrow.clockwise", help: "library.refresh") {
-                    Task { await library.load(host) }
-                }
-                .disabled(host.connection != .connected || library.saving)
             }
+            .buttonStyle(SecondaryCapsuleStyle())
+            .disabled(!library.loaded || library.batchTesting || host.connection != .connected || (!catalog.hasBuiltinMcp && enabledItemCount == 0))
+            .help(Text("mcp.test_all"))
+            .accessibilityLabel(Text("mcp.test_all"))
+
+            Button {
+                showAddSheet = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                    if !compact {
+                        Text("mcp.add_short")
+                    }
+                }
+            }
+            .buttonStyle(PrimaryCapsuleStyle())
+            .disabled(!library.loaded || library.saving || host.connection != .connected)
+            .help(Text("mcp.add_short"))
+            .accessibilityLabel(Text("mcp.add_short"))
+
+            ChromeButton("arrow.clockwise", help: "library.refresh") {
+                Task { await library.load(host) }
+            }
+            .disabled(host.connection != .connected || library.saving)
         }
     }
 

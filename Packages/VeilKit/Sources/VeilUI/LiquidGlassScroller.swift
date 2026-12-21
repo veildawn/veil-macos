@@ -374,17 +374,59 @@ private final class NativeOverlayScroller: NSScroller {
 
 private struct NativeScrollerAnchor: NSViewRepresentable {
     let onAttach: @MainActor (NSScrollView) -> Void
+    let onLiveScroll: @MainActor (TimelineScrollEvent) -> Void
     final class Anchor: NSView {
         var onAttach: (@MainActor (NSScrollView) -> Void)?
+        var onLiveScroll: (@MainActor (TimelineScrollEvent) -> Void)?
         var active = false
+        private weak var observedScroll: NSScrollView?
+        private var lastOrigin: CGFloat?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window != nil { synchronize() }
+            if window != nil { synchronize() } else { observe(nil) }
+        }
+
+        // Scope wheel, trackpad and knob tracking to this document. Nested
+        // logs have their own scroll view, as do retained conversation pages.
+        func observe(_ scroll: NSScrollView?) {
+            guard observedScroll !== scroll else { return }
+            let center = NotificationCenter.default
+            for name in [NSScrollView.willStartLiveScrollNotification, NSScrollView.didLiveScrollNotification,
+                         NSScrollView.didEndLiveScrollNotification] {
+                if let old = observedScroll { center.removeObserver(self, name: name, object: old) }
+                if let scroll { center.addObserver(self, selector: #selector(liveScroll), name: name, object: scroll) }
+            }
+            observedScroll = scroll
+            lastOrigin = nil
+        }
+
+        @objc private func liveScroll(_ notification: Notification) {
+            guard let clip = observedScroll?.contentView else { return }
+            switch notification.name {
+            case NSScrollView.willStartLiveScrollNotification:
+                guard active else { return }
+                lastOrigin = clip.bounds.minY
+                onLiveScroll?(.began)
+            case NSScrollView.didLiveScrollNotification:
+                guard let previous = lastOrigin else { return }
+                lastOrigin = clip.bounds.minY
+                // Ignore elastic return from below the bottom edge.
+                if clip.bounds.minY < previous, clip.bounds.maxY < clip.documentRect.maxY,
+                   clip.documentRect.height > clip.bounds.height {
+                    onLiveScroll?(.movedUp)
+                }
+            case NSScrollView.didEndLiveScrollNotification:
+                guard lastOrigin != nil else { return }
+                lastOrigin = nil
+                onLiveScroll?(.ended)
+            default: break
+            }
         }
 
         func synchronize() {
             guard let scroll = enclosingScrollView else { return }
+            observe(scroll)
             // Move roughly one text line per wheel unit. Precise deltas stay in points.
             scroll.verticalLineScroll = 20
             onAttach?(scroll)
@@ -410,16 +452,19 @@ private struct NativeScrollerAnchor: NSViewRepresentable {
     func makeNSView(context: Context) -> Anchor {
         let view = Anchor()
         view.onAttach = onAttach
+        view.onLiveScroll = onLiveScroll
         view.active = context.environment.isThreadPageActive
         return view
     }
     func updateNSView(_ nsView: Anchor, context: Context) {
         nsView.onAttach = onAttach
+        nsView.onLiveScroll = onLiveScroll
         let active = context.environment.isThreadPageActive
         if nsView.active != active {
             nsView.active = active
             if active { nsView.synchronize() }
         } else if let scroll = nsView.enclosingScrollView {
+            nsView.observe(scroll)
             onAttach(scroll)
         }
     }
@@ -427,7 +472,10 @@ private struct NativeScrollerAnchor: NSViewRepresentable {
 
 public extension View {
     /// Apply to the content inside the timeline ScrollView.
-    func veilTimelineScroller(onAttach: @escaping @MainActor (NSScrollView) -> Void = { _ in }) -> some View {
-        background { NativeScrollerAnchor(onAttach: onAttach).frame(width: 0, height: 0) }
+    func veilTimelineScroller(
+        onAttach: @escaping @MainActor (NSScrollView) -> Void = { _ in },
+        onLiveScroll: @escaping @MainActor (TimelineScrollEvent) -> Void = { _ in }
+    ) -> some View {
+        background { NativeScrollerAnchor(onAttach: onAttach, onLiveScroll: onLiveScroll).frame(width: 0, height: 0) }
     }
 }

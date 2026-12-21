@@ -508,7 +508,7 @@ public struct UserMessageBubble: View {
                                 MarkdownView(item.text).equatable()
                                     .environment(\.veilBubbleMarkdown, true)
                             } else {
-                                MessageFileText(item.text)
+                                MessageFileText(item.text, highlightsSlashCommand: !item.turnID.isEmpty)
                             }
                         }
                             .font(.system(size: 14))

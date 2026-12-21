@@ -33,11 +33,15 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         }
         guard ["openai-completions", "openai-responses"].contains(config.api) else { throw invalid("api") }
         let endpoint = try normalized(config.baseURL)
-        guard config.manualModelIDs.count <= 512, config.manualModelIDs.allSatisfy(validModelID) else {
-            throw invalid("manual_models")
-        }
-        return CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api, manualModelIDs: unique(config.manualModelIDs),
+        return CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api,
+                                   manualModelIDs: try validatedModelIDs(config.manualModelIDs),
                                    models: try validated(config.models))
+    }
+
+    public static func validatedModelIDs(_ ids: [String]) throws -> [String] {
+        // A reviewed selection can include the entire discovered catalog.
+        guard ids.count <= 4096, ids.allSatisfy(validModelID) else { throw invalid("manual_models") }
+        return unique(ids)
     }
 
     /// Keep empty declarations only when they explicitly disable a preset.

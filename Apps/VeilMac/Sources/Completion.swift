@@ -103,12 +103,12 @@ enum CompletionKey { case up, down, accept, cancel }
 /// Resolves `/` and `$` completion entries for the selected agent instance and project,
 /// separating project-local skills, user-added skills, and built-in skills/commands.
 enum SlashCompletionResolver {
-    static func resolve(trigger: CompletionTrigger = .slash, query: String, inThread: Bool,
-                        projectID: String? = nil, provider: VPProviderInstance?,
-                        library: VPAgentLibrary, libraryLoaded: Bool,
-                        workspaceSkills: [VPWorkspaceSkill] = [])
-        -> (projectSkills: [CompletionItem], addedSkills: [CompletionItem], commands: [CompletionItem]) {
-        let lowered = query.lowercased()
+    typealias Entry = (name: String, detail: String, inputHint: String, appendSpace: Bool, source: SlashEntrySource)
+
+    // Sent messages use the same names and precedence, without the menu's 50-row limit.
+    static func entries(trigger: CompletionTrigger, inThread: Bool, projectID: String?,
+                        provider: VPProviderInstance?, library: VPAgentLibrary, libraryLoaded: Bool,
+                        workspaceSkills: [VPWorkspaceSkill]) -> (project: [Entry], added: [Entry], builtin: [Entry]) {
         let instanceID = provider?.id
         let envSupportsSkills: Bool = if let instanceID, libraryLoaded {
             library.environments.first(where: { $0.instanceID == instanceID })?.skills == true
@@ -119,7 +119,7 @@ enum SlashCompletionResolver {
         let prefix = trigger == .dollar ? "" : (provider?.capabilities.skillCommandPrefix ?? "")
         var claimedNames: Set<String> = []
 
-        var projectEntries: [(name: String, detail: String, inputHint: String, appendSpace: Bool, source: SlashEntrySource)] = []
+        var projectEntries: [Entry] = []
         for skill in workspaceSkills {
             let rawName = skill.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !rawName.isEmpty else { continue }
@@ -130,7 +130,7 @@ enum SlashCompletionResolver {
             projectEntries.append((commandName, detail, skill.relativePath, true, .projectSkill))
         }
 
-        var addedEntries: [(name: String, detail: String, inputHint: String, appendSpace: Bool, source: SlashEntrySource)] = []
+        var addedEntries: [Entry] = []
         if let instanceID, envSupportsSkills {
             for skill in library.skills where skill.isEnabled(forProject: projectID) && !skill.excludedInstances.contains(instanceID) {
                 let rawName = skill.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -142,7 +142,7 @@ enum SlashCompletionResolver {
             }
         }
 
-        var builtinEntries: [(name: String, detail: String, inputHint: String, appendSpace: Bool, source: SlashEntrySource)] = []
+        var builtinEntries: [Entry] = []
         var seenBuiltins: Set<String> = []
         let canCompact = trigger == .slash && inThread && provider?.capabilities.compaction == true
         for command in provider?.slashCommands ?? [] {
@@ -165,8 +165,20 @@ enum SlashCompletionResolver {
             builtinEntries.append(("compact", String(localized: "completion.command.compact"), "", false, .builtinCommand))
         }
 
-        func filterAndSort(_ list: [(name: String, detail: String, inputHint: String, appendSpace: Bool, source: SlashEntrySource)])
-            -> [CompletionItem] {
+        return (projectEntries, addedEntries, builtinEntries)
+    }
+
+    static func resolve(trigger: CompletionTrigger = .slash, query: String, inThread: Bool,
+                        projectID: String? = nil, provider: VPProviderInstance?,
+                        library: VPAgentLibrary, libraryLoaded: Bool,
+                        workspaceSkills: [VPWorkspaceSkill] = [])
+        -> (projectSkills: [CompletionItem], addedSkills: [CompletionItem], commands: [CompletionItem]) {
+        let lowered = query.lowercased()
+        let (projectEntries, addedEntries, builtinEntries) = entries(
+            trigger: trigger, inThread: inThread, projectID: projectID, provider: provider,
+            library: library, libraryLoaded: libraryLoaded, workspaceSkills: workspaceSkills
+        )
+        func filterAndSort(_ list: [Entry]) -> [CompletionItem] {
             list.filter { entry in
                 lowered.isEmpty
                     || entry.name.lowercased().contains(lowered)
@@ -403,7 +415,9 @@ private struct CompletionRow: View {
             row(model.model?.displayName ?? provider, model.model == nil ? "" : provider) { Image(systemName: "cpu") }
         case let .command(name, detail, inputHint, _, source):
             row("\(commandPrefix)\(name)", detail.isEmpty ? inputHint : detail) {
-                Image(systemName: commandIcon(name, source: source))
+                SkillArtwork.commandIcon(name, isSkill: source != .builtinCommand)
+                    .resizable().interpolation(.high).scaledToFit()
+                    .frame(width: 18, height: 18)
             }
         }
     }
@@ -425,30 +439,57 @@ private struct CompletionRow: View {
         .padding(.horizontal, 8)
         .help(Text(verbatim: detail.isEmpty ? title : "\(title) — \(detail)"))
     }
+}
 
-    private func commandIcon(_ name: String, source: SlashEntrySource) -> String {
-        switch source {
-        case .projectSkill: "folder"
-        case .addedSkill: "puzzlepiece.extension"
-        case .builtinSkill: "sparkles"
-        case .builtinCommand:
-            switch name.lowercased() {
-            case "ask": "bubble.left"
-            case "billing", "usage": "creditcard"
-            case "bug", "feedback": "exclamationmark.bubble"
-            case "bypass", "permissions": "lock.open"
-            case "cloud-setup": "cloud"
-            case "code": "chevron.left.forwardslash.chevron.right"
-            case "compact": "arrow.down.right.and.arrow.up.left"
-            case "context": "chart.pie"
-            case "fast": "bolt"
-            case "goal": "target"
-            case "help": "questionmark.circle"
-            case "mcp": "puzzlepiece.extension"
-            case "model": "cpu"
-            case "plan", "review": "checklist"
-            default: "terminal"
+/// Keep the message list and the completion menu in sync without loading skills for each bubble.
+struct TimelineCommandCatalog: ViewModifier {
+    @Environment(HostStore.self) private var host
+    let thread: VPThreadSummary?
+    let provider: VPProviderInstance?
+    let messages: [VPItem]
+    let isChat: Bool
+    @State private var commands: [String: TimelineCommand] = [:]
+
+    private struct Key: Equatable {
+        let threadID: String
+        let projectID: String
+        let workspace: String
+        let provider: VPProviderInstance?
+        let revision: UInt64
+        let loaded: Bool
+        let connected: Bool
+    }
+
+    private var key: Key? {
+        guard !isChat, let thread, messages.contains(where: { !$0.turnID.isEmpty && $0.text.hasPrefix("/") }) else { return nil }
+        return Key(threadID: thread.id, projectID: thread.projectID, workspace: thread.workspacePath,
+                   provider: provider, revision: host.agentLibrary.catalog.revision,
+                   loaded: host.agentLibrary.loaded, connected: host.connection == .connected)
+    }
+
+    func body(content: Content) -> some View {
+        let key = key
+        content.environment(\.timelineCommands, commands)
+            .task(id: key) {
+                guard let key else { commands = [:]; return }
+                commands = lookup(key, workspace: [])
+                guard key.connected else { return }
+                let skills = await host.workspaceSkills(threadID: key.threadID, projectID: key.projectID)
+                guard !Task.isCancelled, !skills.isEmpty else { return }
+                commands = lookup(key, workspace: skills)
             }
+    }
+
+    private func lookup(_ key: Key, workspace: [VPWorkspaceSkill]) -> [String: TimelineCommand] {
+        let entries = SlashCompletionResolver.entries(
+            trigger: .slash, inThread: true, projectID: key.projectID, provider: key.provider,
+            library: host.agentLibrary.catalog, libraryLoaded: key.loaded, workspaceSkills: workspace
+        )
+        var result: [String: TimelineCommand] = [:]
+        for entry in entries.project + entries.added + entries.builtin {
+            let icon = entry.source == .builtinCommand ? nil : SkillArtwork.commandIcon(entry.name, isSkill: true)
+            result[entry.name.lowercased()] = TimelineCommand(icon: icon, detail: entry.detail)
         }
+        return result
     }
 }

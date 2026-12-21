@@ -32,13 +32,17 @@ enum VPMap {
                 $0.custom.manualOnly = custom.manualOnly
                 $0.custom.supportsModelSettingsTarget = true
                 $0.custom.models = custom.models.map(settings)
-                $0.custom.presets = modelIDs.compactMap { id in
-                    guard let preset = CustomModelPreset.match(id) else { return nil }
-                    return VPCustomModelPreset.with {
-                        $0.source = preset.source
-                        $0.settings = settings(preset.settings)
-                    }
-                }
+                $0.custom.presets = modelPresets(modelIDs)
+            }
+        }
+    }
+
+    static func modelPresets(_ ids: [String]) -> [VPCustomModelPreset] {
+        ids.compactMap { id in
+            guard let preset = CustomModelPreset.match(id) else { return nil }
+            return .with {
+                $0.source = preset.source
+                $0.settings = settings(preset.settings)
             }
         }
     }

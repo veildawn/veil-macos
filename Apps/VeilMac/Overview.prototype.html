@@ -1,0 +1,325 @@
+<!doctype html>
+<!-- Throwaway Veil thread overview prototype. Compare a column, popover and inline strip via ?variant=A|B|C.
+     Open this file directly. All data and actions are simulated. Excluded from the app target. -->
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veil · 概览交互原型</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#fff;--side:#f3f3f3;--panel:#f5f5f5;--ink:#1d1d1f;--muted:#6e6e73;--soft:#909096;--line:#e2e2e2;--sel:#e6e6e6;--blue:#2b6cd9;--pale:#e1ebfc;--bubble:#dce8fd;--green:#19843f;--red:#d33a35;--orange:#b9520d;--desk:#e3e8ef;color-scheme:light}
+@media(prefers-color-scheme:dark){
+:root{--bg:#181818;--side:#212121;--panel:#2d2d2d;--ink:#ececec;--muted:#aaaab1;--soft:#909096;--line:#414141;--sel:#393939;--blue:#6aa3ff;--pale:#213556;--bubble:#243d60;--green:#4fbf6e;--red:#ff7570;--orange:#f08a4b;--desk:#0e1218;color-scheme:dark}}
+body{margin:0;background:var(--desk);color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+button,select{font:inherit;color:inherit;border:none;background:none;border-radius:7px;cursor:pointer;padding:4px 7px}
+button:hover,select:hover,.active{background:var(--sel)}
+button:disabled{opacity:.3;cursor:default}
+button:focus-visible,select:focus-visible{outline:2px solid var(--blue)}
+svg,img{width:16px;height:16px;flex:none;vertical-align:middle}
+svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.row,button,header,footer,nav,.rail,.layout,.side,.middle,.content,.col{display:flex;align-items:center;gap:8px}
+.col,.middle,.side,.rail{flex-direction:column;align-items:stretch}
+.grow{flex:1;min-width:0;min-height:0}
+.muted,small{color:var(--muted)}
+small{font-size:11.5px}
+strong,b{font-weight:600}
+code{font:11.5px ui-monospace,Menlo,monospace}
+.positive{color:var(--green)}.negative{color:var(--red)}
+.window{background:var(--bg);border-radius:16px;box-shadow:0 18px 54px #192f5020,0 2px 6px #0001,0 0 0 1px #0001;display:flex;margin:clamp(12px,3vh,36px) auto 0;width:min(96vw,1380px);height:min(900px,calc(100dvh - clamp(12px,3vh,36px) - 82px));overflow:hidden;position:relative}
+.sidebar{width:clamp(250px,22vw,316px);background:var(--side);display:flex;flex-direction:column}
+.lights{display:flex;gap:8px;padding:15px 16px 13px;align-items:center;color:var(--muted)}
+.lights i{width:12px;height:12px;border-radius:100%;background:#ff6059;box-shadow:inset 0 0 0 1px #0001}
+.lights i+i{background:#ffbd44}.lights i+i+i{background:#29c940}
+.layout{gap:0;align-items:stretch;overflow:hidden;flex:1}
+.rail{border-right:1px solid var(--line);align-items:center;gap:10px;padding:6px 8px 14px;color:var(--muted);overflow:hidden}
+.rail svg{width:34px;height:34px;padding:7px}
+.rail .active{color:var(--ink);border-radius:9px}
+.avatar{background:#2b6cd9;color:white;width:25px;height:25px;display:grid;place-items:center;border-radius:50%;font-weight:600}
+.side{padding:6px 8px;gap:2px;overflow:hidden}
+.side .row{padding:6px 9px;white-space:nowrap;gap:9px;border-radius:7px;font-weight:500}
+.side .row.muted{margin-top:13px;font-size:12px}
+.side .row.active{font-weight:600}
+.side .row svg{color:var(--muted)}
+.middle{gap:0;position:relative;padding-top:26px}
+header{padding:6px 16px 6px 23px;height:44px;gap:12px}
+header b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{font-size:12px;height:27px;white-space:nowrap;gap:6px}
+header button.active{color:var(--ink)}
+header button i,.dot{width:12px;height:12px;background:conic-gradient(var(--tone) var(--amount),var(--line) 0);border-radius:50%;mask:radial-gradient(transparent 40%,black 42%)}
+.content{gap:0;align-items:stretch;overflow:hidden}
+.thread{display:flex;flex-direction:column;min-width:0;margin:auto;width:100%;max-width:824px;padding:0 clamp(15px,2.1vw,32px);height:100%}
+.messages{overflow:auto;scrollbar-width:none;padding:20px 0;line-height:1.7;font-size:14px;flex:1}
+.bubble{background:var(--bubble);padding:8px 14px;border-radius:17px;width:fit-content;max-width:85%;margin-left:auto}
+.work{font-size:12px;margin:35px 0 18px;border-bottom:1px solid var(--line);padding-bottom:7px}
+.change{border:1px solid var(--line);border-radius:10px;padding:0 11px;background:var(--panel);font-size:12px;margin-bottom:8px}
+.change .row{padding:5px 0;gap:6px}
+.change .row+.row{border-top:1px solid var(--line)}
+.messages p{margin:15px 0 6px}
+.messages p code{background:var(--side);padding:2px 4px;border-radius:4px;font-size:13px}
+.meta{color:var(--soft);font-size:11.5px;margin-top:13px;gap:12px}
+.composer{margin:10px 0 20px;padding:14px 16px 12px;border-radius:24px;background:var(--panel);box-shadow:0 4px 22px #0000000b,0 1px 4px #0000000a;position:relative}
+.composer footer{margin-top:41px;gap:9px;font-size:12px}
+.send{background:#99999d;color:#fff;border-radius:100%;width:28px;height:28px;display:grid;place-items:center;opacity:.55}
+#ribbon{display:contents}#choose{font-weight:600;white-space:nowrap}
+.pop{background:var(--bg);border:1px solid var(--line);box-shadow:0 12px 36px #0002,0 2px 8px #0001;border-radius:15px;padding:14px;position:absolute;z-index:4}
+#models{bottom:54px;right:35px;width:min(285px,92%);padding:6px}
+#models button{width:100%;padding:9px;text-align:left}
+#models small{display:block;font-weight:400}
+.panel{font-size:12.5px}
+.panel h3{font-size:12px;margin:0;display:flex;align-items:center;gap:6px;font-weight:600}
+.panel .row svg,.panel .row img{width:14px;height:14px}
+.panel svg{color:var(--muted)}
+.panel .row{min-height:17px}
+.panel button{font-size:12px}
+.section{display:flex;flex-direction:column;gap:9px;min-width:0}
+.section button{padding:2px 3px;margin:-2px -3px;text-align:left}
+.section code{word-break:break-all}
+.a{flex:none;width:276px;padding:12px 16px 12px 12px;overflow:auto;scrollbar-width:thin}
+.stack{background:var(--panel);border-radius:14px;padding:12px 16px 16px}
+.top{display:flex;align-items:center;margin-bottom:12px;gap:6px}
+.top strong{font-size:14px}
+.edit{color:var(--blue);padding:4px;gap:4px}
+.panel .edit svg{color:inherit}
+.a .section+.section{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.identity{font-weight:500}
+.track{height:5px;border-radius:4px;background:var(--line);overflow:hidden;margin:5px 0 3px}
+.track div{height:100%;background:var(--tone);border-radius:4px}
+.limit b{color:var(--tone);font-size:13px}
+.limit small{font-size:11px}
+.notice{color:var(--orange);font-size:12px}
+.b{right:18px;top:70px;width:min(374px,calc(100% - 36px));max-height:calc(100% - 86px);overflow:auto;padding:16px}
+.tabs{display:flex;padding:3px;gap:2px;background:var(--side);border-radius:9px;margin-bottom:15px}
+.tabs button{justify-content:center;flex:1;white-space:nowrap;padding:4px 3px}
+.tabs .on{background:var(--bg);box-shadow:0 1px 4px #0002;font-weight:600}
+.rings{display:flex;gap:8px;padding:8px 0;justify-content:space-around}
+.gauge{text-align:center;font-size:12px}
+.gauge .circle{position:relative;margin:0 auto 8px;display:grid;place-items:center;width:76px;height:76px;font-size:18px;font-weight:600}
+.circle svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);stroke-width:5}
+.gauge small{font-size:11px}
+.c{margin:4px 22px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);max-height:42%;overflow:auto;flex:none}
+.strip{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:7px 0}
+.strip button{padding:6px 8px;gap:6px;max-width:100%;flex-wrap:wrap}
+.strip button.on{background:var(--pale);color:var(--blue)}
+.strip button.on svg{color:inherit}
+.c .section{padding:8px 8px 16px}
+.spread{display:flex;gap:22px;flex-wrap:wrap;align-items:center}
+.spread>*{flex:1;min-width:136px}
+#custom{right:16px;top:68px;width:min(300px,calc(100% - 32px));max-height:calc(100% - 80px);overflow:auto;z-index:6}
+#custom label{cursor:pointer;display:flex;align-items:center;gap:8px;flex:1}
+#custom .row{padding:4px 0}
+#custom .row button{padding:5px}
+#custom select{width:100%;padding:6px;margin:5px 0 12px;background:var(--panel)}
+#custom input{margin:0;width:15px;height:15px;accent-color:var(--blue)}
+#custom .row:last-child{border-top:1px solid var(--line);margin-top:10px;padding:10px 0 0}
+nav{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#21242a;color:#fff;box-shadow:0 6px 16px #0002;border-radius:40px;gap:7px;padding:6px;white-space:nowrap;font-size:13px}
+nav button{width:32px;height:32px;border-radius:50%;background:#ffffff12;justify-content:center}
+nav button:hover{background:#ffffff30}
+nav b{min-width:109px;text-align:center}nav small{color:#c7cad3;padding:0 9px;border-right:1px solid #ffffff35}
+@media(max-width:1030px){.sidebar{display:none}.middle{padding-top:6px}.b,#custom{top:51px}.window{width:98vw}}
+@media(max-width:690px){.content{flex-direction:column}.a{order:-1;width:100%;max-height:46%;padding:4px 12px}.stack{padding:10px 14px}.hide,.meta{display:none}header{gap:7px;padding:5px 10px}.c{margin:4px 10px}.panel.b{right:8px;width:calc(100% - 16px);max-height:calc(100% - 168px)}.composer footer{margin-top:20px}.spread{gap:9px}.gauge .circle{width:62px;height:62px;font-size:15px}.strip{gap:0}.strip button{font-size:11px;gap:4px}.gauge small{font-size:10px}#models{z-index:7;right:6px}}
+</style>
+<div class="window">
+  <aside class="sidebar"></aside>
+  <main class="grow middle">
+    <header></header><div id="ribbon"></div>
+    <div class="content grow"><div class="grow" style="height:100%"><div class="thread">
+      <div class="messages"></div>
+      <div class="composer"></div>
+    </div></div><div id="overview" style="display:contents"></div></div>
+    <div id="settings"></div>
+  </main>
+</div>
+<nav aria-label="切换原型方案"></nav>
+<script>
+const $=s=>document.querySelector(s)
+const paths={
+ overview:'M4 3h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1V4q0-1 1-1Zm0 11h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1v-5q0-1 1-1Z',
+ pane:'M5 4h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3V7q0-3 3-3Zm10 0v16',
+ left:'m15 5-7 7 7 7',right:'m9 5 7 7-7 7',down:'m5 9 7 7 7-7',up:'m5 15 7-7 7 7',send:'M12 20V4M5 11l7-7 7 7',
+ folder:'M2 7V5h8l2 2h9v13H2V7Zm0 3h19',branch:'M12 21V11l-6-6m6 6 6-6M3 3h4v4H3zm14 0h4v4h-4z',
+ home:'M2 11 12 2l10 9M5 9v12h14V9M10 21v-7h4v7',layers:'m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5',
+ chat:'M4 4h16v13H9l-5 4z',clock:'M12 4a9 9 0 1 1-.1 0M12 8v5l-3 2M2 5l3-3m14 0 3 3',
+ usage:'M3 13h3v8H3zm7-6h3v14h-3zm7-4h3v18h-3z',user:'M12 3a4 4 0 1 1-.1 0M5 20a7 6 0 0 1 14 0Z',
+ add:'M12 4v16M4 12h16',search:'M10 3a7 7 0 1 1-.1 0m5 12 6 6',edit:'M13 5H4v15h15v-9M10 11l9-9 3 3-9 9-4 1z',
+ check:'m4 12 5 5L20 5',doc:'M5 2h10l4 4v16H5zM9 10h6m-6 4h5',terminal:'M2 4h20v16H2zM6 9l3 3-3 3m6 0h4',
+ mode:'M12 3a9 9 0 1 0 9 9M21 3 10 14l4 4M10 14l-2-3',play:'M12 2a10 10 0 1 1-.1 0M10 8v8l6-4Z',
+ sliders:'M2 7h4m5 0h11M2 17h11m5 0h4M6 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0m7 10a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
+ copy:'M8 8h12v13H8zM4 16V3h11',warning:'M12 3 1 21h22ZM12 9v5m0 3v.1',refresh:'M20 9a8 8 0 1 0 0 6m0-12v6h-6'
+}
+const icon=(name,cls='')=>'<svg aria-hidden="true" class="'+cls+'" viewBox="0 0 24 24"><path d="'+paths[name]+'"/></svg>'
+const logos={codex:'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',claude:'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'}
+const logo=id=>logos[id]?'<img alt="" src="data:image/png;base64,'+logos[id]+'">':icon('terminal')
+const space='<span class="grow"></span>'
+const models=[
+ {id:'claude',agent:'Claude Code',name:'Sonnet 4.6',type:'模型专属与账号共享',limits:[['模型 · 7 天',42,'周五 09:00'],['共享 · 5 小时',68,'今天 18:00'],['共享 · 7 天',54,'周一 09:00']]},
+ {id:'codex',agent:'Codex',name:'GPT-5.4',type:'账号共享 · 低额度',limits:[['共享 · 5 小时',9,'今天 16:30'],['共享 · 7 天',62,'周日 08:00']]},
+ {id:'claude',agent:'Claude Code',name:'Opus 4.6',type:'模型额度已用完',limits:[['模型 · 7 天',0,'周五 09:00'],['共享 · 5 小时',68,'今天 18:00'],['共享 · 7 天',54,'周一 09:00']]},
+ {id:'claude',agent:'Claude Code',name:'Haiku 4.5',type:'共享额度低于模型专属额度',limits:[['模型 · 7 天',91,'周五 09:00'],['共享 · 5 小时',68,'今天 18:00'],['共享 · 7 天',54,'周一 09:00']]},
+ {id:'local',agent:'自定义服务商',name:'Atlas Mini',type:'未提供额度',limits:[]}
+]
+const labels={quota:'当前模型额度',workspace:'工作区',tools:'工作区工具',overlap:'重叠改动',sources:'来源'}
+const short={quota:'额度',workspace:'工作区',tools:'工具',overlap:'重叠',sources:'来源'}
+const glyph={quota:'usage',workspace:'folder',tools:'terminal',overlap:'warning',sources:'doc'}
+const variants={A:'常驻侧栏',B:'快捷浮窗',C:'行内摘要'}
+let variant=new URL(location).searchParams.get('variant')
+if(!Object.hasOwn(variants,variant))variant='A'
+let model=0,opened=true,editing=false,picking=false,focusKey='quota',order=Object.keys(labels),hidden=new Set(),badge='quota',more=false,services=false
+const visible=()=>order.filter(k=>!hidden.has(k))
+const tone=p=>p===0?'var(--red)':p<=15?'var(--orange)':'var(--blue)'
+const action=(key,body,cls='',title='')=>'<button data-do="'+key+'" class="'+cls+'" '+(title?'title="'+title+'" aria-label="'+title+'"':'')+'>'+body+'</button>'
+const row=(key,txt)=>'<div class="row">'+icon(key)+'<span>'+txt+'</span></div>'
+function context(){
+ $('.sidebar').innerHTML=`<div class="lights"><i></i><i></i><i></i>　${icon('pane')}${space}${icon('left')}${icon('right')}</div>
+ <div class="layout"><div class="rail">${['home','layers','chat','user','overview','clock','terminal','usage'].map(i=>icon(i,i==='layers'?'active':'')).join('')}${space}${icon('sliders')}<div class="avatar">V</div></div>
+ <div class="side grow"><div class="row">${icon('edit')} 新线程 ${space}${icon('search')}</div>
+ <div class="row muted">项目 ${space}${icon('add')}</div>${row('folder','Atlas')}
+ <div class="row muted">最近 ${icon('down')}</div>
+ ${['刷新后保留筛选条件','搜索页刷新回归测试','键盘导航支持','搜索联想词','分享搜索结果'].map((t,i)=>'<div class="row '+(i?'':'active')+'">'+logo(i%2?'codex':'claude')+t+'</div>').join('')}
+ <div class="row muted">已完成与归档 ${icon('right')}</div></div></div>`
+ $('.messages').innerHTML=`<div class="bubble">刷新搜索页时，保留选中的标签和当前页码。</div>
+ <div class="work row muted">已工作 32 秒 ${icon('right')}${space}<code class="positive">+6</code><code class="negative">−2</code></div>
+ <div class="change"><div class="row">${icon('doc')}<b>变更</b> <small>1</small>${space}<code class="positive">+6</code><code class="negative">−2</code></div>
+ <div class="row">${icon('doc')}<code>search.ts</code>${space}<code class="positive">+6</code><code class="negative">−2</code>${icon('right','muted')}</div></div>
+ <div class="change"><div class="row">${icon('check','positive')}<code><b>npm test</b></code>${space}${icon('terminal','muted')}</div>
+ <div class="row positive">${icon('check')}<code>8 passed</code></div></div>
+ <p><b>刷新后会保留标签和页码。</b></p>每个标签对应一个 <code>tag</code> 参数。第一次打开时读取，之后选项变化会同步到地址栏。<p>可以打开 <code>/search?tag=art&amp;tag=maps&amp;page=3</code> 刷新验证。</p>
+ <div class="row meta">${icon('copy')}${icon('branch')}${icon('refresh')} Claude Code · 14:23　1 个文件 <code class="positive">+6</code><code class="negative">−2</code></div>`
+}
+function quota(){
+ const m=models[model]
+ const head=`<div class="row identity">${logo(m.id)}${m.name} ${space}<small>${m.agent}</small></div>`
+ if(!m.limits.length)return head+'<div class="muted">服务商未提供此模型的额度信息。</div>'
+ const note=m.limits[0][1]===0?'模型额度已用完，可切换模型或等待重置。':m.limits[0][1]<=15?'账号共享额度偏低。':''
+ const detail=m.limits.map(([name,p,time])=>variant==='B'?
+   `<div class="gauge"><div class="circle" style="color:${tone(p)}"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" stroke="var(--line)"/><circle cx="32" cy="32" r="28" pathLength="100" stroke="${tone(p)}" stroke-dasharray="${p} 100" ${p?'':'visibility="hidden"'}/></svg>${p}%</div>${name}<br><small>${time} 重置</small></div>`:
+   `<div class="limit" style="--tone:${tone(p)}"><div class="row">${name}${space}<b>剩余 ${p}%</b></div><div class="track"><div style="width:${p}%"></div></div><small>${time} 重置</small></div>`).join('')
+ return head+(variant==='B'?'<div class="rings">'+detail+'</div>':variant==='C'?'<div class="spread">'+detail+'</div>':detail)+(note?'<div class="notice">'+note+'</div>':'')
+}
+function section(k){
+ const m=models[model]
+ const details={
+ quota:quota(),
+ workspace:row('branch','Atlas · main')+'<div class="row">'+logo(m.id)+m.agent+' · '+m.name+'</div>'+row('mode','自动接受编辑')+row('folder','本地工作区')+'<code class="muted">~/Projects/Atlas</code>',
+ tools:row('play','启动开发服务器')+action('services',icon(services?'down':'right')+'本地服务')+(services?'<code>localhost:3000</code>':''),
+ overlap:'<div>搜索页刷新回归测试</div><div class="notice">1 个文件有重叠改动</div><code class="muted">src/search.ts</code>',
+ sources:['src/search.ts','src/router.ts','tests/search.spec.ts','npm test','src/filters.ts','package.json'].slice(0,more?6:4).map(s=>row(s==='npm test'?'terminal':'doc',s)).join('')+action('more',more?'收起':'显示全部 6 项','muted')
+ }
+ return '<section class="section"><h3>'+labels[k]+(k==='quota'&&variant==='B'&&m.limits.length?space+'<small>剩余额度</small>':'')+'</h3>'+details[k]+'</section>'
+}
+const editButton=()=>action('edit',icon('sliders')+'自定义','edit','自定义概览')
+const panelTitle=()=>'<div class="top"><strong>概览</strong>'+space+editButton()+'</div>'
+const empty=()=>'<div class="muted">尚未选择显示内容</div>'+action('edit','选择内容','edit')
+function VariantA(){
+ return '<aside class="panel a"><div class="stack">'+panelTitle()+(visible().map(section).join('')||empty())+'</div></aside>'
+}
+function VariantB(){
+ return '<aside class="panel pop b">'+panelTitle()+(visible().length?
+ '<div class="tabs">'+visible().map(k=>action('focus-'+k,short[k],focusKey===k?'on':'')).join('')+'</div>'+section(focusKey):empty())+'</aside>'
+}
+function VariantC(){
+ const m=models[model]
+ const values={quota:m.limits.length?m.limits.map(([name,p])=>name.replace(' · ','').replace(' 小时','h').replace(' 天','d')+' <b style="color:'+tone(p)+'">'+p+'%</b>').join('　'):'暂无数据',workspace:'Atlas · main',tools:'工具',overlap:'重叠 1',sources:'来源 6'}
+ return '<aside class="panel c"><div class="strip">'+visible().map(k=>action('focus-'+k,icon(glyph[k])+(k==='quota'?'剩余 ':'')+values[k],k===focusKey?'on':'',labels[k])).join('')+space+editButton()+'</div>'+(focusKey?section(focusKey):visible().length?'':empty())+'</aside>'
+}
+function custom(){
+ return `<div class="pop panel" id="custom"><div class="top"><strong>自定义概览</strong>${space}${action('edit','完成','edit')}</div>
+ <label for="badge">按钮显示</label><select id="badge">${Object.entries({icon:'仅图标',quota:'剩余额度 · 显示最低的一项',model:'剩余额度 · 优先显示模型专属',name:'当前模型名称',branch:'当前分支'}).map(([k,v])=>'<option value="'+k+'" '+(badge===k?'selected':'')+'>'+v+'</option>').join('')}</select>
+ <h3>展开后显示</h3>
+ ${order.map((k,i)=>`<div class="row"><label><input type="checkbox" data-section="${k}" ${hidden.has(k)?'':'checked'}>${labels[k]}</label>
+ <button data-do="up-${k}" aria-label="上移${labels[k]}" ${i===0?'disabled':''}>${icon('up')}</button>
+ <button data-do="down-${k}" aria-label="下移${labels[k]}" ${i===order.length-1?'disabled':''}>${icon('down')}</button></div>`).join('')}
+ <small>重叠改动仅在检测到重叠或扫描不完整时出现。</small>
+ <div class="row">${action('reset','恢复默认','edit')}${space}<small>所有线程共用此布局</small></div></div>`
+}
+function buttonLabel(m){
+ if(badge==='icon')return ''
+ if(badge==='name')return m.name
+ if(badge==='branch')return 'main'
+ if(!m.limits.length)return '额度 —'
+ const [name,p]=badge==='model'&&m.limits[0][0].startsWith('模型')?m.limits[0]:m.limits.reduce((a,b)=>a[1]<=b[1]?a:b)
+ return `<i style="--tone:${tone(p)};--amount:${p}%"></i>${name.replace(' · ',' ')}剩余 ${p}%`
+}
+function composer(m){
+ return `<span class="muted" style="font-size:14px">和 ${m.agent} 一起工作</span><footer>${icon('add','muted')}<span class="muted hide">${icon('mode')} 自动接受编辑</span>${space}
+ <button id="choose" data-do="pick" title="切换模型以预览不同额度" aria-expanded="${picking}">${logo(m.id)}${m.name}${icon('up','muted')}</button><span class="send">${icon('send')}</span></footer>
+ ${picking?'<div class="pop" id="models">'+models.map((option,i)=>action('model-'+i,logo(option.id)+'<span>'+option.name+'<small>'+option.type+'</small></span>'+space+(i===model?icon('check','positive'):'') )).join('')+'</div>':''}`
+}
+function PrototypeSwitcher(){
+ return action('prev',icon('left'),'','上一方案 ←')+'<small>概览原型</small><b>'+variant+'　'+variants[variant]+'</b>'+action('next',icon('right'),'','下一方案 →')
+}
+function render(){
+ const m=models[model]
+ if(!visible().includes(focusKey)&&(variant!=='C'||focusKey))focusKey=visible()[0]||''
+ $('header').innerHTML=icon('branch','muted')+'<b>刷新后保留筛选条件</b><span class="muted hide">'+icon('user')+' 直接 '+icon('down')+'　•••</span>'+space+
+   action('toggle',icon('overview')+buttonLabel(m),opened?'active':'muted','显示或隐藏概览 · 右键自定义')+icon('pane','muted')
+ $('header button').setAttribute('aria-expanded',opened)
+ $('.composer').innerHTML=composer(m)
+ $('#ribbon').innerHTML=opened&&variant==='C'?VariantC():''
+ $('#overview').innerHTML=opened&&variant!=='C'?(variant==='A'?VariantA():VariantB()):''
+ $('#settings').innerHTML=editing?custom():''
+ $('nav').innerHTML=PrototypeSwitcher()
+ console.info('概览原型',{variant,opened,editing,badge,sections:visible(),focused:variant==='A'?null:focusKey,model:m})
+}
+function cycle(delta){
+ variant='ABC'[('ABC'.indexOf(variant)+delta+3)%3]
+ const url=new URL(location.href)
+ url.searchParams.set('variant',variant)
+ try{history.replaceState(null,'',url)}catch{location.replace(url);return}
+ opened=true;editing=picking=false;focusKey=visible()[0]||''
+ render()
+}
+function reset(){
+ hidden.clear();order=Object.keys(labels);badge='quota';focusKey='quota'
+}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-do]')
+ const [op,key]=(el?.dataset.do||'').split('-')
+ if(!op&&e.target.closest('#custom,#models'))return
+ if(op==='prev'||op==='next')return cycle(op==='next'?1:-1)
+ if(op!=='pick')picking=false
+ if(op!=='edit'&&!e.target.closest('#custom'))editing=false
+ switch(op){
+  case 'toggle':opened=!opened;break
+  case 'edit':editing=!editing;break
+  case 'pick':picking=!picking;break
+  case 'model':model=Number(key);if(visible().includes('quota'))focusKey='quota';break
+  case 'focus':focusKey=variant==='C'&&focusKey===key?'':key;break
+  case 'up':case 'down':{
+   const i=order.indexOf(key),j=i+(op==='up'?-1:1)
+   ;[order[i],order[j]]=[order[j],order[i]]
+   break
+  }
+  case 'reset':reset();break
+  case 'more':more=!more;break
+  case 'services':services=!services;break
+  default:if(variant==='B'&&!e.target.closest('.b'))opened=false
+ }
+ const scroll=$('.a,.b,.c')?.scrollTop
+ render()
+ if(scroll&&op!=='model'&&op!=='focus'&&$('.a,.b,.c'))$('.a,.b,.c').scrollTop=scroll
+ if(op==='up'||op==='down')$('#custom [data-do="'+op+'-'+key+'"]')?.focus()
+})
+document.addEventListener('change',e=>{
+ const k=e.target.dataset.section
+ if(k)e.target.checked?hidden.delete(k):hidden.add(k)
+ else if(e.target.id==='badge')badge=e.target.value
+ else return
+ render()
+ $(k?'[data-section="'+k+'"]':'#badge').focus()
+})
+document.addEventListener('contextmenu',e=>{
+ if(!e.target.closest('[data-do="toggle"]'))return
+ e.preventDefault();editing=opened=true;picking=false;render()
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+  if(editing||picking)editing=picking=false
+  else opened=false
+  render();return
+ }
+ if(e.target.closest('input,textarea,select,[contenteditable]')||e.metaKey||e.ctrlKey||e.altKey)return
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();cycle(e.key==='ArrowRight'?1:-1)}
+})
+context();render()
+</script>
+</html>

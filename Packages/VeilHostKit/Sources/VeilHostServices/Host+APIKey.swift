@@ -129,7 +129,46 @@ extension HostContext {
         return try await finalizeAPIKeyChange(id: id, driver: driver, support: support)
     }
 
-    /// Fetch only on an explicit connect/refresh. Verify a candidate overlay
+    /// Read the saved endpoint and key together. Preview never probes an
+    /// adapter, changes the library, or exposes a credential to the client.
+    func previewCatalog(_ request: VPProviderCatalogPreviewRequest) async throws -> VPProviderCatalogPreviewResponse {
+        let ids: [String]
+        if !request.manualIds.isEmpty {
+            ids = try PiCustomProvider.validatedModelIDs(request.manualIds)
+        } else {
+            let key = request.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let previous: PiCustomProvider?
+            let savedKey: String?
+            let driver: String
+            if request.instanceID.isEmpty {
+                (previous, savedKey) = try await library.sharedPreview(request.id, needsKey: request.editing && key.isEmpty)
+                driver = "pi"
+            } else {
+                let (_, record, _, _) = try await resolveAPIKeyTarget(instanceID: request.instanceID,
+                    origin: .local, operation: .providerCatalogPreview)
+                let (_, current, environment) = try await library.piPreview(record, editing: request.id)
+                previous = current.first { $0.id == request.id }
+                savedKey = previous.flatMap { environment[$0.variable] }
+                driver = record.driver
+            }
+            guard request.editing == (previous != nil) else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
+            }
+            let input = VPCustomModelProvider.with {
+                $0.baseURL = request.baseURL
+                $0.api = "openai-completions" // Both API styles discover via GET /models.
+            }
+            let (provider, _) = try await Self.prepareCustomProvider(request.id, input: input, key: key,
+                previous: previous, savedKey: savedKey, modelsOnly: false, driver: driver)
+            ids = provider.modelIDs
+        }
+        return .with {
+            $0.modelIds = ids
+            $0.presets = VPMap.modelPresets(ids)
+        }
+    }
+
+    /// Verify a candidate overlay
     /// through the selected driver's probe and catalog before changing the saved setup.
     private func savePiProvider(_ request: VPProviderAPIKeyPutRequest, record: InstanceRecord, driver: any ProviderDriver,
                                 target: String, key: String) async throws -> VPProviderUpdateResponse {
@@ -186,10 +225,18 @@ extension HostContext {
             secret = savedKey ?? ""
             guard !previous.usesKey || !secret.isEmpty else { throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"]) }
         } else {
+            // Preserve independent parameter edits made since the sheet opened.
+            var overrides = previous?.config.models ?? models
+            if !input.editedModelIds.isEmpty {
+                let edited = Set(input.editedModelIds)
+                guard input.manualOnly, edited.isSubset(of: input.manualModelIds),
+                      models.allSatisfy({ edited.contains($0.id) }) else {
+                    throw DomainError(VPErrorCode.invalidArgument, ["field": "model_settings"])
+                }
+                overrides = (previous?.config.models ?? []).filter { !edited.contains($0.id) } + models
+            }
             let config = try PiCustomProvider.validated(id: target, config: .init(
-                baseURL: input.baseURL, api: input.api, manualModelIDs: input.manualModelIds,
-                // Editing the connection must not replace independent model overrides.
-                models: previous?.config.models ?? models))
+                baseURL: input.baseURL, api: input.api, manualModelIDs: input.manualModelIds, models: overrides))
             if secret.isEmpty, let previous, previous.usesKey {
                 guard previous.config.baseURL == config.baseURL, let saved = savedKey, !saved.isEmpty else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])

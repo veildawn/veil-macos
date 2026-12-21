@@ -25,6 +25,86 @@ import VeilTransport
         }
     }
 
+    @Test func previewThenSaveOnlyReviewedModels() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let hits = OSAllocatedUnfairLock(initialState: 0)
+        let endpoint = try LoopbackHTTPServer { request in
+            hits.withLock { $0 += 1 }
+            guard request.path == "/v1/models", request.headers["authorization"] == "Bearer fixture-token" else {
+                return .text(401, "unauthorized")
+            }
+            return .text(200, #"{"data":[{"id":"gpt-5.5"},{"id":"demo"},{"id":"demo"}]}"#, type: "application/json")
+        }
+        defer { endpoint.stop() }
+        var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
+                                            worktreesRoot: root.appendingPathComponent("worktrees").path,
+                                            scratchRoot: root.appendingPathComponent("scratch").path, drivers: [PiDriver()],
+                                            resolveLoginShell: false, appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = InMemorySecretVault()
+        config.secretVault = InMemorySecretVault()
+        config.inboundMCPSecretVault = InMemorySecretVault()
+        let host = try await VeilHost.start(config)
+        do {
+            let (server, app) = InMemoryTransport.pair()
+            host.serve(server)
+            let client = VPClient(transport: app)
+            _ = try await client.handshake(kind: .macApp, appVersion: "test")
+            defer { client.close() }
+            let before: VPAgentLibrary = try await client.call(.environmentList, VPLibraryRequest())
+            var preview = VPProviderCatalogPreviewRequest.with {
+                $0.id = target
+                $0.baseURL = "http://127.0.0.1:\(endpoint.port)"
+                $0.apiKey = "fixture-token"
+            }
+            let catalog = try await client.call(.providerCatalogPreview, preview)
+            #expect(catalog.modelIds == ["gpt-5.5", "demo"])
+            #expect(catalog.presets.map(\.settings.id) == ["gpt-5.5"])
+            let after: VPAgentLibrary = try await client.call(.environmentList, VPLibraryRequest())
+            #expect(after.revision == before.revision && after.sharedProviders.isEmpty)
+            var save = createRequest()
+            save.revision = before.revision
+            save.custom.baseURL = preview.baseURL
+            save.custom.manualModelIds = ["gpt-5.5"]
+            save.custom.editedModelIds = ["gpt-5.5"]
+            save.custom.models = [.with { $0.id = "gpt-5.5"; $0.contextWindow = 64000 }]
+            let saved = try await client.call(.sharedProviderChange, save)
+            #expect(saved.sharedProviders.first?.modelIds == ["gpt-5.5"])
+            #expect(saved.sharedProviders.first?.option.custom.models.first?.contextWindow == 64000)
+            save.revision = saved.revision
+            save.action = .edit
+            save.custom.models = []
+            let restored = try await client.call(.sharedProviderChange, save)
+            #expect(restored.sharedProviders.first?.option.custom.models.isEmpty == true)
+            #expect(hits.withLock { $0 } == 1)
+            preview.editing = true
+            preview.apiKey = ""
+            #expect(try await client.call(.providerCatalogPreview, preview) == catalog)
+            preview.baseURL += "/changed"
+            await #expect(throws: VPRemoteError.self) { try await client.call(.providerCatalogPreview, preview) }
+            preview.manualIds = ["gpt-5.5", "demo"]
+            #expect(try await client.call(.providerCatalogPreview, preview) == catalog)
+            #expect(hits.withLock { $0 } == 2)
+
+            // The instance route must not reuse a shared credential with the same ID.
+            let providers = try await client.call(.providerList)
+            preview.instanceID = try #require(providers.providers.first?.id)
+            preview.manualIds = []
+            preview.baseURL = save.custom.baseURL
+            await #expect(throws: VPRemoteError.self) { try await client.call(.providerCatalogPreview, preview) }
+            #expect(hits.withLock { $0 } == 2)
+            preview.editing = false
+            preview.apiKey = "fixture-token"
+            #expect(try await client.call(.providerCatalogPreview, preview) == catalog)
+            #expect(hits.withLock { $0 } == 3)
+        } catch {
+            await host.shutdown()
+            throw error
+        }
+        await host.shutdown()
+    }
+
     @Test func updatingOneModelPreservesSiblingAndConnection() async throws {
         var connection = createRequest().custom
         connection.manualModelIds = ["gpt-5.5", "demo"]

@@ -22,13 +22,14 @@ enum TimelineHighlight {
         return result
     }
 
-    static func apply(to source: AttributedString, query: String) -> AttributedString {
+    static func apply(to source: AttributedString, query: String, foreground: Color? = nil) -> AttributedString {
         guard !query.isEmpty else { return source }
         let text = String(source.characters)
         var result = source
         for range in ranges(in: text, query: query) {
             if let span = Range(range, in: result) {
                 result[span].backgroundColor = Color.orange.opacity(0.55)
+                if let foreground { result[span].foregroundColor = foreground }
             }
         }
         return result

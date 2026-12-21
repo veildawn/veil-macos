@@ -360,8 +360,7 @@ public enum VeilLabels {
         guard let model, !model.providerID.isEmpty,
               let option = provider?.capabilities.modelProviders.first(where: { $0.id == model.providerID && $0.hasCustom }),
               let id = VPModelInfo.upstreamID(model.id, provider: option.id) else { return effort(value) }
-        let settings = option.custom.models.first { $0.id == id }
-            ?? option.custom.presets.first { $0.settings.id == id }?.settings
+        let settings = ModelCapabilities(id: id, custom: option.custom).effective
         guard let name = settings?.effortNames[value], !name.isEmpty else { return effort(value) }
         return name
     }

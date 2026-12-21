@@ -1,6 +1,11 @@
 import Foundation
 import SwiftUI
 
+/// Native scroll view events arrive before SwiftUI publishes the next layout.
+public enum TimelineScrollEvent: Sendable {
+    case began, movedUp, ended
+}
+
 /// Quantized layout snapshot of a scroll view's content and visible viewport.
 public struct ScrollViewportMetrics: Equatable, Sendable {
     public let contentHeight: CGFloat
@@ -133,6 +138,19 @@ public struct AutoScrollTracker: Sendable {
         lastUserScrollWasUpward = false
         programmaticDeadline = now + programmaticGuardDuration
         return .scrollToBottom(animated: animated)
+    }
+
+    /// A lazy stack can revise its estimated height and origin in the same
+    /// layout pass, hiding a wheel step from the document geometry observer.
+    public mutating func handleLiveScroll(_ event: TimelineScrollEvent, now: TimeInterval) -> Action {
+        switch event {
+        case .began, .ended:
+            return handleScrollPhase(interacting: event == .began, now: now)
+        case .movedUp:
+            lastUserScrollWasUpward = true
+            pauseFollowing()
+            return .none
+        }
     }
 
     /// Updates active user scroll interaction state from `ScrollPhase`.

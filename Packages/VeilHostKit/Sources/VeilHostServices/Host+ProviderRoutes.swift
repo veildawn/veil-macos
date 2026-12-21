@@ -16,6 +16,7 @@ extension HostContext {
         routes.on(.providerCreate) { host, request, call in try await host.handleProviderCreate(request, call) }
         routes.on(.providerUpdate) { host, request, call in try await host.handleProviderUpdate(request, call) }
         routes.on(.providerDelete) { host, request, call in try await host.handleProviderDelete(request, call) }
+        routes.on(.providerCatalogPreview) { host, request, _ in try await host.previewCatalog(request) }
         routes.on(.providerAPIKeyPut) { host, request, call in try await host.handleProviderAPIKeyPut(request, call) }
         routes.on(.providerAPIKeyDelete) { host, request, call in try await host.handleProviderAPIKeyDelete(request, call) }
         routes.on(.providerCloudConfigPut) { host, request, call in try await host.handleProviderCloudConfigPut(request, call) }

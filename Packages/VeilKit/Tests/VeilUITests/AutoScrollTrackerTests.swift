@@ -255,6 +255,29 @@ import Testing
         }
     }
 
+    @Test func nativeWheelStepSurvivesCoalescedLazyLayoutAndStreaming() {
+        var tracker = AutoScrollTracker()
+        _ = tracker.handleMetrics(metrics(content: 40_000, viewport: 600, minY: 39_400), now: 0)
+        _ = tracker.handleLiveScroll(.began, now: 1)
+        #expect(tracker.handleContentSignal(now: 1.01) == .none)
+        _ = tracker.handleLiveScroll(.movedUp, now: 1.02)
+        // The wheel moved up 20pt, but measuring earlier rows added 120pt
+        // above the reader. The reported origin actually moved down.
+        let measured = metrics(content: 40_120, viewport: 600, minY: 39_500)
+        #expect(tracker.handleMetrics(measured, observesScrollPhases: true, now: 1.03) == .none)
+        #expect(tracker.handleLiveScroll(.ended, now: 1.04) == .none)
+        #expect(!tracker.isFollowing)
+        #expect(tracker.handleContentSignal(now: 1.05) == .none)
+        let streamed = metrics(content: 40_200, viewport: 600, minY: 39_500)
+        #expect(tracker.handleMetrics(streamed, observesScrollPhases: true, now: 1.06) == .none)
+        #expect(tracker.shouldShowJumpToBottom)
+
+        _ = tracker.handleLiveScroll(.began, now: 2)
+        _ = tracker.handleMetrics(metrics(content: 40_200, viewport: 600, minY: 39_600), now: 2.01)
+        #expect(tracker.handleLiveScroll(.ended, now: 2.02) == .none)
+        #expect(tracker.isFollowing)
+    }
+
     @Test func smallWheelStepsDoNotSnapBackBetweenScrollPhases() {
         var tracker = AutoScrollTracker()
         _ = tracker.handleMetrics(metrics(content: 1601, viewport: 938, minY: 663), now: 0)

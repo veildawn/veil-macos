@@ -643,6 +643,23 @@ message ProviderDeleteRequest {
   string instance_id = 1;
 }
 
+// Local only. Discover without committing the provider or its key.
+message ProviderCatalogPreviewRequest {
+  // Empty for shared providers.
+  string instance_id = 1;
+  string id = 2;
+  string base_url = 3;
+  string api_key = 4;
+  bool editing = 5;
+  // If present, only validate and match these IDs offline.
+  repeated string manual_ids = 6;
+}
+
+message ProviderCatalogPreviewResponse {
+  repeated string model_ids = 1;
+  repeated CustomModelPreset presets = 2;
+}
+
 // provider.apiKey.put (ONB-04, PRV-10): local-only, never logged or returned.
 message ProviderAPIKeyPutRequest {
   string instance_id = 1;

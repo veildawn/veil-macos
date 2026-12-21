@@ -639,6 +639,9 @@ message CustomModelProvider {
   string model_settings_target = 7;
   // Read only. Earlier hosts interpret models as a full replacement.
   bool supports_model_settings_target = 8;
+  // On connection edits, apply only these overrides. An omitted entry in
+  // models for a listed ID restores its preset.
+  repeated string edited_model_ids = 9;
 }
 
 message CustomModelPreset {

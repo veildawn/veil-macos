@@ -90,45 +90,56 @@ struct MCPBuiltinGroupWorkspace: View {
         return policy.projectOverrides.isEmpty ? base : "\(base) · +\(policy.projectOverrides.count)"
     }
 
+    private var groupIdentity: some View {
+        HStack(alignment: .top, spacing: 14) {
+            MCPIcon(artwork: group.artwork, size: 44)
+            VStack(alignment: .leading, spacing: 5) {
+                FlowWrap(spacing: 7) {
+                    Text(group.title)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(VeilTheme.primaryText)
+                    mcpBadge("mcp.transport.builtin_full", tint: VeilTheme.link)
+                    if isAvailable {
+                        mcpBadge("mcp.status.ready_tools \(groupTools.count)", tint: VeilTheme.added)
+                    } else {
+                        mcpBadge("mcp.status.unavailable", tint: VeilTheme.warning)
+                    }
+                    if !policy.isActiveAnywhere {
+                        mcpBadge("mcp.status.disabled", tint: VeilTheme.warning)
+                    }
+                }
+
+                Text(group.summary)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Group {
+                    if policy.enabled {
+                        Text("mcp.hero.active_summary \(enabledCompatibleCount) \(compatibleEnvs.count)")
+                    } else if policy.isActiveAnywhere {
+                        Text("mcp.hero.project_only_summary")
+                    } else {
+                        Text("mcp.hero.disabled_summary")
+                    }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.secondaryText)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var heroHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 14) {
-                MCPIcon(artwork: group.artwork, size: 44)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .top, spacing: 10) {
-                        FlowWrap(spacing: 7) {
-                            Text(group.title)
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(VeilTheme.primaryText)
-                            mcpBadge("mcp.transport.builtin_full", tint: VeilTheme.link)
-                            if isAvailable {
-                                mcpBadge("mcp.status.ready_tools \(groupTools.count)", tint: VeilTheme.added)
-                            } else {
-                                mcpBadge("mcp.status.unavailable", tint: VeilTheme.warning)
-                            }
-                            if !policy.isActiveAnywhere {
-                                mcpBadge("mcp.status.disabled", tint: VeilTheme.warning)
-                            }
-                        }
-                        groupControls.fixedSize()
-                    }
-
-                    Text(group.summary)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Group {
-                        if policy.enabled {
-                            Text("mcp.hero.active_summary \(enabledCompatibleCount) \(compatibleEnvs.count)")
-                        } else if policy.isActiveAnywhere {
-                            Text("mcp.hero.project_only_summary")
-                        } else {
-                            Text("mcp.hero.disabled_summary")
-                        }
-                    }
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.secondaryText)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    groupIdentity
+                    groupControls
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    groupIdentity
+                    groupControls
                 }
             }
 
@@ -164,6 +175,7 @@ struct MCPBuiltinGroupWorkspace: View {
                 }
             }
         }
+        .fixedSize()
     }
 
     @ViewBuilder private var tabBody: some View {
@@ -544,8 +556,11 @@ func mcpCalloutBanner<Content: View>(
             .controlSize(.mini)
             .disabled(disabled)
     }
-    .padding(.vertical, 6)
+    .padding(.horizontal, 10)
+    .padding(.vertical, 8)
     .frame(maxWidth: .infinity, alignment: .leading)
+    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.border.opacity(0.75)))
     .opacity(disabled ? 0.6 : 1)
 }
 
@@ -593,9 +608,12 @@ func mcpCalloutBanner<Content: View>(
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .contentShape(Rectangle())
+        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.border.opacity(0.75)))
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
     .buttonStyle(.plain)
 }

@@ -114,6 +114,75 @@ import VeilProtocol
         try #require(ready(), sourceLocation: location)
     }
 
+    @Test func mouseWheelCanLeaveBottomAndCrossIntoLazyHistory() async throws {
+        let timeline = timeline(finished: false, earlierTurns: 200)
+        let positions = TimelineRowPositions()
+        let box = AutoScrollBox()
+        var upwardSteps = 0
+        let view = ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    TimelineRowStack(timeline, expandedTurns: [], spacing: 0) { row in
+                        Color.clear.frame(height: 60).trackTimelineRow(row.id, in: positions)
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .veilTimelineScroller(onLiveScroll: { event in
+                    if event == .movedUp { upwardSteps += 1 }
+                    if box.tracker.handleLiveScroll(event, now: ProcessInfo.processInfo.systemUptime) != .none {
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
+                })
+                .trackTimelineDocument(positions) { metrics in
+                    if box.tracker.handleMetrics(metrics, observesScrollPhases: true, now: ProcessInfo.processInfo.systemUptime) != .none {
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
+                }
+            }
+            .defaultScrollAnchor(.bottom)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 400),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let scroll = try #require(findScrollView(host))
+        // AppKit can cancel a synthetic wheel step while other test windows
+        // are being ordered. Start from a settled, mounted bottom row.
+        try await settle {
+            box.tracker.scrollRange > 20_000 && box.tracker.distanceFromBottom == 0
+                && positions.visibleOffset(for: "reply") != nil
+                && scroll.contentView.bounds.maxY == scroll.contentView.documentRect.maxY
+        }
+        try await Task.sleep(for: .milliseconds(750))
+        func wheel(_ lines: Int32) throws {
+            let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                          wheel1: lines, wheel2: 0, wheel3: 0))
+            scroll.scrollWheel(with: try #require(NSEvent(cgEvent: cg)))
+        }
+        try wheel(1)
+        try await settle { upwardSteps > 0 && !box.tracker.isUserInteracting && box.tracker.distanceFromBottom > 0 }
+        #expect(box.tracker.distanceFromBottom == scroll.verticalLineScroll)
+        #expect(!box.tracker.isFollowing)
+        #expect(box.handleContentSignal() == .none)
+        for _ in 0..<6 {
+            let previous = box.tracker.distanceFromBottom
+            try wheel(20)
+            try await settle { box.tracker.distanceFromBottom > previous && !box.tracker.isUserInteracting }
+        }
+        #expect(box.tracker.distanceFromBottom > 31 * 60)
+        #expect(box.tracker.shouldShowJumpToBottom)
+        #expect(positions.readingAnchor?.id.hasPrefix("earlier-") == true)
+        for _ in 0..<6 {
+            let previous = box.tracker.distanceFromBottom
+            try wheel(-20)
+            try await settle { box.tracker.distanceFromBottom < previous && !box.tracker.isUserInteracting }
+        }
+        try await settle { box.tracker.isFollowing && box.tracker.distanceFromBottom <= 1 && !box.tracker.isUserInteracting }
+    }
+
     @Test func documentRowsTrackLongScrollsAndReturnToLazyHistory() async throws {
         let positions = TimelineRowPositions()
         let items = (0..<200).map { index in

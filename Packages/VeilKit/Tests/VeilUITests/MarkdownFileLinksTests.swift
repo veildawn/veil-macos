@@ -133,6 +133,32 @@ import VeilProtocol
 }
 
 @MainActor extension MarkdownFileLinksTests {
+    @Test func slashCommandsKeepLiteralTextAndFileLinks() throws {
+        let source = #"/Impeccable 优化 <ref_file file="UI.swift"/> 的 / 菜单"#
+        let skill = TimelineCommand(icon: Image(systemName: "paintpalette"), detail: "Design")
+        let match = try #require(TimelineCommand.match(source, in: ["impeccable": skill]))
+        #expect(match.command == skill)
+        #expect(match.token == "/Impeccable")
+        let value = MarkdownFileLinks.renderReferences(AttributedString(source))
+        let rendered = TimelineHighlight.apply(to: value, query: "impeccable", foreground: .primary)
+        let range = try #require(rendered.range(of: match.token))
+        #expect(rendered[range].runs.contains { $0.backgroundColor != nil && $0.foregroundColor == .primary })
+        #expect(rendered.runs.compactMap { $0.link.flatMap(MarkdownFileLinks.parseURL)?.path } == ["UI.swift"])
+    }
+
+    @Test func onlyAdvertisedSkillsGetArtwork() {
+        let skill = TimelineCommand(icon: Image(systemName: "sparkles"), detail: "")
+        let command = TimelineCommand(icon: nil, detail: "Help")
+        let entries = ["skill:ui-review": skill, "check_2": skill, "help": command]
+        for text in ["/skill:ui-review\n检查布局", "/check_2  test", "/check_2"] {
+            #expect(TimelineCommand.match(text, in: entries)?.command == skill)
+        }
+        #expect(TimelineCommand.match("/help", in: entries)?.command == command)
+        for text in ["/", "/ 使用技能", "运行 /check_2", "/tmp", "/tmp/UI.swift", "/README.md", "// comment", "/check_2?"] {
+            #expect(TimelineCommand.match(text, in: entries) == nil)
+        }
+    }
+
     @Test func fileTagsInPlainAndMarkdownMessages() {
         let source = #"看 <ref_file file="/tmp/My File.swift" /> 和 <ref_file file="docs/文件.md"/>"#
         for value in [MarkdownFileLinks.renderReferences(AttributedString(source)),

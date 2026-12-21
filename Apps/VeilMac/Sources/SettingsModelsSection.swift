@@ -93,7 +93,7 @@ struct SettingsModelsSection: View {
             if host.isConnected { await library.load(host) }
         }
         .sheet(item: $editor) { item in
-            PiCustomProviderSheet(scope: .shared(revision: item.revision), option: item.entry.option)
+            PiCustomProviderSheet(scope: .shared(revision: item.revision), option: item.entry.option, savedIDs: item.entry.modelIds)
                 .environment(host)
         }
         .confirmationDialog(Text("models.shared.delete_confirm \(deleting ?? "")"),
@@ -220,10 +220,27 @@ struct ProviderModelsList: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(VeilTheme.border))
     }
 
-    @ViewBuilder private func capabilities(_ id: String) -> some View {
-        let saved = option.custom.models.first { $0.id == id }
-        let preset = option.custom.presets.first { $0.settings.id == id }
-        if let settings = saved ?? preset?.settings {
+    private var rows: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(visible, id: \.self) { id in
+                Divider()
+                HStack(spacing: 10) {
+                    Text(verbatim: id).lineLimit(1).truncationMode(.middle).help(id)
+                    Spacer(minLength: 4)
+                    ModelCapabilitiesSummary(model: ModelCapabilities(id: id, custom: option.custom))
+                    ModelSettingsButton(scope: scope, option: option, modelID: id)
+                }
+                .padding(.horizontal, 12).frame(height: 39)
+            }
+        }
+    }
+}
+
+struct ModelCapabilitiesSummary: View {
+    let model: ModelCapabilities
+
+    var body: some View {
+        if let settings = model.effective {
             HStack(spacing: 8) {
                 if !settings.efforts.isEmpty {
                     Image(systemName: "brain").help("providers.models.thinking")
@@ -235,29 +252,14 @@ struct ProviderModelsList: View {
                     Text(verbatim: TokenFormat.compact(UInt64(settings.contextWindow)))
                         .monospacedDigit().help("providers.models.context")
                 }
-                if saved != nil {
+                if model.isCustomized {
                     Text("providers.custom.kind").foregroundStyle(VeilTheme.accent)
-                } else if let preset {
+                } else if let preset = model.preset {
                     Text("models.parameters.builtin").help(Text("providers.models.preset \(preset.source)"))
                 }
             }
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize()
-        }
-    }
-
-    private var rows: some View {
-        LazyVStack(spacing: 0) {
-            ForEach(visible, id: \.self) { id in
-                Divider()
-                HStack(spacing: 10) {
-                    Text(verbatim: id).lineLimit(1).truncationMode(.middle).help(id)
-                    Spacer(minLength: 4)
-                    capabilities(id)
-                    ModelSettingsButton(scope: scope, option: option, modelID: id)
-                }
-                .padding(.horizontal, 12).frame(height: 39)
-            }
         }
     }
 }

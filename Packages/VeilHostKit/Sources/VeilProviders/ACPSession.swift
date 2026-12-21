@@ -35,6 +35,10 @@ final class ACPSession: ProviderSession {
         var commandOutputSnapshots: [String: String] = [:]
         var updateStepsTracker = ACPAntigravitySupport.UpdateStepsTracker()
         var turnActive = false
+        var interruptRequested = false
+        var busyWait: Task<Void, Never>?
+        // While Kimi owns the session, its updates and approvals are not ours.
+        var receivingTurn: String? { busyWait == nil ? turn : nil }
         var children = ACPChildren()
         var segment = 0
         var messageID: String?
@@ -145,6 +149,7 @@ final class ACPSession: ProviderSession {
             for await message in rpc.incoming { handle(message) }
             // A dropped connection answers every pending prompt with `.closed`,
             // so these tasks finish promptly either way.
+            state.withLock { $0.busyWait }?.cancel()
             for prompt in state.withLock({ Array($0.prompts.values) }) { await prompt.value }
             let status = await process?.wait()
             if process != nil { reportExit() }
@@ -369,6 +374,7 @@ final class ACPSession: ProviderSession {
             state.turnCount += 1
             state.turn = "turn-\(state.turnCount)"
             state.turnActive = false
+            state.interruptRequested = false
             state.ignoredTools = []
             state.resetChunkState()
             return "turn-\(state.turnCount)"
@@ -387,12 +393,14 @@ final class ACPSession: ProviderSession {
             let prompt = Task.detached { [self] in
                 let outcome: TurnOutcome
                 do {
-                    let result = try await rpc.request("session/prompt", params, timeout: .seconds(86_400),
-                                                       orderedReply: true, onQueued: markQueued)
+                    let result = try await requestPrompt(params, turn: native, onQueued: markQueued)
                     markQueued()
                     let usageValue = result["usage"] ?? result["_meta"]?["usage"]
                     if let usage = ACPMapping.usage(usageValue, driver: profile.kind) { emit(.usageUpdated(usage), turn: native) }
                     outcome = ACPMapping.outcome(result["stopReason"]?.string, driver: profile.kind)
+                } catch is CancellationError {
+                    markQueued()
+                    outcome = .interrupted
                 } catch let error as JSONRPCConnection.RemoteError {
                     markQueued()
                     outcome = ACPMapping.promptOutcome(error, driver: profile.kind, instance: instanceID)
@@ -404,6 +412,7 @@ final class ACPSession: ProviderSession {
                 let stalePending = state.withLock { state -> [(String, Pending)] in
                     if state.turn == native {
                         state.turn = nil
+                        state.busyWait = nil
                         state.lastCompletedTurn = native
                         state.resetChunkState()
                     }
@@ -432,6 +441,49 @@ final class ACPSession: ProviderSession {
         }
     }
 
+    /// Kimi 2.9.1 can start a task notification turn immediately after answering
+    /// session/prompt. Only turn.agent_busy guarantees the input was rejected.
+    /// Its background turn ends with usage_update. Fall back to a bounded backoff
+    /// if that notification races the error or no usage is reported.
+    private func requestPrompt(_ params: JSONValue, turn: String, onQueued: @escaping @Sendable () -> Void) async throws -> JSONValue {
+        // Up to about 15 minutes if all waits expire without a usage update.
+        let maxRetries: Int64 = 35
+        var attempt: Int64 = 0
+        var delayMs: Int64 = 1_000
+        while true {
+            do {
+                return try await rpc.request("session/prompt", params, timeout: .seconds(86_400), orderedReply: true) { [self] in
+                    // An interrupt racing a retry must reach the pipe after the write.
+                    let cancel = state.withLock { state in
+                        guard state.busyWait != nil else { return false }
+                        state.busyWait = nil
+                        return state.interruptRequested
+                    }
+                    if cancel { rpc.notify("session/cancel", ["sessionId": sessionID]) }
+                    onQueued()
+                }
+            } catch let error as JSONRPCConnection.RemoteError
+                where profile.kind == "kimi" && error.code == -32600 && error.data?["code"] == "turn.agent_busy" {
+                guard attempt < maxRetries else { throw error }
+                attempt += 1
+                let wait = Task<Void, Never> { [delayMs] in try? await Task.sleep(for: .milliseconds(delayMs)) }
+                let stopped = state.withLock { state in
+                    state.busyWait = wait
+                    return state.closed || state.interruptRequested
+                }
+                if stopped || rpc.isClosed { wait.cancel() }
+                else {
+                    retrying(.upstreamRetry(detail: error.message, attempt: attempt, maximum: maxRetries, delayMs: delayMs), turn: turn)
+                    await wait.value
+                }
+                let (closed, interrupted) = state.withLock { ($0.closed, $0.interruptRequested) }
+                guard !closed, !rpc.isClosed else { throw JSONRPCConnection.Failure.closed }
+                guard !interrupted else { throw CancellationError() }
+                delayMs = min(delayMs * 2, 30_000)
+            }
+        }
+    }
+
     func steer(_ input: TurnInput) async throws {
         guard profile.steerByPrompt else { throw ProviderFailure(VPErrorCode.turnSteerUnsupported, ["driver": profile.kind]) }
         guard state.withLock({ $0.turn != nil }) else { throw ProviderFailure(VPErrorCode.threadNotRunning, ["driver": profile.kind]) }
@@ -450,6 +502,13 @@ final class ACPSession: ProviderSession {
             while ContinuousClock.now < deadline, !state.withLock(\.turnActive), state.withLock({ $0.turn != nil && !$0.closed }) {
                 try? await Task.sleep(for: .milliseconds(25))
             }
+        }
+        if let wait = state.withLock({ state in
+            state.interruptRequested = true
+            return state.busyWait
+        }) {
+            wait.cancel()
+            return
         }
         rpc.notify("session/cancel", ["sessionId": sessionID])
         // The protocol asks clients to settle open permission requests on cancel.
@@ -480,6 +539,7 @@ final class ACPSession: ProviderSession {
             return (!state.closed, state.sessionID)
         }
         guard wasOpen else { return }
+        state.withLock { $0.busyWait }?.cancel()
         if features.close, !sid.isEmpty {
             _ = try? await rpc.request("session/close", ["sessionId": .string(sid)], timeout: .seconds(1))
         }
@@ -528,7 +588,7 @@ final class ACPSession: ProviderSession {
             }
             if let update = params["update"], let task = profile.subagentFormat?.nestedTask(update) {
                 let progress = state.withLock { state -> (AgentItem, String)? in
-                    guard session == state.sessionID, !state.loading, let turn = state.turn,
+                    guard session == state.sessionID, !state.loading, let turn = state.receivingTurn,
                           let item = state.children.route(update, task: task) else { return nil }
                     return (item, turn)
                 }
@@ -616,7 +676,7 @@ final class ACPSession: ProviderSession {
     }
 
     private func update(_ update: JSONValue) {
-        let (turn, lastCompletedTurn) = state.withLock { ($0.turn, $0.lastCompletedTurn) }
+        let (turn, lastCompletedTurn) = state.withLock { ($0.receivingTurn, $0.lastCompletedTurn) }
         let accountingTurn = turn ?? lastCompletedTurn
         if turn != nil { state.withLock { $0.turnActive = true } }
         switch update["sessionUpdate"]?.string {
@@ -719,6 +779,7 @@ final class ACPSession: ProviderSession {
             finishThought(turn: turn)
             emit(.planUpdated(PlanDetails(steps: ACPMapping.plan(update["entries"]))), turn: turn)
         case "usage_update":
+            state.withLock { $0.busyWait }?.cancel()
             // Session occupancy can arrive after session/prompt has returned.
             if let used = update["used"]?.tokenCount {
                 let window = update["size"]?.tokenCount.flatMap { $0 > 0 ? $0 : nil }
@@ -772,7 +833,8 @@ final class ACPSession: ProviderSession {
         case "retry_state":
             guard let turn else { return }
             finishThought(turn: turn)
-            retrying(update, turn: turn)
+            retrying(.upstreamRetry(detail: update["reason"]?.string, attempt: update["attempt"]?.int,
+                                    maximum: update["max_retries"]?.int, delayMs: update["retry_after_ms"]?.int), turn: turn)
         default:
             break
         }
@@ -785,9 +847,7 @@ final class ACPSession: ProviderSession {
     /// xAI reports upstream retries as `retry_state` notifications while the
     /// prompt is silent; without an item the turn looks stuck for minutes.
     /// The error carries only codes and arguments; wording is the client's.
-    private func retrying(_ update: JSONValue, turn: String?) {
-        let error = DomainError.upstreamRetry(detail: update["reason"]?.string, attempt: update["attempt"]?.int,
-                                              maximum: update["max_retries"]?.int, delayMs: update["retry_after_ms"]?.int)
+    private func retrying(_ error: DomainError, turn: String?) {
         let item = AgentItem(nativeID: "upstream-retry", kind: .error, status: .inProgress, error: error)
         let wasOpen = state.withLock { state -> Bool in
             let open = state.retryOpen
@@ -847,7 +907,7 @@ final class ACPSession: ProviderSession {
         }
         let options = params["options"]?.array ?? []
         let toolCall = params["toolCall"] ?? .null
-        let (mode, turn) = state.withLock { ($0.runtimeMode, $0.turn) }
+        let (mode, turn) = state.withLock { ($0.runtimeMode, $0.receivingTurn) }
         let effectiveMode = capabilities.effectiveMode(mode)
         guard let turn else {
             rpc.respond(id: id, result: ["outcome": ["outcome": "cancelled"]])

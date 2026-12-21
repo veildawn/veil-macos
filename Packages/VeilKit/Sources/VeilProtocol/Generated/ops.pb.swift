@@ -2411,6 +2411,45 @@ public nonisolated struct VPProviderDeleteRequest: Sendable {
   public init() {}
 }
 
+/// Local only. Discover without committing the provider or its key.
+public nonisolated struct VPProviderCatalogPreviewRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Empty for shared providers.
+  public var instanceID: String = String()
+
+  public var id: String = String()
+
+  public var baseURL: String = String()
+
+  public var apiKey: String = String()
+
+  public var editing: Bool = false
+
+  /// If present, only validate and match these IDs offline.
+  public var manualIds: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct VPProviderCatalogPreviewResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var modelIds: [String] = []
+
+  public var presets: [VPCustomModelPreset] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// provider.apiKey.put (ONB-04, PRV-10): local-only, never logged or returned.
 public nonisolated struct VPProviderAPIKeyPutRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -8101,6 +8140,96 @@ nonisolated extension VPProviderDeleteRequest: SwiftProtobuf.Message, SwiftProto
 
   public static func ==(lhs: VPProviderDeleteRequest, rhs: VPProviderDeleteRequest) -> Bool {
     if lhs.instanceID != rhs.instanceID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProviderCatalogPreviewRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{1}id\0\u{3}base_url\0\u{3}api_key\0\u{1}editing\0\u{3}manual_ids\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.editing) }()
+      case 6: try { try decoder.decodeRepeatedStringField(value: &self.manualIds) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.instanceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 1)
+    }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 2)
+    }
+    if !self.baseURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 3)
+    }
+    if !self.apiKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.apiKey, fieldNumber: 4)
+    }
+    if self.editing != false {
+      try visitor.visitSingularBoolField(value: self.editing, fieldNumber: 5)
+    }
+    if !self.manualIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.manualIds, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPProviderCatalogPreviewRequest, rhs: VPProviderCatalogPreviewRequest) -> Bool {
+    if lhs.instanceID != rhs.instanceID {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs.baseURL != rhs.baseURL {return false}
+    if lhs.apiKey != rhs.apiKey {return false}
+    if lhs.editing != rhs.editing {return false}
+    if lhs.manualIds != rhs.manualIds {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPProviderCatalogPreviewResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProviderCatalogPreviewResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}model_ids\0\u{1}presets\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.modelIds) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.presets) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.modelIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.modelIds, fieldNumber: 1)
+    }
+    if !self.presets.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.presets, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPProviderCatalogPreviewResponse, rhs: VPProviderCatalogPreviewResponse) -> Bool {
+    if lhs.modelIds != rhs.modelIds {return false}
+    if lhs.presets != rhs.presets {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

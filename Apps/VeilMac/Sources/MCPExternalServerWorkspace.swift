@@ -84,7 +84,7 @@ struct MCPExternalServerWorkspace: View {
             MCPIcon(artwork: server.artwork, size: 44)
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 7) {
+                FlowWrap(spacing: 7) {
                     Text(verbatim: server.displayName(entry: entry))
                         .font(.system(size: 17, weight: .semibold))
                         .lineLimit(1)

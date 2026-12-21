@@ -6,141 +6,67 @@ import VeilUI
 /// Capabilities are the user's declarations about an endpoint. Saving
 /// rewrites the agent's model entries without contacting the endpoint.
 struct CustomModelSettingsSheet: View {
-    nonisolated static let levels = VPCustomModelSettings.agentLevels
-    nonisolated static let startingLevels: Set<String> = ["off", "low", "medium", "high"]
+    private enum Destination {
+        case provider(VPCustomModelProvider)
+        case catalog((ModelSettingsDraft.Change) -> Void)
 
-    struct Draft: Identifiable, Equatable {
-        let id: String
-        var thinking = false
-        var levels = CustomModelSettingsSheet.startingLevels
-        var names: [String: String] = [:]
-        var values: [String: String] = [:]
-        var image = false
-        var context = ""
-        var maxOutput = ""
-
-        init(id: String, saved: VPCustomModelSettings?) {
-            self.id = id
-            guard let saved else { return }
-            thinking = !saved.efforts.isEmpty
-            if thinking { levels = Set(saved.efforts) }
-            names = saved.effortNames
-            values = saved.effortValues
-            image = saved.imageInput
-            context = saved.contextWindow > 0 ? String(saved.contextWindow) : ""
-            maxOutput = saved.maxOutputTokens > 0 ? String(saved.maxOutputTokens) : ""
-        }
-
-        /// Accepts plain token counts and the usual 128k / 1m shorthand.
-        static func tokens(_ text: String) -> Int64?? {
-            var digits = text.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: ",", with: "")
-            guard !digits.isEmpty else { return .some(nil) }
-            var scale: Int64 = 1
-            if digits.hasSuffix("k") { scale = 1000; digits.removeLast() }
-            else if digits.hasSuffix("m") { scale = 1_000_000; digits.removeLast() }
-            guard let number = Int64(digits), number > 0, number <= 100_000_000 / scale else { return nil }
-            return .some(number * scale)
-        }
-
-        var offered: [String] { CustomModelSettingsSheet.levels.filter(levels.contains) }
-
-        func name(_ level: String) -> String {
-            let custom = names[level]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return custom.isEmpty ? VeilLabels.effort(level) : custom
-        }
-
-        var validLevels: Bool {
-            guard thinking else { return true }
-            let labels = offered.map(name)
-            return Set(labels.map { $0.lowercased() }).count == labels.count
-                && labels.allSatisfy(VPCustomModelSettings.validEffortName)
-                && offered.allSatisfy { level in
-                    let value = values[level]?.trimmingCharacters(in: .whitespaces) ?? ""
-                    return value.isEmpty || VPCustomModelSettings.validEffortValue(value)
-                }
-        }
-
-        var isValid: Bool {
-            guard let window = Self.tokens(context), let output = Self.tokens(maxOutput) else { return false }
-            if let window, let output, output > window { return false }
-            return validLevels && (!thinking || levels.contains { $0 != "off" })
-        }
-
-        var settings: VPCustomModelSettings {
-            VPCustomModelSettings.with {
-                $0.id = id
-                if thinking {
-                    $0.efforts = offered
-                    for level in $0.efforts {
-                        if let name = names[level]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-                            $0.effortNames[level] = name
-                        }
-                        let value = values[level]?.trimmingCharacters(in: .whitespaces) ?? ""
-                        if !value.isEmpty, level == "off" || value != level { $0.effortValues[level] = value }
-                    }
-                }
-                $0.imageInput = image
-                $0.contextWindow = (Self.tokens(context) ?? nil) ?? 0
-                $0.maxOutputTokens = (Self.tokens(maxOutput) ?? nil) ?? 0
+        var action: LocalizedStringKey {
+            switch self {
+            case .provider: "action.save"
+            case .catalog: "action.done"
             }
         }
-
-        var isCustomized: Bool { thinking || image || !context.isEmpty || !maxOutput.isEmpty }
     }
 
     @Environment(HostStore.self) private var host
     @Environment(\.dismiss) private var dismiss
-    let scope: ModelProviderScope
-    let option: VPModelProviderOption
-    private let preset: VPCustomModelPreset?
-    private let original: VPCustomModelSettings?
-    @State private var draft: Draft
+    private let scope: ModelProviderScope
+    private let providerID: String
+    private let destination: Destination
+    @State private var draft: ModelSettingsDraft
     @FocusState private var focusedLevel: String?
     @State private var saving = false
     @State private var failure: String?
 
     init(scope: ModelProviderScope, option: VPModelProviderOption, modelID: String) {
         self.scope = scope
-        self.option = option
-        let saved = option.custom.models.first { $0.id == modelID }
-        let matched = option.custom.presets.first { $0.settings.id == modelID }
-        original = saved
-        preset = matched
-        _draft = State(initialValue: Draft(id: modelID, saved: saved ?? matched?.settings))
+        providerID = option.id
+        destination = .provider(option.custom)
+        let model = ModelCapabilities(id: modelID, custom: option.custom)
+        _draft = State(initialValue: ModelSettingsDraft(model))
     }
 
-    private var overrideSettings: VPCustomModelSettings? {
-        let settings = draft.settings
-        if let preset { return settings == preset.settings ? nil : settings }
-        return draft.isCustomized ? settings : nil
-    }
-
-    private var canSave: Bool {
-        !saving && host.connection == .connected && draft.isValid && overrideSettings != original
+    init(scope: ModelProviderScope, providerID: String, model: ModelCapabilities,
+         onApply: @escaping (ModelSettingsDraft.Change) -> Void) {
+        self.scope = scope
+        self.providerID = providerID
+        destination = .catalog(onApply)
+        _draft = State(initialValue: ModelSettingsDraft(model))
     }
 
     var body: some View {
+        let review = draft.review
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 ModelFormIcon(symbol: SettingsCategory.models.icon)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: draft.id).font(.title3.weight(.semibold))
-                        .lineLimit(1).truncationMode(.middle).help(draft.id).textSelection(.enabled)
+                    Text(verbatim: draft.model.id).font(.title3.weight(.semibold))
+                        .lineLimit(1).truncationMode(.middle).help(draft.model.id).textSelection(.enabled)
                     HStack(spacing: 6) {
-                        Text(verbatim: option.id)
+                        Text(verbatim: providerID)
                         if case .shared = scope { Text("models.shared.badge") }
                     }
                     .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
-                if let preset {
+                if let preset = draft.model.preset {
                     VStack(alignment: .trailing, spacing: 2) {
                         Button("providers.models.restore") {
-                            draft = Draft(id: draft.id, saved: preset.settings)
+                            draft.restore()
                             failure = nil
                         }
                         .buttonStyle(.link)
-                        .disabled(saving || (draft.isValid && overrideSettings == nil))
+                        .disabled(saving || !review.canRestore)
                         Text("providers.models.preset \(preset.source)").font(.caption).foregroundStyle(.secondary)
                     }
                     .fixedSize()
@@ -150,9 +76,9 @@ struct CustomModelSettingsSheet: View {
             Group {
                 if let failure {
                     Text(verbatim: failure).foregroundStyle(VeilTheme.danger)
-                } else if !draft.validLevels {
+                } else if review.issue == .invalidLevels {
                     Text("providers.models.invalidLevels").foregroundStyle(VeilTheme.danger)
-                } else if !draft.isValid {
+                } else if review.issue != nil {
                     Text("providers.models.invalid").foregroundStyle(VeilTheme.danger)
                 } else {
                     Text("providers.models.help").foregroundStyle(.secondary)
@@ -166,9 +92,9 @@ struct CustomModelSettingsSheet: View {
                 Button("setup.confirm.cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(saving)
-                Button("action.save") { save() }
+                Button(destination.action) { save() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
+                    .disabled(saving || host.connection != .connected || review.change == nil)
             }
         }
         .padding(22)
@@ -202,9 +128,9 @@ struct CustomModelSettingsSheet: View {
                 Spacer()
                 if draft.thinking {
                     Menu {
-                        ForEach(Self.levels.filter { !draft.levels.contains($0) }, id: \.self) { level in
+                        ForEach(draft.availableLevels, id: \.self) { level in
                             Button(VeilLabels.effort(level)) {
-                                draft.levels.insert(level)
+                                draft.addLevel(level)
                                 focusedLevel = level
                             }
                         }
@@ -212,10 +138,10 @@ struct CustomModelSettingsSheet: View {
                         Label("providers.models.addLevel", systemImage: "plus")
                     }
                     .fixedSize()
-                    .disabled(draft.levels.count == Self.levels.count)
+                    .disabled(draft.availableLevels.isEmpty)
                 }
             }
-            if draft.thinking { levelTable($draft) }
+            if draft.thinking { levelTable }
         }
     }
 
@@ -232,12 +158,7 @@ struct CustomModelSettingsSheet: View {
         }
     }
 
-    private func field(_ values: Binding<[String: String]>, _ level: String) -> Binding<String> {
-        Binding(get: { values.wrappedValue[level] ?? "" },
-                set: { values.wrappedValue[level] = $0.isEmpty ? nil : $0 })
-    }
-
-    private func levelTable(_ draft: Binding<Draft>) -> some View {
+    private var levelTable: some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
             GridRow {
                 Text("providers.models.level")
@@ -246,20 +167,19 @@ struct CustomModelSettingsSheet: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            ForEach(draft.wrappedValue.offered, id: \.self) { level in
+            ForEach($draft.levels) { $level in
                 GridRow {
-                    Text(verbatim: VeilLabels.effort(level)).fixedSize()
-                    TextField(VeilLabels.effort(level), text: field(draft.names, level))
-                        .focused($focusedLevel, equals: level)
+                    Text(verbatim: VeilLabels.effort(level.id)).fixedSize()
+                    TextField(VeilLabels.effort(level.id), text: $level.name)
+                        .focused($focusedLevel, equals: level.id)
                         .accessibilityLabel(Text("providers.models.levelName"))
-                    TextField(level == "off" ? String(localized: "providers.models.offHint") : level,
-                              text: field(draft.values, level))
+                    TextField(level.id == "off" ? String(localized: "providers.models.offHint") : level.id,
+                              text: $level.value)
                         .font(.system(size: 12, design: .monospaced))
                         .accessibilityLabel(Text("providers.models.value"))
                     Button {
-                        draft.wrappedValue.levels.remove(level)
-                        draft.wrappedValue.names[level] = nil
-                        draft.wrappedValue.values[level] = nil
+                        let id = level.id
+                        draft.levels.removeAll { $0.id == id }
                     } label: {
                         Image(systemName: "minus.circle")
                     }
@@ -273,22 +193,22 @@ struct CustomModelSettingsSheet: View {
     }
 
     private func save() {
-        guard canSave else { return }
+        guard !saving, host.connection == .connected, let change = draft.review.change else { return }
+        let config: VPCustomModelProvider
+        switch destination {
+        case .catalog(let apply):
+            apply(change)
+            dismiss()
+            return
+        case .provider(let custom):
+            config = change.configuration(for: custom)
+        }
         saving = true
         failure = nil
-        let config = VPCustomModelProvider.with {
-            if option.custom.supportsModelSettingsTarget {
-                $0.modelSettingsTarget = draft.id
-            } else {
-                // Legacy hosts replace the whole list, even for a one-model edit.
-                $0.models = option.custom.models.filter { $0.id != draft.id }
-            }
-            if let overrideSettings { $0.models.append(overrideSettings) }
-        }
         Task {
             defer { saving = false }
             do {
-                try await scope.save(host, id: option.id, config: config, modelsOnly: true)
+                try await scope.save(host, id: providerID, config: config, modelsOnly: true)
                 dismiss()
             } catch let error as VPRemoteError {
                 switch error.error.args["field"] ?? error.error.args["reason"] {
