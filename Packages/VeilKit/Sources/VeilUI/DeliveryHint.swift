@@ -3,6 +3,7 @@ import SwiftUI
 
 public enum DeliveryHint: Equatable, Sendable {
     case queueOnly, file, samples, video, image
+    case modelSwitch(String)
 
     public static func attachment(media: VPSteeringMedia, types: [String], steering: Bool) -> Self? {
         if types.contains(where: { $0.hasPrefix("video/") }) {
@@ -21,6 +22,7 @@ public enum DeliveryHint: Equatable, Sendable {
 
     public var text: Text {
         switch self {
+        case let .modelSwitch(target): Text("delivery.model_switch \(target)", bundle: .module)
         case .queueOnly: Text("delivery.queue_only", bundle: .module)
         case .file: Text("delivery.reference", bundle: .module)
         case .samples: Text("delivery.samples", bundle: .module)
@@ -31,6 +33,7 @@ public enum DeliveryHint: Equatable, Sendable {
 
     var symbol: String {
         switch self {
+        case .modelSwitch: "arrow.right.arrow.left"
         case .queueOnly: "clock"
         case .file: "link"
         case .samples: "film.stack"

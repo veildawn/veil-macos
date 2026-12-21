@@ -848,7 +848,8 @@ struct ThreadPageContent: View, Equatable {
                                  workspace: thread.workspacePath.isEmpty ? nil : thread.workspacePath, fileThreadID: thread.id, projectID: thread.projectID.isEmpty ? nil : thread.projectID,
                                  chat: chat,
                                  placeholder: chat?.placeholder ?? String(localized: "composer.placeholder.agent \(provider.map(VeilLabels.instance) ?? VeilLabels.driver(thread.driver))"),
-                                 provider: provider, mode: thread.runtimeMode, selection: thread.selection, inThread: true, running: running, canSteer: canSteerActiveTurn,
+                                 provider: provider, mode: thread.runtimeMode, selection: thread.selection, inThread: true, running: running,
+                                 canSteer: canSteerActiveTurn && !pendingModelSwitch, pendingModelSwitch: pendingModelSwitch,
                                  activeProvider: store.activeTurn.flatMap { host.shell.providers[$0.selection.instanceID] }, canStop: canStop && host.connection == .connected,
                                  enabled: canStartMessage,
                                  focusRequest: pageActive && !isSecondarySplitPane ? window.focusRequest : 0,
@@ -914,7 +915,7 @@ struct ThreadPageContent: View, Equatable {
     private func send() {
         guard canStartMessage else { return }
         let draft = host.draft(for: store.threadID)
-        let mode: VPDelivery = draft.roleID.isEmpty && draft.route == nil && canSteerActiveTurn ? .automatic : .queue
+        let mode: VPDelivery = draft.roleID.isEmpty && draft.route == nil && canSteerActiveTurn && !pendingModelSwitch ? .automatic : .queue
         let memberID = chat?.mentionedMemberID(in: draft.text) ?? ""
         if let message = draft.beginSend(threadID: store.threadID, delivery: mode, memberID: memberID) {
             submit(message)

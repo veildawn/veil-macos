@@ -65,6 +65,54 @@ import VeilProtocol
         #expect(original.string == source)
     }
 
+    @Test func mixedPreviewsKeepTheNextRowCloseToTheEndOfTheReply() async throws {
+        let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 144, pixelsHigh: 144,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try #require(image.representation(using: .png, properties: [:])).write(to: dir.appendingPathComponent("icon.png"))
+        var rect = CGRect(x: 0, y: 0, width: 600, height: 750)
+        let pdf = try #require(CGContext(dir.appendingPathComponent("guide.pdf") as CFURL, mediaBox: &rect, nil))
+        for _ in 0..<2 { pdf.beginPDFPage(nil); pdf.endPDFPage() }
+        pdf.closePDF()
+
+        let item = VPItem.with {
+            $0.id = "answer"
+            $0.turnID = "turn"
+            $0.kind = .assistantMessage
+            $0.status = .completed
+            $0.text = "Start\n\n![Icon](icon.png)\n\n- Read [Guide](guide.pdf)\n\nEnd"
+        }
+        let host = NSHostingView(rootView: ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                AssistantMessageView(item, meta: AssistantMessageMeta(modelLabel: "Test"), onFork: {}, onQuote: {})
+                MarkdownView("Next")
+            }.frame(width: 760).environment(\.veilMarkdownMedia, .init(workspaceRoot: dir.path))
+        })
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 760, height: 950),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        func frame(_ text: String, in view: NSView) -> CGRect? {
+            if let label = view as? MarkdownTextView, label.string == text { return label.convert(label.bounds, to: host) }
+            for child in view.subviews {
+                if let found = frame(text, in: child) { return found }
+            }
+            return nil
+        }
+        try await settle {
+            host.layoutSubtreeIfNeeded()
+            return (frame("Next", in: host)?.minY ?? 0) > 800
+        }
+        let end = try #require(frame("End", in: host))
+        let next = try #require(frame("Next", in: host))
+        // Allow the hidden action bar and normal row spacing.
+        #expect((0...50).contains(next.minY - end.maxY))
+    }
+
     @Test func appendPreservesSelectionAndRestyledPrefixIsReplaced() {
         let text = MarkdownTextView()
         text.isEditable = false

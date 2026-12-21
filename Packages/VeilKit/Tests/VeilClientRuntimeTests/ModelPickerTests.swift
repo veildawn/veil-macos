@@ -49,6 +49,21 @@ private let tier = VPSelectionOption.serviceTier
         #expect(ModelCatalog.model(of: .with { $0.instanceID = codex.id; $0.model = "gone" }, in: codex) == nil)
     }
 
+    @Test func followUpTargetsTheSelectedModelUnlessAMemberOrRoleIsSpeaking() {
+        let target = VPModelSelection.with { $0.instanceID = codex.id; $0.model = luna.id }
+        var active = VPTurn.with { $0.selection.instanceID = codex.id }
+        #expect(!ModelCatalog.switchesModel(from: active, to: target, in: codex))
+        active.selection.model = nova.id
+        #expect(ModelCatalog.switchesModel(from: active, to: target, in: codex))
+        active.selection = .with { $0.instanceID = "other"; $0.model = luna.id }
+        #expect(ModelCatalog.switchesModel(from: active, to: target, in: codex))
+        active.memberID = "member"
+        #expect(!ModelCatalog.switchesModel(from: active, to: target, in: codex))
+        active.memberID = ""
+        active.roleID = "reviewer"
+        #expect(!ModelCatalog.switchesModel(from: active, to: target, in: codex))
+    }
+
     @Test func switchingModelsKeepsOnlyWhatTheNewModelOffers() {
         let chosen = ModelCatalog.setting(tier, to: "priority", in: ModelCatalog.setting(effort, to: "high", in: .with { $0.instanceID = codex.id }))
         let onSol = ModelCatalog.choose(sol, of: codex, from: chosen)

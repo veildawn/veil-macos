@@ -151,19 +151,30 @@ private actor CountingReplayDriver: ProviderDriver {
         #expect(items.contains { $0.item.kind == .userMessage && $0.text == correction })
     }
 
-    @Test func anotherAgentPicksUpTheThreadWithItsHistory() async throws {
+    @Test(arguments: [false, true])
+    func anotherAgentPicksUpTheThreadWithItsHistory(midTurn: Bool) async throws {
         let fixture = Fixture()
-        let host = try await fixture.start(others: [ReplayDriver(pace: .milliseconds(1), kind: "replay2")])
+        let script = ReplayScript(turns: [[
+            .message(id: "initial", text: "Found the README."),
+            .question(id: "proceed", text: "Proceed?", options: ["Yes", "No"]),
+            .message(id: "final", text: "Finished after the switch.")
+        ]])
+        let host = try await fixture.start(script: midTurn ? script : nil, others: [ReplayDriver(pace: .milliseconds(1), kind: "replay2")])
         defer { Task { await host.shutdown() } }
         let client = try await fixture.client()
         let providers: VPProviderListResponse = try await client.call(.providerList)
         let first = try #require(providers.providers.first { $0.driver == "replay" }).id
         let second = try #require(providers.providers.first { $0.driver == "replay2" }).id
 
+        if midTurn {
+            // Advertise steering on the source so automatic delivery must check its target.
+            var source = try #require(await host.context.processor.read { $0.instances[InstanceID(first)] })
+            source.capabilities.steer = true
+            try await host.context.processor.submit(.updateInstances([source]))
+        }
         let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
             $0.workspaceMode = .scratch
             $0.selection = .with { $0.instanceID = first }
-            // The replay agent asks nothing in full access.
             $0.runtimeMode = .fullAccess
             $0.initialMessage = .with { $0.text = "Tidy up the README"; $0.clientMessageID = "local-1" }
         })
@@ -174,16 +185,29 @@ private actor CountingReplayDriver: ProviderDriver {
         let settled: @Sendable (ThreadModel, Int) -> Bool = { model, turns in
             model.turns.values.filter { $0.status == .completed }.count == turns && model.activeTurn == nil
         }
-        var model = try await follow(thread.items, into: ThreadModel(), apply: apply, until: { settled($0, 1) })
+        var model = try await follow(thread.items, into: ThreadModel(), apply: apply, until: {
+            midTurn ? !$0.openRequests.isEmpty : settled($0, 1)
+        })
+        if midTurn { try #require(await host.context.processor.read { $0.canSteer(ThreadID(created.threadID)) }) }
 
         let _: VPEmpty = try await client.call(.threadSetSelection, VPThreadSetSelectionRequest.with {
             $0.threadID = created.threadID
             $0.selection = .with { $0.instanceID = second }
         })
-        let _: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
+        let sent: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
             $0.threadID = created.threadID
+            $0.delivery = .automatic
             $0.message = .with { $0.text = "Now add a changelog"; $0.clientMessageID = "local-2" }
         })
+        if midTurn {
+            try #require(sent.queued && sent.turnID != created.turnID)
+            let question = try #require(model.openRequests.first)
+            let _: VPEmpty = try await client.call(.requestRespond, VPRequestRespondRequest.with {
+                $0.requestID = question.id
+                $0.decision.kind = .answer
+                $0.decision.answers = [.with { $0.questionID = "proceed"; $0.values = ["Yes"] }]
+            })
+        }
         model = try await follow(thread.items, into: model, apply: apply, until: { model in
             settled(model, 2) && model.timeline.contains { $0.kind == .agentSwitch && $0.status == .completed }
         })
@@ -203,6 +227,10 @@ private actor CountingReplayDriver: ProviderDriver {
         #expect(Int(marker.notice.args["messages"] ?? "") ?? 0 >= 2)
         #expect(marker.text.hasPrefix("<veil_handoff"))
         #expect(marker.text.contains("## Original request\nTidy up the README"))
+        if midTurn {
+            #expect(marker.text.contains("Found the README."))
+            #expect(marker.text.contains("Finished after the switch."))
+        }
         // The new agent read the background, and still answered the new message.
         #expect(timeline.contains { $0.kind == .reasoning && $0.text.contains("background from replay") })
         #expect(timeline.contains { $0.kind == .assistantMessage && $0.text.contains("Looking into: Now add a changelog") })

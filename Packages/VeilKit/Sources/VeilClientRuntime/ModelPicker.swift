@@ -26,6 +26,18 @@ public enum ModelCatalog {
         return selection.model.isEmpty ? provider.models.first(where: \.isDefault) : provider.models.first { $0.id == selection.model }
     }
 
+    /// Mirrors the host's automatic delivery check. A role or team member
+    /// uses its own model even when the thread has a different default.
+    public static func switchesModel(from active: VPTurn, to target: VPModelSelection, in provider: VPProviderInstance?) -> Bool {
+        guard active.memberID.isEmpty, active.roleID.isEmpty else { return false }
+        let current = active.selection
+        guard current.instanceID == target.instanceID else { return true }
+        if current == target { return false }
+        let next = model(of: target, in: provider)
+        guard (model(of: current, in: provider)?.id ?? current.model) == (next?.id ?? target.model) else { return true }
+        return next?.sessionBinding == .perModelAndEffort && effort(of: current, model: next) != effort(of: target, model: next)
+    }
+
     /// The effort the next turn runs with: the chosen one, else the model's default.
     public static func effort(of selection: VPModelSelection, model: VPModelInfo?) -> String? {
         if let chosen = selection.options[VPSelectionOption.effort] { return chosen }

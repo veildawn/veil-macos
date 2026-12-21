@@ -79,6 +79,7 @@ struct ComposerCard<Accessory: View>: View {
     let inThread: Bool
     let running: Bool
     var canSteer = false
+    var pendingModelSwitch = false
     var activeProvider: VPProviderInstance?
     var canStop: Bool? = nil
     let enabled: Bool
@@ -132,6 +133,12 @@ struct ComposerCard<Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if usesDefaultDelivery, pendingModelSwitch, let provider = effectiveProvider {
+                let target = activeProvider?.id == provider.id
+                    ? VeilLabels.selectionModel(selection, in: provider, fallbackDriver: provider.driver)
+                    : VeilLabels.instance(provider)
+                DeliveryHintRow(.modelSwitch(target))
+            }
             if let deliveryHint { DeliveryHintRow(deliveryHint) }
             inputCard
         }
@@ -444,7 +451,7 @@ struct ComposerCard<Accessory: View>: View {
     }
 
     private var deliveryHint: DeliveryHint? {
-        if wantsSteer, !canSteer, !draft.isEmpty || !attachments.isEmpty { return .queueOnly }
+        if wantsSteer, !canSteer, !pendingModelSwitch, !draft.isEmpty || !attachments.isEmpty { return .queueOnly }
         return .attachment(media: attachmentProvider?.capabilities.steeringMedia ?? .unspecified,
                            types: attachments.compactMap { $0.attachment?.mediaType }, steering: wantsSteer && canSteer)
     }

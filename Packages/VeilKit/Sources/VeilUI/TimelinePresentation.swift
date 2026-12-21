@@ -168,6 +168,8 @@ public final class TimelinePresentation {
                            chat: ChatTimelineRules?) -> TimelinePresentation? {
         guard chat == chatRules, activeTurnID == layoutActiveTurnID else { return nil }
         let imported = older.first?.turnID.isEmpty == true
+        // A queued prompt can be on an older page than the reply it follows.
+        let firstTurn = imported ? nil : rows.first(where: { !$0.turnID.isEmpty }).flatMap { turns[$0.turnID]?.ordinal }
         for item in older {
             guard item.turnID.isEmpty == imported else { return nil }
             if imported {
@@ -182,6 +184,8 @@ public final class TimelinePresentation {
                 }
             } else if item.turnID == activeTurnID || layoutTurnIDs.contains(item.turnID)
                         || turns[item.turnID]?.status == .interrupted {
+                return nil
+            } else if let firstTurn, let turn = turns[item.turnID], turn.ordinal > firstTurn {
                 return nil
             }
         }
@@ -271,7 +275,7 @@ public final class TimelinePresentation {
         chat rules: ChatTimelineRules? = nil
     ) {
         chatRules = rules
-        let visible = items.compactMap { raw -> VPItem? in
+        var visible = items.compactMap { raw -> VPItem? in
             if raw.toolCall.hasSubagent { return nil }
             if let rules, ChatTimelineRules.hides(raw, resetOrdinal: rules.resetOrdinal) { return nil }
             var item = raw
@@ -287,6 +291,7 @@ public final class TimelinePresentation {
             }
             return item
         }
+        Self.orderTurns(&visible, turns: turns)
         leadingItem = visible.first(where: { $0.kind != .plan }).map {
             ($0.id, $0.turnID.isEmpty && $0.joinsActivity)
         }
@@ -494,6 +499,28 @@ public final class TimelinePresentation {
         streams = positions
         for list in [userMessages, fileItems, sources] {
             for (index, item) in list.reversed().enumerated() { listIndices[item.id] = index }
+        }
+    }
+
+    /// The host records a queued prompt and its switch immediately. Finish
+    /// displaying the preceding turn before either row, even for later output.
+    /// Keep item ordinals intact for history paging, search and forks.
+    private static func orderTurns(_ items: inout [VPItem], turns: [String: VPTurn]) {
+        guard turns.count > 1 else { return }
+        var previous: UInt32 = 0
+        for item in items {
+            guard let ordinal = turns[item.turnID]?.ordinal else { continue }
+            if ordinal < previous {
+                // Only interleaved histories need a stable sort. Leave imported
+                // history and notices without a turn in their original slots.
+                let slots = items.indices.compactMap { index in
+                    turns[items[index].turnID].map { (index: index, ordinal: $0.ordinal) }
+                }
+                let ordered = slots.sorted { $0.ordinal < $1.ordinal }.map { items[$0.index] }
+                for (slot, item) in zip(slots, ordered) { items[slot.index] = item }
+                return
+            }
+            previous = ordinal
         }
     }
 

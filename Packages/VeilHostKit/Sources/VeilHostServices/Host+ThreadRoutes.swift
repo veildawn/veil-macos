@@ -218,14 +218,18 @@ extension HostContext {
             request.message.attachments,
             dataDirectory: DataDirectory(dataDirectory)
         ))
+        var delivery: Delivery = request.delivery == .steer ? .steer : .queue
         var request = request
         if request.delivery == .automatic {
             let eligible = !request.hasRoute && request.memberID.isEmpty && request.roleID.isEmpty
                 && request.message.text.trimmingCharacters(in: .whitespacesAndNewlines) != "/compact"
-            if eligible, defaultDelivery == .steer, await processor.read({ $0.canSteer(threadID) }) {
-                request.delivery = .steer
-            } else {
-                request.delivery = .queue
+            if eligible, defaultDelivery == .steer {
+                // Only team and orchestration routing need to preview delivery.
+                // The engine checks the live selection when applying the send.
+                if threadRow?.chat != nil || threadRow?.workMode == .orchestrated {
+                    request.delivery = await processor.read { $0.canSteer(threadID) } ? .steer : .queue
+                }
+                if request.delivery != .queue { delivery = .automatic }
             }
         }
         // A team chat only runs members' turns (MA-50): the member the message names, or the lead.
@@ -243,7 +247,7 @@ extension HostContext {
             message.orchestrationPrompt = try await profiles().read(thread: threadID).prompt
         }
         let receipt = try await submit(.sendMessage(threadID: threadID, message: message,
-                                                    delivery: request.delivery == .steer ? .steer : .queue,
+                                                    delivery: delivery,
                                                     route: request.hasRoute ? try VPMap.selection(request.route) : nil),
                                        commandID: call.commandID, origin: .local)
         guard case let .sent(turn, item, queued) = receipt.result else { throw DomainError(VPErrorCode.hostInternal) }

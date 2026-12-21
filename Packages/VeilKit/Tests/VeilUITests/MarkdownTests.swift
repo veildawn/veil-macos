@@ -448,6 +448,24 @@ import VeilProtocol
         #expect(!view.patch(.with { $0.turns = [t5] }, items: [:]))
     }
 
+    @Test @MainActor func queuedSwitchFollowsLateOutputAcrossPages() {
+        let turns: [String: VPTurn] = [
+            "t1": .with { $0.id = "t1"; $0.ordinal = 1; $0.status = .completed },
+            "t2": .with { $0.id = "t2"; $0.ordinal = 2; $0.status = .running }
+        ]
+        let marker = item("switch", .agentSwitch, turn: "t2")
+        let prompt = item("next", .userMessage, turn: "t2")
+        var late = item("late", .assistantMessage, turn: "t1")
+        late.ordinal = 3
+        let reply = item("reply", .assistantMessage, turn: "t2")
+        let view = TimelinePresentation([marker, prompt, late, reply], turns: turns, activeTurnID: "t2")
+        #expect(view.rows.map(\.id) == ["late", "switch", "next", "reply"])
+        #expect(view.rows.first?.messageOrdinal == 3)
+        #expect(view.workingAnchorRowID == "reply")
+        let suffix = TimelinePresentation([late], turns: turns)
+        #expect(suffix.prepending([marker, prompt], turns: turns, activeTurnID: nil, chat: nil) == nil)
+    }
+
     @Test func sameTurnAgentSwitchReordersBeforePrecedingUserMessageOnlyWithinTurn() {
         var u1 = item("u1", .userMessage, turn: "t1")
         u1.ordinal = 1

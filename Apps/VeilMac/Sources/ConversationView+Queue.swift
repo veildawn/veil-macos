@@ -6,6 +6,11 @@ import VeilProtocol
 import VeilUI
 
 extension ThreadPageContent {
+    var pendingModelSwitch: Bool {
+        guard let active = store.activeTurn, let thread else { return false }
+        return ModelCatalog.switchesModel(from: active, to: thread.selection, in: provider)
+    }
+
     var canSteerActiveTurn: Bool {
         guard let active = store.activeTurn, [.running, .waitingRequest].contains(active.status),
               !store.timeline.activeCompactionTurns.contains(active.id) else { return false }

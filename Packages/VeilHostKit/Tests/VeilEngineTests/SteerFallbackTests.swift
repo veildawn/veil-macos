@@ -26,6 +26,22 @@ import VeilProtocol
         #expect(!h.state.canSteer(thread))
     }
 
+    @Test func automaticDeliveryRespectsTheSelectedAgentAndModel() throws {
+        var h = Harness()
+        let (thread, turn) = try runningThread(&h)
+        func select(_ selection: ModelSelection) throws {
+            try h.run(.setSelection(threadID: thread, selection: selection, runtimeMode: nil, workMode: nil))
+        }
+        try select(.init(instance: h.kiro))
+        #expect(!h.state.canSteer(thread))
+        try select(.init(instance: h.codex, model: "another-model"))
+        #expect(!h.state.canSteer(thread))
+        try select(.init(instance: h.codex, model: "gpt-5"))
+        #expect(h.state.canSteer(thread))
+        try h.run(.sendMessage(threadID: thread, message: .init(text: "Continue"), delivery: .automatic, route: nil))
+        #expect(steerInput(h.takeOutbox())?.0 == turn)
+    }
+
     @Test func unconfirmedDeliveryDoesNotEnqueueADuplicate() throws {
         var h = Harness()
         let (thread, turn) = try runningThread(&h)

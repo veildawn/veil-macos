@@ -141,6 +141,41 @@
         }
       }
     },
+    "delivery.model_switch %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After this turn, %@ will receive your next message with the conversation context."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このターンの終了後、%@ が会話の文脈を引き継いで次のメッセージを受け取ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 턴이 끝나면 %@에서 대화 맥락과 함께 다음 메시지를 받습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本回合结束后，%@ 会接收下一条消息和对话上下文。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本回合結束後，%@ 會收到下一則訊息和對話脈絡。"
+          }
+        }
+      }
+    },
     "delivery.queue_only" : {
       "extractionState" : "manual",
       "localizations" : {

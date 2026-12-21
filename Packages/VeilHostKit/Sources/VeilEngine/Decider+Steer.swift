@@ -2,13 +2,22 @@ import Foundation
 import VeilProtocol
 
 extension EngineState {
-    /// Resolve default delivery against the active speaker, never a future route.
+    /// An ordinary follow-up belongs to the selected model. Steering it into a
+    /// different session would bypass both the switch marker and the handoff.
     public func canSteer(_ threadID: ThreadID) -> Bool {
-        guard let active = threads[threadID]?.activeTurnID, let turn = turns[active],
+        guard let thread = threads[threadID], let active = thread.activeTurnID, let turn = turns[active],
               turn.status == .running || turn.status == .waitingRequest,
               turn.stopRequested != true, !turn.compaction, let session = turn.sessionID.flatMap({ sessions[$0] })
         else { return false }
-        return instances[session.instanceID]?.capabilities.steer == true
+        guard let instance = instances[session.instanceID], instance.capabilities.steer else { return false }
+        // Members and roles speak with their own selection.
+        if turn.role != nil { return true }
+        guard thread.selection.instance == session.instanceID else { return false }
+        if thread.selection == turn.selection { return true }
+        var target = thread.selection
+        DecisionContext.bindDefault(&target, on: instance)
+        return DecisionContext.model(target, on: instance)?.id == DecisionContext.model(turn.selection, on: instance)?.id
+            && DecisionContext.binding(target, on: instance) == DecisionContext.binding(turn.selection, on: instance)
     }
 }
 
@@ -18,6 +27,7 @@ extension DecisionContext {
     /// queued instead of refused: clients decide on a snapshot that may be a
     /// moment old, and a retry would carry the same stale choice.
     func effectiveDelivery(_ delivery: Delivery, in threadID: ThreadID) -> Delivery {
+        if delivery == .automatic { return state.canSteer(threadID) ? .steer : .queue }
         guard delivery == .steer, let thread = state.threads[threadID] else { return delivery }
         guard let activeID = thread.activeTurnID, let turn = state.turns[activeID],
               turn.status == .running || turn.status == .waitingRequest, turn.stopRequested != true,

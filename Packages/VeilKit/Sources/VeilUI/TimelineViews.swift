@@ -761,7 +761,10 @@ public struct AssistantMessageView: View {
             // Preserve the Markdown subtree when a streamed reply gains its
             // final actions. Hidden controls must not narrow the live text.
             HStack(alignment: .top, spacing: 8) {
+                // A finite height from the HStack can shrink mixed image and PDF
+                // previews while the row still reserves their full height.
                 MarkdownView(Self.displayText(item.text)).equatable()
+                    .fixedSize(horizontal: false, vertical: true)
                 if inline && hasActions {
                     messageActions.fixedSize().opacity(hovering || voiceOver ? 1 : 0)
                 }

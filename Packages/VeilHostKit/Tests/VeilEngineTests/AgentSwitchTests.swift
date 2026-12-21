@@ -245,6 +245,38 @@ import VeilProtocol
         #expect(next?.handoff?.resumed == false)
     }
 
+    @Test func automaticFollowUpSwitchesFromStreamingAntigravityToCodex() throws {
+        var h = Harness()
+        let antigravity = InstanceID.make()
+        var capabilities = Capabilities(permissionModes: [.supervised])
+        capabilities.steer = true
+        h.state.instances[antigravity] = InstanceRecord(id: antigravity, driver: "antigravity", authMode: .vendorCLI,
+                                                        state: .ready, capabilities: capabilities, models: [])
+        let project = try h.addProject(git: false)
+        let (thread, initial) = try h.createThread(project: project, instance: antigravity)
+        let first = try #require(initial)
+        try h.agent(thread, first, .sessionReady(nativeSessionID: "one"), .turnStarted(nativeTurnID: "first"),
+                    .textDelta(nativeItemID: "result", kind: .assistantMessage, text: "Working"))
+        _ = h.takeOutbox()
+        #expect(h.state.canSteer(thread))
+        try h.run(.setSelection(threadID: thread, selection: .init(instance: h.codex), runtimeMode: nil, workMode: nil))
+        let sent = try h.run(.sendMessage(threadID: thread, message: .init(text: "Continue"), delivery: .automatic, route: nil))
+        guard case let .sent(next, input, true) = sent.result else { Issue.record("expected queued switch"); return }
+        #expect(h.thread(thread).activeTurnID == first)
+        #expect(h.takeOutbox().isEmpty)
+        let marker = try #require(h.turn(next).handoffItemID.flatMap { h.state.items[$0] })
+        #expect(marker.notice?.code == "agent.switched")
+        #expect(marker.notice?.args["from"] == "antigravity")
+        #expect(marker.notice?.args["to"] == "codex")
+        let message = try #require(h.state.items[input])
+        #expect(marker.ordinal < message.ordinal)
+        try h.agent(thread, first, .textDelta(nativeItemID: "result", kind: .assistantMessage, text: " done"),
+                    .turnCompleted(.completed))
+        guard case let .startTurn(start)? = h.takeOutbox().last else { Issue.record("no start"); return }
+        #expect(start.selection.instance == h.codex)
+        #expect(start.handoff != nil)
+    }
+
     @Test func queuedHandoffIncludesLateOutputButNoCurrentOrFutureInput() throws {
         var h = Harness()
         let project = try h.addProject(git: false)

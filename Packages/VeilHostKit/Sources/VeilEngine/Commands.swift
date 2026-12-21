@@ -53,7 +53,11 @@ public struct MessageInput: Codable, Sendable, Equatable {
     }
 }
 
-public enum Delivery: String, Codable, Sendable { case queue, steer }
+public enum Delivery: String, Codable, Sendable {
+    case queue, steer
+    /// The host prefers steering. Recheck the target when applying the command.
+    case automatic
+}
 
 /// Transcript rows carry no provider instructions, delivery mode or runnable work.
 public struct ImportedMessage: Sendable, Equatable {
