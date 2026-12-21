@@ -44,7 +44,9 @@ public struct SidebarPlan: Sendable, Equatable {
                 }
             }
             .filter { needle.isEmpty || searchMatches.contains($0.id) || title($0).localizedCaseInsensitiveContains(needle) || $0.branch.localizedCaseInsensitiveContains(needle) }
-            .sorted { ($0.pinned ? 1 : 0, $0.createdAtMs, $0.id) > ($1.pinned ? 1 : 0, $1.createdAtMs, $1.id) }
+        // Read each sort key once. The generated getters are too slow to call from every comparison.
+        let keys = visible.map { ($0.pinned ? 1 : 0, $0.createdAtMs, $0.id) }
+        visible = visible.indices.sorted { keys[$0] > keys[$1] }.map { visible[$0] }
 
         // Group once in display order. Collapsed projects need their count,
         // but the rows themselves stay in Recent (as do removed projects).

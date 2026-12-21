@@ -42,7 +42,7 @@ struct LeftPane: View {
                 Rail(showsSeparator: showsList)
                     .zIndex(1)
                 if showsList {
-                    SidebarList()
+                    SidebarList().equatable()
                 }
             }
             .background(inDirectory ? VeilTheme.chatSidebar : VeilTheme.sidebar)
@@ -221,7 +221,7 @@ struct RailButton: View {
 
 // MARK: - Thread list
 
-struct SidebarList: View {
+struct SidebarList: View, Equatable {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
     @State private var searching = false
@@ -237,6 +237,9 @@ struct SidebarList: View {
     @AppStorage("sidebar.expanded.recent") private var recentExpanded = true
 
     private var filter: SidebarFilter { SidebarFilter(rawValue: filterRaw) ?? .all }
+
+    // No inputs. Without this, its @AppStorage rebuilds the whole list every time the left pane updates.
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { true }
 
     var body: some View {
         let plan = sidebarPlan
@@ -347,12 +350,7 @@ struct SidebarList: View {
 
     private var header: some View {
         HStack(spacing: 2) {
-            SidebarActionRow(icon: .compose, title: "sidebar.new_thread",
-                             selected: window.route.isConversation && window.selectedThread == nil
-                                && window.launchDraft.effectiveIntent == .thread) {
-                window.beginNewThread(projectID: nil)
-            }
-            .accessibilityIdentifier("sidebar.newThread")
+            NewThreadRow()
             Button { window.showingHistoryImport = true } label: {
                 ThreadHeaderIcon.importHistory
                     .foregroundStyle(VeilTheme.secondaryText)
@@ -555,6 +553,20 @@ struct SidebarList: View {
         if set.remove(project.id) != nil {
             expandedRaw = set.sorted().joined(separator: ",")
         }
+    }
+}
+
+/// Reads navigation and the launch draft here, so typing a new thread leaves the list alone.
+private struct NewThreadRow: View {
+    @Environment(WindowModel.self) private var window
+
+    var body: some View {
+        SidebarActionRow(icon: .compose, title: "sidebar.new_thread",
+                         selected: window.route.isConversation && window.selectedThread == nil
+                            && window.launchDraft.effectiveIntent == .thread) {
+            window.beginNewThread(projectID: nil)
+        }
+        .accessibilityIdentifier("sidebar.newThread")
     }
 }
 

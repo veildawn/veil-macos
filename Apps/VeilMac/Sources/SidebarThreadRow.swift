@@ -11,20 +11,36 @@ struct SidebarThreadRow: View {
     let indent: CGFloat
     var fallback: VPThreadSummary? = nil
     var showProjectSubtitle = false
-    @State private var hovering = false
-    @State private var dropTargeted = false
-
-    private var selected: Bool { window.selectedThread == threadID }
 
     var body: some View {
         // A lazy row can move from its project to Needs You on the same update.
         // Observe its current summary even when SwiftUI reuses the row by ID.
         if let thread = host.shell.threads[threadID] ?? fallback {
-            row(for: thread)
+            // Every thread update and selection reaches every row the list has made.
+            // Only a row whose own summary or selection changed rebuilds its content.
+            SidebarThreadRowContent(thread: thread, indent: indent, showProjectSubtitle: showProjectSubtitle,
+                                    selected: window.selectedThread == threadID)
+                .equatable()
         }
     }
+}
 
-    private func row(for thread: VPThreadSummary) -> some View {
+private struct SidebarThreadRowContent: View, Equatable {
+    @Environment(HostStore.self) private var host
+    @Environment(WindowModel.self) private var window
+    let thread: VPThreadSummary
+    let indent: CGFloat
+    let showProjectSubtitle: Bool
+    let selected: Bool
+    @State private var hovering = false
+    @State private var dropTargeted = false
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.thread == rhs.thread && lhs.indent == rhs.indent
+            && lhs.showProjectSubtitle == rhs.showProjectSubtitle && lhs.selected == rhs.selected
+    }
+
+    var body: some View {
         let task = thread.taskID.isEmpty ? nil : host.shell.tasks[thread.taskID]
         let taskMember = task.flatMap { TaskStageStyle.assigneeMember(for: $0, host: host) }
             ?? (!thread.taskID.isEmpty && !thread.memberID.isEmpty ? host.team.member(id: thread.memberID) : nil)
