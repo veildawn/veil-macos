@@ -33,7 +33,6 @@ private struct SidebarThreadRowContent: View, Equatable {
     let showProjectSubtitle: Bool
     let selected: Bool
     @State private var hovering = false
-    @State private var dropTargeted = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.thread == rhs.thread && lhs.indent == rhs.indent
@@ -121,23 +120,7 @@ private struct SidebarThreadRowContent: View, Equatable {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .overlay {
-            if dropTargeted {
-                RoundedRectangle(cornerRadius: VeilTheme.Metrics.rowRadius, style: .continuous)
-                    .strokeBorder(VeilTheme.accent, lineWidth: 1.5)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            ComposerDropHelper.handleDrop(
-                providers: providers,
-                onFiles: { urls in
-                    host.enqueueDroppedURLs(urls, for: thread.id)
-                    window.go(.thread(thread.id))
-                },
-                onImageData: { _ in }
-            )
-        }
+        .anchorPreference(key: SidebarThreadBounds.self, value: .bounds) { [thread.id: $0] }
         .help(Text(verbatim: tooltip(for: thread, title: title, projectName: projectName)))
         .accessibilityLabel(Text(verbatim: accessibilityLabel(title: title, projectName: projectName)))
         .accessibilityValue(Text(verbatim: details))
@@ -166,5 +149,73 @@ private struct SidebarThreadRowContent: View, Equatable {
             parts.append(VeilLabels.status(thread.status))
         }
         return parts.joined(separator: "\n")
+    }
+}
+
+// Only thread buttons contribute bounds. Headers, gaps and closed threads are not destinations.
+struct SidebarThreadBounds: PreferenceKey {
+    static var defaultValue: [String: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+struct SidebarThreadDrops: ViewModifier {
+    let onFiles: @MainActor ([URL], String) -> Void
+    @State private var targets = Targets()
+
+    func body(content: Content) -> some View {
+        content
+            .overlayPreferenceValue(SidebarThreadBounds.self) { bounds in
+                GeometryReader { proxy in
+                    let frames = bounds.mapValues { proxy[$0] }
+                    Color.clear
+                        .onChange(of: frames, initial: true) { targets.frames = frames }
+                    if let point = targets.location, let frame = frames.values.first(where: { $0.contains(point) }) {
+                        RoundedRectangle(cornerRadius: VeilTheme.Metrics.rowRadius, style: .continuous)
+                            .strokeBorder(VeilTheme.accent, lineWidth: 1.5)
+                            .frame(width: frame.width, height: frame.height)
+                            .position(x: frame.midX, y: frame.midY)
+                    }
+                }
+                .clipped()
+                .allowsHitTesting(false)
+            }
+            .onDrop(of: [.fileURL], delegate: Delegate(targets: targets, onFiles: onFiles))
+    }
+
+    // The overlay and DropInfo both use the scroll viewport's coordinates.
+    // Updating the hit map while scrolling must not invalidate the list.
+    @MainActor @Observable fileprivate final class Targets {
+        @ObservationIgnored var frames: [String: CGRect] = [:]
+        var location: CGPoint?
+
+        func thread(at point: CGPoint) -> String? {
+            frames.first { $0.value.contains(point) }?.key
+        }
+    }
+
+    private struct Delegate: DropDelegate {
+        let targets: Targets
+        let onFiles: @MainActor ([URL], String) -> Void
+
+        func dropEntered(info: DropInfo) { targets.location = info.location }
+        func dropExited(info: DropInfo) { targets.location = nil }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            targets.location = info.location
+            return DropProposal(operation: targets.thread(at: info.location) == nil ? .forbidden : .copy)
+        }
+
+        func performDrop(info: DropInfo) -> Bool {
+            targets.location = nil
+            guard let threadID = targets.thread(at: info.location) else { return false }
+            return ComposerDropHelper.handleDrop(
+                providers: info.itemProviders(for: [.fileURL]),
+                onFiles: { onFiles($0, threadID) },
+                onImageData: { _ in }
+            )
+        }
     }
 }

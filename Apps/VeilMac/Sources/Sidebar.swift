@@ -297,6 +297,10 @@ struct SidebarList: View, Equatable {
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.automatic)
+            .modifier(SidebarThreadDrops { urls, threadID in
+                host.enqueueDroppedURLs(urls, for: threadID)
+                window.go(.thread(threadID))
+            })
             if updatesAvailable > 0 {
                 Divider()
                 Button { window.go(.agents) } label: {
