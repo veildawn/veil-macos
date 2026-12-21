@@ -317,6 +317,10 @@ actor AgentLibrary {
         return result
     }
 
+    func activeSkills(instanceID: String, project: ProjectID?) -> [VPSkill] {
+        catalog.skills.filter { isEnabled($0, forProject: project) && !$0.excludedInstances.contains(instanceID) }
+    }
+
     private func isEnabled(_ skill: VPSkill, forProject projectID: ProjectID?) -> Bool {
         if let pid = projectID?.rawValue, let override = skill.projectOverrides[pid] { return override }
         return skill.enabled
@@ -468,7 +472,7 @@ actor AgentLibrary {
         }
         if projectSkills, let profile {
             guard row.isolated else { throw DomainError(VPErrorCode.isolationUnsupported) }
-            let active = catalog.skills.filter { isEnabled($0, forProject: projectID) && !$0.excludedInstances.contains(row.instanceID) }
+            let active = activeSkills(instanceID: row.instanceID, project: projectID)
             try packages.project(active, into: environment.home(record.id).appendingPathComponent(profile.skillDirectory))
         }
         return env

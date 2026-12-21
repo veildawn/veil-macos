@@ -113,7 +113,7 @@ actor SummaryModel {
         return hash.finalize().map { String(format: "%02x", $0) }.joined() == digest
     }
 
-    func generate(_ prompt: String, limit: Int) async -> String? {
+    func generate(_ prompt: String, limit: Int, prefill: String = "") async -> String? {
         guard state == "ready", !Task.isCancelled else { return nil }
         let ticket = generation
         do {
@@ -123,7 +123,7 @@ actor SummaryModel {
                 guard valid else { throw CocoaError(.fileReadCorruptFile) }
                 verifiedOnDisk = true
             }
-            let result = try await runner.generate(file: file, prompt: prompt, limit: limit)
+            let result = try await runner.generate(file: file, prompt: prompt, limit: limit, prefill: prefill)
             return ticket == generation ? result : nil
         } catch {
             if ticket == generation && !Task.isCancelled { failed = true }

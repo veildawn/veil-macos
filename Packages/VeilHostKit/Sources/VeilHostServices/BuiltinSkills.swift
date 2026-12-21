@@ -13,16 +13,8 @@ struct BuiltinSkillPackage: Sendable {
     func discard() { try? FileManager.default.removeItem(at: directory) }
 
     static func archive(_ name: String) throws -> URL {
-        // Xcode embeds the command-line host inside Veil.app without its SwiftPM resource bundle.
-        let archive: URL
-        if let bin = Bundle.main.executableURL?.deletingLastPathComponent(), bin.lastPathComponent == "MacOS",
-           bin.deletingLastPathComponent().lastPathComponent == "Contents" {
-            archive = bin.deletingLastPathComponent().appendingPathComponent("Resources/\(name).zip")
-        } else {
-            guard let resource = Bundle.module.url(forResource: name, withExtension: "zip") else { throw invalid }
-            archive = resource
-        }
-        return archive
+        guard let url = HostBundle.resource(name, extension: "zip") else { throw invalid }
+        return url
     }
 
     static func download(_ address: String, limit: Int) async throws -> URL {

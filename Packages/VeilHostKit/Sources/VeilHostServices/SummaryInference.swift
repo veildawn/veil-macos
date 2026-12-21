@@ -10,6 +10,7 @@ actor SummaryInference {
     }()
     private final class Weights {
         let model: OpaquePointer
+        let adapter: OpaquePointer?
         init(file: URL) throws {
             _ = SummaryInference.backend
             var params = llama_model_default_params()
@@ -20,6 +21,17 @@ actor SummaryInference {
             #endif
             guard let model = llama_model_load_from_file(file.path, params) else { throw CocoaError(.fileReadCorruptFile) }
             self.model = model
+            // The model owns the adapter. A personal adapter is scoped to the exact base
+            // digest and stays in the host data directory, outside the application bundle.
+            let personal = file.deletingPathExtension().appendingPathExtension("summary-lora.gguf")
+            if FileManager.default.isReadableFile(atPath: personal.path),
+               let local = llama_adapter_lora_init(model, personal.path) {
+                adapter = local
+            } else {
+                adapter = HostBundle.resource("Qwen3.5-0.8B-Summary", extension: "gguf").flatMap {
+                    llama_adapter_lora_init(model, $0.path)
+                }
+            }
         }
         deinit { llama_model_free(model) }
     }
@@ -32,7 +44,7 @@ actor SummaryInference {
         weights = nil
     }
 
-    func generate(file: URL, prompt: String, limit: Int) throws -> String? {
+    func generate(file: URL, prompt: String, limit: Int, prefill: String = "") throws -> String? {
         try Task.checkCancellation()
         if weights == nil { weights = try Weights(file: file) }
         expiry?.cancel()
@@ -53,13 +65,20 @@ actor SummaryInference {
         let tokens = tokenize("<|im_start|>user\n", special: true)
             + tokenize(prompt, special: false)
             + tokenize("<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", special: true)
-        guard tokens.count + limit <= 4096 else { return nil }
+        // A repair title can contain user text. It must never introduce chat control tokens.
+        let prefix = prefill.isEmpty ? [] : tokenize(prefill, special: false)
+        guard prefill.isEmpty || !prefix.isEmpty, tokens.count + limit <= 4096, prefix.count < limit else { return nil }
         var params = llama_context_default_params()
         params.n_ctx = 4096
         params.n_batch = 128
         params.n_ubatch = params.n_batch
         guard let ctx = llama_init_from_model(model, params) else { return nil }
         defer { llama_free(ctx) }
+        var handle = weights?.adapter
+        if handle != nil {
+            var scale: Float = 0.8
+            guard llama_set_adapters_lora(ctx, &handle, 1, &scale) == 0 else { return nil }
+        }
         guard let batch = llama_batch_ext_init(ctx) else { return nil }
         defer { llama_batch_ext_free(batch) }
         guard let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params()) else { return nil }
@@ -69,8 +88,8 @@ actor SummaryInference {
 
         var output = [CChar]()
         var position: Int32 = 0
-        var next = tokens[...]
-        for _ in 0..<limit {
+        var next = (tokens + prefix)[...]
+        for _ in prefix.count..<limit {
             while !next.isEmpty {
                 try Task.checkCancellation()
                 llama_batch_ext_clear(batch)
@@ -85,7 +104,7 @@ actor SummaryInference {
             }
             let token = llama_sampler_sample(sampler, ctx, -1)
             if llama_vocab_is_eog(vocab, token) {
-                return String(decoding: output.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                return prefill + String(decoding: output.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             }
             var piece = [CChar](repeating: 0, count: 512)
             let count = llama_token_to_piece(vocab, token, &piece, 512, 0, false)

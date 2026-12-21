@@ -162,7 +162,7 @@ extension HistoryImporter {
         // snapshots. In-place repairs require a one-to-one ordinal mapping.
         if !activities.isEmpty { legacy = []; offsets = [] }
         guard let first = rows.first(where: { $0.speaker == .user }) else { return nil }
-        let title = first.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let title = ShortTitleFormatter.requirement(from: first.text).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         return HistorySessionCandidate(
             source: client, sessionID: sessionID, filePath: path, projectPath: projectPath,
             title: String(title.prefix(120)), updatedAt: modifiedAt, messageCount: rows.count,

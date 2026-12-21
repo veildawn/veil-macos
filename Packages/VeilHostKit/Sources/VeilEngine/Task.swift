@@ -424,8 +424,30 @@ public enum ShortTitleFormatter {
         "i want to ", "i need to ", "let's ", "lets ",
     ]
 
+    /// Remove invocation metadata only for display. The provider still receives the original message.
+    public static func requirement(from raw: String, isSkill: (String, Substring) -> Bool = { _, _ in false }) -> String {
+        var text = raw[...].drop(while: \.isWhitespace)
+        while !text.isEmpty {
+            if text.hasPrefix("<skill name=\"") || text.hasPrefix("<skill>") {
+                guard let end = text.range(of: "</skill>") else { return "" }
+                text = text[end.upperBound...]
+            } else if let link = text.prefixMatch(of: /\[\$[^\]\n]+\]\((?:skill:\/\/[^\n)]+|[^\n)]*\/SKILL\.md)\)/) {
+                text = text[link.range.upperBound...]
+            } else {
+                guard text.first == "/" || text.first == "$" else { break }
+                let token = text.prefix(while: { !$0.isWhitespace })
+                let name = token.dropFirst()
+                guard !name.isEmpty, !name.contains("/"),
+                      (name.hasPrefix("skill:") && name.count > 6) || isSkill(String(token), text[token.endIndex...]) else { break }
+                text = text.dropFirst(token.count)
+            }
+            text = text.drop(while: \.isWhitespace)
+        }
+        return String(text).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public static func make(from raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = requirement(from: raw)
         guard !trimmed.isEmpty else { return nil }
         let firstLine = trimmed.split(whereSeparator: \.isNewline).first.map(String.init) ?? trimmed
         var text = firstLine.trimmingCharacters(in: .whitespacesAndNewlines)

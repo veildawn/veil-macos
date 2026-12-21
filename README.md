@@ -93,7 +93,7 @@ Codex supports both JSONL and compressed JSONL (.jsonl.zst). Imports restore ava
 
 Antigravity requires local JSONL transcripts. Antigravity imports include read-only plans, questions, activity summaries, errors, and links to local artifacts. HTML previews start with scripts disabled. You can enable isolated interaction for supported local visualizations. If a previous text-only import shows **Original history changed**, choose **Keep both** to restore the expanded history in a new thread.
 
-Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries Apple Intelligence first and then a downloaded Qwen3.5 0.8B model. Download the optional 533 MB model on the host to generate titles and summaries offline. Without a working local model, Veil uses the first line and an answer excerpt. Only the global utility role sends excerpts to your configured provider. The host build fetches a pinned llama.cpp XCFramework through SwiftPM.
+Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries Apple Intelligence first and then a downloaded Qwen3.5 0.8B model. Download the optional 533 MB model on the host to generate titles and summaries offline. A bundled 1.1 MB LoRA adapter helps Qwen preserve product names and capitalization. If a personal adapter named `<model-digest>.summary-lora.gguf` is stored beside the base model, Veil loads it first. Remove that file and restart the host to return to the bundled adapter. Without a working local model, Veil uses the first line and an answer excerpt. Only the global utility role sends excerpts to your configured provider. The host build fetches a pinned llama.cpp XCFramework through SwiftPM.
 
 <details>
 <summary><strong>Supported agents and CLI commands</strong></summary>

@@ -22,7 +22,7 @@ extension HistoryImporter {
             }
         } catch { return nil }
         guard let first = log.messages.first(where: { $0.speaker == .user }) else { return nil }
-        let title = first.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let title = ShortTitleFormatter.requirement(from: first.text).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         return HistorySessionCandidate(source: source, sessionID: id, filePath: path, projectPath: nil,
                                        title: String(title.prefix(120)), updatedAt: modified,
                                        messageCount: log.messages.count, messages: log.messages, imageRecords: log.images,

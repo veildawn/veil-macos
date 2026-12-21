@@ -60,6 +60,9 @@ targets:
       - path: Packages/VeilHostKit/Sources/VeilHostServices/Impeccable.zip
         type: file
         buildPhase: resources
+      - path: Packages/VeilHostKit/Sources/VeilHostServices/Qwen3.5-0.8B-Summary.gguf
+        type: file
+        buildPhase: resources
       - path: Apps/VeilMac/Resources/SkillGuides
         type: folder
         buildPhase: resources

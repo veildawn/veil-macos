@@ -286,7 +286,7 @@ enum VPMap {
             $0.isQuestion = record.delegation?.question == true
             $0.taskID = record.taskID?.rawValue ?? ""
             $0.userRenamed = record.userRenamed
-            $0.initialPrompt = record.initialPrompt ?? ""
+            $0.initialPrompt = ShortTitleFormatter.requirement(from: record.initialPrompt ?? "")
             if let context = record.context {
                 $0.contextUsage = .with {
                     $0.usedTokens = context.usage.usedTokens
