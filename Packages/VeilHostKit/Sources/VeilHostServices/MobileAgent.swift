@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import VeilEngine
 import VeilProtocol
@@ -49,16 +50,50 @@ struct MobileGrant: Sendable {
     }
 }
 
+/// Query only the host's current session. A failed display query is distinct
+/// from a successful query reporting zero displays. Never request access here.
+struct MacCaptureStatus {
+    let activeDisplays: Int?
+    let hostCaptureAllowed: Bool
+
+    static func current() -> Self {
+        var count: UInt32 = 0
+        let status = CGGetActiveDisplayList(0, nil, &count)
+        return Self(activeDisplays: status == .success ? Int(count) : nil,
+                    hostCaptureAllowed: CGPreflightScreenCaptureAccess())
+    }
+
+    var result: JSON {
+        let display: String
+        switch activeDisplays {
+        case nil: display = "The active display count is unknown."
+        case 0: display = "The host session reports no active displays."
+        default: display = "The host session has an active display."
+        }
+        let permission = hostCaptureAllowed
+            ? "The host passed the Screen Recording preflight. Check the target window, command and output path."
+            : "The host lacks Screen Recording access. Other processes may have different permissions."
+        return [
+            "ok": true, "active_display_count": activeDisplays.map { JSON($0) } ?? .null,
+            "host_screen_recording_allowed": JSON(hostCaptureAllowed),
+            "hint": JSON("\(display) \(permission) Try the app's own window snapshot or an offscreen render."),
+        ]
+    }
+}
+
 extension HostToolDispatcher {
     func mobileTool(_ name: String, _ arguments: JSON, _ thread: ThreadID, _ session: SessionID?) async -> HostToolResult {
         guard let mobiles, let session else { return errorResult("device_not_allowed") }
         do {
             let caller = try await MobilePermission.resolve(thread: thread, session: session, processor: processor, store: store)
+            if name == "veil_device_mac_capture_status" {
+                return jsonResult(MacCaptureStatus.current().result)
+            }
             if name == "veil_device_list" {
                 let devices = await mobiles.accessible(caller)
                 var result: [String: JSON] = ["ok": true, "devices": .array(devices)]
                 if devices.isEmpty {
-                    result["hint"] = "No mobile devices or simulators are shared with this thread. For UI previews, check local macOS rendering or the iOS target's Xcode previews and snapshot tests separately."
+                    result["hint"] = "No mobile devices or simulators are shared with this thread. Use local rendering for macOS or the iOS target's preview or snapshot test. For Mac screenshot failures check veil_device_mac_capture_status."
                 }
                 return jsonResult(.object(result))
             }

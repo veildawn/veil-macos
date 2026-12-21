@@ -7,10 +7,27 @@ import VeilProviders
 @testable import VeilHostServices
 
 extension TeamEndToEndTests {
+    @Test func macCapturePreflightKeepsDisplayAndPermissionIndependent() {
+        let denied = MacCaptureStatus(activeDisplays: 1, hostCaptureAllowed: false).result
+        #expect(denied["active_display_count"]?.int == 1)
+        #expect(denied["host_screen_recording_allowed"]?.bool == false)
+        #expect(denied["hint"]?.string?.contains("has an active display") == true)
+        let headless = MacCaptureStatus(activeDisplays: 0, hostCaptureAllowed: true).result
+        #expect(headless["active_display_count"]?.int == 0)
+        #expect(headless["host_screen_recording_allowed"]?.bool == true)
+        #expect(headless["hint"]?.string?.contains("no active displays") == true)
+        let unknown = MacCaptureStatus(activeDisplays: nil, hostCaptureAllowed: false).result
+        #expect(unknown["active_display_count"]?.isNull == true)
+        #expect(unknown["hint"]?.string?.contains("unknown") == true)
+    }
+
     @Test func emptyDeviceListExplainsPreviewOptionsToTeamMembers() async throws {
         let fixture = Fixture()
         defer { cleanup(fixture) }
-        let script = ReplayScript(turns: [[.tool(id: "list", name: "veil_device_list", arguments: "{}")]])
+        let script = ReplayScript(turns: [[
+            .tool(id: "list", name: "veil_device_list", arguments: "{}"),
+            .tool(id: "status", name: "veil_device_mac_capture_status", arguments: "{}"),
+        ]])
         let agents: Agents = (TeamRecordingDriver(kind: "replay", script: script), TeamRecordingDriver(kind: "second"))
         let rig = try await start(fixture, agents)
         defer { rig.client.close(); Task { await rig.host.shutdown() } }
@@ -31,6 +48,12 @@ extension TeamEndToEndTests {
         let hint = try #require(response["hint"]?.string)
         #expect(hint.contains("macOS"))
         #expect(hint.contains("iOS"))
+        #expect(hint.contains("veil_device_mac_capture_status"))
+        let status = try #require(model.order.compactMap { model.items[$0]?.toolCall }.first { $0.tool == "veil_device_mac_capture_status" })
+        let result = try JSONValue.parse(Data(status.resultSummary.utf8))
+        #expect(result["ok"] == true)
+        #expect(result["host_screen_recording_allowed"]?.bool != nil)
+        #expect(result["active_display_count"] != nil)
     }
 
     /// Exercise the exact loopback endpoints given to providers, including
@@ -111,6 +134,7 @@ extension TeamEndToEndTests {
         #expect(disabled["veil_memory_write"] == nil)
         #expect(disabled["veil_rule_propose"] == nil)
         #expect(disabled["veil_device_list"] == nil)
+        #expect(disabled["veil_device_mac_capture_status"] == nil)
 
         let answer = try await discover(.init(.answer))
         #expect(Set(answer.keys) == ["veil_thread_read"])

@@ -390,6 +390,8 @@ import VeilProtocol
             }.first)
             #expect(instructions.contains("ImageRenderer"))
             #expect(instructions.contains("NSHostingView"))
+            #expect(instructions.contains("Screen Recording"))
+            #expect(instructions.contains("offscreen render"))
             #expect(instructions.contains("iOS target"))
             #expect(instructions.contains("snapshot test"))
             #expect(instructions.contains("![Screenshot]"))

@@ -157,6 +157,7 @@ struct BuiltinToolLabel {
         "veil_share": .init("mcp.builtin.tool.share.title", "mcp.builtin.tool.share"),
         "veil_share_show": .init("mcp.builtin.tool.share_show.title", "mcp.builtin.tool.share_show"),
         "veil_device_list": .init("mcp.builtin.tool.device_list.title", "mcp.builtin.tool.device_list"),
+        "veil_device_mac_capture_status": .init("mcp.builtin.tool.device_mac_capture_status.title", "mcp.builtin.tool.device_mac_capture_status"),
         "veil_device_open": .init("mcp.builtin.tool.device_open.title", "mcp.builtin.tool.device_open"),
         "veil_device_screenshot": .init("mcp.builtin.tool.device_screenshot.title", "mcp.builtin.tool.device_screenshot"),
         "veil_device_snapshot": .init("mcp.builtin.tool.device_snapshot.title", "mcp.builtin.tool.device_snapshot"),

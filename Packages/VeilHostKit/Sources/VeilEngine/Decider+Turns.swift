@@ -9,11 +9,12 @@ enum MediaPresentation {
     ![Audio](/workspace/audio.mp3)
     ![Video](/workspace/video.mp4)
 
-    When asked to show a macOS or iOS UI, render the actual view, verify the PNG and embed it in chat. Adding #Preview or building alone does not show the result.
-    An empty shared device list says nothing about local rendering or Xcode previews. Use Xcode's preview tool when available.
-    For macOS, try SwiftUI ImageRenderer or an NSHostingView snapshot locally without a simulator.
+    To verify or show macOS or iOS UI, render the actual view. A build or #Preview declaration alone cannot verify appearance. Check motion across frames.
+    An empty shared device list says nothing about local rendering or Xcode previews. Try Xcode's preview tool when available.
+    For macOS, prefer the project's own window snapshot support, SwiftUI ImageRenderer or an NSHostingView snapshot over capturing the desktop.
+    A screencapture failure does not prove there is no display. Check active displays and Screen Recording permission separately with veil_device_mac_capture_status when available. Try an in-app or offscreen render before giving up.
     For iOS, use the iOS target's preview, run a snapshot test with ImageRenderer or UIHostingController, or capture the app on an authorized simulator or device.
-    Respect device permissions. Identify how you rendered the image and report any concrete blocker if rendering fails.
+    Respect device permissions. When asked to show the result, verify and embed the image in chat. Identify the render method or report the observed failure without guessing its cause.
     """
 }
 

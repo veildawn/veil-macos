@@ -41139,31 +41139,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "See and operate simulators you explicitly share with a thread."
+            "value" : "Check Mac screen capture access and operate devices shared with this thread."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スレッドと明示的に共有したシミュレーターを表示および操作します。"
+            "value" : "Mac の画面収録の権限を確認し、このスレッドと共有されたデバイスを操作します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스레드와 명시적으로 공유한 시뮬레이터를 보고 조작합니다."
+            "value" : "Mac 화면 기록 권한을 확인하고 이 스레드에 공유된 기기를 제어합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看和操作你明确交给线程的模拟器。"
+            "value" : "检查 Mac 录屏权限，操作你共享给当前会话的设备。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看和操作你明確交給線程的模擬器。"
+            "value" : "檢查 Mac 螢幕錄製權限，操作你與目前對話共享的裝置。"
           }
         }
       }
@@ -41174,31 +41174,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Simulators"
+            "value" : "Devices and displays"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "シミュレーター"
+            "value" : "デバイスとディスプレイ"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "시뮬레이터"
+            "value" : "기기 및 디스플레이"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模拟器"
+            "value" : "设备与显示器"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模擬器"
+            "value" : "裝置與顯示器"
           }
         }
       }
@@ -42473,6 +42473,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "讀取設備日誌"
+          }
+        }
+      }
+    },
+    "mcp.builtin.tool.device_mac_capture_status" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the number of active displays and Veil’s Screen Recording permission without capturing the screen or requesting access."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面の撮影や権限の要求を行わずに、使用中のディスプレイ数と Veil の画面収録の権限を確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면을 캡처하거나 권한을 요청하지 않고 활성 디스플레이 수와 Veil의 화면 기록 권한을 확인합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查活跃显示器数量和 Veil 的录屏权限。不会截取画面或请求授权。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查使用中的顯示器數量與 Veil 的螢幕錄製權限。不會截取畫面或要求授權。"
+          }
+        }
+      }
+    },
+    "mcp.builtin.tool.device_mac_capture_status.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Mac Screen Capture Access"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac の画面収録の権限を確認"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 화면 기록 권한 확인"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查 Mac 截图条件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查 Mac 截圖條件"
           }
         }
       }

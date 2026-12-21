@@ -35,6 +35,8 @@ public enum HostToolCatalog {
     }
 
     public static let tools: [Tool] = [
+        Tool(name: "veil_device_mac_capture_status", description: "Diagnose Mac screenshot failures. Check active displays and the Veil host's Screen Recording permission independently. No capture, permission prompt or shared mobile device required.",
+             schema: obj([:]), readOnly: true),
         Tool(name: "veil_device_list", description: "List only mobile devices and simulators explicitly shared with this thread in the Devices panel. This does not check local rendering, Xcode previews or installed runtimes.",
              schema: obj([:]), readOnly: true),
         Tool(name: "veil_device_open", description: "Inspect capabilities of an explicitly shared device or simulator. Does not boot a device or request personal data.",

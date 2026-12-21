@@ -75,6 +75,7 @@ public enum ToolCallPresentation {
             case "veil_work_create", "veil_work_list", "veil_work_update", "veil_work_slots": return "checklist"
             case "veil_schedule_create", "veil_schedule_list", "veil_schedule_update", "veil_schedule_delete": return "calendar.badge.clock"
             case "veil_secret_exec": return "lock.shield"
+            case "veil_device_mac_capture_status": return "display"
             case "veil_device_list", "veil_device_open", "veil_device_screenshot",
                  "veil_device_snapshot", "veil_device_input", "veil_device_logs":
                 return "iphone"

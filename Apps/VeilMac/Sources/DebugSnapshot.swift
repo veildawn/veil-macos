@@ -42,7 +42,8 @@ enum DebugSnapshot {
                     guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
                     view.cacheDisplay(in: view.bounds, to: rep)
                     let name = index == 0 ? "\(prefix)-latest.png" : "\(prefix)-latest-\(index + 1).png"
-                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: name))
+                    // A preview script may read the file as soon as it appears.
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: name), options: .atomic)
                     // As the window server shows it: materials, glass and the window's shadow.
                     if let image = composited(window) {
                         let shown = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
