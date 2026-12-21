@@ -77,6 +77,10 @@ Markdown previews render common README markup, including centered headings, coll
 
 **Skills** includes [Impeccable](https://github.com/pbakaus/impeccable) and the [Matt Pocock collection](https://github.com/mattpocock/skills). Each skill starts disabled. Veil preserves existing imports with the same name. Open **Skill Updates** to compare installed and available versions, then choose which package to install. Matt Pocock skills update together. Existing settings are preserved, and new skills start disabled.
 
+In **Skills → Install from GitHub**, paste a public repository, skill folder, or `SKILL.md` link. Click **Find Skills**, review the source, then choose a skill to import. Repository links follow the latest stable release or the default branch when there are no releases. Folder and file links follow the specified branch or revision. **Skill Updates** checks for changes by commit and preserves toggles, agent assignments, and project settings. Without a release, Veil shows the declared skill version or a short commit ID.
+
+For local imports, select a folder to include scripts and references, or select `SKILL.md` to import only that file. Custom skills start enabled. Only install skills you trust. Type `/` in a compatible agent to see the skills available in the current project.
+
 Select a built-in skill and click **PDF Guide** to read its offline guide. Impeccable and Matt Pocock have separate guides with sample prompts and quick references.
 
 Skill descriptions are translated with each Veil release. A new skill without a translation shows its original description. Updating a package does not translate its instructions or change the language of the source file.

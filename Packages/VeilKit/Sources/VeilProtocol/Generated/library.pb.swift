@@ -84,6 +84,17 @@ public nonisolated struct VPSkill: Sendable {
   /// Set by Host only for bundled skills.
   public var builtinVersion: String = String()
 
+  /// Canonical public repository or skill directory.
+  public var githubURL: String = String()
+
+  /// Full commit, independent of the optional SKILL.md version.
+  public var githubRevision: String = String()
+
+  /// Release tag or optional SKILL.md version.
+  public var declaredVersion: String = String()
+
+  public var githubFolder: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -459,6 +470,17 @@ public nonisolated struct VPLibraryRequest: @unchecked Sendable {
     set {_uniqueStorage()._expectedVersion = newValue}
   }
 
+  public var githubFolder: String {
+    get {_storage._githubFolder}
+    set {_uniqueStorage()._githubFolder = newValue}
+  }
+
+  /// Discover packages with skill.update.check or install one with skill.put.
+  public var githubURL: String {
+    get {_storage._githubURL}
+    set {_uniqueStorage()._githubURL = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -471,7 +493,12 @@ public nonisolated struct VPSkillUpdateInfo: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// Release version for bundled packages or full commit for GitHub.
   public var latestVersion: String = String()
+
+  public var githubFolders: [String] = []
+
+  public var declaredVersion: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -594,7 +621,7 @@ nonisolated extension VPInboundMcpAccessLevel: SwiftProtobuf._ProtoNameProviding
 
 nonisolated extension VPSkill: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Skill"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}summary\0\u{1}source\0\u{1}enabled\0\u{3}excluded_instances\0\u{3}project_overrides\0\u{3}source_path\0\u{3}builtin_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}summary\0\u{1}source\0\u{1}enabled\0\u{3}excluded_instances\0\u{3}project_overrides\0\u{3}source_path\0\u{3}builtin_version\0\u{3}github_url\0\u{3}github_revision\0\u{3}declared_version\0\u{3}github_folder\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -611,6 +638,10 @@ nonisolated extension VPSkill: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
       case 7: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufBool>.self, value: &self.projectOverrides) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.sourcePath) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.builtinVersion) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.githubURL) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.githubRevision) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.declaredVersion) }()
+      case 13: try { try decoder.decodeSingularStringField(value: &self.githubFolder) }()
       default: break
       }
     }
@@ -644,6 +675,18 @@ nonisolated extension VPSkill: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
     if !self.builtinVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.builtinVersion, fieldNumber: 9)
     }
+    if !self.githubURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.githubURL, fieldNumber: 10)
+    }
+    if !self.githubRevision.isEmpty {
+      try visitor.visitSingularStringField(value: self.githubRevision, fieldNumber: 11)
+    }
+    if !self.declaredVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.declaredVersion, fieldNumber: 12)
+    }
+    if !self.githubFolder.isEmpty {
+      try visitor.visitSingularStringField(value: self.githubFolder, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -657,6 +700,10 @@ nonisolated extension VPSkill: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
     if lhs.projectOverrides != rhs.projectOverrides {return false}
     if lhs.sourcePath != rhs.sourcePath {return false}
     if lhs.builtinVersion != rhs.builtinVersion {return false}
+    if lhs.githubURL != rhs.githubURL {return false}
+    if lhs.githubRevision != rhs.githubRevision {return false}
+    if lhs.declaredVersion != rhs.declaredVersion {return false}
+    if lhs.githubFolder != rhs.githubFolder {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1190,7 +1237,7 @@ nonisolated extension VPBuiltinMcpServer: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LibraryRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}id\0\u{3}import_path\0\u{1}skill\0\u{1}server\0\u{1}secrets\0\u{1}environment\0\u{3}refresh_from_source\0\u{3}builtin_policy\0\u{3}expected_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}id\0\u{3}import_path\0\u{1}skill\0\u{1}server\0\u{1}secrets\0\u{1}environment\0\u{3}refresh_from_source\0\u{3}builtin_policy\0\u{3}expected_version\0\u{3}github_url\0\u{3}github_folder\0")
 
   fileprivate class _StorageClass {
     var _revision: UInt64 = 0
@@ -1203,6 +1250,8 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _refreshFromSource: Bool = false
     var _builtinPolicy: VPBuiltinMcpPolicy? = nil
     var _expectedVersion: String = String()
+    var _githubFolder: String = String()
+    var _githubURL: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1223,6 +1272,8 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
       _refreshFromSource = source._refreshFromSource
       _builtinPolicy = source._builtinPolicy
       _expectedVersion = source._expectedVersion
+      _githubFolder = source._githubFolder
+      _githubURL = source._githubURL
     }
   }
 
@@ -1251,6 +1302,8 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 8: try { try decoder.decodeSingularBoolField(value: &_storage._refreshFromSource) }()
         case 9: try { try decoder.decodeSingularMessageField(value: &_storage._builtinPolicy) }()
         case 10: try { try decoder.decodeSingularStringField(value: &_storage._expectedVersion) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._githubURL) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._githubFolder) }()
         default: break
         }
       }
@@ -1293,6 +1346,12 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
       if !_storage._expectedVersion.isEmpty {
         try visitor.visitSingularStringField(value: _storage._expectedVersion, fieldNumber: 10)
       }
+      if !_storage._githubURL.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._githubURL, fieldNumber: 11)
+      }
+      if !_storage._githubFolder.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._githubFolder, fieldNumber: 12)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1312,6 +1371,8 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._refreshFromSource != rhs_storage._refreshFromSource {return false}
         if _storage._builtinPolicy != rhs_storage._builtinPolicy {return false}
         if _storage._expectedVersion != rhs_storage._expectedVersion {return false}
+        if _storage._githubFolder != rhs_storage._githubFolder {return false}
+        if _storage._githubURL != rhs_storage._githubURL {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -1323,7 +1384,7 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension VPSkillUpdateInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SkillUpdateInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}latest_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}latest_version\0\u{3}github_folders\0\u{3}declared_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1332,6 +1393,8 @@ nonisolated extension VPSkillUpdateInfo: SwiftProtobuf.Message, SwiftProtobuf._M
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.latestVersion) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.githubFolders) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.declaredVersion) }()
       default: break
       }
     }
@@ -1341,11 +1404,19 @@ nonisolated extension VPSkillUpdateInfo: SwiftProtobuf.Message, SwiftProtobuf._M
     if !self.latestVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.latestVersion, fieldNumber: 1)
     }
+    if !self.githubFolders.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.githubFolders, fieldNumber: 2)
+    }
+    if !self.declaredVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.declaredVersion, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPSkillUpdateInfo, rhs: VPSkillUpdateInfo) -> Bool {
     if lhs.latestVersion != rhs.latestVersion {return false}
+    if lhs.githubFolders != rhs.githubFolders {return false}
+    if lhs.declaredVersion != rhs.declaredVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

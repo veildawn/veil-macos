@@ -14,6 +14,10 @@ message Skill {
   map<string, bool> project_overrides = 7;
   string source_path = 8;
   string builtin_version = 9; // Set by Host only for bundled skills.
+  string github_url = 10; // Canonical public repository or skill directory.
+  string github_revision = 11; // Full commit, independent of the optional SKILL.md version.
+  string declared_version = 12; // Release tag or optional SKILL.md version.
+  string github_folder = 13;
 }
 message McpServer {
   string id = 1;
@@ -119,8 +123,14 @@ message LibraryRequest {
   bool refresh_from_source = 8;
   BuiltinMcpPolicy builtin_policy = 9;
   string expected_version = 10; // Refuse a different release after the user has reviewed an update.
+  string github_folder = 12;
+  string github_url = 11; // Discover packages with skill.update.check or install one with skill.put.
 }
-message SkillUpdateInfo { string latest_version = 1; }
+message SkillUpdateInfo {
+  string latest_version = 1; // Release version for bundled packages or full commit for GitHub.
+  repeated string github_folders = 2;
+  string declared_version = 3;
+}
 message SkillPreview { string markdown = 1; }
 message McpTestResult { repeated string tools = 1; }
 

@@ -635,9 +635,15 @@ actor AgentLibrary {
     }
 
     func checkSkillUpdate(id: String) async throws -> VPSkillUpdateInfo {
-        guard let skill = catalog.skills.first(where: { $0.id == id }), !skill.builtinVersion.isEmpty else {
-            throw DomainError(VPErrorCode.invalidSkill)
+        guard let skill = catalog.skills.first(where: { $0.id == id }) else { throw DomainError(VPErrorCode.invalidSkill) }
+        if !skill.githubURL.isEmpty {
+            let snapshot = try await GitHubSkillSource(skill.githubURL).snapshot()
+            return .with {
+                $0.latestVersion = snapshot.revision
+                $0.declaredVersion = snapshot.version
+            }
         }
+        guard !skill.builtinVersion.isEmpty else { throw DomainError(VPErrorCode.invalidSkill) }
         let version: String
         switch skill.source {
         case Impeccable.source: version = try await Impeccable.latestVersion()
@@ -651,7 +657,22 @@ actor AgentLibrary {
                       command: String) async throws -> VPAgentLibrary {
         if state.commands.contains(command) { return list(records) }
         guard request.revision == catalog.revision else { throw DomainError(VPErrorCode.libraryConflict) }
-        guard let skill = catalog.skills.first(where: { $0.id == request.id }), !skill.builtinVersion.isEmpty else {
+        let existing = catalog.skills.first { $0.id == request.id }
+        if !request.githubURL.isEmpty || existing?.githubURL.isEmpty == false {
+            guard request.importPath.isEmpty, !request.expectedVersion.isEmpty,
+                  (request.id.isEmpty && !request.refreshFromSource && !request.githubURL.isEmpty) ||
+                  (existing?.githubURL.isEmpty == false && request.refreshFromSource && request.githubURL.isEmpty)
+            else { throw DomainError(VPErrorCode.invalidSkill) }
+            let source = try GitHubSkillSource(existing?.githubURL ?? request.githubURL)
+            let snapshot = try await source.snapshot()
+            guard snapshot.revision == request.expectedVersion else { throw DomainError(VPErrorCode.libraryConflict) }
+            if existing?.githubRevision == snapshot.revision { return list(records) }
+            let downloaded = try await source.download(snapshot, selected: existing?.githubFolder ?? request.githubFolder)
+            defer { downloaded.discard() }
+            return try change(.skillPut, request: request, records: records, knownProjects: knownProjects,
+                              command: command, github: downloaded)
+        }
+        guard let skill = existing, !skill.builtinVersion.isEmpty else {
             return try change(.skillPut, request: request, records: records, knownProjects: knownProjects, command: command)
         }
         guard request.importPath.isEmpty else { throw DomainError(VPErrorCode.invalidSkill) }
@@ -672,7 +693,8 @@ actor AgentLibrary {
     }
 
     func change(_ op: VPOperation, request r: VPLibraryRequest, records: [InstanceRecord],
-                knownProjects: Set<String>? = nil, command: String, package: BuiltinSkillPackage? = nil) throws -> VPAgentLibrary {
+                knownProjects: Set<String>? = nil, command: String, package: BuiltinSkillPackage? = nil,
+                github: GitHubSkillSource.Package? = nil) throws -> VPAgentLibrary {
         if state.commands.contains(command) { return list(records) }
         guard r.revision == catalog.revision else { throw DomainError(VPErrorCode.libraryConflict) }
         var next = state, lib = catalog
@@ -704,7 +726,7 @@ actor AgentLibrary {
             affected = [row.instanceID]
         case .skillPut, .skillDelete:
             let old = lib.skills.first { $0.id == r.id }
-            guard (old != nil || package != nil || (op == .skillPut && r.id.isEmpty && !r.importPath.isEmpty && !r.refreshFromSource)),
+            guard (old != nil || package != nil || github != nil || (op == .skillPut && r.id.isEmpty && !r.importPath.isEmpty && !r.refreshFromSource)),
                   ids.isSuperset(of: r.skill.excludedInstances) else { throw DomainError(VPErrorCode.invalidSkill) }
             if let old, !old.builtinVersion.isEmpty {
                 guard op == .skillPut, r.importPath.isEmpty, !r.refreshFromSource || package != nil else {
@@ -739,22 +761,28 @@ actor AgentLibrary {
             lib.skills.removeAll { $0.id == r.id }
             if op == .skillDelete {
                 if let old { oldPackages.append(old.id) }
-            } else if r.refreshFromSource {
-                guard r.importPath.isEmpty, let old, !old.sourcePath.isEmpty, validOverrides(old.projectOverrides) else {
-                    throw DomainError(VPErrorCode.invalidSkill)
+            } else if github != nil || r.refreshFromSource || !r.importPath.isEmpty {
+                let path: String
+                if let github {
+                    path = github.directory.path
+                } else if r.refreshFromSource {
+                    guard r.importPath.isEmpty, let old, !old.sourcePath.isEmpty, validOverrides(old.projectOverrides) else {
+                        throw DomainError(VPErrorCode.invalidSkill)
+                    }
+                    path = old.sourcePath
+                } else {
+                    path = r.importPath
                 }
                 let id = UUID().uuidString
-                var item = try packages.importPackage(old.sourcePath, id: id)
-                newPackages.append(id)
-                guard !lib.skills.contains(where: { $0.name.lowercased() == item.name.lowercased() }) else { throw DomainError(VPErrorCode.invalidSkill) }
-                item.enabled = old.enabled
-                item.excludedInstances = old.excludedInstances
-                item.projectOverrides = old.projectOverrides
-                oldPackages.append(old.id)
-                lib.skills.append(item)
-            } else if !r.importPath.isEmpty {
-                let id = UUID().uuidString
-                var item = try packages.importPackage(r.importPath, id: id)
+                var item = try packages.importPackage(path, id: id)
+                if let github {
+                    item.sourcePath = ""
+                    item.source = github.source.repo
+                    item.githubURL = github.source.address
+                    item.githubFolder = github.folder
+                    item.githubRevision = github.snapshot.revision
+                    if !github.snapshot.version.isEmpty { item.declaredVersion = github.snapshot.version }
+                }
                 newPackages.append(id)
                 guard !lib.skills.contains(where: { $0.name.lowercased() == item.name.lowercased() }) else { throw DomainError(VPErrorCode.invalidSkill) }
                 if let old {

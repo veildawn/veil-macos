@@ -142,6 +142,8 @@ enum SlashCompletionResolver {
             }
         }
 
+        // The provider can still advertise a previous projection until its next session opens.
+        let managed = Set(library.skills.map { $0.name.lowercased() })
         var builtinEntries: [Entry] = []
         var seenBuiltins: Set<String> = []
         let canCompact = trigger == .slash && inThread && provider?.capabilities.compaction == true
@@ -151,6 +153,9 @@ enum SlashCompletionResolver {
             let normalized = trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
             guard !normalized.isEmpty else { continue }
             let key = normalized.lowercased()
+            let skillPrefix = provider?.capabilities.skillCommandPrefix.lowercased() ?? ""
+            let rawKey = key.hasPrefix(skillPrefix) ? String(key.dropFirst(skillPrefix.count)) : key
+            if command.kind == .skill && managed.contains(rawKey) { continue }
             if claimedNames.contains(key) || !seenBuiltins.insert(key).inserted { continue }
             if key == "compact" {
                 guard canCompact else { continue }

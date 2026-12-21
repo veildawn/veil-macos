@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 import VeilClientRuntime
 import VeilProtocol
@@ -57,7 +58,7 @@ final class AgentLibraryModel {
         } catch {
             let conflict = (error as? VPRemoteError)?.error.code == VPErrorCode.libraryConflict
             if conflict { await load(host) }
-            if !request.expectedVersion.isEmpty {
+            if !request.expectedVersion.isEmpty && (request.githubURL.isEmpty || conflict) {
                 self.error = conflict ? String(localized: "library.skills.updates.changed") : String(localized: "library.skills.failed")
             } else {
                 self.error = Self.message(error)
@@ -189,6 +190,12 @@ private enum SkillFilter: CaseIterable {
 }
 
 extension VPSkill {
+    var supportsUpdates: Bool { !builtinVersion.isEmpty || !githubURL.isEmpty }
+    var versionLabel: String {
+        if !builtinVersion.isEmpty { return "v" + builtinVersion }
+        if !declaredVersion.isEmpty { return declaredVersion }
+        return String(githubRevision.prefix(10))
+    }
     var isMattPocock: Bool { !builtinVersion.isEmpty && source == "mattpocock/skills" }
 
     // A package may ship new skills before the app has translations for them.
@@ -208,6 +215,7 @@ private struct SkillsPage: View {
     @State private var removal: VPSkill?
     @State private var showDetail = false
     @State private var showUpdates = false
+    @State private var showGitHub = false
 
     private var library: AgentLibraryModel { host.agentLibrary }
 
@@ -219,12 +227,15 @@ private struct SkillsPage: View {
                 ChromeButton("arrow.clockwise", help: "library.refresh") {
                     Task { await library.load(host) }
                 }
-                if library.catalog.skills.contains(where: { !$0.builtinVersion.isEmpty }) {
+                if library.catalog.skills.contains(where: \.supportsUpdates) {
                     Button { showUpdates = true } label: {
                         Label("library.skills.updates", systemImage: "arrow.down.circle")
                             .labelStyle(.titleAndIcon)
                     }.buttonStyle(SecondaryCapsuleStyle())
                 }
+                Button { showGitHub = true } label: {
+                    Label("library.skills.github", systemImage: "link")
+                }.buttonStyle(SecondaryCapsuleStyle()).disabled(!library.loaded)
                 Button { importSkill() } label: {
                     Label("library.import", systemImage: "plus")
                 }.buttonStyle(PrimaryCapsuleStyle()).disabled(!library.loaded)
@@ -248,6 +259,14 @@ private struct SkillsPage: View {
         }
         .disabled(!host.isConnected)
         .loadAgentLibrary(from: host)
+        .sheet(isPresented: $showGitHub) {
+            GitHubSkillSheet { id in
+                selection = id
+                search = ""
+                filter = .all
+                showDetail = true
+            }
+        }
         .sheet(isPresented: $showUpdates) {
             SkillUpdatesSheet(selection: $selection)
         }
@@ -330,7 +349,8 @@ private struct SkillsPage: View {
                             .buttonStyle(.plain).padding([.top, .leading], 16)
                     }
                     SkillInspector(skill: current, replace: { importSkill(replacing: current.id) },
-                                   remove: { removal = current }, update: { showUpdates = true })
+                                   remove: { removal = current }, update: { showUpdates = true },
+                                   refreshed: { selection = $0 })
                         .id(current.id)
                 }
             }
@@ -390,7 +410,9 @@ private struct SkillsPage: View {
                                 Text("library.skills.builtin").font(.caption.weight(.medium)).foregroundStyle(VeilTheme.accent)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(VeilTheme.accent.opacity(0.1), in: Capsule())
-                                Text("library.skills.version \(skill.builtinVersion)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            if !skill.versionLabel.isEmpty && !skill.isMattPocock {
+                                Text(verbatim: skill.versionLabel).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
                         Text(verbatim: skill.localizedSummary).foregroundStyle(.secondary).lineLimit(2)
@@ -412,9 +434,12 @@ private struct SkillsPage: View {
     private func importSkill(replacing id: String = "") {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.folder, .init(filenameExtension: "md") ?? .plainText]
+        panel.message = String(localized: "library.skills.import_hint")
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let path = panel.url?.path else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let path = url.resolvingSymlinksInPath().path
         let previous = Set(library.catalog.skills.map(\.id))
         Task {
             guard await library.save(host, .skillPut, .with { $0.id = id; $0.importPath = path }) else { return }
@@ -464,6 +489,7 @@ private struct SkillInspector: View {
     let replace: () -> Void
     let remove: () -> Void
     let update: () -> Void
+    let refreshed: (String) -> Void
     @State private var source = false
     @State private var markdown: String?
     @State private var failure: String?
@@ -547,13 +573,19 @@ private struct SkillInspector: View {
 
     private var metadata: some View {
         VStack(alignment: .leading, spacing: 11) {
-            if skill.builtinVersion.isEmpty {
+            if !skill.supportsUpdates {
                 LabeledContent("library.source") { Text(verbatim: skill.source).textSelection(.enabled) }
+                if !skill.versionLabel.isEmpty { Text(verbatim: skill.versionLabel).foregroundStyle(.secondary) }
             } else {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(verbatim: skill.source).font(.callout.weight(.medium)).textSelection(.enabled)
-                        Text("library.skills.version \(skill.builtinVersion)").monospacedDigit().foregroundStyle(.secondary)
+                        Text(verbatim: skill.versionLabel).monospacedDigit().foregroundStyle(.secondary)
+                        if !skill.githubURL.isEmpty, let link = URL(string: "https://github.com/\(skill.source)/tree/\(skill.githubRevision)") {
+                            Link(destination: link.appendingPathComponent(skill.githubFolder)) {
+                                Text(verbatim: (skill.githubFolder.isEmpty ? "/" : skill.githubFolder) + " · " + skill.githubRevision.prefix(10))
+                            }.font(.caption)
+                        }
                     }
                     Spacer()
                     Button(action: update) {
@@ -593,10 +625,13 @@ private struct SkillInspector: View {
             if !skill.sourcePath.isEmpty {
                 Button {
                     Task {
-                        await library.save(host, .skillPut, .with {
+                        let previous = Set(library.catalog.skills.map(\.id))
+                        if await library.save(host, .skillPut, .with {
                             $0.id = skill.id
                             $0.refreshFromSource = true
-                        })
+                        }), let replacement = library.catalog.skills.first(where: { !previous.contains($0.id) }) {
+                            refreshed(replacement.id)
+                        }
                     }
                 } label: { Label("library.refresh_source", systemImage: "arrow.triangle.2.circlepath") }
                 .buttonStyle(SecondaryCapsuleStyle()).disabled(library.saving)

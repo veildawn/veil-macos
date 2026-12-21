@@ -18,17 +18,30 @@ struct SkillPackages {
         try AgentEnvironment.directory(root)
         let resolved = source.resolvingSymlinksInPath().path
         let library = root.resolvingSymlinksInPath().path
+        let standalone = source.lastPathComponent == "SKILL.md"
+        let manifest = standalone ? source : source.appendingPathComponent("SKILL.md")
         guard resolved != "/", resolved != library, !library.hasPrefix(resolved + "/"),
               !fm.fileExists(atPath: destination.path),
-              let dir = try? fm.attributesOfItem(atPath: source.path), dir[.type] as? FileAttributeType == .typeDirectory,
-              let attrs = try? fm.attributesOfItem(atPath: source.appendingPathComponent("SKILL.md").path),
+              let dir = try? fm.attributesOfItem(atPath: source.path), dir[.type] as? FileAttributeType == (standalone ? .typeRegular : .typeDirectory),
+              let attrs = try? fm.attributesOfItem(atPath: manifest.path),
               attrs[.type] as? FileAttributeType == .typeRegular, (attrs[.size] as? Int ?? Int.max) <= 512 * 1024 else { throw invalid }
         do {
-            try copy(source, to: destination)
-            let text = try markdown(id)
+            // Selecting a single file never grants access to unrelated siblings.
+            if standalone {
+                try AgentEnvironment.directory(destination)
+                try copy(source, to: destination.appendingPathComponent("SKILL.md"))
+            } else {
+                try copy(source, to: destination)
+            }
+            let original = try markdown(id)
+            let text = Self.normalized(original)
+            if text != original {
+                try text.write(to: destination.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+            }
             guard let parsed = Self.parseFrontmatter(text) else { throw invalid }
             return .with {
                 $0.id = id; $0.name = parsed.name; $0.summary = String(parsed.summary.prefix(1000))
+                $0.declaredVersion = parsed.version
                 $0.source = source.lastPathComponent; $0.sourcePath = resolved; $0.enabled = true
             }
         } catch {
@@ -37,8 +50,13 @@ struct SkillPackages {
         }
     }
 
-    static func parseFrontmatter(_ rawText: String) -> (name: String, summary: String)? {
+    private static func normalized(_ rawText: String) -> String {
         let text = rawText.replacingOccurrences(of: "\r\n", with: "\n")
+        return String(text.drop(while: { $0 == "\u{feff}" || $0.isWhitespace }))
+    }
+
+    static func parseFrontmatter(_ rawText: String) -> (name: String, summary: String, version: String)? {
+        let text = normalized(rawText)
         let lines = text.components(separatedBy: "\n")
         guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return nil }
         func field(_ key: String) -> String {
@@ -51,8 +69,17 @@ struct SkillPackages {
             return raw.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
         }
         let name = field("name"), summary = field("description")
-        guard name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/) != nil, !summary.isEmpty else { return nil }
-        return (name, summary)
+        guard name.utf8.count <= 255, name.wholeMatch(of: /[\p{L}0-9][\p{L}0-9_.-]{0,99}/) != nil,
+              !summary.isEmpty else { return nil }
+        var version = field("version")
+        if version.isEmpty, let i = lines[1..<end].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "metadata:" }) {
+            let metadata = lines[(i + 1)..<end].prefix { $0.hasPrefix(" ") || $0.isEmpty }
+            if let line = metadata.lazy.map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { $0.hasPrefix("version:") }) {
+                version = line.dropFirst(8).trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            }
+        }
+        if version.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}/) == nil { version = "" }
+        return (name, summary, version)
     }
 
     func markdown(_ id: String) throws -> String {
@@ -112,7 +139,10 @@ struct SkillPackages {
                     try fm.removeItem(at: dst)
                 } else {
                     guard owner(of: dst) == skill.id else { throw invalid }
-                    continue
+                    let file = dst.appendingPathComponent("SKILL.md")
+                    if let attrs = try? fm.attributesOfItem(atPath: file.path), attrs[.type] as? FileAttributeType == .typeRegular,
+                       (attrs[.size] as? Int ?? 0) > 0 { continue }
+                    try fm.removeItem(at: dst)
                 }
             }
             let stage = directory.deletingLastPathComponent().appendingPathComponent(".veil-" + UUID().uuidString)

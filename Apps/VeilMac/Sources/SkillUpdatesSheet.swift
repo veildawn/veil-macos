@@ -9,9 +9,9 @@ struct SkillUpdatesSheet: View {
     @State private var retry = 0
 
     private var packages: [[VPSkill]] {
-        let installed = host.agentLibrary.catalog.skills.filter { !$0.builtinVersion.isEmpty }
-        let grouped = Dictionary(grouping: installed, by: \.source)
-        return grouped.values.sorted { $0.first?.isMattPocock == false && $1.first?.isMattPocock == true }
+        let installed = host.agentLibrary.catalog.skills.filter(\.supportsUpdates)
+        let grouped = Dictionary(grouping: installed) { $0.githubURL.isEmpty ? $0.source : $0.id }
+        return grouped.values.sorted { ($0.first?.name ?? "") < ($1.first?.name ?? "") }
     }
 
     var body: some View {
@@ -23,15 +23,17 @@ struct SkillUpdatesSheet: View {
             Text("library.skills.updates.hint").foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             let rows = packages
-            VStack(spacing: 0) {
-                ForEach(rows, id: \.first?.source) { skills in
-                    if let skill = skills.first {
-                        if skill.source != rows.first?.first?.source { Divider() }
-                        SkillPackageRow(skill: skill, count: skills.count, retry: retry, selection: $selection)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(rows, id: \.first?.id) { skills in
+                        if let skill = skills.first {
+                            if skill.id != rows.first?.first?.id { Divider() }
+                            SkillPackageRow(skill: skill, count: skills.count, retry: retry, selection: $selection)
+                        }
                     }
                 }
-            }
-            .padding(.horizontal, 16)
+                .padding(.horizontal, 16)
+            }.frame(height: min(380, CGFloat(rows.count) * 105))
             .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 12))
             HStack {
                 Button { retry += 1 } label: {
@@ -59,8 +61,22 @@ private struct SkillPackageRow: View {
     @Binding var selection: String?
     @State private var phase = Phase.checking
     @State private var attempts = 0
+    @State private var candidateLabel = ""
+
+    private var availableLabel: String {
+        if case let .available(version) = phase {
+            if skill.githubURL.isEmpty { return "v" + version }
+            return candidateLabel.isEmpty || candidateLabel == skill.versionLabel ? String(version.prefix(10)) : candidateLabel
+        }
+        return ""
+    }
 
     private var releaseURL: URL? {
+        if !skill.githubURL.isEmpty {
+            let revision: String
+            if case let .available(candidate) = phase { revision = candidate } else { revision = skill.githubRevision }
+            return URL(string: "https://github.com/\(skill.source)/commit/\(revision)")
+        }
         let version: String
         if case let .available(candidate) = phase { version = candidate } else { version = skill.builtinVersion }
         let base = skill.isMattPocock ? "mattpocock/skills/releases/tag/v" : "pbakaus/impeccable/releases/tag/skill-v"
@@ -70,26 +86,33 @@ private struct SkillPackageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                SkillArtwork(name: skill.isMattPocock ? "mattpocock" : skill.name, size: 44)
+                if !skill.githubURL.isEmpty {
+                    Image(systemName: "puzzlepiece.extension").font(.title).frame(width: 44)
+                } else {
+                    SkillArtwork(name: skill.isMattPocock ? "mattpocock" : skill.name, size: 44)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         if skill.isMattPocock {
                             Text("library.skills.matt").font(.headline)
                         } else {
-                            Text(verbatim: skill.name.capitalized).font(.headline)
+                            Text(verbatim: skill.githubURL.isEmpty ? skill.name.capitalized : skill.name).font(.headline)
                         }
                         if skill.isMattPocock {
                             Text("library.skills.updates.count \(count)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     HStack(spacing: 6) {
-                        Text("library.skills.version \(skill.builtinVersion)").foregroundStyle(.secondary)
-                        if case let .available(version) = phase {
+                        Text(verbatim: skill.versionLabel).foregroundStyle(.secondary)
+                        if case .available = phase {
                             Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
-                            Text("library.skills.version \(version)").foregroundStyle(VeilTheme.accent).bold()
+                            Text(verbatim: availableLabel).foregroundStyle(VeilTheme.accent).bold()
                         }
                         if let releaseURL {
-                            Link("library.skills.updates.release", destination: releaseURL).font(.caption)
+                            Link(destination: releaseURL) {
+                                if skill.githubURL.isEmpty { Text("library.skills.updates.release") }
+                                else { Text("library.skills.github.commit") }
+                            }.font(.caption)
                         }
                     }.monospacedDigit()
                 }
@@ -107,8 +130,11 @@ private struct SkillPackageRow: View {
             do {
                 let info: VPSkillUpdateInfo = try await host.request(.skillUpdateCheck, VPLibraryRequest.with { $0.id = skill.id })
                 guard !Task.isCancelled else { return }
-                phase = skill.builtinVersion.compare(info.latestVersion, options: .numeric) == .orderedAscending
-                    ? .available(info.latestVersion) : .current
+                candidateLabel = info.declaredVersion
+                let changed = skill.githubURL.isEmpty
+                    ? skill.builtinVersion.compare(info.latestVersion, options: .numeric) == .orderedAscending
+                    : skill.githubRevision != info.latestVersion
+                phase = changed ? .available(info.latestVersion) : .current
             } catch {
                 if !Task.isCancelled { phase = .checkFailed }
             }
@@ -160,7 +186,9 @@ private struct SkillPackageRow: View {
             return
         }
         if let selected {
-            selection = library.catalog.skills.first { $0.name == selected.name && $0.source == selected.source }?.id
+            selection = library.catalog.skills.first {
+                $0.source == selected.source && (selected.githubURL.isEmpty ? $0.name == selected.name : $0.githubFolder == selected.githubFolder)
+            }?.id
         }
         phase = .installed
     }

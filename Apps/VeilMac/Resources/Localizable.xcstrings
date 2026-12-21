@@ -36378,6 +36378,251 @@
         }
       }
     },
+    "library.skills.github" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install from GitHub"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 GitHub 安装"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從 GitHub 安裝"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub からインストール"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에서 설치"
+          }
+        }
+      }
+    },
+    "library.skills.github.commit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View commit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看提交"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢視提交"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コミットを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커밋 보기"
+          }
+        }
+      }
+    },
+    "library.skills.github.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste a public GitHub repository, folder, or SKILL.md link. Repository links follow the latest stable release, or the default branch if there are no releases."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴公开的 GitHub 仓库、目录或 SKILL.md 链接。仓库链接跟踪最新正式版，没有正式版时跟踪默认分支。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上公開的 GitHub 儲存庫、資料夾或 SKILL.md 連結。儲存庫連結會追蹤最新正式版，若無則追蹤預設分支。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公開 GitHub リポジトリ、フォルダ、SKILL.md のリンクを貼り付けます。リポジトリでは最新の安定版、なければ既定のブランチを追跡します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공개 GitHub 저장소, 폴더 또는 SKILL.md 링크를 붙여 넣으세요. 저장소 링크는 최신 안정 릴리스를 추적하고 릴리스가 없으면 기본 브랜치를 추적합니다."
+          }
+        }
+      }
+    },
+    "library.skills.github.trust" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only install skills you trust. The selected skill and its files will be available to compatible agents."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请只安装信任的技能。所选技能及其文件会提供给兼容的智能体。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請只安裝信任的技能。所選技能及其檔案會提供給相容的代理程式。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "信頼できるスキルのみをインストールしてください。選択したスキルとファイルは対応エージェントで利用できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "신뢰할 수 있는 스킬만 설치하세요. 선택한 스킬과 파일은 호환되는 에이전트에서 사용할 수 있습니다."
+          }
+        }
+      }
+    },
+    "library.skills.github.find" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find Skills"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查找技能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尋找技能"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキルを検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킬 찾기"
+          }
+        }
+      }
+    },
+    "library.skills.github.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not find a skill. Check the public link, folder and network, or try again later if GitHub has limited requests."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能找到技能。请检查公开链接、目录和网络。若 GitHub 限制了请求，请稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到技能。請檢查公開連結、資料夾和網路。若 GitHub 限制了請求，請稍後再試。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキルが見つかりません。公開リンク、フォルダ、ネットワークを確認し、GitHub の制限がある場合は後でもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킬을 찾지 못했습니다. 공개 링크, 폴더, 네트워크를 확인하세요. GitHub 요청 제한이 있으면 나중에 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "library.skills.import_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a skill folder to include its scripts and references, or select SKILL.md to import just that file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择技能文件夹可包含脚本和参考资料。单独选择 SKILL.md 时只导入该文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇技能資料夾可包含指令碼和參考資料。單獨選擇 SKILL.md 時只會匯入該檔案。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトや資料を含めるにはフォルダを選択します。SKILL.md を選択すると、そのファイルのみを読み込みます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크립트와 참고 자료를 포함하려면 스킬 폴더를 선택하세요. SKILL.md를 선택하면 해당 파일만 가져옵니다."
+          }
+        }
+      }
+    },
     "library.skills.hint" : {
       "extractionState" : "manual",
       "localizations" : {

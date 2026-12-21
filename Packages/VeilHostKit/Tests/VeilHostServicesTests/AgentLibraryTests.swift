@@ -558,4 +558,123 @@ struct AgentLibraryTests {
         client.close()
         await host.shutdown()
     }
+
+    @Test func standaloneSkillImportAndReactivation() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let dir = try t.skillFolder()
+        let file = dir.appendingPathComponent("SKILL.md")
+        try "\u{feff}---\r\nname: 示例\r\ndescription: Test\r\nmetadata:\r\n  version: \"2.3\"\r\n---\r\nUse me".write(to: file, atomically: true, encoding: .utf8)
+        try "unrelated".write(to: dir.appendingPathComponent("other"), atomically: true, encoding: .utf8)
+        var catalog = try await t.change(.skillPut, .with { $0.importPath = file.path })
+        var skill = try #require(catalog.skills.first)
+        #expect(skill.declaredVersion == "2.3")
+        #expect(skill.name == "示例")
+        let dst = t.environment.home(t.a.id).appendingPathComponent(".agents/skills/示例/SKILL.md")
+        for active in [true, false, true] {
+            skill.enabled = active
+            catalog = try await t.change(.skillPut, .with {
+                $0.revision = catalog.revision; $0.id = skill.id; $0.skill = skill
+            })
+            _ = try await t.library.launch(t.a)
+            #expect(FileManager.default.fileExists(atPath: dst.path) == active)
+            #expect(!FileManager.default.fileExists(atPath: dst.deletingLastPathComponent().appendingPathComponent("other").path))
+        }
+        try FileManager.default.removeItem(at: dst)
+        _ = try await t.library.launch(t.a)
+        #expect(try String(contentsOf: dst, encoding: .utf8).hasPrefix("---\n"))
+    }
+
+    @Test func gitHubSkillAddresses() throws {
+        let base = "https://github.com/example/skills"
+        #expect(try GitHubSkillSource(base + ".git").address == base)
+        let source = try GitHubSkillSource(base + "/blob/main/skills/my%20example/SKILL.md?plain=1")
+        #expect(source.ref == "main")
+        #expect(source.folder == "skills/my example")
+        #expect(try GitHubSkillSource(source.address).folder == source.folder)
+        #expect(try GitHubSkillSource(base + "/releases/tag/v2.0").address == base)
+        for bad in ["http://github.com/example/skills", "https://github.com.example.test/a/b",
+                    "https://name@github.com/example/skills", base + "/tree/main/%2e%2e/foo",
+                    base + "/blob/main/another.md", base + "/tree/main/.git"] {
+            #expect(throws: DomainError.self) { try GitHubSkillSource(bad) }
+        }
+    }
+
+    @Test func gitHubInstallIsDetachedAndCannotBeRetargetedByToggle() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let source = try GitHubSkillSource("https://github.com/example/skills")
+        let revision = String(repeating: "a", count: 40)
+        let package = GitHubSkillSource.Package(source: source, snapshot: .init(revision: revision, version: "v1.2.3"),
+                                               folder: "skills/demo", directory: try t.skillFolder())
+        let initial = try await t.library.change(.skillPut, request: .with {
+            $0.githubURL = source.address; $0.githubFolder = package.folder; $0.expectedVersion = revision
+        }, records: [t.a], command: UUID().uuidString, github: package)
+        package.discard()
+        let skill = try #require(initial.skills.first)
+        #expect(skill.enabled && skill.sourcePath.isEmpty && skill.builtinVersion.isEmpty)
+        #expect(skill.declaredVersion == "v1.2.3" && skill.githubRevision == revision)
+        #expect(try await t.library.preview(skill.id).markdown.contains("Hello"))
+        let changed = try await t.change(.skillPut, .with {
+            $0.revision = initial.revision; $0.id = skill.id; $0.skill = skill; $0.skill.enabled = false
+            $0.skill.githubURL = "https://github.com/example/other"
+        })
+        let saved = try #require(changed.skills.first)
+        #expect(!saved.enabled && saved.githubURL == source.address && saved.githubFolder == package.folder)
+        try await t.change(.skillDelete, .with { $0.revision = changed.revision; $0.id = saved.id })
+        #expect(await t.library.list([t.a]).skills.isEmpty)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_GITHUB_SKILLS"] == "1"))
+    func gitHubPonytailReleaseUpgrade() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let repo = "https://github.com/DietrichGebert/ponytail"
+        let old = repo + "/releases/tag/v5.3.3"
+        let first = try await GitHubSkillSource(old).discover()
+        #expect(first.githubFolders.first == "skills/ponytail")
+        #expect(!first.githubFolders.contains(where: { $0.hasPrefix(".openclaw/") }))
+        func install(_ request: VPLibraryRequest) async throws -> VPAgentLibrary {
+            try await t.library.refreshSkill(request, records: [t.a, t.b], knownProjects: [], command: UUID().uuidString)
+        }
+        var catalog = try await install(.with {
+            $0.githubURL = old; $0.githubFolder = "skills/ponytail"; $0.expectedVersion = first.latestVersion
+        })
+        var skill = try #require(catalog.skills.first)
+        #expect(skill.declaredVersion == "v5.3.3" && skill.githubURL == repo)
+        #expect(skill.name == "ponytail" && skill.enabled)
+        let file = t.environment.home(t.a.id).appendingPathComponent(".agents/skills/ponytail/SKILL.md")
+        _ = try await t.library.launch(t.a)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        skill.enabled = false
+        skill.excludedInstances = [t.b.id.rawValue]
+        catalog = try await t.change(.skillPut, .with {
+            $0.revision = catalog.revision; $0.id = skill.id; $0.skill = skill
+        })
+        _ = try await t.library.launch(t.a)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        let current = try await GitHubSkillSource(repo).discover()
+        let update = try await t.library.checkSkillUpdate(id: skill.id)
+        #expect(update.latestVersion == current.latestVersion && update.latestVersion != skill.githubRevision)
+        print("Ponytail", skill.declaredVersion, "->", update.declaredVersion, current.githubFolders)
+        var request = VPLibraryRequest.with {
+            $0.revision = catalog.revision; $0.id = skill.id; $0.refreshFromSource = true; $0.expectedVersion = first.latestVersion
+        }
+        await #expect(throws: DomainError.self) { try await install(request) }
+        #expect(try await t.library.preview(skill.id).markdown.contains("ponytail"))
+        request.expectedVersion = update.latestVersion
+        catalog = try await install(request)
+        let refreshed = try #require(catalog.skills.first)
+        #expect(refreshed.declaredVersion == current.declaredVersion && refreshed.githubRevision == update.latestVersion)
+        #expect(!refreshed.enabled && refreshed.excludedInstances == skill.excludedInstances)
+        #expect(try await t.library.checkSkillUpdate(id: refreshed.id).latestVersion == refreshed.githubRevision)
+        _ = try await t.change(.skillPut, .with {
+            $0.revision = catalog.revision; $0.id = refreshed.id; $0.skill = refreshed; $0.skill.enabled = true
+        })
+        _ = try await t.library.launch(t.a)
+        let preview = try await t.library.preview(refreshed.id)
+        #expect(try String(contentsOf: file, encoding: .utf8) == preview.markdown)
+        _ = try await t.library.launch(t.b)
+        #expect(!FileManager.default.fileExists(atPath: t.environment.home(t.b.id).appendingPathComponent(".claude/skills/ponytail").path))
+    }
 }
