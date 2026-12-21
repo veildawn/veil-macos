@@ -405,6 +405,9 @@ final class HostStore {
         }
         do {
             return try await body(client)
+        } catch is CancellationError {
+            // SwiftUI cancels the previous request when a view's task ID changes.
+            return nil
         } catch let error as VPRemoteError {
             presentedError = error.error
         } catch VPClient.Failure.frameTooLarge {
