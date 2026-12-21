@@ -156,6 +156,7 @@ extension HostContext {
             }
             let input = VPCustomModelProvider.with {
                 $0.baseURL = request.baseURL
+                $0.skipCertificateVerification = request.skipCertificateVerification
                 $0.api = "openai-completions" // Both API styles discover via GET /models.
             }
             let (provider, _) = try await Self.prepareCustomProvider(request.id, input: input, key: key,
@@ -236,7 +237,8 @@ extension HostContext {
                 overrides = (previous?.config.models ?? []).filter { !edited.contains($0.id) } + models
             }
             let config = try PiCustomProvider.validated(id: target, config: .init(
-                baseURL: input.baseURL, api: input.api, manualModelIDs: input.manualModelIds, models: overrides))
+                baseURL: input.baseURL, api: input.api, manualModelIDs: input.manualModelIds, models: overrides,
+                skipCertificateVerification: input.skipCertificateVerification))
             if secret.isEmpty, let previous, previous.usesKey {
                 guard previous.config.baseURL == config.baseURL, let saved = savedKey, !saved.isEmpty else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])

@@ -62,7 +62,7 @@ public struct DSHDriver: ProviderDriver {
             for provider in providers {
                 let settings = provider.settings
                 routes[provider.id] = [
-                    "apiKeyEnv": provider.variable, "api": provider.config.api, "baseURL": provider.config.baseURL,
+                    "apiKeyEnv": provider.variable, "api": provider.config.api, "baseURL": profile.providerRelays[provider.id]?.baseURL ?? provider.config.baseURL,
                     "models": provider.modelIDs.map { PiCustomProvider.dshModel($0, settings[$0]) },
                 ] as [String: Any]
             }
@@ -110,7 +110,8 @@ public struct DSHDriver: ProviderDriver {
 
     public func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
         var request = request
-        let routes = try Routes(&request.environment)
+        var routes = try Routes(&request.environment)
+        routes.profile.providerRelays = try ProviderRelay.start(for: routes.providers, environment: &request.environment)
         return try await routes.launch { try await $0.openSession(request) }
     }
 

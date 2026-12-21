@@ -9,17 +9,20 @@ import VeilSystem
 /// and MCP server set.
 final class PiOverlay: Sendable {
     let directory: URL
+    private let relays: [String: ProviderRelay]
     private let cleaned = OSAllocatedUnfairLock(initialState: false)
 
     static func prepare(_ environment: inout [String: String], servers: [SessionMCPServer] = [],
-                        providers: [PiCustomProvider]) throws -> PiOverlay? {
+                        providers: [PiCustomProvider], relays: [String: ProviderRelay] = [:]) throws -> PiOverlay? {
         guard !servers.isEmpty || !providers.isEmpty else { return nil }
-        let overlay = try PiOverlay(environment: environment, servers: servers, providers: providers)
+        let overlay = try PiOverlay(environment: environment, servers: servers, providers: providers, relays: relays)
         environment["PI_CODING_AGENT_DIR"] = overlay.directory.path
         return overlay
     }
 
-    init(environment: [String: String], servers: [SessionMCPServer], providers: [PiCustomProvider] = []) throws {
+    init(environment: [String: String], servers: [SessionMCPServer], providers: [PiCustomProvider] = [],
+         relays: [String: ProviderRelay] = [:]) throws {
+        self.relays = relays
         let fm = FileManager.default
         let isolated = environment["VEIL_AGENT_INSTANCE"] != nil
         let tempRoot: String
@@ -62,7 +65,7 @@ final class PiOverlay: Sendable {
             if !providers.isEmpty {
                 guard isolated else { throw ProviderFailure(VPErrorCode.isolationFailed) }
                 let file = URL(fileURLWithPath: realAgentDir).appendingPathComponent("models.json")
-                let merged = try Self.mergedModels(file, providers)
+                let merged = try Self.mergedModels(file, providers, relays: relays)
                 guard fm.createFile(atPath: overlay.appendingPathComponent("models.json").path, contents: try merged.serialized(),
                                     attributes: [.posixPermissions: 0o600]) else {
                     throw ProviderFailure(VPErrorCode.isolationFailed)
@@ -92,13 +95,14 @@ final class PiOverlay: Sendable {
             return true
         }
         if shouldRemove {
+            for relay in relays.values { relay.stop() }
             try? FileManager.default.removeItem(at: directory)
         }
     }
 
     /// Keep the user's original configuration untouched, including manual
     /// models, headers and overrides. Refuse collisions and malformed files.
-    private static func mergedModels(_ url: URL, _ additions: [PiCustomProvider]) throws -> JSONValue {
+    private static func mergedModels(_ url: URL, _ additions: [PiCustomProvider], relays: [String: ProviderRelay]) throws -> JSONValue {
         var root: [String: JSONValue] = [:]
         if let data = try IsolatedStorage.readRegularFile(url, maxBytes: 2 << 20) {
             guard let parsed = try? JSONValue.parse(data).object,
@@ -112,7 +116,7 @@ final class PiOverlay: Sendable {
             guard providers[provider.id] == nil else {
                 throw ProviderFailure(VPErrorCode.invalidArgument, ["field": "model_provider"])
             }
-            providers[provider.id] = provider.entry
+            providers[provider.id] = provider.entry(baseURL: relays[provider.id]?.baseURL)
         }
         root["providers"] = .object(providers)
         return .object(root)

@@ -25,7 +25,10 @@ import VeilTransport
         }
     }
 
-    @Test func previewThenSaveOnlyReviewedModels() async throws {
+    // The mapped address reaches the same fixture but is outside the provider's
+    // keyless localhost list. Exercise HTTP discovery on both validation paths.
+    @Test(arguments: ["127.0.0.1", "[::ffff:127.0.0.1]"])
+    func previewThenSaveOnlyReviewedModels(address: String) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -55,7 +58,7 @@ import VeilTransport
             let before: VPAgentLibrary = try await client.call(.environmentList, VPLibraryRequest())
             var preview = VPProviderCatalogPreviewRequest.with {
                 $0.id = target
-                $0.baseURL = "http://127.0.0.1:\(endpoint.port)"
+                $0.baseURL = "http://\(address):\(endpoint.port)"
                 $0.apiKey = "fixture-token"
             }
             let catalog = try await client.call(.providerCatalogPreview, preview)
@@ -103,6 +106,21 @@ import VeilTransport
             throw error
         }
         await host.shutdown()
+    }
+
+    @Test func certificatePreferenceSurvivesStorageAndEditing() async throws {
+        var input = createRequest().custom
+        input.baseURL = "https://gateway.example.com"
+        input.skipCertificateVerification = true
+        let (saved, _) = try await HostContext.prepareCustomProvider(target, input: input, key: "fixture",
+            previous: nil, savedKey: nil, modelsOnly: false, driver: "pi")
+        let restored = try JSONDecoder().decode(PiCustomProvider.self, from: JSONEncoder().encode(saved))
+        var edit = VPMap.modelProvider(restored.option, modelIDs: restored.modelIDs).custom
+        #expect(edit.skipCertificateVerification)
+        edit.skipCertificateVerification = false
+        let (verified, _) = try await HostContext.prepareCustomProvider(target, input: edit, key: "",
+            previous: restored, savedKey: "fixture", modelsOnly: false, driver: "pi")
+        #expect(!verified.config.skipCertificateVerification)
     }
 
     @Test func updatingOneModelPreservesSiblingAndConnection() async throws {

@@ -2431,6 +2431,8 @@ public nonisolated struct VPProviderCatalogPreviewRequest: Sendable {
   /// If present, only validate and match these IDs offline.
   public var manualIds: [String] = []
 
+  public var skipCertificateVerification: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8147,7 +8149,7 @@ nonisolated extension VPProviderDeleteRequest: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderCatalogPreviewRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{1}id\0\u{3}base_url\0\u{3}api_key\0\u{1}editing\0\u{3}manual_ids\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{1}id\0\u{3}base_url\0\u{3}api_key\0\u{1}editing\0\u{3}manual_ids\0\u{3}skip_certificate_verification\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8161,6 +8163,7 @@ nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, Sw
       case 4: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.editing) }()
       case 6: try { try decoder.decodeRepeatedStringField(value: &self.manualIds) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.skipCertificateVerification) }()
       default: break
       }
     }
@@ -8185,6 +8188,9 @@ nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, Sw
     if !self.manualIds.isEmpty {
       try visitor.visitRepeatedStringField(value: self.manualIds, fieldNumber: 6)
     }
+    if self.skipCertificateVerification != false {
+      try visitor.visitSingularBoolField(value: self.skipCertificateVerification, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8195,6 +8201,7 @@ nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, Sw
     if lhs.apiKey != rhs.apiKey {return false}
     if lhs.editing != rhs.editing {return false}
     if lhs.manualIds != rhs.manualIds {return false}
+    if lhs.skipCertificateVerification != rhs.skipCertificateVerification {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -545,6 +545,7 @@ final class ACPSession: ProviderSession {
         }
         continuation.finish()
         await process?.terminate(grace: .seconds(2))
+        for relay in profile.providerRelays.values { relay.stop() }
     }
 
     private func exited(_ error: DomainError) {
@@ -553,6 +554,7 @@ final class ACPSession: ProviderSession {
             return !state.closed
         }
         guard wasOpen else { return }
+        for relay in profile.providerRelays.values { relay.stop() }
         emit(.sessionExited(error), turn: nil)
         continuation.finish()
     }

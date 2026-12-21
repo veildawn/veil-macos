@@ -66106,31 +66106,171 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter an HTTPS base URL without credentials, query or fragment. HTTP is limited to localhost."
+            "value" : "Enter an HTTP or HTTPS base URL without credentials, a query or a fragment."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "認証情報、クエリ、フラグメントのない HTTPS URL を入力してください。HTTP はローカルのみです。"
+            "value" : "認証情報、クエリ、フラグメントを含まない HTTP または HTTPS の URL を入力してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "인증 정보, 쿼리, 프래그먼트가 없는 HTTPS 주소를 입력하세요. HTTP는 로컬에서만 허용됩니다."
+            "value" : "인증 정보, 쿼리, 프래그먼트가 없는 HTTP 또는 HTTPS 주소를 입력하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请填写不含凭据、查询参数或片段的 HTTPS 地址。仅本机服务允许 HTTP。"
+            "value" : "请填写 HTTP 或 HTTPS 地址，不要包含凭据、查询参数或片段。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請填寫不含憑證、查詢參數或片段的 HTTPS 位址。僅本機服務允許 HTTP。"
+            "value" : "請填寫 HTTP 或 HTTPS 位址，不要包含憑證、查詢參數或片段。"
+          }
+        }
+      }
+    },
+    "providers.custom.urlHostHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start with http:// or https:// and enter the hostname or IP address immediately after the two slashes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "http:// または https:// で始め、2 つのスラッシュの直後にホスト名または IP アドレスを入力してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "http:// 또는 https://로 시작하고 슬래시 두 개 바로 뒤에 호스트 이름이나 IP 주소를 입력하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请以 http:// 或 https:// 开头，两个斜杠后直接填写主机名或 IP 地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請以 http:// 或 https:// 開頭，兩個斜線後直接輸入主機名稱或 IP 位址。"
+          }
+        }
+      }
+    },
+    "providers.custom.skipCertificateVerification" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip certificate verification"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書の検証をスキップ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인증서 검증 건너뛰기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过证书验证"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略過憑證驗證"
+          }
+        }
+      }
+    },
+    "providers.custom.certificateWarning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil can’t verify the server’s identity. Use only on trusted networks."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーの身元を確認できません。信頼できるネットワークでのみ使用してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버의 신원을 확인할 수 없습니다. 신뢰할 수 있는 네트워크에서만 사용하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认服务器身份。请仅在可信网络中使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法確認伺服器身分。請僅在可信任的網路中使用。"
+          }
+        }
+      }
+    },
+    "providers.custom.httpWarning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP sends API keys and messages without encryption."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP では API キーとメッセージが暗号化されずに送信されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP는 API 키와 메시지를 암호화하지 않고 전송합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP 会明文传输 API 密钥和对话内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP 會以明文傳送 API 金鑰和對話內容。"
           }
         }
       }

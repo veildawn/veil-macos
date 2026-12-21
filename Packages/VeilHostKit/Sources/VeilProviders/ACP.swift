@@ -95,6 +95,7 @@ public struct ACPProfile: Sendable {
     public var isolation: AgentIsolation?
     public var apiKeySupport: APIKeySupport?
     var modelProviders: [ModelProviderOption] = []
+    var providerRelays: [String: ProviderRelay] = [:]
 
     public init(kind: String, executable: String, arguments: [String], defaultDirectories: [String], minimumVersion: SemanticVersion,
                 loginCheck: ACPLoginCheck? = nil, sessionModes: [RuntimeMode: String], modeFallbacks: [RuntimeMode: RuntimeMode] = [:], approvesEverything: Set<RuntimeMode>,

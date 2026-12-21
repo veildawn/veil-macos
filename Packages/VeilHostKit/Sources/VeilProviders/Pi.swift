@@ -123,7 +123,8 @@ public struct PiDriver: ProviderDriver {
         launchEnv["PI_CODING_AGENT_SESSION_DIR"] = sessionsDir
 
         let providers = try PiCustomProvider.take(from: &launchEnv)
-        let overlay = try PiOverlay.prepare(&launchEnv, servers: request.allMCPServers, providers: providers)
+        let relays = try ProviderRelay.start(for: providers, environment: &launchEnv)
+        let overlay = try PiOverlay.prepare(&launchEnv, servers: request.allMCPServers, providers: providers, relays: relays)
 
         let nativeID = request.resumeNativeSessionID ?? UUID().uuidString
         var arguments = ["--mode", "rpc", "--session-dir", sessionsDir, "--session-id", nativeID, "--no-approve"]

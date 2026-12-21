@@ -28,6 +28,7 @@ enum VPMap {
             if let custom = option.custom {
                 $0.custom.baseURL = custom.baseURL
                 $0.custom.api = custom.api
+                $0.custom.skipCertificateVerification = custom.skipCertificateVerification
                 $0.custom.manualModelIds = custom.manualModelIDs
                 $0.custom.manualOnly = custom.manualOnly
                 $0.custom.supportsModelSettingsTarget = true

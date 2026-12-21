@@ -230,23 +230,27 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
     public var api: String
     public var manualModelIDs: [String]
     public var manualOnly: Bool = false
+    public var skipCertificateVerification: Bool
     /// A catalog never states capabilities, so the user declares them per model.
     public var models: [CustomModelSettings] = []
 
-    public init(baseURL: String, api: String, manualModelIDs: [String], models: [CustomModelSettings] = []) {
+    public init(baseURL: String, api: String, manualModelIDs: [String], models: [CustomModelSettings] = [],
+                skipCertificateVerification: Bool = false) {
         self.baseURL = baseURL
         self.api = api
         self.manualModelIDs = manualModelIDs
+        self.skipCertificateVerification = skipCertificateVerification
         self.models = models
     }
 
-    // Saved setups predate `models`.
+    // Older setups predate model overrides and certificate exceptions.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         baseURL = try values.decode(String.self, forKey: .baseURL)
         api = try values.decode(String.self, forKey: .api)
         manualModelIDs = try values.decode([String].self, forKey: .manualModelIDs)
         manualOnly = try values.decodeIfPresent(Bool.self, forKey: .manualOnly) ?? false
+        skipCertificateVerification = try values.decodeIfPresent(Bool.self, forKey: .skipCertificateVerification) ?? false
         models = try values.decodeIfPresent([CustomModelSettings].self, forKey: .models) ?? []
     }
 }

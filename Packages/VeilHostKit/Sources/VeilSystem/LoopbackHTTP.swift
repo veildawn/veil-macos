@@ -19,6 +19,10 @@ public final class LoopbackHTTPServer: Sendable {
         public var headers: [String: String]
         public var body: Data
 
+        /// When present, send a chunked response with backpressure instead of a buffered body.
+        public typealias Write = @Sendable (Data) async throws -> Void
+        public var stream: (@Sendable (Write) async throws -> Void)?
+
         public init(status: Int, headers: [String: String] = [:], body: Data = Data()) {
             self.status = status
             self.headers = headers
@@ -36,6 +40,15 @@ public final class LoopbackHTTPServer: Sendable {
 
         init(_ connection: NWConnection) {
             self.connection = connection
+        }
+
+        func send(_ data: Data) async throws {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                connection.send(content: data, completion: .contentProcessed { error in
+                    if let error { continuation.resume(throwing: error) }
+                    else { continuation.resume() }
+                })
+            }
         }
 
         func setTask(_ task: Task<Void, Never>?) {
@@ -147,12 +160,32 @@ public final class LoopbackHTTPServer: Sendable {
                 guard !Task.isCancelled else { return }
                 var head = "HTTP/1.1 \(response.status) \(reason(response.status))\r\n"
                 var headers = response.headers
-                headers["Content-Length"] = String(response.body.count)
+                if response.stream != nil {
+                    headers["Transfer-Encoding"] = "chunked"
+                    headers["Connection"] = "close"
+                } else {
+                    headers["Content-Length"] = String(response.body.count)
+                }
                 if headers["Connection"] == nil {
                     headers["Connection"] = closeAfter ? "close" : "keep-alive"
                 }
                 for (name, value) in headers.sorted(by: { $0.key < $1.key }) { head += "\(name): \(value)\r\n" }
                 head += "\r\n"
+                if let stream = response.stream {
+                    defer { box.cancel() }
+                    do {
+                        try await box.send(Data(head.utf8))
+                        try await stream { chunk in
+                            guard !chunk.isEmpty else { return }
+                            let size = String(chunk.count, radix: 16)
+                            try await box.send(Data("\(size)\r\n".utf8) + chunk + Data("\r\n".utf8))
+                        }
+                        try await box.send(Data("0\r\n\r\n".utf8))
+                    } catch {
+                        // Close without the terminating chunk to signal an interrupted stream.
+                    }
+                    return
+                }
                 let closing = closeAfter || headers.first(where: { $0.key.lowercased() == "connection" })?.value.lowercased() == "close"
                 connection.send(content: Data(head.utf8) + response.body, completion: .contentProcessed { error in
                     if error != nil || closing { box.cancel(); return }

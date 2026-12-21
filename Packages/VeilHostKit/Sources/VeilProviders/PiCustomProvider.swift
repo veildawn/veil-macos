@@ -35,7 +35,8 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         let endpoint = try normalized(config.baseURL)
         return CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api,
                                    manualModelIDs: try validatedModelIDs(config.manualModelIDs),
-                                   models: try validated(config.models))
+                                   models: try validated(config.models),
+                                   skipCertificateVerification: endpoint.scheme == "https" && config.skipCertificateVerification)
     }
 
     public static func validatedModelIDs(_ ids: [String]) throws -> [String] {
@@ -80,7 +81,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
               parts.percentEncodedHost?.contains("%") == false,
               parts.port.map({ (1...65535).contains($0) }) ?? true,
               let scheme = parts.scheme?.lowercased(),
-              scheme == "https" || (scheme == "http" && loopback(host)),
+              scheme == "https" || scheme == "http",
               !parts.percentEncodedPath.contains("%"),
               !parts.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else {
             throw invalid("base_url")
@@ -114,11 +115,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
     }
 
     public static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool, driver: String = "pi") async throws -> Self {
-        try await prepare(id: id, config: config, key: key, manualOnly: manualOnly, driver: driver, fetch: PiCatalogHTTP.fetch)
+        try await prepare(id: id, config: config, key: key, manualOnly: manualOnly, driver: driver, fetch: nil)
     }
 
     static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool, driver: String = "pi",
-                        fetch: UsageHTTPFetch) async throws -> Self {
+                        fetch: UsageHTTPFetch?) async throws -> Self {
         var config = try validated(id: id, config: config)
         config.manualOnly = manualOnly
         let endpoint = try normalized(config.baseURL)
@@ -130,8 +131,13 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
             let response: (statusCode: Int, data: Data)
-            do { response = try await fetch(request) }
-            catch { throw unavailable("network", driver: driver) }
+            do {
+                if let fetch {
+                    response = try await fetch(request)
+                } else {
+                    response = try await PiCatalogHTTP.fetch(request, skipVerification: config.skipCertificateVerification)
+                }
+            } catch { throw unavailable("network", driver: driver) }
             guard response.statusCode != 401 && response.statusCode != 403 else { throw unavailable("auth", driver: driver) }
             guard response.statusCode == 200, response.data.count <= PiCatalogHTTP.maxBytes,
                   let rows = try? JSONValue.parse(response.data)["data"]?.array else { throw unavailable("catalog", driver: driver) }
@@ -162,9 +168,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         return effective
     }
 
-    var entry: JSONValue {
+    var entry: JSONValue { entry(baseURL: nil) }
+
+    func entry(baseURL: String?) -> JSONValue {
         let settings = settings
-        return ["baseUrl": .string(config.baseURL), "api": .string(config.api), "apiKey": .string("$" + variable),
+        return ["baseUrl": .string(baseURL ?? config.baseURL), "api": .string(config.api), "apiKey": .string("$" + variable),
                 "models": .array(modelIDs.map { .object(Self.piModel($0, settings[$0])) })]
     }
 
@@ -238,8 +246,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
 
 private enum PiCatalogHTTP {
     static let maxBytes = 2 << 20
-    static let fetch: UsageHTTPFetch = { request in
-        let (bytes, response) = try await UsageHTTP.session.bytes(for: request)
+    static func fetch(_ request: URLRequest, skipVerification: Bool) async throws -> (Int, Data) {
+        guard let url = request.url else { throw URLError(.badURL) }
+        let session = skipVerification ? ProviderHTTPS.session(for: url, configuration: UsageHTTP.session.configuration) : UsageHTTP.session
+        defer { if skipVerification { session.invalidateAndCancel() } }
+        let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else { return (http.statusCode, Data()) }
         guard http.expectedContentLength <= maxBytes else { throw URLError(.dataLengthExceedsMaximum) }

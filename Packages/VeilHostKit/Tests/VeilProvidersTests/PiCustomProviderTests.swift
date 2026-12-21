@@ -51,6 +51,9 @@ import VeilSystem
             ("https://example.com", "https://example.com/v1"),
             ("https://example.com/v1/models/", "https://example.com/v1"),
             ("https://example.com/router/v1/", "https://example.com/router/v1"),
+            ("http://example.com", "http://example.com/v1"),
+            ("http://192.0.2.7:8080/router/models/", "http://192.0.2.7:8080/router"),
+            ("http://[2001:db8::1]:8080", "http://[2001:db8::1]:8080/v1"),
             ("http://127.0.0.1:5182/api/", "http://127.0.0.1:5182/api"),
             ("http://localhost:8080", "http://localhost:8080/v1"),
             ("http://[::1]:9191", "http://[::1]:9191/v1"),
@@ -58,10 +61,10 @@ import VeilSystem
         for (input, expected) in valid {
             #expect(try PiCustomProvider.normalized(input).absoluteString == expected)
         }
-        for bad in ["http://example.com", "http://localhost.example.com", "http://127.0.0.1@evil.example",
+        for bad in ["ftp://example.com", "http:///missing", "http://127.0.0.1@evil.example",
                     "https://name:password@example.com", "https://example.com?key=test", "https://example.com#x",
                     "https://example.com/x/../admin", "file:///tmp/models", "https://localhost:99999",
-                    "https://example.com/invalid path", "http://[::2]"] {
+                    "https://example.com/invalid path", "http://example.com?key=test"] {
             #expect(throws: DomainError.self) { try PiCustomProvider.normalized(bad) }
         }
         for bad in ["openai", "veil-", "veil-!command", "veil-$KEY", "veil-A", "veil-with_space", "veil-a/b"] {
@@ -72,6 +75,22 @@ import VeilSystem
         #expect(throws: DomainError.self) {
             try PiCustomProvider.validated(id: "veil-foo", config: config("https://example.com", manual: ["bad\nmodel"]))
         }
+    }
+
+    @Test func remoteHTTPStillRequiresAKeyAndClearsCertificateExceptions() async throws {
+        var remote = config("http://localhost.example.com:8080")
+        remote.skipCertificateVerification = true
+        await #expect(throws: DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])) {
+            try await PiCustomProvider.prepare(id: "veil-test", config: remote, key: "", manualOnly: false)
+        }
+        let provider = try await PiCustomProvider.prepare(id: "veil-test", config: remote, key: "fixture-key",
+                                                          manualOnly: false) { request in
+            #expect(request.url?.absoluteString == "http://localhost.example.com:8080/v1/models")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-key")
+            return (200, Data(#"{"data":[{"id":"demo"}]}"#.utf8))
+        }
+        #expect(!provider.config.skipCertificateVerification)
+        #expect(provider.modelIDs == ["demo"])
     }
 
     @Test func loopbackWithAndWithoutKeyAndPreservedManualIDs() async throws {
@@ -162,6 +181,7 @@ import VeilSystem
 
         let saved = Data(#"{"baseURL":"http://localhost/v1","api":"openai-completions","manualModelIDs":["pinned"]}"#.utf8)
         let older = try JSONDecoder().decode(CustomModelProvider.self, from: saved)
+        #expect(!older.skipCertificateVerification)
         #expect(older.models.isEmpty && !older.manualOnly)
         let plain = try await PiCustomProvider.prepare(id: "veil-test", config: older, key: "", manualOnly: true)
         #expect(plain.entry["models"] == [["id": "pinned"]])

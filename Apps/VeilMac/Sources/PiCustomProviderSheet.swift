@@ -28,6 +28,7 @@ struct PiCustomProviderSheet: View {
     let option: VPModelProviderOption
     @State private var slug: String
     @State private var baseURL: String
+    @State private var skipCertificateVerification: Bool
     @State private var api: String
     @State private var key = ""
     @State private var catalog: ProviderCatalogDraft
@@ -45,6 +46,7 @@ struct PiCustomProviderSheet: View {
         self.option = option
         _slug = State(initialValue: String(option.id.dropFirst("veil-".count)))
         _baseURL = State(initialValue: option.custom.baseURL)
+        _skipCertificateVerification = State(initialValue: option.custom.skipCertificateVerification)
         _api = State(initialValue: option.hasCustom ? option.custom.api : "openai-completions")
         var ids = savedIDs
         if option.hasCustom, case .instance(let provider) = scope {
@@ -54,10 +56,18 @@ struct PiCustomProviderSheet: View {
         _catalog = State(initialValue: ProviderCatalogDraft(custom: option.custom, savedIDs: ids))
     }
 
+    private var trimmedURL: String { baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var endpointScheme: String? {
+        guard let parts = URLComponents(string: trimmedURL),
+              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = parts.host, !host.isEmpty else { return nil }
+        return scheme
+    }
+
     private var busy: Bool { saving || preview != nil }
     private var canFetch: Bool {
-        !busy && host.connection == .connected && !slug.isEmpty &&
-            !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !busy && host.connection == .connected && !slug.isEmpty && endpointScheme != nil
     }
     private var canSave: Bool { canFetch && !catalog.selected.isEmpty }
 
@@ -81,7 +91,11 @@ struct PiCustomProviderSheet: View {
             }
             connection
                 .disabled(busy)
-                .onChange(of: baseURL) { connectionDidChange() }
+                .onChange(of: baseURL) {
+                    skipCertificateVerification = false
+                    connectionDidChange()
+                }
+                .onChange(of: skipCertificateVerification) { connectionDidChange() }
                 .onChange(of: key) { connectionDidChange() }
             Divider()
             modelSection
@@ -136,6 +150,31 @@ struct PiCustomProviderSheet: View {
             GridRow {
                 Text("providers.custom.url")
                 TextField(String(localized: "providers.custom.urlExample"), text: $baseURL)
+            }
+            if let scheme = endpointScheme {
+                GridRow {
+                    Color.clear.frame(width: 0, height: 0)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if scheme == "https" {
+                            Toggle("providers.custom.skipCertificateVerification", isOn: $skipCertificateVerification)
+                                .toggleStyle(.checkbox)
+                                .controlSize(.regular)
+                        }
+                        if scheme == "http" || skipCertificateVerification {
+                            Label(scheme == "http" ? "providers.custom.httpWarning" : "providers.custom.certificateWarning",
+                                  systemImage: "exclamationmark.triangle")
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            } else if !trimmedURL.isEmpty {
+                GridRow {
+                    Color.clear.frame(width: 0, height: 0)
+                    Text("providers.custom.urlHostHint")
+                        .font(.callout).foregroundStyle(VeilTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             GridRow {
                 Text("providers.custom.key")
@@ -293,6 +332,7 @@ struct PiCustomProviderSheet: View {
                 $0.id = "veil-" + slug
                 $0.editing = option.hasCustom
                 $0.baseURL = baseURL
+                $0.skipCertificateVerification = skipCertificateVerification
                 $0.apiKey = key
             } else {
                 $0.manualIds = manual
@@ -317,7 +357,8 @@ struct PiCustomProviderSheet: View {
         guard canSave else { return }
         saving = true
         failure = nil
-        let config = catalog.configuration(baseURL: baseURL, api: api)
+        var config = catalog.configuration(baseURL: baseURL, api: api)
+        config.skipCertificateVerification = skipCertificateVerification
         Task {
             defer { saving = false }
             do {

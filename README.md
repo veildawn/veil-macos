@@ -115,6 +115,8 @@ Existing custom providers stay private to their original instance. Under **Setti
 
 Enter a provider ID, an OpenAI-compatible base URL and an API key (optional for loopback). Select Chat Completions or Responses. Choose **Fetch models** to request `GET <base URL>/models` (a bare origin uses `/v1`), or **Add manually** to enter IDs. Models are selected by default and known parameters are filled in automatically. Deselect unwanted models and adjust parameters before saving. Saving stores the key in Keychain and uses the reviewed list without fetching it again. Listing a model does not verify chat access.
 
+Both HTTP and HTTPS are supported. HTTP sends keys and messages in plain text. For a self-signed HTTPS endpoint, you can enable **Skip certificate verification** for that provider on a trusted network. This setting applies to model discovery and chat. Changing the URL clears the checkbox and requires you to re-enter any saved key.
+
 Choose **Parameters** beside a model to edit its thinking levels, image input, context window and maximum output. Other models on the same provider keep their settings. Manual settings take priority until you choose **Restore preset** and save.
 
 Veil bundles chat presets from [veildawn/ai-model-registry](https://github.com/veildawn/ai-model-registry). These include Claude, OpenAI, Gemini, Grok, DeepSeek, GLM, MiniMax, Kimi, Qwen, MiMo, Step and Doubao. An explicit channel in the ID can select its own limits. Otherwise Veil prefers the original provider’s entry. It checks exact IDs and aliases before trying the nearest older version of the same variant. The editor shows the matched preset. Matching runs offline and preserves the endpoint’s original model ID.

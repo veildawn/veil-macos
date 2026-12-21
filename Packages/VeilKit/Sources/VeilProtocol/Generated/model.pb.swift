@@ -2661,6 +2661,8 @@ public nonisolated struct VPCustomModelProvider: Sendable {
   /// models for a listed ID restores its preset.
   public var editedModelIds: [String] = []
 
+  public var skipCertificateVerification: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5853,7 +5855,7 @@ nonisolated extension VPRuntimeModeSupport: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CustomModelProvider"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0\u{3}edited_model_ids\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0\u{3}edited_model_ids\0\u{3}skip_certificate_verification\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5870,6 +5872,7 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
       case 7: try { try decoder.decodeSingularStringField(value: &self.modelSettingsTarget) }()
       case 8: try { try decoder.decodeSingularBoolField(value: &self.supportsModelSettingsTarget) }()
       case 9: try { try decoder.decodeRepeatedStringField(value: &self.editedModelIds) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.skipCertificateVerification) }()
       default: break
       }
     }
@@ -5903,6 +5906,9 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if !self.editedModelIds.isEmpty {
       try visitor.visitRepeatedStringField(value: self.editedModelIds, fieldNumber: 9)
     }
+    if self.skipCertificateVerification != false {
+      try visitor.visitSingularBoolField(value: self.skipCertificateVerification, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5916,6 +5922,7 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if lhs.modelSettingsTarget != rhs.modelSettingsTarget {return false}
     if lhs.supportsModelSettingsTarget != rhs.supportsModelSettingsTarget {return false}
     if lhs.editedModelIds != rhs.editedModelIds {return false}
+    if lhs.skipCertificateVerification != rhs.skipCertificateVerification {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
