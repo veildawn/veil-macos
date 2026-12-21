@@ -83,8 +83,9 @@ private enum ChatTaskHandoff {
         return true
     }
 
-    static func evidenceIcon(for level: VPTaskEvidenceLevel) -> String {
-        switch level {
+    static func evidenceIcon(for delivery: VPTaskDeliverySummary) -> String {
+        if delivery.superseded { return "exclamationmark.triangle.fill" }
+        return switch delivery.evidenceLevel {
         case .hostVerified: "checkmark.shield.fill"
         case .hostVerifyFailed: "xmark.shield.fill"
         case .turnCommands: "terminal"
@@ -447,14 +448,15 @@ struct ChatTaskDeliveredRow: View {
         ChatTaskHandoff.changeStats(task: summary, detail: loadedDetail)
     }
 
-    private var visibleEvidenceLevel: VPTaskEvidenceLevel? {
+    private var visibleEvidence: VPTaskDeliverySummary? {
         guard let summary, summary.hasCurrentDelivery else { return nil }
-        let level = summary.currentDelivery.evidenceLevel
-        switch level {
+        let delivery = summary.currentDelivery
+        if delivery.superseded { return delivery }
+        switch delivery.evidenceLevel {
         case .hostVerified, .hostVerifyFailed, .turnCommands:
-            return level
+            return delivery
         case .none, .selfReport:
-            return summary.stage == .awaitingReview ? level : nil
+            return summary.stage == .awaitingReview ? delivery : nil
         default:
             return nil
         }
@@ -516,7 +518,7 @@ struct ChatTaskDeliveredRow: View {
 
     private var hasMetadataChips: Bool {
         changeStats != nil
-            || visibleEvidenceLevel != nil
+            || visibleEvidence != nil
             || statusChip != nil
             || integrationChip != nil
             || fallbackFrom != nil
@@ -708,12 +710,12 @@ struct ChatTaskDeliveredRow: View {
                 .fixedSize(horizontal: true, vertical: false)
             }
 
-            if let level = visibleEvidenceLevel {
-                let tint = TaskStageStyle.evidenceTint(level)
+            if let delivery = visibleEvidence {
+                let tint = TaskStageStyle.evidenceTint(delivery)
                 HStack(spacing: 4) {
-                    Image(systemName: ChatTaskHandoff.evidenceIcon(for: level))
+                    Image(systemName: ChatTaskHandoff.evidenceIcon(for: delivery))
                         .font(.system(size: 9.5))
-                    Text(TaskStageStyle.evidenceLabel(level))
+                    Text(TaskStageStyle.evidenceLabel(delivery))
                         .font(.system(size: 10.5, weight: .medium))
                 }
                 .foregroundStyle(tint)

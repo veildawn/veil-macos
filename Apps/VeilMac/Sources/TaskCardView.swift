@@ -126,9 +126,9 @@ struct TaskCardView: View {
                             }
                             Spacer(minLength: 4)
                             if task.stage == .awaitingReview || del.evidenceLevel != .unspecified {
-                                Text(TaskStageStyle.evidenceLabel(del.evidenceLevel))
+                                Text(TaskStageStyle.evidenceLabel(del))
                                     .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(TaskStageStyle.evidenceTint(del.evidenceLevel))
+                                    .foregroundStyle(TaskStageStyle.evidenceTint(del))
                             }
                         }
                     }
@@ -171,9 +171,12 @@ struct TaskCardView: View {
         .contextMenu { cardContextMenu }
         .sheet(isPresented: $showWorktreeManager) {
             if !task.projectID.isEmpty {
-                WorktreeManager(projectID: task.projectID)
-                    .environment(host)
-                    .environment(window)
+                WorktreeManager(
+                    projectID: task.projectID,
+                    focus: WorktreeMergeQueueFocus(threadID: task.threadID, taskID: task.id, title: task.title)
+                )
+                .environment(host)
+                .environment(window)
             }
         }
     }

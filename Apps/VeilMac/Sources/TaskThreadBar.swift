@@ -175,9 +175,16 @@ struct TaskThreadBar: View {
             }
             .sheet(isPresented: $showWorktreeManager) {
                 if let projectID = summary?.projectID, !projectID.isEmpty {
-                    WorktreeManager(projectID: projectID)
-                        .environment(host)
-                        .environment(window)
+                    WorktreeManager(
+                        projectID: projectID,
+                        focus: WorktreeMergeQueueFocus(
+                            threadID: summary?.threadID ?? thread?.id ?? "",
+                            taskID: summary?.id ?? "",
+                            title: summary?.title ?? ""
+                        )
+                    )
+                    .environment(host)
+                    .environment(window)
                 }
             }
         }

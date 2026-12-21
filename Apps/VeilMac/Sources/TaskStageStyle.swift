@@ -85,22 +85,34 @@ enum TaskStageStyle {
         }
     }
 
-    static func evidenceLabel(_ level: VPTaskEvidenceLevel) -> LocalizedStringKey {
-        switch level {
-        case .hostVerified: "task.evidence.host_verified"
-        case .hostVerifyFailed: "task.evidence.host_verify_failed"
-        case .turnCommands: "task.evidence.turn_commands"
-        default: "task.evidence.unverified"
+    static func verificationLabel(_ status: TaskVerificationStatus) -> LocalizedStringKey {
+        switch status {
+        case .passed: "task.verify.status.passed"
+        case .failed: "task.verify.status.failed"
+        case .expired: "task.verify.status.expired"
+        case .missing: "task.verify.status.missing"
+        case .turnCommandsOnly: "task.verify.status.turn_commands"
+        case .selfReportOnly: "task.verify.status.self_report"
         }
     }
 
-    static func evidenceTint(_ level: VPTaskEvidenceLevel) -> Color {
-        switch level {
-        case .hostVerified: VeilTheme.added
-        case .hostVerifyFailed: VeilTheme.danger
-        case .turnCommands: VeilTheme.accent
-        default: VeilTheme.tertiaryText
+    static func verificationTint(_ status: TaskVerificationStatus) -> Color {
+        switch status {
+        case .passed: VeilTheme.added
+        case .failed: VeilTheme.danger
+        case .expired: VeilTheme.warning
+        case .missing: VeilTheme.tertiaryText
+        case .turnCommandsOnly: VeilTheme.accent
+        case .selfReportOnly: VeilTheme.tertiaryText
         }
+    }
+
+    static func evidenceLabel(_ delivery: VPTaskDeliverySummary) -> LocalizedStringKey {
+        verificationLabel(TaskVerificationStatus(summary: delivery))
+    }
+
+    static func evidenceTint(_ delivery: VPTaskDeliverySummary) -> Color {
+        verificationTint(TaskVerificationStatus(summary: delivery))
     }
 
     static func integrationLabel(_ state: VPTaskIntegrationState) -> LocalizedStringKey {

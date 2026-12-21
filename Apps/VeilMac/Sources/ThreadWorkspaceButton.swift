@@ -75,7 +75,12 @@ struct ThreadWorkspaceButton: View {
                 managing = true
             }
         }
-        .sheet(isPresented: $managing) { WorktreeManager(projectID: thread.projectID) }
+        .sheet(isPresented: $managing) {
+            WorktreeManager(
+                projectID: thread.projectID,
+                focus: WorktreeMergeQueueFocus(threadID: thread.id, taskID: thread.taskID, title: VeilLabels.title(thread))
+            )
+        }
         // Recheck on return from Finder or when opening the popover, never during layout.
         .task(id: "\(active)|\(presented)|\(path)") {
             guard !path.isEmpty else { return }
