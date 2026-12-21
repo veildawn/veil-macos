@@ -1,8 +1,61 @@
 import Foundation
 import VeilEngine
+import VeilProtocol
 
 /// Shared formatting and instruction helpers used across provider mappings.
 enum ProviderMapping {
+    /// A text-only transport must keep attachments (even without a caption).
+    /// Encode names and paths as data, including quotes and newlines.
+    static func textWithFiles(_ inputs: [TurnInput]) throws -> String {
+        try prompt(inputs, imageLimit: 0).text
+    }
+
+    static func prompt(_ inputs: [TurnInput], imageLimit: Int = 6 * 1024 * 1024) throws -> (text: String, images: [JSONValue]) {
+        var parts: [String] = []
+        var images: [JSONValue] = []
+        for input in inputs {
+            if !input.text.isEmpty { parts.append(input.text) }
+            for file in input.attachments {
+                guard let path = file.path, !path.isEmpty else {
+                    throw ProviderFailure(VPErrorCode.invalidArgument, ["field": "attachment"])
+                }
+                if file.isImage, imageLimit > 0,
+                   let data = try? IsolatedStorage.readRegularFile(URL(fileURLWithPath: path), maxBytes: imageLimit), !data.isEmpty {
+                    let mime = sniffImageMIMEType(data, fallback: file.mediaType)
+                    if ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime) {
+                        images.append(["type": "image", "data": .string(data.base64EncodedString()), "mimeType": .string(mime)])
+                        continue
+                    }
+                }
+                let ref: JSONValue = ["attachment": ["name": .string(file.fileName), "path": .string(path)]]
+                parts.append(String(decoding: try ref.serialized(), as: UTF8.self))
+            }
+        }
+        guard !parts.isEmpty || !images.isEmpty else {
+            throw ProviderFailure(VPErrorCode.invalidArgument, ["field": "message"])
+        }
+        return (parts.joined(separator: "\n\n"), images)
+    }
+
+    static func sniffImageMIMEType(_ data: Data, fallback: String) -> String {
+        let bytes = [UInt8](data.prefix(12))
+        if bytes.count >= 4, bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 {
+            return "image/png"
+        }
+        if bytes.count >= 3, bytes[0] == 0xFF, bytes[1] == 0xD8, bytes[2] == 0xFF {
+            return "image/jpeg"
+        }
+        if bytes.count >= 4, bytes[0] == 0x47, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x38 {
+            return "image/gif"
+        }
+        if bytes.count >= 12,
+           bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
+           bytes[8] == 0x57, bytes[9] == 0x45, bytes[10] == 0x42, bytes[11] == 0x50 {
+            return "image/webp"
+        }
+        return fallback.isEmpty ? "image/png" : fallback
+    }
+
     /// System-level instructions the agent has no channel for, annotated so the
     /// model can tell them apart from the user's own words (§7.2).
     static func annotatedInstructions(_ instructions: String) -> String {
@@ -36,5 +89,18 @@ enum ProviderMapping {
         guard !value.isNull, let data = try? value.serialized() else { return nil }
         let text = String(decoding: data, as: UTF8.self)
         return text.count > 400 ? String(text.prefix(399)) + "…" : text
+    }
+}
+
+extension InstanceRecord {
+    /// Only this layer knows which native methods carry images, video or paths.
+    public var steeringMedia: VPSteeringMedia {
+        switch driver {
+        case "codex": return .sampledVideo
+        case "kimi": return .video
+        case "grok", "kiro", "zcode": return .reference
+        case "dsh", "claude", "pi": return capabilities.imageInput ? .conditionalImage : .reference
+        default: return capabilities.imageInput ? .image : .reference
+        }
     }
 }

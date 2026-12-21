@@ -486,6 +486,7 @@ private func replayInstance(_ client: VPClient) async throws -> String {
         firstHost.context.browser?.accessStore.grant(kind: .browser, scope: scope)
 
         let defaults: VPHostSettings = try await client.call(.settingsGet)
+        #expect(defaults.defaultDelivery == .steer)
         #expect(defaults.globalConcurrency == 8 && defaults.perProjectConcurrency == 4)
         #expect(defaults.browserAccess == .ask && defaults.deviceAccess == .ask)
         #expect(defaults.replyLanguage == .system)
@@ -499,6 +500,7 @@ private func replayInstance(_ client: VPClient) async throws -> String {
 
         let updated: VPHostSettings = try await client.call(.settingsPut, VPSettingsPutRequest.with {
             $0.settings = .with {
+                $0.defaultDelivery = .queue
                 $0.globalConcurrency = 3
                 $0.perProjectConcurrency = 2
                 $0.browserAccess = .allow
@@ -526,6 +528,7 @@ private func replayInstance(_ client: VPClient) async throws -> String {
         defer { Task { await host.shutdown() } }
         let again = try await fixture.client()
         let restored: VPHostSettings = try await again.call(.settingsGet)
+        #expect(restored.defaultDelivery == .queue)
         #expect(restored.globalConcurrency == 3 && restored.perProjectConcurrency == 2)
         #expect(restored.browserAccess == .allow && restored.deviceAccess == .deny)
         #expect(restored.replyLanguage == .zhHans)

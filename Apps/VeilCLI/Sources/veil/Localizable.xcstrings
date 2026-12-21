@@ -1,6 +1,41 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "notice.turn.steer_queued" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The agent could not take this message mid-turn. It’s now in the queue."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このターン中に追加できなかったため、キューに追加しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 턴에서 메시지를 받지 못해 대기열에 추가했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能体未能在本回合接收消息，已加入队列。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智慧體無法在本回合接收訊息，已加入佇列。"
+          }
+        }
+      }
+    },
     "check.base.android_sdk" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14328,6 +14363,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "智能體沒有接受這一回合。"
+          }
+        }
+      }
+    },
+    "error.turn.steer_unconfirmed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not confirm delivery. Check the conversation before resending."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信を確認できませんでした。再送する前に会話を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전송 여부를 확인할 수 없습니다. 다시 보내기 전에 대화를 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认消息是否送达，请检查对话后再决定是否重发。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法確認訊息是否送達，請檢查對話後再決定是否重發。"
           }
         }
       }

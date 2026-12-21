@@ -28,7 +28,10 @@ extension HostContext {
     }
 
     func handleProviderList(_ _: VPEmpty, _ call: CallContext) async throws -> VPProviderListResponse {
-        return VPProviderListResponse.with { $0.providers = (try? store.instances())?.map(VPMap.instance) ?? [] }
+        return VPProviderListResponse.with {
+            $0.defaultDelivery = defaultDelivery
+            $0.providers = (try? store.instances())?.map(VPMap.instance) ?? []
+        }
     }
 
     func handleProviderCreate(_ request: VPProviderCreateRequest, _ call: CallContext) async throws -> VPProviderCreateResponse {
@@ -137,6 +140,7 @@ extension HostContext {
         }
         let providers = try store.instances().map(VPMap.instance)
         return VPProviderListResponse.with {
+            $0.defaultDelivery = defaultDelivery
             $0.providers = providers
             $0.updateCheckFailures = failures
         }

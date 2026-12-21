@@ -13,7 +13,8 @@ final class ACPSession: ProviderSession {
     let profile: ACPProfile
     let instanceID: InstanceID
     private let workspace: String
-    private let features: ACPFeatures
+    let features: ACPFeatures
+    let steeringReplies = PendingRequestTable<Int64>(makeID: { $0 }, closedError: { SteeringError.unconfirmed })
     private let builtinTools: Set<String>
     private let collaborationTools: Set<String>
     let accountDefault: String?
@@ -35,6 +36,7 @@ final class ACPSession: ProviderSession {
         var commandOutputSnapshots: [String: String] = [:]
         var updateStepsTracker = ACPAntigravitySupport.UpdateStepsTracker()
         var turnActive = false
+        var followUps: DispatchGroup?
         var interruptRequested = false
         var busyWait: Task<Void, Never>?
         // While Kimi owns the session, its updates and approvals are not ours.
@@ -141,12 +143,14 @@ final class ACPSession: ProviderSession {
         instanceID = request.instanceID
         workspace = request.workspacePath
         var negotiated = profile.capabilities
+        negotiated.steer = profile.canSteer(features)
         negotiated.mcp = features.httpMCP ? .http : .stdio
         capabilities = negotiated
         (events, continuation) = AsyncStream<SessionEvent>.makeStream()
         state.withLock { $0.runtimeMode = request.runtimeMode }
         Task.detached { [self] in
             for await message in rpc.incoming { handle(message) }
+            steeringReplies.closeAll()
             // A dropped connection answers every pending prompt with `.closed`,
             // so these tasks finish promptly either way.
             state.withLock { $0.busyWait }?.cancel()
@@ -310,7 +314,7 @@ final class ACPSession: ProviderSession {
         continuation.yield(SessionEvent(partial ? .modelOptionsObserved(catalog) : .modelsPublished(catalog)))
     }
 
-    private func emit(_ event: AgentEvent, turn: String?) {
+    func emit(_ event: AgentEvent, turn: String?) {
         if let turn, let signature = profile.standaloneFailureMessage,
            let events = state.withLock({ $0.checkDiagnostic(event, turn: turn, signature: signature, driver: profile.kind) }) {
             for replacement in events { continuation.yield(SessionEvent(replacement, nativeTurnID: turn)) }
@@ -371,6 +375,7 @@ final class ACPSession: ProviderSession {
     /// cannot overtake it), and complete when the prompt's answer arrives.
     private func runPrompt(_ params: JSONValue) async {
         let native = state.withLock { state -> String in
+            state.followUps = DispatchGroup()
             state.turnCount += 1
             state.turn = "turn-\(state.turnCount)"
             state.turnActive = false
@@ -407,6 +412,15 @@ final class ACPSession: ProviderSession {
                 } catch {
                     markQueued()
                     outcome = .failed(DomainError(VPErrorCode.providerProcessExited, ["driver": profile.kind]))
+                }
+                // Some agents answer all concurrent prompts only at the end.
+                // Seal admission before draining them, without blocking the
+                // thread's approval and interrupt effects.
+                if let group = state.withLock({ state in
+                    defer { state.followUps = nil }
+                    return state.followUps
+                }) {
+                    await withCheckedContinuation { ready in group.notify(queue: .global()) { ready.resume() } }
                 }
                 settleRetry(turn: native)
                 let stalePending = state.withLock { state -> [(String, Pending)] in
@@ -484,18 +498,6 @@ final class ACPSession: ProviderSession {
         }
     }
 
-    func steer(_ input: TurnInput) async throws {
-        guard profile.steerByPrompt else { throw ProviderFailure(VPErrorCode.turnSteerUnsupported, ["driver": profile.kind]) }
-        guard state.withLock({ $0.turn != nil }) else { throw ProviderFailure(VPErrorCode.threadNotRunning, ["driver": profile.kind]) }
-        // The interjection's own response carries no outcome of its own; the
-        // original prompt's response still ends the turn.
-        let supportsImages = capabilities.imageInput && (features.imageAdvertised ?? true)
-        let params: JSONValue = ["sessionId": sessionID, "prompt": ACPMapping.prompt([input], images: supportsImages)]
-        Task.detached { [self] in
-            _ = try? await rpc.request("session/prompt", params, timeout: .seconds(86_400))
-        }
-    }
-
     func interrupt() async throws {
         if profile.deferredSelection != nil, !state.withLock(\.turnActive) {
             let deadline = ContinuousClock.now + .seconds(2)
@@ -565,6 +567,10 @@ final class ACPSession: ProviderSession {
         switch message {
         case let .orderedReply(resolve): resolve()
         case let .notification(method, params):
+            if method == "_veil/steerResult", profile.kind == "dsh", let seq = params["seq"]?.int {
+                steeringReplies.resolve(seq, returning: params)
+                return
+            }
             if method == profile.modelMetadataUpdate {
                 // Process-scoped, without a sessionId. It can race session/new.
                 let publish = state.withLock { state in

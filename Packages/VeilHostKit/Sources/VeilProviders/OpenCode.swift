@@ -6,7 +6,7 @@ import VeilSystem
 /// OpenCode 1.x uses HTTP/SSE. OpenCode 2.x uses a private ACP process per session.
 public struct OpenCodeDriver: ProviderDriver {
     public let kind = "opencode"
-    public static let minimumVersion = SemanticVersion("1.14.19")!
+    public static let minimumVersion = SemanticVersion("2.6.6")!
     public static let defaultDirectories = [
         "~/.opencode/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin",
         "~/.npm-global/bin", "~/.bun/bin",

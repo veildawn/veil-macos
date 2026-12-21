@@ -507,7 +507,7 @@ final class CodexSession: ProviderSession {
         let policy = CodexMapping.policy(turn.runtimeMode)
         let skills = state.withLock(\.skillsByName)
         var params: [String: JSONValue] = [
-            "threadId": .string(nativeThreadID), "input": CodexMapping.input(turn.input, skills: skills), "approvalPolicy": policy.approvalPolicy,
+            "threadId": .string(nativeThreadID), "input": await CodexMapping.mediaInput(turn.input, skills: skills), "approvalPolicy": policy.approvalPolicy,
             "approvalsReviewer": .string(policy.reviewer), "sandboxPolicy": policy.sandboxPolicy, "summary": "auto",
         ]
         params.merge(CodexMapping.selectionParams(turn.selection)) { $1 }
@@ -543,8 +543,10 @@ final class CodexSession: ProviderSession {
     func steer(_ input: TurnInput) async throws {
         let (turn, skills) = state.withLock { ($0.currentTurn, $0.skillsByName) }
         guard let turn else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
+        let blocks = await CodexMapping.mediaInput([input], skills: skills)
+        guard state.withLock({ $0.currentTurn == turn }) else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
         _ = try await server.rpc.request("turn/steer", ["threadId": .string(nativeThreadID), "expectedTurnId": .string(turn),
-                                                        "input": CodexMapping.input([input], skills: skills), "clientUserMessageId": .string(input.itemID.rawValue)])
+                                                        "input": blocks, "clientUserMessageId": .string(input.itemID.rawValue)])
     }
 
     func interrupt() async throws {

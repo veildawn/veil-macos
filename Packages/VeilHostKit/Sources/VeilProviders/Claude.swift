@@ -45,6 +45,8 @@ public struct ClaudeDriver: ProviderDriver {
             .fullAccess: RuntimeModeSupport(nativeID: "bypassPermissions"),
         ]
         capabilities.resume = true
+        capabilities.steer = true
+        capabilities.imageInput = true
         capabilities.modelSwitchInSession = true
         capabilities.systemInstructions = true
         capabilities.mcp = .http
@@ -306,6 +308,9 @@ final class ClaudeSession: ProviderSession {
     struct State {
         var turn: String?
         var turnStarted = false
+        var interruptRequested = false
+        var pendingSteers = Set<String>()
+        var startedSteers = Set<String>()
         var isCompacting = false
         var supportsContextSummary = false
         var lastContext: (turn: String, usage: ContextUsage)?
@@ -447,15 +452,26 @@ final class ClaudeSession: ProviderSession {
         }
     }
 
+    static func userContent(_ input: [TurnInput]) throws -> JSONValue {
+        let (text, images) = try ProviderMapping.prompt(input, imageLimit: 5 * 1024 * 1024)
+        var blocks = images.map { image -> JSONValue in
+            ["type": "image", "source": ["type": "base64", "media_type": image["mimeType"] ?? .null, "data": image["data"] ?? .null]]
+        }
+        if !text.isEmpty { blocks.append(["type": "text", "text": .string(text)]) }
+        return .array(blocks)
+    }
+
     func startTurn(_ turn: TurnStart) async throws {
-        let text = turn.input.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
-        guard !text.isEmpty else { throw ProviderFailure(VPErrorCode.invalidArgument, ["field": "message"]) }
+        let content = try Self.userContent(turn.input)
         // An in-flight summary still belongs to the previous model/turn.
         state.withLock { $0.lastContext = nil }
         try await configure(turn)
         let uuid = UUID().uuidString
         let nativeTurn = uuid
         state.withLock {
+            $0.interruptRequested = false
+            $0.pendingSteers = []
+            $0.startedSteers = []
             $0.turn = nativeTurn
             $0.turnStarted = false
             $0.isCompacting = false
@@ -471,7 +487,6 @@ final class ClaudeSession: ProviderSession {
             $0.blockedAssistantError = nil
             $0.retryID = nil
         }
-        let content: JSONValue = [["type": "text", "text": .string(text)]]
         guard connection.write([
             "type": "user",
             "message": ["role": "user", "content": content],
@@ -496,11 +511,23 @@ final class ClaudeSession: ProviderSession {
     }
 
     func steer(_ input: TurnInput) async throws {
-        throw ProviderFailure(VPErrorCode.turnSteerUnsupported, ["driver": "claude"])
+        let content = try Self.userContent([input])
+        let uuid = UUID().uuidString
+        try state.withLock { state in
+            guard !state.closed, state.turn != nil, !state.interruptRequested, !state.isCompacting else {
+                throw ProviderFailure(VPErrorCode.threadNotRunning)
+            }
+            guard connection.write([
+                "type": "user", "message": ["role": "user", "content": content],
+                "parent_tool_use_id": .null, "uuid": .string(uuid), "client_composed": true,
+            ]) else { throw SteeringError.unconfirmed }
+            state.pendingSteers.insert(uuid)
+        }
     }
 
     func interrupt() async throws {
         let (drained, turn) = state.withLock { state -> ([(String, PendingApproval)], String?) in
+            state.interruptRequested = true
             defer { state.approvals = [:] }
             return (Array(state.approvals), state.turn)
         }

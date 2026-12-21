@@ -355,6 +355,7 @@ public protocol ProviderSession: AnyObject, Sendable {
     func startTurn(_ turn: TurnStart) async throws
     func setRuntimeMode(_ mode: RuntimeMode) async throws
     func steer(_ input: TurnInput) async throws
+    func steer(_ input: TurnInput, issued: TurnInput) async throws
     func interrupt() async throws
     func respond(nativeRequestID: String, kind: RequestKind, decision: RequestDecision) async throws
     func deliverDecision(requestID: RequestID, nativeRequestID: String, kind: RequestKind, decision: RequestDecision) async throws -> DecisionDelivery
@@ -369,7 +370,19 @@ public enum DecisionSendError: Error, Sendable {
     case incompleteWrite
 }
 
+/// A write may have reached the provider. Retrying it could duplicate work.
+public enum SteeringError: Error, Sendable {
+    case unconfirmed
+
+    public static func deliveryIsUncertain(_ error: any Error) -> Bool {
+        if let http = error as? OpenCodeHTTPError { return http.status == nil || (http.status ?? 0) >= 500 }
+        return error is SteeringError || error is JSONRPCConnection.Failure || error is URLError || error is CancellationError
+    }
+}
+
 public extension ProviderSession {
+    func steer(_ input: TurnInput, issued: TurnInput) async throws { try await steer(input) }
+
     /// One-way protocols can prove a write, not receipt by the agent.
     func deliverDecision(requestID: RequestID, nativeRequestID: String, kind: RequestKind,
                          decision: RequestDecision) async throws -> DecisionDelivery {

@@ -99,7 +99,7 @@ struct ThreadCommand: AsyncParsableCommand {
                 let sent: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
                     $0.threadID = thread
                     $0.roleID = role ?? ""
-                    $0.delivery = steer ? .steer : .queue
+                    $0.delivery = steer ? .steer : .automatic
                     $0.message = .with {
                         $0.text = text
                         $0.clientMessageID = UUID().uuidString

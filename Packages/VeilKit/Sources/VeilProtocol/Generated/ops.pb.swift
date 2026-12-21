@@ -82,6 +82,9 @@ public nonisolated enum VPDelivery: SwiftProtobuf.Enum, Swift.CaseIterable {
 
   /// Injected into the running turn; requires `Capabilities.steer`.
   case steer // = 2
+
+  /// Apply the host preference to a follow-up if the current turn accepts it.
+  case automatic // = 3
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -93,6 +96,7 @@ public nonisolated enum VPDelivery: SwiftProtobuf.Enum, Swift.CaseIterable {
     case 0: self = .unspecified
     case 1: self = .queue
     case 2: self = .steer
+    case 3: self = .automatic
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -102,6 +106,7 @@ public nonisolated enum VPDelivery: SwiftProtobuf.Enum, Swift.CaseIterable {
     case .unspecified: return 0
     case .queue: return 1
     case .steer: return 2
+    case .automatic: return 3
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -111,6 +116,7 @@ public nonisolated enum VPDelivery: SwiftProtobuf.Enum, Swift.CaseIterable {
     .unspecified,
     .queue,
     .steer,
+    .automatic,
   ]
 
 }
@@ -2288,6 +2294,8 @@ public nonisolated struct VPProviderListResponse: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var defaultDelivery: VPDelivery = .unspecified
+
   public var updateCheckFailures: [String] = []
 
   public var providers: [VPProviderInstance] = []
@@ -2853,6 +2861,12 @@ public nonisolated struct VPHostSettings: @unchecked Sendable {
   public var summaryModelPercent: UInt32 {
     get {_storage._summaryModelPercent}
     set {_uniqueStorage()._summaryModelPercent = newValue}
+  }
+
+  /// Steer by default. Unspecified on write leaves the preference unchanged.
+  public var defaultDelivery: VPDelivery {
+    get {_storage._defaultDelivery}
+    set {_uniqueStorage()._defaultDelivery = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -4549,7 +4563,7 @@ nonisolated extension VPSleepPolicy: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension VPDelivery: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DELIVERY_UNSPECIFIED\0\u{1}DELIVERY_QUEUE\0\u{1}DELIVERY_STEER\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DELIVERY_UNSPECIFIED\0\u{1}DELIVERY_QUEUE\0\u{1}DELIVERY_STEER\0\u{1}DELIVERY_AUTOMATIC\0")
 }
 
 nonisolated extension VPDiffSource: SwiftProtobuf._ProtoNameProviding {
@@ -7932,7 +7946,7 @@ nonisolated extension VPFileWriteResponse: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension VPProviderListResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderListResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}providers\0\u{3}update_check_failures\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}providers\0\u{3}update_check_failures\0\u{3}default_delivery\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7942,6 +7956,7 @@ nonisolated extension VPProviderListResponse: SwiftProtobuf.Message, SwiftProtob
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.providers) }()
       case 2: try { try decoder.decodeRepeatedStringField(value: &self.updateCheckFailures) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.defaultDelivery) }()
       default: break
       }
     }
@@ -7954,10 +7969,14 @@ nonisolated extension VPProviderListResponse: SwiftProtobuf.Message, SwiftProtob
     if !self.updateCheckFailures.isEmpty {
       try visitor.visitRepeatedStringField(value: self.updateCheckFailures, fieldNumber: 2)
     }
+    if self.defaultDelivery != .unspecified {
+      try visitor.visitSingularEnumField(value: self.defaultDelivery, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPProviderListResponse, rhs: VPProviderListResponse) -> Bool {
+    if lhs.defaultDelivery != rhs.defaultDelivery {return false}
     if lhs.updateCheckFailures != rhs.updateCheckFailures {return false}
     if lhs.providers != rhs.providers {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -8891,7 +8910,7 @@ nonisolated extension VPBrowserHostSettings: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HostSettings"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}global_concurrency\0\u{3}per_project_concurrency\0\u{3}browser_access\0\u{3}device_access\0\u{3}reply_language\0\u{3}surface_grants\0\u{3}project_configs\0\u{3}browser_settings\0\u{3}sleep_policy\0\u{3}cleanup_merged_worktrees\0\u{3}summary_mode\0\u{3}summary_model_state\0\u{3}summary_model_percent\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}global_concurrency\0\u{3}per_project_concurrency\0\u{3}browser_access\0\u{3}device_access\0\u{3}reply_language\0\u{3}surface_grants\0\u{3}project_configs\0\u{3}browser_settings\0\u{3}sleep_policy\0\u{3}cleanup_merged_worktrees\0\u{3}summary_mode\0\u{3}summary_model_state\0\u{3}summary_model_percent\0\u{3}default_delivery\0")
 
   fileprivate class _StorageClass {
     var _globalConcurrency: UInt32 = 0
@@ -8907,6 +8926,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
     var _summaryMode: String? = nil
     var _summaryModelState: String? = nil
     var _summaryModelPercent: UInt32 = 0
+    var _defaultDelivery: VPDelivery = .unspecified
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -8930,6 +8950,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
       _summaryMode = source._summaryMode
       _summaryModelState = source._summaryModelState
       _summaryModelPercent = source._summaryModelPercent
+      _defaultDelivery = source._defaultDelivery
     }
   }
 
@@ -8961,6 +8982,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
         case 11: try { try decoder.decodeSingularStringField(value: &_storage._summaryMode) }()
         case 12: try { try decoder.decodeSingularStringField(value: &_storage._summaryModelState) }()
         case 13: try { try decoder.decodeSingularUInt32Field(value: &_storage._summaryModelPercent) }()
+        case 14: try { try decoder.decodeSingularEnumField(value: &_storage._defaultDelivery) }()
         default: break
         }
       }
@@ -9012,6 +9034,9 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
       if _storage._summaryModelPercent != 0 {
         try visitor.visitSingularUInt32Field(value: _storage._summaryModelPercent, fieldNumber: 13)
       }
+      if _storage._defaultDelivery != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._defaultDelivery, fieldNumber: 14)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9034,6 +9059,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
         if _storage._summaryMode != rhs_storage._summaryMode {return false}
         if _storage._summaryModelState != rhs_storage._summaryModelState {return false}
         if _storage._summaryModelPercent != rhs_storage._summaryModelPercent {return false}
+        if _storage._defaultDelivery != rhs_storage._defaultDelivery {return false}
         return true
       }
       if !storagesAreEqual {return false}

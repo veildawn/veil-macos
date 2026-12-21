@@ -172,6 +172,7 @@ public struct NoticeRowView: View {
             return VeilLabels.string("notice.workspace.branch_changed \(notice.args["from"] ?? "") \(notice.args["to"] ?? "")")
         case "workspace.recovery_saved":
             return VeilLabels.string("notice.workspace.recovery_saved \(notice.args["ref"] ?? "")")
+        case "turn.steer_queued": return VeilLabels.string("notice.turn.steer_queued")
         case "guardrail.blocked":
             let detail = "\(notice.args["rule"] ?? "") \(notice.args["command"] ?? "")"
             return VeilLabels.string("notice.guardrail.blocked \(detail)")

@@ -155,9 +155,7 @@ public struct AskCardView: View {
                 footerBar
             }
         }
-        .padding(compact ? 12 : 16)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(VeilTheme.border))
+        .requestCardSurface(compact: compact)
         .onKeyPress { press in handleKeyPress(press) }
     }
 
@@ -179,20 +177,11 @@ public struct AskCardView: View {
                 RequestQueuePager(queueIndex: queueIndex, queueCount: queueCount, onQueueMove: onQueueMove)
             }
             if !compact && !menuBar {
-                Button {
+                RequestCollapseButton {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                         draft.isCollapsed = true
                     }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("request.action.collapse", bundle: .module))
-                .help(Text("request.action.collapse", bundle: .module))
             }
         }
     }

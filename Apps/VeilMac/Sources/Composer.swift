@@ -78,10 +78,11 @@ struct ComposerCard<Accessory: View>: View {
     /// Picking another agent hands this thread over to it (MA-21); otherwise a new thread.
     let inThread: Bool
     let running: Bool
+    var canSteer = false
+    var activeProvider: VPProviderInstance?
     var canStop: Bool? = nil
     let enabled: Bool
     var submissionEnabled: Bool = true
-    @Binding var delivery: VPDelivery
     let focusRequest: Int
     let changeMode: (VPRuntimeMode) -> Void
     let changeSelection: (VPModelSelection) -> Void
@@ -130,6 +131,13 @@ struct ComposerCard<Accessory: View>: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let deliveryHint { DeliveryHintRow(deliveryHint) }
+            inputCard
+        }
+    }
+
+    private var inputCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let recordingError = recorder.lastError {
                 HStack(spacing: 8) {
@@ -263,7 +271,6 @@ struct ComposerCard<Accessory: View>: View {
                                   placement: inThread ? .centeredAbove(minHeight: ModelPickerPanel.minHeight)
                                                       : .outsideComposer(minHeight: ModelPickerPanel.minHeight)) {
                         ModelPickerPanel(selection: selection, mode: mode, inThread: inThread, change: changeSelection, changeMode: changeMode,
-                                         delivery: showsDelivery ? $delivery : nil,
                                          selectedMemberID: selectedMember?.id,
                                          chooseMember: assignMember,
                                          close: { picker.dismiss(returningFocus: $0) })
@@ -313,6 +320,11 @@ struct ComposerCard<Accessory: View>: View {
                          emojiTarget: emojiTarget, focusRequest: isSecondarySplitPane ? 0 : focusRequest, clickAcceptNonce: clickAcceptNonce, submit: { if canSend { send() } },
                          submitBackground: sendBackground.map { bg in { if canSend { bg() } } },
                          pasteFiles: { urls in add(urls) },
+                         pasteVideo: { data, type in
+                             guard data.count <= 6 * 1024 * 1024 else { host.presentAttachmentTooLarge(); return }
+                             let movie: UTType = type.preferredMIMEType == nil ? .quickTimeMovie : type
+                             upload(data, name: String(localized: "composer.attachment.pasted_video") + "." + (movie.preferredFilenameExtension ?? "mov"), type: movie)
+                         },
                          pasteImage: { data in upload(data, name: String(localized: "composer.attachment.pasted_image"), type: .png) },
                          pasteLongText: { text in upload(Data(text.utf8), name: String(localized: "composer.attachment.pasted_text"), type: .plainText) },
                          completionChanged: completionChanged, completionKey: completionKey,
@@ -420,9 +432,22 @@ struct ComposerCard<Accessory: View>: View {
         }
     }
 
-    /// The queue/steer switch sits in the model picker's footer next to the
-    /// fast tier; it only matters while a turn runs and the agent can steer.
-    private var showsDelivery: Bool { roleID.isEmpty && route == nil && running && provider?.capabilities.steer == true }
+    private var usesDefaultDelivery: Bool {
+        running && roleID.isEmpty && route == nil && (chat?.mentionedMemberID(in: draft) ?? "").isEmpty
+            && draft.trimmingCharacters(in: .whitespacesAndNewlines) != "/compact"
+    }
+
+    private var wantsSteer: Bool { usesDefaultDelivery && host.defaultDelivery != .queue }
+
+    private var attachmentProvider: VPProviderInstance? {
+        wantsSteer && canSteer ? activeProvider ?? effectiveProvider : effectiveProvider
+    }
+
+    private var deliveryHint: DeliveryHint? {
+        if wantsSteer, !canSteer, !draft.isEmpty || !attachments.isEmpty { return .queueOnly }
+        return .attachment(media: attachmentProvider?.capabilities.steeringMedia ?? .unspecified,
+                           types: attachments.compactMap { $0.attachment?.mediaType }, steering: wantsSteer && canSteer)
+    }
 
     private var showsStop: Bool { canStop ?? running }
     private var isStopButton: Bool { showsStop && !canSend && attachments.isEmpty && draft.isEmpty }
@@ -666,7 +691,6 @@ struct ComposerCard<Accessory: View>: View {
         case let .role(role):
             roleID = role.id
             route = nil
-            delivery = .queue
         case let .member(member):
             assignMember?(member)
         case let .model(row):
@@ -703,8 +727,11 @@ struct ComposerCard<Accessory: View>: View {
     private func add(_ urls: [URL]) {
         for url in urls where !url.hasDirectoryPath {
             let type = UTType(filenameExtension: url.pathExtension) ?? .data
-            let image = type.conforms(to: .image) && provider?.capabilities.imageInput == true
-            if let workspace, !image, url.path.hasPrefix(workspace.hasSuffix("/") ? workspace : workspace + "/") {
+            let image = type.conforms(to: .image) && attachmentProvider?.capabilities.imageInput == true
+            // Local video files can exceed the blob transport limit. The host
+            // validates and resolves each local reference before dispatch.
+            let inProject = workspace.map { url.path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") } ?? false
+            if type.conforms(to: .movie) || type.conforms(to: .video) || (inProject && !image) {
                 var item = ComposerAttachment(name: url.lastPathComponent, isImage: false, attachment: .with {
                     $0.path = url.path
                     $0.fileName = url.lastPathComponent
@@ -821,7 +848,7 @@ struct ComposerCard<Accessory: View>: View {
     }
 
     private func upload(_ data: Data, name: String, type: UTType, staged: ComposerAttachment? = nil, source: URL? = nil) {
-        let image = type.conforms(to: .image) && provider?.capabilities.imageInput == true
+        let image = type.conforms(to: .image) && attachmentProvider?.capabilities.imageInput == true
         let pending = staged ?? ComposerAttachment(name: name, isImage: image)
         if staged == nil { attachments.append(pending) }
         Task {

@@ -731,6 +731,17 @@ message Capabilities {
   bool supports_custom_model_providers = 33;
   // Only show an account on the usage page when it reports quota or credits.
   bool account_usage_requires_quota = 34;
+  // Encoding used for attachments when guiding the running turn.
+  SteeringMedia steering_media = 35;
+}
+
+enum SteeringMedia {
+  STEERING_MEDIA_UNSPECIFIED = 0;
+  STEERING_MEDIA_REFERENCE = 1;
+  STEERING_MEDIA_IMAGE = 2;
+  STEERING_MEDIA_CONDITIONAL_IMAGE = 3;
+  STEERING_MEDIA_VIDEO = 4;
+  STEERING_MEDIA_SAMPLED_VIDEO = 5;
 }
 
 enum SlashCommandKind {

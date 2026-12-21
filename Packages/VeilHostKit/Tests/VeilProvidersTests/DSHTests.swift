@@ -92,7 +92,7 @@ struct DSHTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let tool = folder.appendingPathComponent("dsh")
-        try "#!/bin/sh\n[ \"$*\" = --version ] || exit 1\necho 0.3.0-rc.2\n".write(to: tool, atomically: true, encoding: .utf8)
+        try "#!/bin/sh\n[ \"$*\" = --version ] || exit 1\necho 0.3.0-rc.4\n".write(to: tool, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
         var context = ProbeContext(instanceID: .make(), environment: ["VEIL_AGENT_INSTANCE": "example"], executablePath: tool.path)
         let missing = await driver.probe(context)

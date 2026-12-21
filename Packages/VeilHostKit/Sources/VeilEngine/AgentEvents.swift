@@ -4,6 +4,8 @@ import Foundation
 /// protocol into. Adapters never touch engine state directly.
 public enum AgentEvent: Sendable, Equatable {
     case sessionReady(nativeSessionID: String)
+    case steerRejected(TurnInput)
+    case steerUnconfirmed(ItemID)
     case turnStarted(nativeTurnID: String?)
     case itemStarted(AgentItem)
     case itemUpdated(AgentItem)

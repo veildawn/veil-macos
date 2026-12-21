@@ -100,14 +100,22 @@ Codex 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的
 
 | 接入方式 | 智能体与可执行文件 |
 | --- | --- |
-| 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`）、OpenCode 1.x（`opencode`） |
+| 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`） |
 | Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek Harness（`dsh`）、OpenCode 2.x（`opencode`） |
 
 未保存过权限设置的隔离实例默认可使用本机的 Git 和 GitHub CLI 配置、SSH Agent 及 npm 配置。已保存的选择保持不变。可在实例的「隔离与权限」中逐项关闭。更改从下一回合生效，已打开的终端需重新打开。
 
-Veil 通过独立的 ACP 进程接入 OpenCode 2.x，已在 2.6.4 上验证。支持切换模型和恢复会话，暂不支持在运行中插入指令或回滚。如果同一模型提供商保存了多个账号，请在 OpenCode 中选择要退出的账号。
+Mac、已配对的手机和命令行默认使用「引导」，立即向当前智能体提交追加消息。在「设置 → 线程与并行 → 追加消息」中可切换为「排队」，等本回合结束后按顺序发送。队列中发给同一成员和模型的消息仍可改为引导。命令行可使用 `--steer` 单独指定引导。无法引导或智能体明确拒收时，消息会转入队列。若无法确认送达，请先检查对话再决定是否重发。
 
-DeepSeek Harness 需要 `dsh` 0.3.0-rc.2 或更高版本。Veil 可检测「应用程序」中的桌面版或通过 `npm install -g @deepseek-ai/dsh@latest` 安装的 CLI。在「模型提供商」中添加 DeepSeek API 密钥或自定义提供商。每个实例使用独立的 `DSH_HOME` 和 ACP 配置，不导入桌面版的凭据和插件。
+如果智能体版本过旧，请先更新再开始会话。最低版本为 Kimi Code 2.10.1、Antigravity 1.5.31、Kiro 3.13.0、Grok Build 1.0.116、Devin 3000.17.20、OpenCode 2.6.6 和 ZCode CLI 0.18.4。
+
+Kimi Code 使用独立的本地服务处理会话，通过 ACP 获取模型列表。DeepSeek Harness 通过 ACP 进程中的临时插件接收引导。生成回复或执行工具时，具体读取时机由各智能体决定。ZCode 对话统一使用交互服务，只能使用该服务提供的模型。若原账号模型不再可用，请刷新模型列表并选择可用模型。
+
+可以将视频文件粘贴到输入框，直接发送或用于引导。请保留原文件直到智能体完成处理。Kimi 可向支持视频的模型发送视频。Codex 会收到原路径和每个视频最多 4 帧画面（每条消息共 8 帧），不含音频。其他智能体通过文件引用接收视频。Kiro、Grok 和 ZCode 在引导时也通过路径接收图片。智能体需要相应文件的读取权限。
+
+Veil 通过独立的 ACP 进程接入 OpenCode 2.x，支持切换模型和恢复会话，服务端声明支持时还可引导。暂不支持回滚。如果同一模型提供商保存了多个账号，请在 OpenCode 中选择要退出的账号。
+
+DeepSeek Harness 需要 `dsh` 0.3.0-rc.4 或更高版本。Veil 可检测「应用程序」中的桌面版或通过 `npm install -g @deepseek-ai/dsh@latest` 安装的 CLI。在「模型提供商」中添加 DeepSeek API 密钥或自定义提供商。每个实例使用独立的 `DSH_HOME` 和 ACP 配置，不导入桌面版的凭据和插件。
 
 在「设置 → 模型设置 → 添加自定义提供商」中配置一次，再点「关联实例」，即可让多个 Pi 和 DeepSeek Harness 实例共用提供商。也可以在智能体实例的「专属配置 → 模型提供商 → 关联提供商」中选择。编辑密钥、接口地址或模型设置会更新所有关联实例。解除关联只影响所选实例，删除共享提供商前需先解除全部关联。
 

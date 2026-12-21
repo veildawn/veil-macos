@@ -111,6 +111,7 @@ final class FakeCodexServer: Sendable {
             if case let .requestOpened(request) = event.event {
                 #expect(request.command == "pnpm test")
                 #expect(request.nativeItemID == "c1")
+                try await session.steer(.init(itemID: ItemID("itm_2"), text: "focus on failures"))
                 let delivery = try await session.deliverDecision(requestID: RequestID("req_1"), nativeRequestID: request.nativeID,
                                                                   kind: request.kind, decision: .init(kind: .accept, optionID: "accept"))
                 #expect(delivery == .sent)
@@ -140,6 +141,11 @@ final class FakeCodexServer: Sendable {
         #expect(collected.allSatisfy { $0.nativeTurnID == "tu-1" })
 
         let sent = fake.received.withLock { $0 }
+        let steer = try #require(sent.first { $0["method"] == "turn/steer" }?["params"])
+        #expect(steer["threadId"] == "th-1")
+        #expect(steer["expectedTurnId"] == "tu-1")
+        #expect(steer["clientUserMessageId"] == "itm_2")
+        #expect(steer["input"]?.array?.first?["text"] == "focus on failures")
         let start = try #require(sent.first { $0["method"] == "thread/start" })
         #expect(start["params"]?["approvalsReviewer"] == "user")
         #expect(start["params"]?["developerInstructions"] == "Reply in English.")

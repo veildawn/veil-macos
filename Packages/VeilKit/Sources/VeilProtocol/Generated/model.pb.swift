@@ -1355,6 +1355,56 @@ public nonisolated enum VPSessionBinding: SwiftProtobuf.Enum, Swift.CaseIterable
 
 }
 
+public nonisolated enum VPSteeringMedia: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case reference // = 1
+  case image // = 2
+  case conditionalImage // = 3
+  case video // = 4
+  case sampledVideo // = 5
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .reference
+    case 2: self = .image
+    case 3: self = .conditionalImage
+    case 4: self = .video
+    case 5: self = .sampledVideo
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .reference: return 1
+    case .image: return 2
+    case .conditionalImage: return 3
+    case .video: return 4
+    case .sampledVideo: return 5
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [VPSteeringMedia] = [
+    .unspecified,
+    .reference,
+    .image,
+    .conditionalImage,
+    .video,
+    .sampledVideo,
+  ]
+
+}
+
 public nonisolated enum VPSlashCommandKind: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -2934,6 +2984,12 @@ public nonisolated struct VPCapabilities: @unchecked Sendable {
     set {_uniqueStorage()._accountUsageRequiresQuota = newValue}
   }
 
+  /// Encoding used for attachments when guiding the running turn.
+  public var steeringMedia: VPSteeringMedia {
+    get {_storage._steeringMedia}
+    set {_uniqueStorage()._steeringMedia = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3665,6 +3721,10 @@ nonisolated extension VPLoginTargetKind: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension VPSessionBinding: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SESSION_BINDING_UNSPECIFIED\0\u{1}SESSION_BINDING_SHARED\0\u{1}SESSION_BINDING_PER_MODEL\0\u{1}SESSION_BINDING_PER_MODEL_AND_EFFORT\0")
+}
+
+nonisolated extension VPSteeringMedia: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STEERING_MEDIA_UNSPECIFIED\0\u{1}STEERING_MEDIA_REFERENCE\0\u{1}STEERING_MEDIA_IMAGE\0\u{1}STEERING_MEDIA_CONDITIONAL_IMAGE\0\u{1}STEERING_MEDIA_VIDEO\0\u{1}STEERING_MEDIA_SAMPLED_VIDEO\0")
 }
 
 nonisolated extension VPSlashCommandKind: SwiftProtobuf._ProtoNameProviding {
@@ -6083,7 +6143,7 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Capabilities"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}permission_modes\0\u{1}steer\0\u{1}resume\0\u{1}rollback\0\u{1}fork\0\u{3}plan_mode\0\u{3}model_switch_in_session\0\u{3}native_history_injection\0\u{3}system_instructions\0\u{3}structured_output\0\u{3}image_input\0\u{1}mcp\0\u{3}native_subagents\0\u{3}usage_reporting\0\u{1}compaction\0\u{3}mode_support\0\u{4}\u{2}app_account_model_examples\0\u{3}account_login_targets\0\u{3}account_usage\0\u{3}is_synthetic\0\u{3}login_target_kind\0\u{3}api_key_env_var\0\u{3}decline_feedback_in_approval\0\u{3}skill_command_prefix\0\u{3}model_providers\0\u{3}supervised_read_only\0\u{3}native_compact_window\0\u{3}tool_free_generation\0\u{3}cloud_providers\0\u{3}long_running_goal\0\u{3}reports_cache_expiry\0\u{3}supports_custom_model_providers\0\u{3}account_usage_requires_quota\0\u{b}account_models_require_app\0\u{c}\u{11}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}permission_modes\0\u{1}steer\0\u{1}resume\0\u{1}rollback\0\u{1}fork\0\u{3}plan_mode\0\u{3}model_switch_in_session\0\u{3}native_history_injection\0\u{3}system_instructions\0\u{3}structured_output\0\u{3}image_input\0\u{1}mcp\0\u{3}native_subagents\0\u{3}usage_reporting\0\u{1}compaction\0\u{3}mode_support\0\u{4}\u{2}app_account_model_examples\0\u{3}account_login_targets\0\u{3}account_usage\0\u{3}is_synthetic\0\u{3}login_target_kind\0\u{3}api_key_env_var\0\u{3}decline_feedback_in_approval\0\u{3}skill_command_prefix\0\u{3}model_providers\0\u{3}supervised_read_only\0\u{3}native_compact_window\0\u{3}tool_free_generation\0\u{3}cloud_providers\0\u{3}long_running_goal\0\u{3}reports_cache_expiry\0\u{3}supports_custom_model_providers\0\u{3}account_usage_requires_quota\0\u{3}steering_media\0\u{b}account_models_require_app\0\u{c}\u{11}\u{1}")
 
   fileprivate class _StorageClass {
     var _permissionModes: [VPRuntimeMode] = []
@@ -6119,6 +6179,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
     var _reportsCacheExpiry: Bool = false
     var _supportsCustomModelProviders: Bool = false
     var _accountUsageRequiresQuota: Bool = false
+    var _steeringMedia: VPSteeringMedia = .unspecified
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -6162,6 +6223,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
       _reportsCacheExpiry = source._reportsCacheExpiry
       _supportsCustomModelProviders = source._supportsCustomModelProviders
       _accountUsageRequiresQuota = source._accountUsageRequiresQuota
+      _steeringMedia = source._steeringMedia
     }
   }
 
@@ -6213,6 +6275,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
         case 32: try { try decoder.decodeSingularBoolField(value: &_storage._reportsCacheExpiry) }()
         case 33: try { try decoder.decodeSingularBoolField(value: &_storage._supportsCustomModelProviders) }()
         case 34: try { try decoder.decodeSingularBoolField(value: &_storage._accountUsageRequiresQuota) }()
+        case 35: try { try decoder.decodeSingularEnumField(value: &_storage._steeringMedia) }()
         default: break
         }
       }
@@ -6320,6 +6383,9 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
       if _storage._accountUsageRequiresQuota != false {
         try visitor.visitSingularBoolField(value: _storage._accountUsageRequiresQuota, fieldNumber: 34)
       }
+      if _storage._steeringMedia != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._steeringMedia, fieldNumber: 35)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6362,6 +6428,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
         if _storage._reportsCacheExpiry != rhs_storage._reportsCacheExpiry {return false}
         if _storage._supportsCustomModelProviders != rhs_storage._supportsCustomModelProviders {return false}
         if _storage._accountUsageRequiresQuota != rhs_storage._accountUsageRequiresQuota {return false}
+        if _storage._steeringMedia != rhs_storage._steeringMedia {return false}
         return true
       }
       if !storagesAreEqual {return false}

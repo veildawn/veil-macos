@@ -13,6 +13,7 @@ import VeilUI
 /// state from here; user intents become VP calls. Nothing else touches the host.
 @MainActor @Observable
 final class HostStore {
+    private(set) var defaultDelivery: VPDelivery = .steer
     enum Connection: Equatable { case connecting, connected, unreachable }
 
     private(set) var connectionError: VPVeilError?
@@ -301,6 +302,7 @@ final class HostStore {
                     shellHost = info
                     connectionError = nil
                     connection = .connected
+                    Task { _ = await loadSettings() }
                     notifier.hostConnected()
                     drafts.attach(client)
                     schedules.attach(client)
@@ -553,10 +555,16 @@ final class HostStore {
     }
 
     /// Host settings (OPS-01): read from and written to the host only.
-    func loadSettings() async -> VPHostSettings? { try? await request(.settingsGet, VPEmpty()) }
+    func loadSettings() async -> VPHostSettings? {
+        let settings: VPHostSettings? = try? await request(.settingsGet, VPEmpty())
+        if let settings { defaultDelivery = settings.defaultDelivery }
+        return settings
+    }
 
     func saveSettings(_ settings: VPHostSettings) async -> VPHostSettings? {
-        await call(.settingsPut, VPSettingsPutRequest.with { $0.settings = settings })
+        let saved: VPHostSettings? = await call(.settingsPut, VPSettingsPutRequest.with { $0.settings = settings })
+        if let saved { defaultDelivery = saved.defaultDelivery }
+        return saved
     }
 
     func revokeSurfaceGrant(kind: String, scope: String) async -> VPHostSettings? {

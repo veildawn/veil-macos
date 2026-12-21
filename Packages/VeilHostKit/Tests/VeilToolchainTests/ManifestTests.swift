@@ -295,8 +295,8 @@ extension InstallOwnership {
     @Test func devinManifestAndSetupPlans() throws {
         let entry = try #require(ProviderManifest.entry(for: "devin"))
         #expect(entry.executable == "devin")
-        #expect(entry.minimumVersion == "3000.16.16")
-        #expect(entry.recommendedVersion == "3000.17.16")
+        #expect(entry.minimumVersion == "3000.17.20")
+        #expect(entry.recommendedVersion == "3000.17.20")
         #expect(entry.loginCommand == "devin --process-model in-process auth login")
         #expect(entry.configureArguments == ["--process-model", "in-process"])
 

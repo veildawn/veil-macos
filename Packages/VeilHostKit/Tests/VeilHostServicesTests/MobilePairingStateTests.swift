@@ -299,8 +299,13 @@ struct MobilePairingStateTests {
         var instance = InstanceRecord(id: .make(), driver: "codex", authMode: .vendorCLI, state: .ready,
                                       capabilities: .init(), models: [])
         #expect(!MobileRemoteGateway.mobileProvider(instance).hasAccount)
+        #expect(!MobileRemoteGateway.mobileProvider(instance).capabilities.steer)
+        instance.capabilities.steer = true
         instance.account = .init(kind: "chatgpt", plan: "plus", accountName: "private@example.com", workspaceName: "private")
         let provider = MobileRemoteGateway.mobileProvider(instance)
+        #expect(provider.capabilities.steer)
+        #expect(provider.capabilities.steeringMedia == .sampledVideo)
+        #expect(provider.capabilities.steeringMedia == VPMap.instance(instance).capabilities.steeringMedia)
         #expect(provider.account == VPAccountInfo.with { $0.plan = "plus" })
         #expect(!(try provider.jsonString()).contains("private"))
     }
@@ -463,6 +468,7 @@ extension MobilePairingStateTests {
         let limited = try await connectPhone(to: host, scope: all)
         defer { local.close(); phone.close(); limited.close() }
         let catalog: VPProviderListResponse = try await phone.call(.providerList)
+        #expect(catalog.defaultDelivery == .steer)
         let agent = try #require(catalog.providers.first { $0.driver == "replay" })
         #expect(agent.capabilities.modeSupport.map(\.mode) == agent.capabilities.permissionModes)
         let result: VPThreadCreateResponse = try await local.call(.threadCreate, VPThreadCreateRequest.with {
@@ -499,6 +505,20 @@ extension MobilePairingStateTests {
                 $0.threadID = id; $0.lifecycle = lifecycle
             })
         }
+        var steer = VPTurnSendRequest.with {
+            $0.threadID = id
+            $0.message.text = "follow up"
+            $0.delivery = .steer
+        }
+        await #expect(throws: (any Error).self) { try await limited.call(.turnSend, steer) }
+        let _: VPTurnSendResponse = try await phone.call(.turnSend, steer)
+        steer.delivery = .automatic
+        steer.message.text = "use the host preference"
+        let _: VPTurnSendResponse = try await phone.call(.turnSend, steer)
+        steer.route.instanceID = "another"
+        await #expect(throws: (any Error).self) { try await phone.call(.turnSend, steer) }
+        steer.delivery = .steer
+        await #expect(throws: (any Error).self) { try await phone.call(.turnSend, steer) }
         var unsafe = upload
         unsafe.message.attachments = [.with { $0.path = "/example"; $0.blobID = "existing" }]
         await #expect(throws: (any Error).self) { try await phone.call(.turnSend, unsafe) }
@@ -521,7 +541,10 @@ extension MobilePairingStateTests {
         defer { local.close(); phone.close() }
         let _: VPHostSettings = try await local.call(.settingsPut, VPSettingsPutRequest.with {
             $0.settings.summaryMode = "off"
+            $0.settings.defaultDelivery = .queue
         })
+        let changed: VPProviderListResponse = try await phone.call(.providerList)
+        #expect(changed.defaultDelivery == .queue)
         let project: VPProjectAddResponse = try await local.call(.projectAdd, VPProjectAddRequest.with {
             $0.path = fixture.directory
         })

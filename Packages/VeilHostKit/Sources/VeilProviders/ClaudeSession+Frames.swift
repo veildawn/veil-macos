@@ -105,7 +105,9 @@ extension ClaudeSession {
     private func commandLifecycle(_ frame: JSONValue) {
         guard frame["state"]?.string == "started" else { return }
         let shouldStart = state.withLock { state -> String? in
-            guard !state.turnStarted, let turn = state.turn, frame["command_uuid"]?.string == turn else { return nil }
+            guard let uuid = frame["command_uuid"]?.string else { return nil }
+            if state.pendingSteers.contains(uuid) { state.startedSteers.insert(uuid) }
+            guard !state.turnStarted, let turn = state.turn, uuid == turn else { return nil }
             state.turnStarted = true
             return turn
         }
@@ -473,16 +475,25 @@ extension ClaudeSession {
         if frame["origin"]?["kind"]?.string == "task-notification", frame["num_turns"]?.int == 0 {
             return
         }
-        let activeTurn = state.withLock(\.turn)
-        if let activeTurn, let uuids = frame["user_message_uuids"]?.array, !uuids.isEmpty,
-           !uuids.contains(where: { $0.string == activeTurn }) {
-            return
+        // A command consumed between tools shares the first result. If the
+        // CLI already finished generating, it starts the pending command only
+        // after that result. Keep both under one Veil turn until the last reply.
+        let ids = Set(frame["user_message_uuids"]?.array?.compactMap(\.string) ?? [])
+        let accepted = state.withLock { state -> (String, Bool)? in
+            guard let turn = state.turn,
+                  ids.isEmpty || ids.contains(turn) || !ids.isDisjoint(with: state.pendingSteers) else { return nil }
+            state.pendingSteers.subtract(ids)
+            state.pendingSteers.subtract(state.startedSteers)
+            state.startedSteers = []
+            let finished = state.pendingSteers.isEmpty || state.interruptRequested || frame["is_error"]?.bool == true
+            if finished { state.turn = nil }
+            return (turn, finished)
         }
+        guard let (activeTurn, finished) = accepted else { return }
         settleRetry(turn: activeTurn)
         let (turn, staleApprovals, model, rateLimitResetAt, blockedError, wasCompacting, hadText) = state.withLock { state -> (String?, [String], String?, Date?, String?, Bool, Bool) in
-            let currentTurn = state.turn
+            let currentTurn = activeTurn
             let stale = Array(state.approvals.keys)
-            state.turn = nil
             state.seenAssistantUUIDs = []
             state.streamedBlocks = [:]
             state.assignedBlockIndices = [:]
@@ -532,6 +543,7 @@ extension ClaudeSession {
                 emit(.contextUpdated(updatedContext), turn: turn)
             }
         }
+        guard finished else { return }
         emit(.turnCompleted(outcome), turn: turn)
         // The summary uses the last response and local estimates. Never run a
         // full /context analysis or hold the next queued turn for this read.

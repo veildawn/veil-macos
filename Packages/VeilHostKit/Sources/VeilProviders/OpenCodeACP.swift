@@ -49,7 +49,7 @@ extension OpenCodeDriver {
     // interactive in OpenCode so changing modes never requires a server restart.
     static let acp: ACPProfile = {
         var profile = ACPProfile(kind: "opencode", executable: "opencode", arguments: ["acp"],
-            defaultDirectories: defaultDirectories, minimumVersion: SemanticVersion("2.0.0")!,
+            defaultDirectories: defaultDirectories, minimumVersion: minimumVersion,
             sessionModes: [.supervised: "build", .autoAcceptEdits: "build"],
             modeFallbacks: [.auto: .supervised], approvesEverything: [.fullAccess],
             resume: true, imageInput: true, usageReporting: true, compaction: true,

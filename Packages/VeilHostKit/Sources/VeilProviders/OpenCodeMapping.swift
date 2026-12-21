@@ -697,7 +697,7 @@ enum OpenCodeMapping {
                     let resolvedMime: String
                     if nativeImageMIMEs.contains(mime),
                        let headerData = IsolatedStorage.readFileHeader(URL(fileURLWithPath: path), maxBytes: 12) {
-                        resolvedMime = PiMapping.sniffImageMIMEType(headerData, fallback: mime)
+                        resolvedMime = ProviderMapping.sniffImageMIMEType(headerData, fallback: mime)
                     } else {
                         resolvedMime = mime
                     }

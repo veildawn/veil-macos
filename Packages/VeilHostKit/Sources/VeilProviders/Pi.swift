@@ -529,11 +529,7 @@ final class PiSession: ProviderSession {
     }
 
     func startTurn(_ turn: TurnStart) async throws {
-        let text = PiMapping.promptText(turn.input)
-        let images = PiMapping.images(turn.input)
-        guard !text.isEmpty || !images.isEmpty else {
-            throw ProviderFailure(VPErrorCode.invalidArgument, ["field": "message"])
-        }
+        let (text, images) = try ProviderMapping.prompt(turn.input)
         if images.isEmpty {
             let parsed = PiMapping.parseCompactCommand(text)
             if parsed.isCompact {
@@ -585,21 +581,15 @@ final class PiSession: ProviderSession {
         guard state.withLock({ $0.turn != nil && !$0.compactingTurn }) else {
             throw ProviderFailure(VPErrorCode.threadNotRunning, ["driver": "pi"])
         }
-        let text = PiMapping.promptText([input])
-        let images = PiMapping.images([input])
-        guard !text.isEmpty || !images.isEmpty else {
-            throw ProviderFailure(VPErrorCode.invalidArgument, ["field": "message"])
-        }
+        let (text, images) = try ProviderMapping.prompt([input])
         var fields: [String: JSONValue] = ["message": .string(text), "streamingBehavior": "steer"]
         if !images.isEmpty { fields["images"] = .array(images) }
         do {
             _ = try await connection.command("prompt", fields: fields, timeout: .seconds(20))
         } catch let PiConnection.Failure.remote(_, message) {
             throw ProviderFailure(VPErrorCode.turnStartFailed, ["driver": "pi", "step": "steer", "message": message])
-        } catch PiConnection.Failure.closed {
-            throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "pi"])
         } catch {
-            throw ProviderFailure(VPErrorCode.turnStartFailed, ["driver": "pi", "step": "steer"])
+            throw SteeringError.unconfirmed
         }
     }
 

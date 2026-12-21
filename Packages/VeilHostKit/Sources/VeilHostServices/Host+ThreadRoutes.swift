@@ -218,6 +218,16 @@ extension HostContext {
             request.message.attachments,
             dataDirectory: DataDirectory(dataDirectory)
         ))
+        var request = request
+        if request.delivery == .automatic {
+            let eligible = !request.hasRoute && request.memberID.isEmpty && request.roleID.isEmpty
+                && request.message.text.trimmingCharacters(in: .whitespacesAndNewlines) != "/compact"
+            if eligible, defaultDelivery == .steer, await processor.read({ $0.canSteer(threadID) }) {
+                request.delivery = .steer
+            } else {
+                request.delivery = .queue
+            }
+        }
         // A team chat only runs members' turns (MA-50): the member the message names, or the lead.
         if let threadRow, threadRow.chat != nil {
             let routed = try await team.route(request, thread: threadRow)

@@ -224,7 +224,9 @@ struct DecisionContext {
         case let .sendMessage(threadID, rawMessage, delivery, route):
             guard state.threads[threadID]?.delegation?.managed != true else { throw DomainError(VPErrorCode.threadCannotRun) }
             var message = rawMessage
-            let delivery = effectiveDelivery(delivery, in: threadID)
+            let compact = message.text.trimmingCharacters(in: .whitespacesAndNewlines) == "/compact"
+                && message.attachments.isEmpty && message.threadRefs.isEmpty
+            let delivery = effectiveDelivery(compact ? .queue : delivery, in: threadID)
             let taskSend = try prepareTaskSend(threadID: threadID, message: &message, delivery: delivery)
             if let prompt = message.orchestrationPrompt, var row = state.threads[threadID],
                row.workMode == .orchestrated, row.orchestrationPrompt != prompt {

@@ -20,6 +20,8 @@ final class ZCodeEvents: Sendable {
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
+    var hasActiveTurn: Bool { state.withLock { $0.activeTurnID != nil } }
+
     private func rememberIgnoredTurn(_ turn: String?) {
         guard let turn else { return }
         state.withLock { state in

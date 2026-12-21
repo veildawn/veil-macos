@@ -22,6 +22,7 @@ struct ComposerTextView: NSViewRepresentable {
     let submit: () -> Void
     var submitBackground: (() -> Void)? = nil
     var pasteFiles: ([URL]) -> Void = { _ in }
+    var pasteVideo: (Data, UTType) -> Void = { _, _ in }
     var pasteImage: (Data) -> Void = { _ in }
     var pasteLongText: (String) -> Void = { _ in }
     /// `@` / `/` completion (THR-04, THR-10): reports the active trigger & query
@@ -113,6 +114,7 @@ struct ComposerTextView: NSViewRepresentable {
         }
 
         func paste(files: [URL]) { parent.pasteFiles(files) }
+        func paste(video: Data, type: UTType) { parent.pasteVideo(video, type) }
         func paste(image: Data) { parent.pasteImage(image) }
         func paste(longText: String) { parent.pasteLongText(longText) }
         func submitWithCommand() -> Bool {
@@ -232,6 +234,7 @@ struct ComposerTextView: NSViewRepresentable {
     func focusChanged(_ focused: Bool)
     func measure()
     func paste(files: [URL])
+    func paste(video: Data, type: UTType)
     func paste(image: Data)
     func paste(longText: String)
     func submitWithCommand() -> Bool
@@ -292,7 +295,7 @@ final class PastingTextView: NSTextView {
             }
             // SwiftUI's plain-text Paste command can be disabled for image-only content.
             if isEditable, event.charactersIgnoringModifiers == "v",
-               NSPasteboard.general.availableType(from: Self.imageTypes + [.fileURL]) != nil {
+               NSPasteboard.general.availableType(from: Self.videoTypes + Self.imageTypes + [.fileURL]) != nil {
                 paste(nil)
                 return true
             }
@@ -318,12 +321,15 @@ final class PastingTextView: NSTextView {
         if bounds.width != previousWidth, !string.isEmpty { paster?.measure() }
     }
 
+    private static let videoTypes: [NSPasteboard.PasteboardType] =
+        [UTType.quickTimeMovie, .mpeg4Movie, .movie, .video].map { .init($0.identifier) }
+
     private static let imageTypes: [NSPasteboard.PasteboardType] =
         [UTType.png, .tiff, .jpeg, .heic, .webP, .gif].map { .init($0.identifier) }
 
     // AppKit validates Paste against this list before dispatching ⌘V to a plain-text view.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
-        super.readablePasteboardTypes + [.fileURL] + Self.imageTypes
+        super.readablePasteboardTypes + [.fileURL] + Self.videoTypes + Self.imageTypes
     }
 
     override func paste(_ sender: Any?) {
@@ -332,6 +338,12 @@ final class PastingTextView: NSTextView {
         if let paster {
             if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
                 return paster.paste(files: urls)
+            }
+            // Photos can also advertise a still preview. Prefer the movie.
+            for type in board.types ?? [] {
+                guard let media = UTType(type.rawValue), media.conforms(to: .movie) || media.conforms(to: .video),
+                      let data = board.data(forType: type), !data.isEmpty else { continue }
+                return paster.paste(video: data, type: media)
             }
             for type in Self.imageTypes {
                 guard let data = board.data(forType: type), !data.isEmpty else { continue }

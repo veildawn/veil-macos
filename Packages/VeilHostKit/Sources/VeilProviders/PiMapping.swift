@@ -104,47 +104,6 @@ enum PiMapping {
         return windows
     }
 
-    static func promptText(_ inputs: [TurnInput]) -> String {
-        var parts = inputs.map(\.text).filter { !$0.isEmpty }
-        let files = inputs.flatMap(\.attachments).compactMap { attachment -> String? in
-            guard !attachment.isImage, let path = attachment.path, !path.isEmpty else { return nil }
-            return "[Attachment: \(attachment.fileName) (\(path))]"
-        }
-        parts.append(contentsOf: files)
-        return parts.joined(separator: "\n\n")
-    }
-
-    static func sniffImageMIMEType(_ data: Data, fallback: String) -> String {
-        let bytes = [UInt8](data.prefix(12))
-        if bytes.count >= 4, bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 {
-            return "image/png"
-        }
-        if bytes.count >= 3, bytes[0] == 0xFF, bytes[1] == 0xD8, bytes[2] == 0xFF {
-            return "image/jpeg"
-        }
-        if bytes.count >= 4, bytes[0] == 0x47, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x38 {
-            return "image/gif"
-        }
-        if bytes.count >= 12,
-           bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
-           bytes[8] == 0x57, bytes[9] == 0x45, bytes[10] == 0x42, bytes[11] == 0x50 {
-            return "image/webp"
-        }
-        return fallback.isEmpty ? "image/png" : fallback
-    }
-
-    static func images(_ inputs: [TurnInput]) -> [JSONValue] {
-        inputs.flatMap(\.attachments).compactMap { attachment -> JSONValue? in
-            guard attachment.isImage, let path = attachment.path, !path.isEmpty,
-                  let data = try? IsolatedStorage.readRegularFile(URL(fileURLWithPath: path), maxBytes: 6 * 1024 * 1024),
-                  !data.isEmpty else {
-                return nil
-            }
-            let mimeType = sniffImageMIMEType(data, fallback: attachment.mediaType)
-            return ["type": "image", "data": .string(data.base64EncodedString()), "mimeType": .string(mimeType)]
-        }
-    }
-
     static func parseCompactCommand(_ text: String) -> (isCompact: Bool, customInstructions: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("/compact") else { return (false, nil) }

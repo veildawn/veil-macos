@@ -1,6 +1,7 @@
 import Foundation
 import VeilEngine
 import VeilProtocol
+import VeilSystem
 
 /// Pure translation between ACP messages and Veil's agent vocabulary.
 enum ACPMapping {
@@ -13,6 +14,11 @@ enum ACPMapping {
             return value != nil && value != .null ? value : capabilities?[snake]
         }
         var features = ACPFeatures()
+        features.steering = initialize["_meta"]?["steering"]?["supported"]?.bool == true
+        features.midTurnPrompts = capabilities?["_meta"]?["cognition.ai/midTurnPrompts"]?.bool == true
+        // Kiro v3 accepts _session/steer but omits it from extensionMethods.
+        features.kiroSteering = capabilities?["_meta"]?["kiro"]?.object != nil
+        features.agentVersion = initialize["agentInfo"]?["version"]?.string.flatMap(SemanticVersion.init)
         features.load = either("loadSession", "load_session")?.bool == true
         let sessions = either("sessionCapabilities", "session_capabilities")
         features.resume = sessions?["resume"] != nil && sessions?["resume"] != .null && sessions?["resume"] != .bool(false)

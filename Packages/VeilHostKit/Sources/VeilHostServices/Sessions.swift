@@ -72,6 +72,8 @@ final class TurnTracker: Sendable {
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
+    func isCurrent(_ turn: TurnID) -> Bool { state.withLock { $0.current == turn } }
+
     func begin(_ turn: TurnID) {
         state.withLock {
             $0.current = turn
@@ -480,12 +482,16 @@ actor SessionManager {
     /// `issued` is the input as the engine wrote it; a steer that does not
     /// reach the agent goes back with it so the message is sent as a turn.
     func steer(sessionID: SessionID, turnID: TurnID, input: TurnInput, issued: TurnInput) async -> Command {
-        guard let entry = live[sessionID] else {
-            log.error("steer failed: session is not live")
+        guard let entry = live[sessionID], entry.tracker.isCurrent(turnID),
+              await turnLaunchState(turnID).isActive, entry.tracker.isCurrent(turnID) else {
             return .steerFailed(turnID: turnID, input: issued)
         }
-        do { try await entry.session.steer(input) } catch {
-            log.error("steer failed: \(String(describing: error), privacy: .public)")
+        do { try await entry.session.steer(input, issued: issued) }
+        catch where SteeringError.deliveryIsUncertain(error) {
+            return .agentEvents([AgentEventEnvelope(threadID: entry.threadID, sessionID: sessionID, turnID: turnID,
+                                                    event: .steerUnconfirmed(issued.itemID))])
+        } catch {
+            log.error("steer rejected, returning input to the engine")
             return .steerFailed(turnID: turnID, input: issued)
         }
         return .effectCompleted

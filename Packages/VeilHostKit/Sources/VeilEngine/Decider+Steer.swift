@@ -1,6 +1,17 @@
 import Foundation
 import VeilProtocol
 
+extension EngineState {
+    /// Resolve default delivery against the active speaker, never a future route.
+    public func canSteer(_ threadID: ThreadID) -> Bool {
+        guard let active = threads[threadID]?.activeTurnID, let turn = turns[active],
+              turn.status == .running || turn.status == .waitingRequest,
+              turn.stopRequested != true, !turn.compaction, let session = turn.sessionID.flatMap({ sessions[$0] })
+        else { return false }
+        return instances[session.instanceID]?.capabilities.steer == true
+    }
+}
+
 extension DecisionContext {
     /// A steer needs a turn the agent has acknowledged and the user has not
     /// stopped. Otherwise (still starting, stopping, or nothing running) it is
@@ -41,6 +52,9 @@ extension DecisionContext {
         thread.queuedTurnIDs.append(turnID)
         put(thread)
         put(followUp)
+        var notice = newItem(thread: thread.id, turn: nil, kind: .notice, status: .completed)
+        notice.notice = NoticeRecord(code: "turn.steer_queued")
+        put(notice)
         schedule()
     }
 }

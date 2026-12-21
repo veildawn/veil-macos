@@ -118,7 +118,7 @@ struct ProviderPropertyTests {
 
     // MARK: - BUG-19: Image MIME sniffing across arbitrary lengths & typed elicitation encoding
 
-    @Test("BUG-19: PiMapping.sniffImageMIMEType identifies magic bytes across arbitrary lengths")
+    @Test("BUG-19: ProviderMapping.sniffImageMIMEType identifies magic bytes across arbitrary lengths")
     func imageMimeSniffingArbitraryLengths() {
         enum Magic: CaseIterable { case png, jpeg, gif, webp, unknown }
         ProvPropCheck.forAll("BUG-19.sniffMime", iterations: 120) { rng in
@@ -138,7 +138,7 @@ struct ProviderPropertyTests {
             if sample.tailLength > 0 {
                 bytes.append(contentsOf: repeatElement(UInt8(0x41), count: sample.tailLength))
             }
-            let mime = PiMapping.sniffImageMIMEType(Data(bytes), fallback: sample.fallback)
+            let mime = ProviderMapping.sniffImageMIMEType(Data(bytes), fallback: sample.fallback)
             let expected: String = switch sample.magic {
             case .png: "image/png"
             case .jpeg: "image/jpeg"

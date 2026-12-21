@@ -9,7 +9,7 @@ extension ACPProfile {
                                        defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin",
                                            "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin",
                                            "~/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin"],
-                                       minimumVersion: SemanticVersion("0.3.0-rc.2")!,
+                                       minimumVersion: SemanticVersion("0.3.0-rc.4")!,
                                        // DSH exposes its permission presets through a process environment
                                        // variable instead of ACP's session mode list. Veil handles the
                                        // permission requests for the supervised mode and lets DSH run
@@ -68,7 +68,7 @@ public struct DSHDriver: ProviderDriver {
 
         // JSON is valid Cordis YAML. Never interpolate model IDs into YAML
         // expressions or put credentials in the patch or process arguments.
-        func patch() throws -> Data {
+        func patch(steering: Bool = false) throws -> Data {
             var routes: [String: Any] = [:]
             for provider in providers {
                 let settings = provider.settings
@@ -77,18 +77,19 @@ public struct DSHDriver: ProviderDriver {
                     "models": provider.modelIDs.map { PiCustomProvider.dshModel($0, settings[$0]) },
                 ] as [String: Any]
             }
-            var rows: [[String: Any]] = [["id": "llm-pi-ai", "config": ["providers": routes]]]
+            var rows: [[String: Any]] = providers.isEmpty ? [] : [["id": "llm-pi-ai", "config": ["providers": routes]]]
             if !officialEnabled, let first = providers.first, let model = first.modelIDs.first {
                 rows.append(["id": "acp", "config": ["provider": first.id, "model": model]])
                 rows.append(["id": "llm-deepseek", "disabled": true])
                 rows.append(["id": "llm-deepseek-account", "disabled": true])
             }
+            if steering { rows.append(["insert": [["id": "veil-steer", "name": "./steer.mjs"]]]) }
             return try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys, .withoutEscapingSlashes])
         }
 
-        func launch<T>(_ body: (ACPDriver) async throws -> T) async throws -> T {
+        func launch<T>(steering: Bool = false, _ body: (ACPDriver) async throws -> T) async throws -> T {
             guard configured else { throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": profile.kind]) }
-            guard !providers.isEmpty else { return try await body(ACPDriver(profile)) }
+            guard steering || !providers.isEmpty else { return try await body(ACPDriver(profile)) }
             // Per-launch files keep concurrent catalog previews and running
             // worktrees independent. DSH reads the patch once before initialize.
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("veil-dsh-" + UUID().uuidString)
@@ -96,7 +97,10 @@ public struct DSHDriver: ProviderDriver {
                                                     attributes: [.posixPermissions: 0o700])
             defer { try? FileManager.default.removeItem(at: directory) }
             let file = directory.appendingPathComponent("routes.yml")
-            try patch().write(to: file, options: .withoutOverwriting)
+            if steering {
+                try DSHDriver.steeringPlugin.write(to: directory.appendingPathComponent("steer.mjs"), atomically: true, encoding: .utf8)
+            }
+            try patch(steering: steering).write(to: file, options: .withoutOverwriting)
             var launch = profile
             launch.arguments += ["--patch", file.path]
             return try await body(ACPDriver(launch))
@@ -124,7 +128,7 @@ public struct DSHDriver: ProviderDriver {
         request.environment["DSH_PERMISSION_MODE"] = Self.permissionMode(request.runtimeMode)
         var routes = try Routes(&request.environment)
         routes.profile.providerRelays = try ProviderRelay.start(for: routes.providers, environment: &request.environment)
-        return try await routes.launch { try await $0.openSession(request) }
+        return try await routes.launch(steering: true) { try await $0.openSession(request) }
     }
 
     public func harvestCatalog(_ context: HarvestContext) async -> HarvestResult {

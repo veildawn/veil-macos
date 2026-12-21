@@ -94,9 +94,6 @@ struct ModelPickerPanel: View {
     let inThread: Bool
     let change: (VPModelSelection) -> Void
     let changeMode: (VPRuntimeMode) -> Void
-    /// Queue or steer for messages sent during a running turn, shown next to
-    /// the speed tier. Nil when no turn is running or the agent cannot steer.
-    var delivery: Binding<VPDelivery>? = nil
     /// Selected team member ID and handler when opened from creation inputs (MAC-16).
     var selectedMemberID: String? = nil
     var chooseMember: ((VPTeamMember) -> Void)? = nil
@@ -659,7 +656,6 @@ struct ModelPickerPanel: View {
                 .help(Text(verbatim: selectedModel.serviceTiers.filter { !$0.description_p.isEmpty }
                     .map { "\(VeilLabels.serviceTier($0)) — \($0.description_p)" }.joined(separator: "\n")))
             }
-            deliveryPicker
             Spacer(minLength: 8)
             if let provider = selectedProvider {
                 ModeMenu(modes: provider.capabilities.permissionModes.isEmpty ? [.supervised] : provider.capabilities.permissionModes,
@@ -685,22 +681,6 @@ struct ModelPickerPanel: View {
             toggle
         } else {
             toggle.help(Text(verbatim: tier.description_p))
-        }
-    }
-
-    /// Queue or interject for the next message during a running turn. The
-    /// composer hands the binding in only then, so the footer's control
-    /// appears and disappears with the turn.
-    @ViewBuilder private var deliveryPicker: some View {
-        if let delivery {
-            Picker(selection: delivery) {
-                Text("composer.queue").tag(VPDelivery.queue)
-                Text("composer.steer").tag(VPDelivery.steer)
-            } label: { EmptyView() }
-            .pickerStyle(.segmented)
-            .controlSize(.small)
-            .fixedSize()
-            .help(Text("composer.delivery"))
         }
     }
 

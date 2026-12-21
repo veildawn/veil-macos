@@ -766,6 +766,7 @@ enum VPMap {
                 $0.longRunningGoal = capabilities.longRunningGoal == true
                 $0.reportsCacheExpiry = capabilities.reportsCacheExpiry == true
                 $0.steer = capabilities.steer
+                $0.steeringMedia = record.steeringMedia
                 $0.resume = capabilities.resume
                 $0.rollback = capabilities.rollback
                 $0.fork = capabilities.fork

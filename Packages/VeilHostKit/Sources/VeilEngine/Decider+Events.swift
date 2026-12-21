@@ -151,6 +151,18 @@ extension DecisionContext {
             state.sessionLastActivity[session.id] = now
         }
         switch envelope.event {
+        case let .steerRejected(input):
+            guard let turnID, state.turns[turnID]?.sessionID == session.id else { return }
+            requeueFailedSteer(turnID, input: input)
+        case let .steerUnconfirmed(itemID):
+            guard let turnID, state.turns[turnID]?.sessionID == session.id,
+                  var item = state.items[itemID], item.turnID == turnID, item.status == .completed else { return }
+            item.status = .failed
+            item.updatedAt = now
+            put(item)
+            var error = newItem(thread: envelope.threadID, turn: turnID, kind: .error, status: .failed)
+            error.error = DomainError(VPErrorCode.turnSteerUnconfirmed)
+            put(error)
         case let .sessionReady(nativeSessionID):
             guard session.status != .closed else { return }
             let becameLive = state.liveSessions.insert(session.id).inserted

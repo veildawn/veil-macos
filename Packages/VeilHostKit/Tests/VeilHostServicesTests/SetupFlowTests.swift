@@ -104,7 +104,7 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
         test "$KIMI_CODE_HOME" = "$HOME/.kimi-code"
         test -n "$VEIL_AGENT_INSTANCE"
         case "$1" in
-          --version) echo 2.9.1 ;;
+          --version) echo 2.10.1 ;;
           login)
             test "$#" = 3
             test "$2" = --region

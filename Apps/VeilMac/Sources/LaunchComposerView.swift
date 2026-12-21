@@ -31,7 +31,6 @@ struct LaunchComposerView: View {
     @State private var projectBranches: [String] = []
     @State private var orchestration: VPOrchestratorState?
     @State private var route: VPModelSelection?
-    @State private var delivery: VPDelivery = .queue
     @State private var showCriteria = false
     @State private var editorFocused = false
     @FocusState private var criteriaFocused: Bool
@@ -218,7 +217,6 @@ struct LaunchComposerView: View {
                     running: false,
                     enabled: canEditComposer,
                     submissionEnabled: canSubmitPrimary,
-                    delivery: $delivery,
                     focusRequest: window.focusRequest,
                     changeMode: { window.launchDraft.runtimeMode = $0 },
                     changeSelection: chooseAgentSelection,

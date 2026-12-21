@@ -4,6 +4,7 @@ import os
 import SwiftProtobuf
 import VeilEngine
 import VeilProtocol
+import VeilProviders
 import VeilTransport
 
 /// Deliberately not the local Gateway: a verified remote device can access
@@ -192,6 +193,7 @@ struct MobileRemoteGateway: Sendable {
                 }
             }
             return try VPProviderListResponse.with {
+                $0.defaultDelivery = host.defaultDelivery
                 $0.providers = providers.map(Self.mobileProvider).sorted { $0.id < $1.id }
             }.serializedData()
         case .providerUsage:
@@ -365,7 +367,8 @@ struct MobileRemoteGateway: Sendable {
                   let threadID = ThreadID(validating: input.threadID),
                   let target = try host.store.thread(threadID), target.lifecycle == .active, target.chat == nil,
                   input.memberID.isEmpty,
-                  input.roleID.isEmpty, input.delivery != .steer, input.message.attachments.isEmpty,
+                  input.roleID.isEmpty, input.message.attachments.isEmpty,
+                  input.delivery == .unspecified || input.delivery == .queue || ([.steer, .automatic].contains(input.delivery) && !input.hasRoute),
                   input.message.threadRefs.isEmpty, input.message.text.utf8.count <= 16_384,
                   !input.message.text.isEmpty || !input.mobileUploads.isEmpty,
                   input.mobileUploads.count <= Blobs.maxPerMessage,
@@ -384,7 +387,7 @@ struct MobileRemoteGateway: Sendable {
             let narrowed = VPTurnSendRequest.with {
                 $0.threadID = input.threadID
                 if let route { $0.route = route }
-                $0.delivery = .queue
+                $0.delivery = input.delivery == .unspecified ? .queue : input.delivery
                 $0.message = .with {
                     $0.attachments = files
                     $0.text = input.message.text
@@ -492,6 +495,8 @@ struct MobileRemoteGateway: Sendable {
             // Only the plan is needed to distinguish accounts in the mobile picker.
             if let plan = provider.account?.plan, !plan.isEmpty { $0.account.plan = plan }
             $0.capabilities.accountUsage = provider.capabilities.accountUsage
+            $0.capabilities.steer = provider.capabilities.steer
+            $0.capabilities.steeringMedia = provider.steeringMedia
             if provider.state.isRunnable {
                 let modes = RuntimeMode.allCases.filter(provider.capabilities.permissionModes.contains)
                 $0.capabilities.permissionModes = modes.map(VPMap.mode)

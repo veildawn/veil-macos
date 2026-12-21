@@ -45,6 +45,7 @@ public enum VPErrorCode {
     public static let threadWorkspaceNotReady = "thread.workspace_not_ready"
     public static let threadBusy = "thread.busy"
 
+    public static let turnSteerUnconfirmed = "turn.steer_unconfirmed"
     public static let turnSteerUnsupported = "turn.steer_unsupported"
     /// `/compact` where the agent declares no compaction capability.
     public static let turnCompactionUnsupported = "turn.compaction_unsupported"

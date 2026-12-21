@@ -630,7 +630,8 @@ extension DecisionContext {
         }
         var steerTarget: (activeID: TurnID, sessionID: SessionID)?
         if steer {
-            guard !turn.compaction, !turn.isRouted, !turn.pendingInput.isEmpty,
+            guard !turn.compaction, !turn.isRouted || (thread.chat != nil && turn.role?.member != nil),
+                  !turn.pendingInput.isEmpty,
                   turn.inputItemIDs.allSatisfy({ state.items[$0]?.kind == .userMessage }) else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "turn_id"])
             }

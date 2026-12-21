@@ -18,6 +18,39 @@ import VeilProtocol
         return nil
     }
 
+    @Test func automaticDeliveryFollowsTheCurrentSession() throws {
+        var h = Harness()
+        let (thread, turn) = try runningThread(&h)
+        #expect(h.state.canSteer(thread))
+        try h.agent(thread, turn, .turnCompleted(.completed))
+        #expect(!h.state.canSteer(thread))
+    }
+
+    @Test func unconfirmedDeliveryDoesNotEnqueueADuplicate() throws {
+        var h = Harness()
+        let (thread, turn) = try runningThread(&h)
+        try h.run(.sendMessage(threadID: thread, message: .init(text: "change"), delivery: .steer, route: nil))
+        let (_, input) = try #require(steerInput(h.takeOutbox()))
+        try h.agent(thread, turn, .steerUnconfirmed(input.itemID), .steerUnconfirmed(input.itemID), .steerRejected(input))
+        #expect(h.state.items[input.itemID]?.status == .failed)
+        #expect(h.state.items.values.filter { $0.error?.code == VPErrorCode.turnSteerUnconfirmed }.count == 1)
+        #expect(h.thread(thread).queuedTurnIDs.isEmpty)
+    }
+
+    @Test func rejectedSteerJoinsTheQueueOnceInOrder() throws {
+        var h = Harness()
+        let (thread, turn) = try runningThread(&h)
+        try h.run(.sendMessage(threadID: thread, message: .init(text: "first"), delivery: .queue, route: nil))
+        try h.run(.sendMessage(threadID: thread, message: .init(text: "second"), delivery: .steer, route: nil))
+        let (_, input) = try #require(steerInput(h.takeOutbox()))
+        try h.agent(thread, turn, .steerRejected(input), .steerRejected(input))
+        #expect(h.state.items.values.filter { $0.notice?.code == "turn.steer_queued" }.count == 1)
+        let queued = h.thread(thread).queuedTurnIDs
+        #expect(queued.flatMap { h.turn($0).pendingInput.map { $0.text } } == ["first", "second"])
+        try h.agent(thread, turn, .turnCompleted(.completed))
+        #expect(h.thread(thread).activeTurnID == queued.first)
+    }
+
     @Test func aSteerThatMissesTheTurnBecomesAFollowUpTurn() throws {
         var h = Harness()
         let (thread, turn) = try runningThread(&h)

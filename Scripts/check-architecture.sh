@@ -178,6 +178,7 @@ NETWORK_ALLOW = {
     CREDENTIAL_HOME: "official account-usage endpoints, with the instance's own credentials (PRV-09)",
     "Packages/VeilHostKit/Sources/VeilProviders/PiCustomProvider.swift": "GET /models on user request; HTTP or HTTPS, no redirects, bounded response",
     "Packages/VeilHostKit/Sources/VeilProviders/ProviderHTTPS.swift": "per-provider certificate exception for catalog and streaming model requests, no redirects",
+    "Packages/VeilHostKit/Sources/VeilProviders/KimiTransport.swift": "the private loopback kimi web process the host started",
     "Packages/VeilHostKit/Sources/VeilProviders/OpenCodeHTTP.swift": "the loopback `opencode serve` the host started",
     "Packages/VeilHostKit/Sources/VeilProviders/Replay.swift": "the replay agent calls the host's own MCP server",
     "Packages/VeilHostKit/Sources/VeilSurfaces/Actions+Extended.swift": "browser downloads a page action asked for",

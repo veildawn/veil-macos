@@ -1,0 +1,66 @@
+import Foundation
+
+extension DSHDriver {
+    /// DSH's ACP endpoint allows one prompt per session. Mount a per-process
+    /// Cordis plugin that hands a private notification to the running agent's
+    /// next-step inbox. It never opens a port or changes the installed profile.
+    static let steeringPlugin = #"""
+    import { StringDecoder } from "node:string_decoder"
+    export const inject = ["agents"]
+    export function apply(ctx) {
+      const decoder = new StringDecoder("utf8")
+      let buffer = ""
+      function read(chunk) {
+        buffer += typeof chunk === "string" ? chunk : decoder.write(chunk)
+        let end
+        while ((end = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, end)
+          buffer = buffer.slice(end + 1)
+          if (!line.includes("_veil/steer")) continue
+          let request
+          try { request = JSON.parse(line) } catch { continue }
+          if (request.method !== "_veil/steer" || !request.params) continue
+          void deliver(request.params)
+        }
+      }
+      async function deliver({ sessionId, seq, text, caption, images }) {
+        let accepted = false
+        try {
+          const agent = ctx.agents.get(sessionId)
+          if (agent?.session.id === sessionId && agent.status === "running") {
+            let content = [{ type: "text", text }]
+            if (images.length) {
+              try {
+                const { provider, model } = agent.model.current()
+                const info = await ctx.get("llm").resolveModelInfo(provider, model)
+                if (info.inputModalities?.includes("image")) {
+                  const refs = await ctx.get("attachments").saveImages(images.map(image => ({
+                    data: Buffer.from(image.data, "base64"), mediaType: image.mimeType
+                  })))
+                  if (refs.length === images.length) {
+                    content = refs.map(attachment => ({ type: "image", attachment }))
+                    if (caption) content.unshift({ type: "text", text: caption })
+                  }
+                }
+              } catch {} // Preserve the file references on a text-only route.
+            }
+            if (ctx.agents.get(sessionId) === agent && agent.status === "running") {
+              agent.steer({ role: "user", content, source: { kind: "user" } })
+              accepted = true
+            }
+          }
+        } catch {}
+        process.stdout.write(JSON.stringify({
+          jsonrpc: "2.0", method: "_veil/steerResult", params: { seq, accepted }
+        }) + "\n")
+      }
+      let listening = false
+      ctx.on("agent/created", () => {
+        if (listening) return
+        listening = true
+        process.stdin.on("data", read)
+      }, { global: true })
+      ctx.on("dispose", () => process.stdin.off("data", read))
+    }
+    """#
+}

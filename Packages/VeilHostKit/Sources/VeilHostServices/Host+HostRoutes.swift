@@ -61,6 +61,10 @@ extension HostContext {
             if request.settings.hasSummaryMode, !["device", "apple", "qwen", "utility", "off"].contains(request.settings.summaryMode) {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "summary_mode"])
             }
+            let delivery = request.settings.defaultDelivery
+            guard [.unspecified, .steer, .queue].contains(delivery) else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "default_delivery"])
+            }
             let sleep = request.settings.sleepPolicy
             guard [.active, .pluggedIn, .never, .unspecified].contains(sleep) else { throw DomainError(VPErrorCode.invalidArgument) }
             let global = Int(request.settings.globalConcurrency), perProject = Int(request.settings.perProjectConcurrency)
@@ -91,6 +95,7 @@ extension HostContext {
                 if request.settings.deviceAccess != .unspecified { modes.device = Self.surfaceAccessMode(request.settings.deviceAccess) }
                 try accessStore.setModes(modes)
             }
+            if delivery != .unspecified { try store.setSetting(Self.deliveryKey, delivery.rawValue) }
             if request.settings.hasSummaryMode { try store.setSetting("host.summary_mode", request.settings.summaryMode) }
             if sleep != .unspecified {
                 try store.setSetting(HostPower.key, sleep.rawValue)

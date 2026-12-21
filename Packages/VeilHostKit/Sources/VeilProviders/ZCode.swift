@@ -10,15 +10,12 @@ import VeilSystem
 /// it with the app's own Electron runtime (`ELECTRON_RUN_AS_NODE=1`), so no
 /// separate Node install is needed and the binary is exactly the vendor's own.
 ///
-/// The adapter speaks the legacy `session/*` surface: it is fully implemented
-/// in the shipping CLI, its wire compatibility is deliberately maintained
-/// (the bot channels consume it), and it matches Veil's driver model. The V4
-/// command/projection surface is the desktop's newer path and still marked
-/// unfrozen upstream; moving to it is a follow-up.
+/// The adapter uses the stable `session/*` surface for ordinary turns and
+/// the desktop's V4 guide command for input during an active turn.
 public struct ZCodeDriver: ProviderDriver {
     public let kind = "zcode"
     /// Oldest CLI whose protocol surface this adapter was verified against (0.18.x, desktop 4.1.2).
-    public static let minimumVersion = SemanticVersion("0.18.0")!
+    public static let minimumVersion = SemanticVersion("0.18.4")!
     public static let isolation = AgentIsolation("0.18.4", ".zcode/skills",
                                                  homeDirectories: [".zcode", ".zcode/v2"],
                                                  homePathVariables: [
@@ -56,9 +53,7 @@ public struct ZCodeDriver: ProviderDriver {
         capabilities.imageInput = true
         capabilities.nativeSubagents = true
         capabilities.mcp = .http
-        // No mid-turn interjection on the legacy surface (a second `session/send`
-        // is rejected with -32010); queued input is the engine's own path.
-        capabilities.steer = false
+        capabilities.steer = true
         return capabilities
     }
 
@@ -186,12 +181,6 @@ public struct ZCodeDriver: ProviderDriver {
         guard ZCodeStandalone.isIsolated(request.environment, for: request.instanceID) else {
             throw ProviderFailure(VPErrorCode.isolationFailed)
         }
-        if let id = request.selection.model, id.hasPrefix("account:"), request.selectedModel?.supportsInteractiveApproval != true {
-            guard let model = installation.standaloneCatalog?.activated(in: request.environment)?.models.first(where: { $0.id == id }) else {
-                throw ZCodePlanCatalog.unavailable
-            }
-            return ZCodePromptSession(installation: installation, request: request, model: model)
-        }
         let server = try await pool.server(for: request, installation: installation)
         do {
             return try await server.openSession(request)
@@ -248,7 +237,6 @@ final class ZCodeAppServer: PooledServer, Sendable {
 
     let rpc: JSONRPCConnection
     private let process: ChildProcess?
-    private let plans: ZCodePlanCatalog?
     private let lifecycle = AppServerLifecycle<ZCodeSession>()
     private let stderrTail = StderrTailBuffer()
     private let exitReporter: ProcessExitReporter?
@@ -266,12 +254,11 @@ final class ZCodeAppServer: PooledServer, Sendable {
         }
         request.processObserver?.started(process.stamp, kind: "zcode", owner: request.sessionID.rawValue)
         let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: "zcode", owner: request.sessionID.rawValue)
-        return ZCodeAppServer(rpc: JSONRPCConnection(process: process, trace: trace), process: process, observer: request.processObserver, plans: installation.standaloneCatalog?.activated(in: request.environment))
+        return ZCodeAppServer(rpc: JSONRPCConnection(process: process, trace: trace), process: process, observer: request.processObserver)
     }
 
     init(rpc: JSONRPCConnection, process: ChildProcess?, observer: (any ProcessObserver)?,
-         exitReporter: ProcessExitReporter? = nil, plans: ZCodePlanCatalog? = nil) {
-        self.plans = plans
+         exitReporter: ProcessExitReporter? = nil) {
         self.rpc = rpc
         self.process = process
         self.exitReporter = exitReporter ?? ProcessExitReporter(observer: observer, process: process)
@@ -376,8 +363,8 @@ final class ZCodeAppServer: PooledServer, Sendable {
             let models = catalog.compactMap { ZCodeMapping.model($0, currentID: currentID) }
             let slashCommands = ZCodeMapping.slashCommands(result["slashCommands"])
             let currentMode = ZCodeMapping.currentMode(result) ?? ZCodeMapping.mode(request.runtimeMode)
-            let session = ZCodeSession(server: self, nativeSessionID: sessionID, instanceID: request.instanceID,
-                                       currentMode: currentMode, catalog: plans?.merging(models) ?? models,
+            let session = ZCodeSession(server: self, nativeSessionID: sessionID, workspace: request.workspacePath, instanceID: request.instanceID,
+                                       currentMode: currentMode, catalog: models,
                                        slashCommands: slashCommands,
                                        currentModel: currentID, currentEffort: ZCodeMapping.currentEffort(result),
                                        systemInstructions: resuming ? nil : request.systemInstructions)
@@ -463,6 +450,7 @@ final class ZCodeSession: ProviderSession {
     let capabilities = ZCodeDriver.capabilities
     let events: AsyncStream<SessionEvent>
     let nativeSessionID: String
+    private let workspace: String
     private let continuation: AsyncStream<SessionEvent>.Continuation
     private let server: ZCodeAppServer
     private let instanceID: InstanceID
@@ -489,9 +477,10 @@ final class ZCodeSession: ProviderSession {
 
     private let state = OSAllocatedUnfairLock(initialState: State(serverMode: "build"))
 
-    init(server: ZCodeAppServer, nativeSessionID: String, instanceID: InstanceID, currentMode: String,
+    init(server: ZCodeAppServer, nativeSessionID: String, workspace: String = "", instanceID: InstanceID, currentMode: String,
          catalog: [ModelInfo], slashCommands: [SlashCommandInfo] = [], currentModel: String?, currentEffort: String?, systemInstructions: String?) {
         self.server = server
+        self.workspace = workspace
         self.nativeSessionID = nativeSessionID
         self.instanceID = instanceID
         (events, continuation) = AsyncStream<SessionEvent>.makeStream()
@@ -524,7 +513,9 @@ final class ZCodeSession: ProviderSession {
         // turn when the selection moved (never persisted to the workspace's
         // zcode-side last-used, which belongs to the user's own product usage).
         let current = state.withLock { (serverMode: $0.serverMode, model: $0.model, defaultModel: $0.defaultModel, catalog: $0.catalog) }
-        if let id = turn.selection.model, current.catalog.contains(where: { $0.id == id && !$0.supportsInteractiveApproval }) {
+        // A cached login receipt is not evidence the interactive server can run this plan.
+        if let id = turn.selection.model, id.hasPrefix("account:"),
+           !current.catalog.contains(where: { $0.id == id && $0.supportsInteractiveApproval }) {
             throw ZCodePlanCatalog.unavailable
         }
         let effort = ZCodeMapping.effort(for: turn.selection, catalog: current.catalog)
@@ -594,9 +585,25 @@ final class ZCodeSession: ProviderSession {
     }
 
     func steer(_ input: TurnInput) async throws {
-        // Never offered: the capability stays undeclared (a second `session/send`
-        // mid-turn is rejected upstream with -32010).
-        throw ProviderFailure(VPErrorCode.threadNotRunning)
+        // The legacy session/send rejects a second prompt. V4 admits
+        // guide input to that same session and deduplicates by commandId.
+        guard translation.hasActiveTurn, !workspace.isEmpty else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
+        // Native attachment fields force V4 into its private queue. Give the
+        // running agent workspace/file references through the guide channel.
+        let text = try ProviderMapping.textWithFiles([input])
+        let payload: JSONValue = ["text": .string(text), "requestedDelivery": "guide"]
+        let ack = try await server.rpc.request("v4/command", [
+            "workspace": ["workspacePath": .string(workspace), "workspaceKey": .string(workspace)],
+            "clientId": "veil", "sessionId": .string(nativeSessionID), "commandId": .string(input.itemID.rawValue),
+            "issuedAt": .int(Int64(Date().timeIntervalSince1970 * 1000)), "type": "sendText", "payload": payload,
+        ], timeout: .seconds(10))
+        // The receipt calls even a successful guide "queue" until the
+        // turn.steerDrained event. Do not submit that input a second time.
+        switch ack["status"]?.string {
+        case "accepted", "duplicate": return
+        case "rejected", "stale", "noop": throw ProviderFailure(VPErrorCode.turnSteerUnsupported)
+        default: throw SteeringError.unconfirmed
+        }
     }
 
     func interrupt() async throws {
@@ -785,15 +792,10 @@ extension ZCodeDriver {
                 // the same ProcessExitReporter so the observer never sees duplicate exits.
                 let server = ZCodeAppServer(rpc: JSONRPCConnection(process: process), process: process,
                                             observer: context.processObserver, exitReporter: exitReporter)
-                let plans = installation.standaloneCatalog?.activated(in: context.environment)
                 do {
-                    let harvested = try await Self.harvestResult(rpc: server.rpc, workspace: context.workspacePath, instance: context.instanceID)
-                    return HarvestResult(models: plans?.merging(harvested.models) ?? harvested.models, slashCommands: harvested.slashCommands)
+                    let result = try await Self.harvestResult(rpc: server.rpc, workspace: context.workspacePath, instance: context.instanceID)
+                    return HarvestResult(models: result.models, slashCommands: result.slashCommands)
                 } catch let failure as ProviderFailure {
-                    // An empty desktop registry says nothing about an independent CLI login.
-                    if failure.error.code == VPErrorCode.providerNotLoggedIn, let plans {
-                        return HarvestResult(models: plans.merging([]))
-                    }
                     return HarvestResult(models: [], error: failure.error)
                 } catch {
                     return HarvestResult(models: [], error: DomainError(VPErrorCode.providerProcessExited, ["driver": kind]))

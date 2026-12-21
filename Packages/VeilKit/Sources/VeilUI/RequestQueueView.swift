@@ -156,10 +156,7 @@ public struct RequestDockView: View {
             }
             .buttonStyle(PrimaryCapsuleStyle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VeilTheme.border))
+        .requestPeekSurface()
     }
 
     private func withdrawnBanner(_ notice: WithdrawnDraftNotice) -> some View {

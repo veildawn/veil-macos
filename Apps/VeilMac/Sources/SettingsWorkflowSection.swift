@@ -58,6 +58,25 @@ struct SettingsWorkflowSection: View {
                 }
             }
 
+            SettingsCard(title: "settings.delivery", subtitle: "settings.delivery.desc", scope: .host,
+                         requiresHost: true, hostConnected: hostConnected, loading: loading, retry: retry) {
+                if let settings {
+                    SettingsRow("settings.delivery.mode", description: "settings.delivery.mode.desc") {
+                        Picker("settings.delivery.mode", selection: Binding(get: { settings.defaultDelivery }, set: { delivery in
+                            var next = settings
+                            next.defaultDelivery = delivery
+                            save(next)
+                        })) {
+                            Text("composer.steer").tag(VPDelivery.steer)
+                            Text("composer.queue").tag(VPDelivery.queue)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 170)
+                    }
+                }
+            }
+
             SettingsCard(
                 title: "settings.parallel",
                 subtitle: "settings.parallel.explain",

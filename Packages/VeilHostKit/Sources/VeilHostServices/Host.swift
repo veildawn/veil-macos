@@ -243,7 +243,7 @@ final class HostContext: Sendable {
                     do { try await processor.submit(.updateInstances([updated])) } catch { return nil }
                     if !harvest { harvester.consider(updated: updated, previous: record) }
                     if let loginTarget, !loginTarget.isEmpty, updated.capabilities.loginTargetKind == .accountPlan,
-                       !updated.models.contains(where: { $0.promptLoginTarget == loginTarget }) { return .notLoggedIn }
+                       !updated.hasAccountPlan(loginTarget) { return .notLoggedIn }
                     if updated.version != record.version || updated.executablePath != record.executablePath {
                         siblingBox.withLock { $0 }?(record.driver, id)
                     }

@@ -99,6 +99,39 @@ public struct RequestCard: View {
 
 // MARK: - Shared Request Chrome
 
+extension View {
+    func requestCardSurface(compact: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return padding(compact ? 12 : 16)
+            .background(VeilTheme.background, in: shape)
+            .overlay(shape.strokeBorder(VeilTheme.border))
+    }
+
+    func requestPeekSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(VeilTheme.surface, in: shape)
+            .overlay(shape.strokeBorder(VeilTheme.border))
+    }
+}
+
+struct RequestCollapseButton: View {
+    let collapse: () -> Void
+    var body: some View {
+        Button(action: collapse) {
+            Image(systemName: "xmark")
+                .font(.system(size: 11))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("request.action.collapse", bundle: .module))
+        .help(Text("request.action.collapse", bundle: .module))
+    }
+}
+
 struct RequestIconBadge: View {
     let systemName: String
     let tint: Color

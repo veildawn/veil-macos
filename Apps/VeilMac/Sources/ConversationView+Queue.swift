@@ -6,6 +6,13 @@ import VeilProtocol
 import VeilUI
 
 extension ThreadPageContent {
+    var canSteerActiveTurn: Bool {
+        guard let active = store.activeTurn, [.running, .waitingRequest].contains(active.status),
+              !store.timeline.activeCompactionTurns.contains(active.id) else { return false }
+        guard let provider = host.shell.providers[active.selection.instanceID], provider.capabilities.steer else { return false }
+        return !provider.models.contains { $0.id == active.selection.model && $0.nonInteractiveApprovals }
+    }
+
     var queuedDisplayItems: [QueuedTurnDisplay] {
         store.queuedTurns.map { entry in
             let preview = (entry.item?.text ?? "")
@@ -26,7 +33,10 @@ extension ThreadPageContent {
                 attachmentCount: entry.item?.attachments.count ?? 0,
                 routeLabel: routeLabel,
                 isCompaction: entry.item?.text.trimmingCharacters(in: .whitespacesAndNewlines) == "/compact",
+                steerHint: .attachment(media: host.shell.providers[entry.turn.selection.instanceID]?.capabilities.steeringMedia ?? .unspecified,
+                                       types: entry.item?.attachments.map(\.mediaType) ?? [], steering: true),
                 steerable: entry.item?.kind == .userMessage && entry.turn.selection == store.activeTurn?.selection
+                    && entry.turn.memberID == store.activeTurn?.memberID && entry.turn.roleID == store.activeTurn?.roleID
             )
         }
     }

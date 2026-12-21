@@ -563,6 +563,20 @@ import VeilProtocol
         #expect(h.thread(direct).workspace.path == folder)
     }
 
+    @Test func promoteOnlyTheCurrentSpeakersQueuedMessage() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let chat = try chat(&h, project: project)
+        let lead = role("lead", h.codex)
+        let first = try say(&h, chat, role: lead, "Hello")
+        try run(&h, chat, first, native: "lead-1", complete: false)
+        let second = try say(&h, chat, role: lead, "Please check")
+        let third = try say(&h, chat, role: role("reviewer", h.codex), "Please review")
+        try h.run(.cancelQueuedTurn(threadID: chat, turnID: second, steer: true))
+        #expect(code { try h.run(.cancelQueuedTurn(threadID: chat, turnID: third, steer: true)) } == VPErrorCode.turnSteerUnsupported)
+        #expect(h.thread(chat).queuedTurnIDs == [third])
+    }
+
     // MARK: What a chat refuses
 
     @Test func aChatOnlyRunsMemberTurnsAndTakesNoThreadSettings() throws {

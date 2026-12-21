@@ -23,6 +23,12 @@ extension HostContext {
     static let limitsKey = "engine.limits"
     static let replyLanguageKey = "engine.reply_language"
 
+    static let deliveryKey = "host.default_delivery"
+
+    var defaultDelivery: VPDelivery {
+        (try? store.setting(Self.deliveryKey, as: Int.self)) == VPDelivery.queue.rawValue ? .queue : .steer
+    }
+
     func settings() async -> VPHostSettings {
         let (config, projects) = await processor.read { ($0.config, $0.projects) }
         let access = browser?.accessStore.modes() ?? .default
@@ -80,6 +86,7 @@ extension HostContext {
         let cleanup = (try? store.setting("workspace.cleanup_merged", as: Bool.self)) ?? false
         return .with {
             $0.sleepPolicy = policy
+            $0.defaultDelivery = defaultDelivery
             $0.summaryMode = summaryMode()
             $0.summaryModelState = modelState
             $0.summaryModelPercent = modelPercent

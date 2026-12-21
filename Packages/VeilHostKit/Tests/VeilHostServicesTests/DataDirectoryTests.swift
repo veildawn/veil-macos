@@ -49,6 +49,19 @@ import VeilProtocol
         }
     }
 
+    @Test func largeVideosAreLocalReferencesOnly() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let file = root + "/video.mov"
+        try Data(repeating: 0, count: Blobs.maxBytes + 1).write(to: URL(fileURLWithPath: file))
+        let blobs = Blobs(root: root + "/blobs")
+        var input = VPAttachment.with { $0.path = file; $0.mediaType = "video/quicktime" }
+        #expect(try blobs.resolve([input]).first?.byteSize == UInt64(Blobs.maxBytes + 1))
+        #expect(throws: DomainError.self) { try blobs.resolve([input], allowHostPaths: false) }
+        input.mediaType = "application/octet-stream"
+        #expect(throws: DomainError.self) { try blobs.resolve([input]) }
+    }
+
     @Test func downloadsAndFilesOutsideTheDataDirectoryAreAttachable() throws {
         let root = try makeRoot()
         let outside = try makeRoot()

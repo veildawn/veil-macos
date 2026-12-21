@@ -95,37 +95,4 @@ struct AgentIsolationTests {
         #expect(request.acpMCPServers(http: true).compactMap { $0["name"]?.string } == ["local", "remote"])
     }
 
-    @Test func zcodePromptConfigurationIsInvocationPrivateAndRetainsInstanceStorage() throws {
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
-        defer { try? fm.removeItem(at: root) }
-        let storage = root.appendingPathComponent("home/.zcode")
-        try fm.createDirectory(at: storage, withIntermediateDirectories: true)
-        let marker = storage.appendingPathComponent("marker")
-        try Data("unchanged".utf8).write(to: marker)
-        for token in ["one", "two"] {
-            let folder = root.appendingPathComponent(token)
-            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
-            var env = ["HOME": root.appendingPathComponent("home").path, "ZCODE_STORAGE_DIR": storage.path,
-                       "ZCODE_DATA_BASE_DIR": root.appendingPathComponent("home").path, "NO_PROXY": "127.0.0.1"]
-            let endpoint = McpEndpoint(url: "http://127.0.0.1:1234/mcp", token: token)
-            try ZCodeStandalone.configureMCP(endpoint, in: folder, environment: &env)
-            #expect(env["HOME"] == folder.path && env["ZCODE_STORAGE_DIR"] == storage.path)
-            #expect(env["ZCODE_DATA_BASE_DIR"] == root.appendingPathComponent("home").path)
-            #expect(env["ZCODE_NO_PROXY"] == "127.0.0.1")
-            #expect(folder.appendingPathComponent(".zcode").resolvingSymlinksInPath().path == storage.path)
-        }
-        for token in ["one", "two"] {
-            let folder = root.appendingPathComponent(token)
-            let file = folder.appendingPathComponent(".agents/mcp.json")
-            let attrs = try fm.attributesOfItem(atPath: file.path)
-            #expect(attrs[.posixPermissions] as? Int == 0o600)
-            let config = try JSONValue.parse(Data(contentsOf: file))
-            #expect(config["mcpServers"]?["veil"]?["headers"]?["Authorization"]?.string == "Bearer " + token)
-            #expect(config["mcpServers"]?["veil"]?["timeoutMs"]?.int == 180_000)
-            try fm.removeItem(at: folder)
-        }
-        #expect(try String(contentsOf: marker, encoding: .utf8) == "unchanged")
-        #expect(!fm.fileExists(atPath: root.appendingPathComponent("home/.agents/mcp.json").path))
-    }
 }

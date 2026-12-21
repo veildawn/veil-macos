@@ -102,7 +102,8 @@ struct Blobs: Sendable {
             let rawName = attachment.fileName.isEmpty ? (resolved as NSString).lastPathComponent : attachment.fileName
             let name = Self.safeName(rawName)
             let size = (attrs[.size] as? UInt64) ?? 0
-            guard size <= UInt64(Self.maxBytes) else {
+            // A local video reference carries no bytes over the blob transport.
+            guard size <= UInt64(Self.maxBytes) || attachment.mediaType.hasPrefix("video/") else {
                 throw DomainError(VPErrorCode.attachmentTooLarge, ["limit_mb": String(Self.maxBytes >> 20)])
             }
             return AttachmentRef(blobID: "", fileName: name, mediaType: attachment.mediaType, byteSize: size, path: resolved)

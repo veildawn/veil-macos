@@ -9,7 +9,6 @@ import VeilProtocol
 /// model is a candidate for that login, never proof of an active subscription.
 struct ZCodePlanCatalog: Sendable {
     private(set) var models: [ModelInfo]
-    private let references: [JSONValue]
 
     init(_ manifest: JSONValue) {
         let config = manifest["config"]
@@ -22,7 +21,7 @@ struct ZCodePlanCatalog: Sendable {
                 disabled.insert(provider + "/" + model)
             }
         }
-        var candidates: [ModelInfo] = [], refs: [JSONValue] = []
+        var candidates: [ModelInfo] = []
         var seen = Set<String>()
         for rule in rules {
             guard let provider = rule["providerId"]?.string, !provider.isEmpty, !provider.contains("/"),
@@ -32,7 +31,6 @@ struct ZCodePlanCatalog: Sendable {
                 guard let model = value.string, !model.isEmpty else { continue }
                 let id = provider + "/" + model
                 guard seen.insert(id).inserted else { continue }
-                refs.append(["providerId": .string(provider), "modelId": .string(model), "config": ["enabled": false]])
                 guard !disabled.contains(id), rule["enabled"]?.bool != false, settings["visibility"]?.string != "hidden",
                       settings["executionOnly"]?.bool != true, access?["type"]?.string == "zhipu-account",
                       access?["mode"]?.string == "individual-coding-plan",
@@ -44,14 +42,10 @@ struct ZCodePlanCatalog: Sendable {
                 var info = ModelInfo(id: id, displayName: "\(model) · \(name)", efforts: levels, defaultEffort: levels.last,
                                      providerID: provider, providerName: name)
                 info.promptLoginTarget = family
-                info.sessionBinding = .perModelAndEffort
-                info.supportsExternalMCP = false
-                info.supportsInteractiveApproval = false
                 candidates.append(info)
             }
         }
         models = candidates
-        references = refs
     }
 
     var targets: [String: String] {
@@ -62,43 +56,27 @@ struct ZCodePlanCatalog: Sendable {
         return names
     }
 
-    /// A successful local login identifies the account family only. The
-    /// official CLI rechecks entitlement on every actual request.
-    func activated(in environment: [String: String]) -> Self? {
-        guard let target = ZCodeStandalone.loginTarget(in: environment) else { return nil }
-        var catalog = self
-        catalog.models.removeAll { $0.promptLoginTarget != target }
-        return catalog.models.isEmpty ? nil : catalog
-    }
-
-    /// Native entries take priority if a newer app-server gains account support.
-    func merging(_ native: [ModelInfo]) -> [ModelInfo] {
-        let ids = Set(native.map(\.id))
-        var extra = models.filter { !ids.contains($0.id) }
-        if native.isEmpty, !extra.isEmpty { extra[0].isDefault = true }
-        return extra + native
-    }
-
-    /// When the preferred model is invalid the CLI selects the first enabled
-    /// entry. Disable every other built-in model for this invocation. No account
-    /// access, endpoints, personal settings or credentials are supplied here.
-    func configuration(for id: String?, effort: String? = nil) throws -> Data {
-        var config: [String: JSONValue] = ["providerConfigRules": ["providerRules": []]]
-        var disabled: [JSONValue] = []
-        if let id {
-            guard let model = models.first(where: { $0.id == id }) else { throw Self.unavailable }
-            let level = effort.flatMap { $0.isEmpty ? nil : $0 } ?? model.defaultEffort
-            if let level, !model.efforts.contains(level) { throw Self.invalidEffort }
-            let ref = ZCodeMapping.modelRef(id, effort: level)
-            config["defaultModelSelection"] = level == nil ? .object((ref.object ?? [:]).filter { $0.key != "options" }) : ref
-            disabled = references.filter { $0["providerId"] != ref["providerId"] || $0["modelId"] != ref["modelId"] }
-        }
-        config["modelConfigRules"] = ["providerModelRules": .array(disabled), "manualProviderModelRules": []]
-        return try JSONValue.object(["schemaVersion": 1, "config": .object(config)]).serialized()
+    /// Login must not override the interactive server's model or reasoning level.
+    static func loginConfiguration() throws -> Data {
+        let config: JSONValue = [
+            "providerConfigRules": ["providerRules": []],
+            "modelConfigRules": ["providerModelRules": [], "manualProviderModelRules": []],
+        ]
+        return try JSONValue.object(["schemaVersion": 1, "config": config]).serialized()
     }
 
     static var unavailable: ProviderFailure { ProviderFailure(VPErrorCode.providerModelUnavailable, ["driver": "zcode"]) }
-    static var invalidEffort: ProviderFailure { ProviderFailure(VPErrorCode.providerInvalidEffort, ["driver": "zcode"]) }
+}
+
+extension InstanceRecord {
+    public func hasAccountPlan(_ target: String) -> Bool {
+        models.contains { model in
+            if driver == "zcode" {
+                return model.supportsInteractiveApproval && model.providerID == "account:" + target + "-individual-coding-plan"
+            }
+            return model.promptLoginTarget == target
+        }
+    }
 }
 
 /// ZCode's built-in ModelConfigRules overlay in file order within each layer.
@@ -241,18 +219,15 @@ public final class ZCodeStandalone: Sendable {
         return env
     }
 
-    public init(installation: ZCodeDriver.Installation, environment: [String: String], instance: InstanceID,
-                model: String? = nil, effort: String? = nil, mcp: McpEndpoint? = nil) throws {
+    /// Setup only. Conversations always use the interactive app-server.
+    public init(installation: ZCodeDriver.Installation, environment: [String: String], instance: InstanceID) throws {
         let fm = FileManager.default
         guard let temp = environment["TMPDIR"], temp.hasPrefix("/") else {
             throw ProviderFailure(VPErrorCode.isolationFailed)
         }
-        guard let catalog = installation.standaloneCatalog else { throw ZCodePlanCatalog.unavailable }
-        let config = try catalog.configuration(for: model, effort: effort)
-        var env = try Self.launchEnvironment(environment, for: instance, installation: installation, setup: model == nil)
-        if let model, catalog.activated(in: environment)?.models.contains(where: { $0.id == model }) != true {
-            throw ZCodePlanCatalog.unavailable
-        }
+        guard installation.standaloneCatalog != nil else { throw ZCodePlanCatalog.unavailable }
+        let config = try ZCodePlanCatalog.loginConfiguration()
+        var env = try Self.launchEnvironment(environment, for: instance, installation: installation, setup: true)
         let root = URL(fileURLWithPath: temp).appendingPathComponent("veil-zcode-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         self.root = root
@@ -261,33 +236,11 @@ public final class ZCodeStandalone: Sendable {
             let file = root.appendingPathComponent("provider_config.json")
             try config.write(to: file, options: .atomic)
             env["ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"] = file.path
-            if model != nil, let mcp { try Self.configureMCP(mcp, in: root, environment: &env) }
             self.environment = env
         } catch {
             try? fm.removeItem(at: root)
             throw error
         }
-    }
-
-    /// 0.18.4 has no --mcp-config in prompt mode. Its native user fallback
-    /// reads ~/.agents/mcp.json. Give each invocation a private HOME so two
-    /// concurrent threads never overwrite each other's bearer. Keep native
-    /// settings, skills, login and --resume rooted in the isolated instance.
-    static func configureMCP(_ endpoint: McpEndpoint, in root: URL, environment: inout [String: String]) throws {
-        guard let storage = environment["ZCODE_STORAGE_DIR"], storage.hasPrefix("/") else {
-            throw ProviderFailure(VPErrorCode.isolationFailed)
-        }
-        let fm = FileManager.default
-        let agents = root.appendingPathComponent(".agents")
-        try fm.createDirectory(at: agents, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        try fm.createSymbolicLink(atPath: root.appendingPathComponent(".zcode").path, withDestinationPath: storage)
-        var server = endpoint.httpServer.config(format: .standard).object ?? [:]
-        server["timeoutMs"] = 180_000
-        let config: JSONValue = ["mcpServers": .object([McpEndpoint.serverName: .object(server)])]
-        guard fm.createFile(atPath: agents.appendingPathComponent("mcp.json").path, contents: try config.serialized(),
-                            attributes: [.posixPermissions: 0o600]) else { throw ProviderFailure(VPErrorCode.isolationFailed) }
-        environment["HOME"] = root.path
-        environment["ZCODE_NO_PROXY"] = environment["NO_PROXY"]
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }

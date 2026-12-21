@@ -209,6 +209,7 @@ final class TimelinePrinter {
             return L("notice.workspace.branch_changed \(from) \(to)")
         case "workspace.recovery_saved":
             return L("notice.workspace.recovery_saved \(notice.args["ref"] ?? "")")
+        case "turn.steer_queued": return L("notice.turn.steer_queued")
         case "guardrail.blocked":
             let detail = "\(notice.args["rule"] ?? "") \(notice.args["command"] ?? "")"
             return L("notice.guardrail.blocked \(detail)")

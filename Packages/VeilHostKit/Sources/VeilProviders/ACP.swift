@@ -140,12 +140,11 @@ public struct ACPProfile: Sendable {
     }
 
     /// `agy acp`: modes recorded from 1.5.3 (default, accept-edits, plan; "auto"
-    /// depends on the account and the model, §7.6). Extra input during a turn is
-    /// not an interjection but a queued follow-up (measured on 1.5.27), so steer
-    /// stays undeclared.
+    /// depends on the account and the model, §7.6). Gate steering on the newer server handshake.
+    /// On 1.5.27 a second prompt only queued a follow-up.
     public static let antigravity = ACPProfile(kind: "antigravity", executable: "agy", arguments: ["acp"],
                                                defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
-                                               minimumVersion: SemanticVersion("1.5.0")!, loginCheck: nil,
+                                               minimumVersion: SemanticVersion("1.5.31")!, loginCheck: nil,
                                                sessionModes: [.supervised: "default", .autoAcceptEdits: "accept-edits", .auto: "auto"],
                                                approvesEverything: [.fullAccess], resume: true, imageInput: true,
                                                videoInput: true, mcpInlineVideoResource: false,
@@ -172,7 +171,7 @@ public struct ACPProfile: Sendable {
     /// the legacy session published. V3 exposes an effort select after model selection.
     public static let kiro = ACPProfile(kind: "kiro", executable: "kiro-cli", arguments: ["acp", "--agent-engine=v3", "--auth-method=cli"],
                                         defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
-                                        minimumVersion: SemanticVersion("3.0.0")!, loginCheck: ACPLoginCheck(["whoami", "--format", "json"]), sessionModes: [:],
+                                        minimumVersion: SemanticVersion("3.13.0")!, loginCheck: ACPLoginCheck(["whoami", "--format", "json"]), sessionModes: [:],
                                         approvesEverything: [.fullAccess], resume: true, imageInput: true,
                                         catalogCommand: ACPCatalogCommand(["chat", "--list-models", "--format", "json"], map: KiroCatalog.models),
                                         usageFetcher: { try await KiroAccountUsage.fetch($0) },
@@ -184,7 +183,7 @@ public struct ACPProfile: Sendable {
                                         apiKeySupport: .environmentVariable("KIRO_API_KEY"))
     /// `grok agent stdio` without background self-updates; approvals stay with Veil.
     public static let grok = ACPProfile(kind: "grok", executable: "grok", arguments: ["--no-auto-update", "agent", "stdio"],
-                                        defaultDirectories: ["~/.grok/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"], minimumVersion: SemanticVersion("1.0.0")!,
+                                        defaultDirectories: ["~/.grok/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"], minimumVersion: SemanticVersion("1.0.116")!,
                                         loginCheck: ACPLoginCheck(["--no-auto-update", "models"], unauthenticatedOutput: "not authenticated"),
                                         sessionModes: [:], approvesEverything: [.fullAccess], resume: true, imageInput: true, usageReporting: true,
                                         usageCommand: .init(arguments: ["--no-auto-update", "usage", "--json"], map: UsageMapping.grok),
@@ -201,15 +200,9 @@ public struct ACPProfile: Sendable {
                                                                   usesShortSocketTempDir: true,
                                                                   socketFileVariables: ["GROK_LEADER_SOCKET": "l.sock"]),
                                         apiKeySupport: .environmentVariable("XAI_API_KEY"))
-    /// `kimi acp`: modes recorded from 2.9.1 (default, plan, auto, yolo; plan is
-    /// not a Veil runtime mode). Edits arrive without diffs, so file changes
-    /// carry their paths but no line counts. No passive login check: the state
-    /// surfaces as -32000 when a session opens, like Antigravity. Minimum 2.9.0
-    /// because earlier versions end failed turns silently (MoonshotAI/kimi-code#5357).
-    /// Neither `kimi acp` nor `kimi --version` runs the update preflight, so
-    /// sessions are never disturbed by background self-updates.
+    /// Kimi uses ACP for the model catalog and its own local server for turns.
     public static let kimi = ACPProfile(kind: "kimi", executable: "kimi", arguments: ["acp"],
-                                        defaultDirectories: ["~/.kimi-code/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"], minimumVersion: SemanticVersion("2.9.0")!,
+                                        defaultDirectories: ["~/.kimi-code/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"], minimumVersion: SemanticVersion("2.10.1")!,
                                         loginCheck: nil,
                                         sessionModes: [.supervised: "default", .auto: "auto", .fullAccess: "yolo"],
                                         approvesEverything: [], resume: true, imageInput: true, videoInput: true, mcpInlineVideoResource: true, compaction: true,
@@ -227,7 +220,7 @@ public struct ACPProfile: Sendable {
     /// out and ignores `WINDSURF_API_KEY`, so `bypassWithAPIKey` handles API-key instances.
     public static let devin = ACPProfile(kind: "devin", executable: "devin", arguments: ["acp", "--process-model", "in-process"],
                                          defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin"],
-                                         minimumVersion: SemanticVersion("3000.16.16")!,
+                                         minimumVersion: SemanticVersion("3000.17.20")!,
                                          loginCheck: ACPLoginCheck(["--process-model", "in-process", "auth", "status"], unauthenticatedOutput: "Not logged in.", bypassWithAPIKey: true),
                                          sessionModes: [.autoAcceptEdits: "accept-edits", .auto: "smart", .fullAccess: "bypass"],
                                          modeFallbacks: [.supervised: .autoAcceptEdits],
@@ -258,7 +251,7 @@ public struct ACPProfile: Sendable {
         capabilities.mcpInlineVideoResource = mcpInlineVideoResource
         // Before initialize, advertise HTTP only for verified isolation profiles.
         capabilities.mcp = isolation?.http == true ? .http : .stdio
-        capabilities.steer = steerByPrompt
+        capabilities.steer = steerByPrompt || ["antigravity", "devin", "kiro", "grok", "opencode", "dsh", "kimi"].contains(kind)
         // Configuration options are session-scoped: a model switch never costs context.
         capabilities.modelSwitchInSession = true
         capabilities.usageReporting = usageReporting
@@ -334,6 +327,14 @@ public struct ACPDriver: ProviderDriver {
     public func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
         guard let path = locateExecutable(override: request.executablePath, environment: request.environment)
         else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": kind]) }
+        if kind == "kimi" {
+            let context = ProbeContext(instanceID: request.instanceID, environment: request.environment, executablePath: path)
+            if case let .failed(result) = await probeStandardCLI(context, capabilities: profile.capabilities) {
+                throw ProviderFailure(result.error ?? DomainError(VPErrorCode.providerNotInstalled, ["driver": kind]))
+            }
+            let transport = try await KimiTransport.launch(path, request: request)
+            return try await KimiSession.open(transport, request: request)
+        }
         let process: ChildProcess
         do {
             process = try ChildProcess(executable: path, arguments: profile.arguments, environment: request.environment, directory: request.workspacePath)
@@ -360,6 +361,10 @@ public struct ACPDriver: ProviderDriver {
 /// What the agent advertised in `initialize`, in whichever casing it uses
 /// (Antigravity publishes both camelCase and snake_case duplicates).
 struct ACPFeatures: Sendable {
+    var steering = false
+    var midTurnPrompts = false
+    var kiroSteering = false
+    var agentVersion: SemanticVersion?
     var load = false
     var resume = false
     var close = false

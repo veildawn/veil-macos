@@ -1,0 +1,101 @@
+import Foundation
+import os
+import VeilEngine
+import VeilProtocol
+import VeilSystem
+
+extension ACPProfile {
+    func canSteer(_ features: ACPFeatures) -> Bool {
+        switch kind {
+        case "opencode": return features.steering
+        case "kiro": return features.kiroSteering
+        case "devin": return features.midTurnPrompts
+        case "antigravity":
+            guard let version = features.agentVersion else { return false }
+            return version >= minimumVersion
+        case "grok", "dsh": return true
+        default: return steerByPrompt
+        }
+    }
+}
+
+extension ACPSession {
+    func steer(_ input: TurnInput) async throws {
+        try await steer(input, issued: input)
+    }
+
+    func steer(_ input: TurnInput, issued: TurnInput) async throws {
+        guard capabilities.steer else { throw ProviderFailure(VPErrorCode.turnSteerUnsupported) }
+        guard let native = state.withLock({ !$0.interruptRequested && $0.followUps != nil ? $0.receivingTurn : nil })
+        else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
+        func params() -> JSONValue {
+            let prompt = ACPMapping.prompt([input], images: capabilities.imageInput && (features.imageAdvertised ?? true))
+            return ["sessionId": sessionID, "prompt": prompt]
+        }
+        switch profile.kind {
+        case "opencode":
+            let result = try await rpc.request("_session/steering", params(), timeout: .seconds(10))
+            switch result["outcome"]?.string {
+            case "injected": return
+            case "promptRequired": throw ProviderFailure(VPErrorCode.threadNotRunning)
+            default: throw SteeringError.unconfirmed
+            }
+        case "kiro", "grok":
+            let text = try ProviderMapping.textWithFiles([input])
+            let method = profile.kind == "kiro" ? "_session/steer" : "_x.ai/interject"
+            let field = profile.kind == "kiro" ? "message" : "text"
+            let result = try await rpc.request(method, .object(["sessionId": sessionID, field: .string(text)]), timeout: .seconds(10))
+            if result["accepted"] == false || result["success"] == false || result["queued"] == false || result["outcome"] == "promptRequired" {
+                throw ProviderFailure(VPErrorCode.threadNotRunning)
+            }
+            if profile.kind == "kiro", result["queued"] != true, result["accepted"] != true { throw SteeringError.unconfirmed }
+        case "dsh":
+            let text = try ProviderMapping.textWithFiles([input])
+            let (caption, images) = try ProviderMapping.prompt([input], imageLimit: capabilities.imageInput ? 6 * 1024 * 1024 : 0)
+            let result = try await steeringReplies.send(timeout: .seconds(5), timedOutError: { SteeringError.unconfirmed }) { [self] seq in
+                rpc.notify("_veil/steer", ["sessionId": sessionID, "seq": .int(seq), "text": .string(text),
+                                            "caption": .string(caption), "images": .array(images)])
+                return true
+            }
+            guard result["accepted"] == true else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
+        default:
+            try await concurrentPrompt(params(), issued: issued, native: native)
+        }
+    }
+
+    /// Devin and Antigravity can hold all prompt replies until the turn ends.
+    /// Wait for the ordered write here, deliver any rejection asynchronously,
+    /// and drain responses before the original prompt closes its turn.
+    private func concurrentPrompt(_ params: JSONValue, issued: TurnInput, native: String) async throws {
+        let group = state.withLock { state -> DispatchGroup? in
+            guard state.turn == native, !state.interruptRequested, let group = state.followUps else { return nil }
+            group.enter()
+            return group
+        }
+        guard let group else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
+        await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
+            let pending = OSAllocatedUnfairLock<CheckedContinuation<Void, Never>?>(initialState: ready)
+            @Sendable func written() {
+                pending.withLock { value in
+                    defer { value = nil }
+                    return value
+                }?.resume()
+            }
+            Task {
+                defer { group.leave() }
+                do {
+                    _ = try await rpc.request("session/prompt", params, timeout: .seconds(86_400), orderedReply: true) {
+                        written()
+                    }
+                } catch {
+                    if let remote = error as? JSONRPCConnection.RemoteError, [-32600, -32601, -32602].contains(remote.code) {
+                        emit(.steerRejected(issued), turn: native)
+                    } else {
+                        emit(.steerUnconfirmed(issued.itemID), turn: native)
+                    }
+                    written()
+                }
+            }
+        }
+    }
+}

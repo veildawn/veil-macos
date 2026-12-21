@@ -320,6 +320,8 @@ enum Delivery {
   DELIVERY_QUEUE = 1;
   // Injected into the running turn; requires `Capabilities.steer`.
   DELIVERY_STEER = 2;
+  // Apply the host preference to a follow-up if the current turn accepts it.
+  DELIVERY_AUTOMATIC = 3;
 }
 
 // turn.send
@@ -612,6 +614,7 @@ message FileWriteResponse {
 
 // provider.list
 message ProviderListResponse {
+  Delivery default_delivery = 3;
   repeated string update_check_failures = 2;
   repeated ProviderInstance providers = 1;
 }
@@ -837,6 +840,8 @@ message HostSettings {
   // Read only. absent on older hosts, otherwise missing/downloading/ready/failed.
   optional string summary_model_state = 12;
   uint32 summary_model_percent = 13;
+  // Steer by default. Unspecified on write leaves the preference unchanged.
+  Delivery default_delivery = 14;
 }
 
 message SettingsPutRequest {

@@ -9,6 +9,7 @@ public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
     public let isCompaction: Bool
     /// False when the message cannot join the running turn (another agent or model, a host notice).
     public let steerable: Bool
+    public let steerHint: DeliveryHint?
 
     public init(
         id: String,
@@ -16,6 +17,7 @@ public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
         attachmentCount: Int = 0,
         routeLabel: String? = nil,
         isCompaction: Bool = false,
+        steerHint: DeliveryHint? = nil,
         steerable: Bool = true
     ) {
         self.id = id
@@ -23,6 +25,7 @@ public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
         self.attachmentCount = attachmentCount
         self.routeLabel = routeLabel
         self.isCompaction = isCompaction
+        self.steerHint = steerHint
         self.steerable = steerable
     }
 }
@@ -46,48 +49,60 @@ public struct QueuedTurnsStrip: View {
         self.onCancel = onCancel
     }
 
+    @State private var collapsed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     public var body: some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 7) {
-                    RequestIconBadge(systemName: "clock.fill", tint: VeilTheme.accent)
+        if let first = items.first {
+            if collapsed {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock").foregroundStyle(VeilTheme.accent)
                     Text("queue.header \(items.count)", bundle: .module)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(VeilTheme.primaryText)
+                    Text(verbatim: first.preview)
+                        .font(.system(size: 12))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .lineLimit(1)
                     Spacer(minLength: 4)
-                    Text("queue.hint.auto_run", bundle: .module)
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeilTheme.tertiaryText)
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { collapsed = false }
+                    } label: { Text("request.action.expand", bundle: .module) }
+                    .buttonStyle(PrimaryCapsuleStyle())
                 }
-
-                let rows = VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                        if idx > 0 { Divider() }
-                        QueuedTurnRowView(
-                            index: idx + 1,
-                            item: item,
-                            canSteer: canSteer && !item.isCompaction && item.steerable,
-                            onSteer: onSteer,
-                            onCancel: onCancel
-                        )
+                .requestPeekSurface()
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 7) {
+                        Label {
+                            Text("queue.header \(items.count)", bundle: .module)
+                        } icon: { Image(systemName: "clock") }
+                        .font(.system(size: 13))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        Spacer(minLength: 4)
+                        Text("queue.hint.auto_run", bundle: .module)
+                            .font(.system(size: 12))
+                            .foregroundStyle(VeilTheme.secondaryText)
+                        RequestCollapseButton {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { collapsed = true }
+                        }
                     }
+                    if items.count > 3 {
+                        ScrollView { rows }.frame(maxHeight: 160)
+                    } else { rows }
                 }
-
-                if items.count > 3 {
-                    ScrollView {
-                        rows
-                    }
-                    .frame(maxHeight: 168)
-                } else {
-                    rows
-                }
+                .requestCardSurface()
             }
-            .padding(12)
-            .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius, style: .continuous)
-                    .strokeBorder(VeilTheme.border)
-            )
+        }
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                QueuedTurnRowView(index: idx + 1, item: item,
+                                  canSteer: canSteer && !item.isCompaction && item.steerable,
+                                  onSteer: onSteer, onCancel: onCancel)
+            }
         }
     }
 }
@@ -99,7 +114,6 @@ private struct QueuedTurnRowView: View {
     let onSteer: ((String) -> Void)?
     let onCancel: (String) -> Void
 
-    @State private var hovered = false
     @State private var cancelHovered = false
 
     var body: some View {
@@ -140,40 +154,26 @@ private struct QueuedTurnRowView: View {
             }
 
             if let routeLabel = item.routeLabel, !routeLabel.isEmpty {
-                HStack(spacing: 4) {
-                    Image(systemName: "cpu")
-                        .font(.system(size: 10))
-                    Text(verbatim: routeLabel)
-                        .font(.system(size: 11, weight: .medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(VeilTheme.accent)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(VeilTheme.accent.opacity(0.12), in: Capsule())
+                RequestSourcePill(label: routeLabel).frame(maxWidth: 126)
             }
 
             if canSteer, let onSteer {
-                Button { onSteer(item.id) } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text("queue.action.steer_short", bundle: .module)
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundStyle(VeilTheme.accent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(VeilTheme.accent.opacity(0.14), in: Capsule())
-                    .contentShape(Capsule())
+                if let hint = item.steerHint {
+                    Image(systemName: hint.symbol)
+                        .foregroundStyle(Color.accentColor)
+                        .help(hint.text)
+                        .accessibilityLabel(hint.text)
                 }
-                .buttonStyle(.plain)
-                .help(Text("queue.action.steer", bundle: .module))
+                Button { onSteer(item.id) } label: {
+                    Text("queue.action.steer_short", bundle: .module)
+                }
+                .buttonStyle(SecondaryCapsuleStyle())
+                .help(item.steerHint?.text ?? Text("queue.action.steer", bundle: .module))
                 .accessibilityLabel(Text("queue.action.steer", bundle: .module))
             }
 
             Button { onCancel(item.id) } label: {
-                Image(systemName: "xmark")
+                Image(systemName: "trash")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(cancelHovered ? VeilTheme.danger : VeilTheme.tertiaryText)
                     .frame(width: 22, height: 22)
@@ -188,9 +188,9 @@ private struct QueuedTurnRowView: View {
             .help(Text("queue.action.cancel", bundle: .module))
             .accessibilityLabel(Text("queue.action.cancel", bundle: .module))
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 5)
+        .padding(.horizontal, 5)
         .contentShape(Rectangle())
-        .background(hovered ? VeilTheme.rowHover.opacity(0.45) : Color.clear)
-        .onHover { hovered = $0 }
+        .modifier(RequestOptionBackground())
     }
 }

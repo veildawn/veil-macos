@@ -100,14 +100,22 @@ Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries 
 
 | Integration | Agent and executable |
 | --- | --- |
-| Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`), OpenCode 1.x (`opencode`) |
+| Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`) |
 | Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek Harness (`dsh`), OpenCode 2.x (`opencode`) |
 
 Isolated agent instances without saved permissions can use your Mac’s Git and GitHub CLI configuration, SSH agent and npm configuration by default. Saved choices are preserved. Open **Isolation & Grants** for the instance to turn off individual permissions. Changes take effect on the next turn. Reopen any existing terminals.
 
-Veil uses a private ACP process for OpenCode 2.x, tested with 2.6.4. You can switch models and resume sessions. In-progress steering and rollback are unavailable on this connection. If several accounts are saved for one provider, use OpenCode to choose which account to sign out of.
+Follow-up messages use **Steer** by default on Mac, paired phones and the CLI. In **Settings → Threads & Concurrency → Follow-up messages**, choose **Queue** to wait for the current turn to finish. A queued message for the same member and model can still be steered. The CLI accepts an explicit `--steer`. If steering is unavailable or rejected, the message is queued. If delivery is uncertain, check the conversation before resending.
 
-DeepSeek Harness requires `dsh` 0.3.0-rc.2 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
+Update older installations before starting a conversation. Veil requires Kimi Code 2.10.1, Antigravity 1.5.31, Kiro 3.13.0, Grok Build 1.0.116, Devin 3000.17.20, OpenCode 2.6.6 and ZCode CLI 0.18.4 or later.
+
+Kimi Code uses a private local server for conversations and ACP for model discovery. DeepSeek Harness receives guidance through a temporary plugin in its ACP process. Each agent decides when to consume input during generation or tool use. ZCode uses its interactive app-server for every conversation. Only models available there can be used. If a previous account model is missing, refresh the catalog and choose an available model.
+
+Paste a video file into the composer to send it or steer with it. Keep the local file in place until the agent finishes. Kimi accepts video on compatible models. Codex receives the file path and up to four sampled frames per video (eight per message), without audio. Other agents receive a file reference. Kiro, Grok and ZCode also use file references for image guidance. The agent needs permission to read referenced files.
+
+Veil uses a private ACP process for OpenCode 2.x. You can switch models, resume sessions and steer when the server advertises support. Rollback is unavailable. If several accounts are saved for one provider, use OpenCode to choose which account to sign out of.
+
+DeepSeek Harness requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
 
 Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi and DeepSeek Harness instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
 

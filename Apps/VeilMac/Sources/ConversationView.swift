@@ -812,7 +812,7 @@ struct ThreadPageContent: View, Equatable {
             if !store.queuedTurns.isEmpty {
                 QueuedTurnsStrip(
                     items: queuedDisplayItems,
-                    canSteer: chat == nil && running && provider?.capabilities.steer == true,
+                    canSteer: canSteerActiveTurn,
                     onSteer: { turnID in
                         Task { _ = await host.cancelQueuedTurn(thread: store.threadID, turnID: turnID, steer: true) }
                     },
@@ -848,8 +848,9 @@ struct ThreadPageContent: View, Equatable {
                                  workspace: thread.workspacePath.isEmpty ? nil : thread.workspacePath, fileThreadID: thread.id, projectID: thread.projectID.isEmpty ? nil : thread.projectID,
                                  chat: chat,
                                  placeholder: chat?.placeholder ?? String(localized: "composer.placeholder.agent \(provider.map(VeilLabels.instance) ?? VeilLabels.driver(thread.driver))"),
-                                 provider: provider, mode: thread.runtimeMode, selection: thread.selection, inThread: true, running: running, canStop: canStop && host.connection == .connected,
-                                 enabled: canStartMessage, delivery: $draft.delivery,
+                                 provider: provider, mode: thread.runtimeMode, selection: thread.selection, inThread: true, running: running, canSteer: canSteerActiveTurn,
+                                 activeProvider: store.activeTurn.flatMap { host.shell.providers[$0.selection.instanceID] }, canStop: canStop && host.connection == .connected,
+                                 enabled: canStartMessage,
                                  focusRequest: pageActive && !isSecondarySplitPane ? window.focusRequest : 0,
                                  changeMode: { mode in Task { await host.setSelection(thread: thread.id, runtimeMode: mode) } },
                                  changeSelection: { selection in choose(selection, for: thread) },
@@ -913,7 +914,7 @@ struct ThreadPageContent: View, Equatable {
     private func send() {
         guard canStartMessage else { return }
         let draft = host.draft(for: store.threadID)
-        let mode: VPDelivery = draft.roleID.isEmpty && draft.route == nil && running && provider?.capabilities.steer == true ? draft.delivery : .queue
+        let mode: VPDelivery = draft.roleID.isEmpty && draft.route == nil && canSteerActiveTurn ? .automatic : .queue
         let memberID = chat?.mentionedMemberID(in: draft.text) ?? ""
         if let message = draft.beginSend(threadID: store.threadID, delivery: mode, memberID: memberID) {
             submit(message)
