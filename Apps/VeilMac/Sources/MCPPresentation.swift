@@ -164,6 +164,7 @@ struct BuiltinToolLabel {
         "veil_device_input": .init("mcp.builtin.tool.device_input.title", "mcp.builtin.tool.device_input"),
         "veil_stage_report": .init("mcp.builtin.tool.stage_report.title", "mcp.builtin.tool.stage_report"),
         "veil_delegate_task": .init("mcp.builtin.tool.delegate_task.title", "mcp.builtin.tool.delegate_task"),
+        "veil_task_review": .init("mcp.builtin.tool.task_review.title", "mcp.builtin.tool.task_review"),
         "veil_task_status": .init("mcp.builtin.tool.task_status.title", "mcp.builtin.tool.task_status"),
         "veil_member_ask": .init("mcp.builtin.tool.member_ask.title", "mcp.builtin.tool.member_ask"),
         "veil_memory_write": .init("mcp.builtin.tool.memory_write.title", "mcp.builtin.tool.memory_write"),

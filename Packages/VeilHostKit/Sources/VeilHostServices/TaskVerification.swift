@@ -93,6 +93,17 @@ extension HostContext {
                 _ = try? await runTaskVerification(taskID: taskID, deliveryID: deliveryID, trustDigest: nil, autoTriggered: true)
             }
         }
+        if let pending = task.leadReview {
+            if let group = try? await team.chat(threadID: pending.chatID), group.kind == .group,
+               let lead = try? await team.assignment(memberID: group.leadMemberID),
+               (try? await processor.submit(.task(.routeLeadReview(
+                   taskID: taskID, deliveryID: deliveryID, lead: lead
+               )), origin: .system)) != nil {
+                return .effectCompleted
+            }
+            // An unavailable lead or an unschedulable turn leaves the normal review path open.
+            return .task(.routeLeadReview(taskID: taskID, deliveryID: deliveryID, lead: nil))
+        }
         return .effectCompleted
     }
 

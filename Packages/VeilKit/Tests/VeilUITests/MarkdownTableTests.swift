@@ -1,5 +1,6 @@
 import SwiftUI
 import Testing
+import VeilProtocol
 @testable import VeilUI
 
 @Suite @MainActor struct MarkdownTableTests {
@@ -66,10 +67,14 @@ import Testing
         func message(_ source: String) -> some View {
             Group {
                 if inChat {
-                    ChatMessageFrame(author: MessageAuthor(name: "苏"), ms: 1, grouping: .init(), wide: true) {
-                        MarkdownView(source, fontSize: ChatLayout.bodySize)
-                            .chatBubble(sent: false, grouping: .init())
-                    } actions: { EmptyView() }
+                    VStack(alignment: .leading, spacing: 6) {
+                        MessageAuthorView(MessageAuthor(name: "苏"))
+                        TimelineRowView(.assistant(VPItem.with {
+                            $0.kind = .assistantMessage
+                            $0.text = source
+                            $0.status = .inProgress
+                        }), turnActive: true)
+                    }
                 } else {
                     MarkdownView(source)
                 }

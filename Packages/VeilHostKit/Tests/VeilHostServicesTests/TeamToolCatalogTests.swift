@@ -65,6 +65,7 @@ extension TeamEndToEndTests {
         #expect(Set(delegation.keys) == ["member", "task", "title"])
         #expect(group["veil_delegate_task"]?["required"] == ["task"])
         #expect(group["veil_member_ask"] != nil)
+        #expect(group["veil_task_review"] != nil)
         #expect(group["veil_rule_propose"]?["properties"]?["branch"] != nil)
         #expect(group["veil_rule_propose"]?["required"]?.array?.contains("at") == false)
         #expect(!group.keys.contains { $0.hasPrefix("veil_schedule_") })
@@ -74,6 +75,7 @@ extension TeamEndToEndTests {
         #expect(direct["veil_rule_propose"]?["properties"]?["branch"] == nil)
         #expect(direct["veil_memory_write"] != nil)
         #expect(direct["veil_member_ask"] == nil)
+        #expect(direct["veil_task_review"] == nil)
         #expect(direct["veil_delegate_task"] == nil)
 
         let disabled = try await discover(.init(.chat(.group), canDelegate: true), disabled: [.team, .tasks, .devices])
@@ -90,6 +92,7 @@ extension TeamEndToEndTests {
         #expect(task["veil_delegate_task"]?["properties"]?["member"] != nil)
         #expect(task["veil_delegate_task"]?["properties"]?["role"] == nil)
         #expect(task["veil_memory_write"] == nil)
+        #expect(task["veil_task_review"] == nil)
         #expect(task["veil_delegate_task"] == group["veil_delegate_task"])
         let ordinary = try await discover(.init(.ordinary))
         #expect(ordinary["veil_delegate_task"] == nil)

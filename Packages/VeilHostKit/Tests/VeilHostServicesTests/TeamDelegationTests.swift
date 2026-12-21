@@ -7,6 +7,73 @@ import VeilProviders
 @testable import VeilHostServices
 
 extension TeamEndToEndTests {
+    @Test func groupLeadCanReviewOnlyTheCurrentDeliveryWithoutApplyingIt() async throws {
+        let fixture = Fixture()
+        defer { cleanup(fixture) }
+        let leader = ReplayScript(turns: [
+            [.tool(id: "job", name: "veil_delegate_task", arguments: #"{"task":"Write a note","member":"Bee"}"#)],
+            [.question(id: "hold", text: "Hold review open", options: ["Continue"])],
+        ])
+        let worker = ReplayScript(turns: [
+            [.writeFile(id: "note", path: "note.txt", content: "Example", approval: false)],
+        ])
+        let agents: Agents = (TeamRecordingDriver(kind: "replay", script: leader), TeamRecordingDriver(kind: "other", script: worker))
+        let rig = try await start(fixture, agents)
+        let client = rig.client
+        defer { client.close(); Task { await rig.host.shutdown() } }
+        let repo = try await fixture.repository()
+        let project: VPProjectAddResponse = try await client.call(.projectAdd, VPProjectAddRequest.with { $0.path = repo })
+        let fox = try await member(client, name: "Fox", duty: "", handbook: "", instance: rig.instances[0])
+        let bee = try await member(client, name: "Bee", duty: "", handbook: "", instance: rig.instances[1])
+        let chat = try await group(client, project: project.projectID, fox: fox, tester: bee, opening: "Write a note")
+        let context = rig.host.context
+        let parent = try #require(ThreadID(validating: chat.threadID))
+        let stream = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = chat.threadID })
+        _ = try await follow(stream.items, into: ThreadModel(), apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { $0.openRequests.contains { $0.kind == .question } })
+        let task = try #require(await context.processor.read { $0.tasks.values.first { $0.leadReview?.chatID == parent } })
+        #expect(task.stage == .inProgress)
+        #expect(task.substate == .leadReview)
+        let delivery = try #require(task.currentDelivery)
+        let review = try #require(task.leadReview?.turnID)
+        let session = try #require(await context.processor.read { $0.turns[review]?.sessionID })
+        let prompt = try #require(agents.fox.spoken.last?.message)
+        #expect(prompt.contains(delivery.id.rawValue))
+        #expect(prompt.contains("complete the authorized local merge yourself"))
+        #expect(prompt.contains("Task branch: veil/"))
+        #expect(agents.fox.opened.first?.tools.contains("veil_task_review") == true)
+        let server = try #require(context.mcp)
+        let endpoint = server.issue(for: parent, sessionID: session, scope: .init(.chat(.group), canDelegate: true))
+        defer { server.revoke(endpoint.token) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        let network = URLSession(configuration: configuration)
+        defer { network.invalidateAndCancel() }
+        func accept(_ id: TaskDeliveryID) async throws -> JSONValue {
+            var request = URLRequest(url: try #require(URL(string: endpoint.url)))
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let args: JSONValue = ["task_id": .string(task.id.rawValue), "delivery_id": .string(id.rawValue),
+                                   "verdict": "accepted", "comment": "Note checked"]
+            let rpc: JSONValue = ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                  "params": ["name": "veil_task_review", "arguments": args]]
+            request.httpBody = try rpc.serialized()
+            let (data, _) = try await network.data(for: request)
+            let reply = try JSONValue.parse(data)
+            let text = try #require(reply["result"]?["content"]?.array?.first?["text"]?.string)
+            return try JSONValue.parse(Data(text.utf8))
+        }
+        #expect(try await accept(.make())["ok"] != true)
+        #expect(try await accept(delivery.id)["ok"] == true)
+        let done = try #require(try context.store.task(task.id))
+        #expect(done.substate == .accepted)
+        #expect(done.latestReview?.comment == "Note checked")
+        #expect(done.integration == .unmerged)
+        #expect(!FileManager.default.fileExists(atPath: repo + "/note.txt"))
+    }
+
     /// MA-31/53. Some clients pass the thread ID returned by delegation to
     /// the task-board waiter. The host already owns the single return.
     @Test(arguments: [false, true])

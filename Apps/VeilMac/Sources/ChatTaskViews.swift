@@ -389,21 +389,17 @@ struct ChatDispatchTaskButton: View {
                 dispatch(projectID: chat.projectID)
             }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "checklist")
-                    .font(.system(size: 11))
+            HStack(spacing: 5) {
+                Image(systemName: "checklist").font(.system(size: 13))
                 Text("chat.action.dispatch_task")
-                    .font(.system(size: 12, weight: .medium))
             }
             .foregroundStyle(canDispatch ? VeilTheme.primaryText : VeilTheme.tertiaryText)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(VeilTheme.surfaceRaised, in: Capsule())
-            .overlay(Capsule().strokeBorder(VeilTheme.border))
+            .composerOptionLabel(active: showingProjectPicker)
         }
         .buttonStyle(.plain)
         .disabled(!canDispatch)
-        .help(Text("chat.action.dispatch_task.help"))
+        .help(host.team.chat(id: chat.chatID)?.kind == .group
+              ? Text("launch.member.group_review") : Text("chat.action.dispatch_task.help"))
         .accessibilityIdentifier("chat.composer.dispatch_task")
         .confirmationDialog(
             Text("chat.task.project"),

@@ -376,6 +376,7 @@ extension ActivityGroupView {
 }
 
 struct AssistantMessageFooter: View {
+    @Environment(\.timelineMessageAccessory) private var accessory
     let text: String
     let meta: AssistantMessageMeta?
     var onFork: (() -> Void)? = nil
@@ -422,6 +423,7 @@ struct AssistantMessageFooter: View {
                     .accessibilityLabel(Text("message.quote", bundle: .module))
                 }
 
+                accessory
                 if let onFork {
                     Button(action: onFork) {
                         Image(systemName: "arrow.triangle.branch")
@@ -627,8 +629,8 @@ private struct TurnUsagePopover: View {
     }
 }
 
-enum VeilClipboard {
-    static func copy(_ text: String) {
+public enum VeilClipboard {
+    public static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
@@ -657,10 +659,11 @@ extension View {
 }
 
 /// Unified icon button chrome for message footer and user bubble actions.
-struct MessageFooterIconButtonStyle: ButtonStyle {
+public struct MessageFooterIconButtonStyle: ButtonStyle {
+    public init(tint: Color? = nil) { self.tint = tint }
     var tint: Color? = nil
 
-    func makeBody(configuration: Configuration) -> some View {
+    public func makeBody(configuration: Configuration) -> some View {
         MessageFooterIconButtonLabel(configuration: configuration, tint: tint)
     }
 }

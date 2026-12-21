@@ -413,7 +413,8 @@ struct LaunchComposerView: View {
 
     private var taskTracking: some View {
         let locked = resolved.intentLockedToTask
-        let hint: LocalizedStringKey = locked ? "launch.member.intent_help" : "launch.intent.help"
+        let groupReview = locked && host.team.chat(id: source.chatID)?.kind == .group
+        let hint: LocalizedStringKey = groupReview ? "launch.member.group_review" : (locked ? "launch.member.intent_help" : "launch.intent.help")
         let tracking = Binding(
             get: { isTaskIntent },
             set: { enabled in

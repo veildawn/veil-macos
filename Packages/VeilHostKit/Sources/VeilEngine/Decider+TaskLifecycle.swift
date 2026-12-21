@@ -12,13 +12,13 @@ extension DecisionContext {
             throw DomainError(VPErrorCode.taskClosed, ["task": taskID.rawValue, "stage": record.stage.rawValue])
         }
         // Keep member identity attached on follow-up messages to member tasks.
-        if message.role == nil, case let .member(m) = record.assignee, let thread = state.threads[threadID] {
+        if message.role == nil, case let .member(m) = record.assignee, let thread = state.threads[threadID], thread.delegation == nil {
             message.role = m.asRoleAssignment(fallbackSelection: thread.selection)
         }
         if isCompaction || delivery == .steer { return nil }
 
         // Sending directly while awaiting review == requesting changes (ENG-07).
-        if record.stage == .awaitingReview, var del = record.currentDelivery, !del.superseded {
+        if record.stage == .awaitingReview || record.leadReview != nil, var del = record.currentDelivery, !del.superseded {
             let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
             del.superseded = true
             recordHistory(del)
@@ -166,6 +166,23 @@ extension DecisionContext {
 
     // MARK: Reconcile in finish() (ENG-05, ENG-06, ENG-12, ENG-16)
 
+    func hasDeliveryChanges(_ row: ThreadRecord, _ lastTurn: TurnRecord) -> Bool {
+        let hasDiffStats = row.changeStats.files > 0
+            || row.changeStats.additions > 0
+            || row.changeStats.deletions > 0
+            || (lastTurn.changeStats.map { $0.files > 0 || $0.additions > 0 || $0.deletions > 0 } ?? false)
+            || !(row.checkpointPaths?.isEmpty ?? true)
+        if hasDiffStats { return true }
+        return state.items.values.contains {
+            $0.threadID == row.id
+                && $0.turnID == lastTurn.id
+                && $0.kind == .fileChange
+                && $0.status != .declined
+                && $0.status != .failed
+                && $0.status != .interrupted
+        } || (lastTurn.checkpointAfter == nil && !(lastTurn.attributedPaths?.isEmpty ?? true))
+    }
+
     mutating func reconcileTasks(affectedThreads: Set<ThreadID>) {
         var taskIDs = Set<TaskID>()
         for key in order {
@@ -189,9 +206,23 @@ extension DecisionContext {
             taskIDs.formUnion(state.tasks.keys)
         }
 
+        // A cancelled or unanswered lead turn must not strand a delivery.
+        if affectedThreads.contains(where: { state.threads[$0]?.chat?.kind == .group }) {
+            for task in state.tasks.values {
+                if let pending = task.leadReview, affectedThreads.contains(pending.chatID) {
+                    taskIDs.insert(task.id)
+                }
+            }
+        }
         for id in taskIDs.sorted() {
             guard var record = state.tasks[id] else { continue }
             let before = record
+            if let pending = record.leadReview,
+               record.cancelled || record.currentDelivery?.superseded != false
+                || record.reviewGroup(in: state) != pending.chatID
+                || pending.turnID.map({ state.turns[$0]?.status.isTerminal != false }) == true {
+                record.leadReview = nil
+            }
 
             if let threadID = record.threadID, let row = state.threads[threadID] {
                 record.branch = row.workspace.branch
@@ -217,20 +248,7 @@ extension DecisionContext {
                 if settledIdle, let lastTurnID = row.lastTurnID, let lastTurn = state.turns[lastTurnID],
                    !lastTurn.compaction, lastTurn.status == .completed, record.settledTurnID != lastTurnID {
                     record.settledTurnID = lastTurnID
-                    let hasDiffStats = row.changeStats.files > 0
-                        || row.changeStats.additions > 0
-                        || row.changeStats.deletions > 0
-                        || (lastTurn.changeStats.map { $0.files > 0 || $0.additions > 0 || $0.deletions > 0 } ?? false)
-                        || !(row.checkpointPaths?.isEmpty ?? true)
-                    let hasUnaccountedFileWrite = state.items.values.contains {
-                        $0.threadID == threadID
-                            && $0.turnID == lastTurnID
-                            && $0.kind == .fileChange
-                            && $0.status != .declined
-                            && $0.status != .failed
-                            && $0.status != .interrupted
-                    } || (lastTurn.checkpointAfter == nil && !(lastTurn.attributedPaths?.isEmpty ?? true))
-                    let hasFileChanges = hasDiffStats || hasUnaccountedFileWrite
+                    let hasFileChanges = hasDeliveryChanges(row, lastTurn)
                     record.hasChanges = hasFileChanges
 
                     if var round = record.currentRound {
@@ -241,7 +259,8 @@ extension DecisionContext {
                         record.currentRound = round
                     }
 
-                    if record.isDelegatedSubtask && !hasFileChanges {
+                    let revisingGroupDelivery = record.currentRound?.trigger == .changesRequested && record.reviewGroup(in: state) != nil
+                    if record.isDelegatedSubtask && !hasFileChanges && !revisingGroupDelivery {
                         // ENG-16: delegated subtask with no code changes auto-completes on return.
                         record.completedAt = now
                     } else {
@@ -262,7 +281,7 @@ extension DecisionContext {
                         record.currentDelivery = delivery
                         record.deliveredAt = now
                         enqueue(.taskDelivered(taskID: id, deliveryID: delivery.id), lane: threadID)
-                        emitChatTaskNotice(for: record, code: "task.delivered", deliveryID: delivery.id)
+                        prepareDeliveryReview(&record, delivery: delivery)
                     }
                 }
             }
@@ -307,6 +326,12 @@ extension DecisionContext {
 
     mutating func emitChatTaskNotice(for task: TaskRecord, code: String, deliveryID: TaskDeliveryID? = nil) {
         guard let chatID = task.source.chatID, state.threads[chatID] != nil else { return }
+        var item = newItem(thread: chatID, turn: nil, kind: .notice, status: .completed)
+        item.notice = chatTaskNotice(for: task, code: code, deliveryID: deliveryID)
+        put(item)
+    }
+
+    func chatTaskNotice(for task: TaskRecord, code: String, deliveryID: TaskDeliveryID?) -> NoticeRecord {
         var args: [String: String] = [
             "task": task.id.rawValue,
             "title": task.title,
@@ -315,8 +340,6 @@ extension DecisionContext {
         if let deliveryID { args["delivery"] = deliveryID.rawValue }
         if case let .member(m) = task.assignee { args["member"] = m.memberName }
         if case let .chatMessage(_, msgID) = task.source { args["message"] = msgID.rawValue }
-        var item = newItem(thread: chatID, turn: nil, kind: .notice, status: .completed)
-        item.notice = NoticeRecord(code: code, args: args)
-        put(item)
+        return NoticeRecord(code: code, args: args)
     }
 }

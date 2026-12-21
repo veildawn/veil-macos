@@ -29,7 +29,7 @@ extension DecisionContext {
         // Results that came back already go to the lead with the rest of the
         // member's work. A message or a rule meant for the member is not the
         // lead's to answer: it is dropped, and stays in the timeline as unsent.
-        let returns: Set<String> = ["role.returned", "member.answered"]
+        let returns: Set<String> = ["role.returned", "member.answered", "task.delivered"]
         for id in thread.queuedTurnIDs {
             guard var turn = state.turns[id], turn.status == .queued, turn.role?.member?.id == memberID else { continue }
             let results = turn.cause?.kind == .delegationReturn ? turn.inputItemIDs.compactMap { state.items[$0] }
@@ -41,7 +41,7 @@ extension DecisionContext {
                 turn.blockedBy = nil
                 put(turn)
                 for var item in results {
-                    item.notice?.args["member"] = lead.member?.name
+                    if item.notice?.code != "task.delivered" { item.notice?.args["member"] = lead.member?.name }
                     put(item)
                 }
                 continue

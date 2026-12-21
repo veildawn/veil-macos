@@ -428,7 +428,7 @@ actor TeamService {
                                 canDelegate: ref.canDelegate && member.canDelegate, exchangeDepth: ref.exchangeDepth)
         return MemberBrief.make(.init(
             member: current, duty: member.duty, handbook: member.handbook, kind: chat.kind == .group ? .group : .direct, chatTitle: chat.title,
-            lead: lead?.name, peers: roster.filter { $0.id != member.id }.map { .init(name: $0.name, duty: $0.duty) },
+            lead: lead?.name, leadID: chat.leadMemberID, peers: roster.filter { $0.id != member.id }.map { .init(name: $0.name, duty: $0.duty) },
             notes: Self.notes(try memoryText(memberID: member.id, projectID: Self.noteScope(of: chat)))
         ))
     }

@@ -68,6 +68,41 @@ extension HostToolDispatcher {
         }
     }
 
+    func reviewGroupDelivery(_ args: JSON, chatID: ThreadID, session: SessionID?) async throws -> HostToolResult {
+        guard let team, let session, let reviewWorkspace,
+              let fields = args.object, Set(fields.keys) == ["task_id", "delivery_id", "verdict", "comment"],
+              let taskID = args["task_id"]?.string.flatMap(TaskID.init(validating:)),
+              let deliveryID = args["delivery_id"]?.string.flatMap(TaskDeliveryID.init(validating:)),
+              let comment = args["comment"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !comment.isEmpty, comment.count <= 4096 else { return errorResult("invalid_review") }
+        let verdict: TaskReviewVerdict
+        switch args["verdict"]?.string {
+        case "accepted": verdict = .accepted
+        case "changes_requested": verdict = .changesRequested
+        default: return errorResult("invalid_review")
+        }
+        let (reviewer, delivery, thread) = try await processor.read { state -> (String, TaskDeliveryRecord, ThreadRecord) in
+            guard let group = state.threads[chatID], group.chat?.kind == .group,
+                  let active = group.activeTurnID, let turn = state.turns[active], turn.status.isActive,
+                  turn.sessionID == session, let member = turn.role?.member, member.actsForItself,
+                  let task = state.tasks[taskID], task.leadReview?.chatID == chatID,
+                  task.leadReview?.turnID == active, let delivery = task.currentDelivery,
+                  delivery.id == deliveryID, !delivery.superseded,
+                  let id = task.threadID, let thread = state.threads[id] else {
+                throw DomainError(VPErrorCode.notAuthorized)
+            }
+            return (member.id, delivery, thread)
+        }
+        if verdict == .accepted {
+            try await TaskRoutes.verifyDeliveryVersion(delivery: delivery, thread: thread, taskID: taskID, service: reviewWorkspace())
+        }
+        guard let chat = try await team.chat(threadID: chatID), chat.kind == .group,
+              chat.leadMemberID == reviewer else { throw DomainError(VPErrorCode.notAuthorized) }
+        _ = try await processor.submit(.task(.leadReview(taskID: taskID, deliveryID: deliveryID, session: session,
+                                                       verdict: verdict, comment: comment)), origin: .agent(chatID))
+        return jsonResult(["ok": true])
+    }
+
     /// MA-53. A delegated thread already has a single return path. A caller
     /// passing its ID to the board waiter must not register another wake-up.
     func delegatedWait(_ child: ThreadID, parent: ThreadID, session: SessionID?) async -> HostToolResult {

@@ -272,13 +272,8 @@ extension ThreadPageContent {
         return result
     }
 
-    /// The pill that says a member is waiting, while the user reads further up.
-    func chatWaitingHint(scrollToBottom: @escaping () -> Void) -> some View {
-        ChatWaitingHint(member: waitingMemberName, action: scrollToBottom)
-    }
-
-    private var waitingMemberName: String {
-        guard let chat, !viewport.atBottom, awaitingUser else { return "" }
+    var waitingMemberName: String {
+        guard let chat, awaitingUser else { return "" }
         let requests = store.openRequests
         if let id = host.requestDrafts.activeRequestID(for: store.threadID, among: requests),
            let request = requests.first(where: { $0.id == id }),
@@ -311,29 +306,6 @@ struct ChatTimeSeparator: View {
 
     var body: some View {
         ChatDateDivider(label: label, isDay: gap.gapMs == 0)
-    }
-}
-
-/// "The lead is waiting for you": a tap brings the waiting turn back into view.
-struct ChatWaitingHint: View {
-    let member: String
-    let action: () -> Void
-
-    var body: some View {
-        if !member.isEmpty {
-            Button(action: action) {
-                Label("team.waiting.hint \(member)", systemImage: "arrow.down")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(VeilTheme.primaryText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(VeilTheme.surfaceRaised, in: Capsule())
-                    .overlay(Capsule().strokeBorder(VeilTheme.border))
-                    .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("team.waiting.hint")
-        }
     }
 }
 

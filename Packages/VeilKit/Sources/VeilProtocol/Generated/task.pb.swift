@@ -98,6 +98,7 @@ public nonisolated enum VPTaskSubstate: SwiftProtobuf.Enum, Swift.CaseIterable {
   case interrupted // = 16
   case accepted // = 17
   case returned // = 18
+  case leadReview // = 19
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -125,6 +126,7 @@ public nonisolated enum VPTaskSubstate: SwiftProtobuf.Enum, Swift.CaseIterable {
     case 16: self = .interrupted
     case 17: self = .accepted
     case 18: self = .returned
+    case 19: self = .leadReview
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -150,6 +152,7 @@ public nonisolated enum VPTaskSubstate: SwiftProtobuf.Enum, Swift.CaseIterable {
     case .interrupted: return 16
     case .accepted: return 17
     case .returned: return 18
+    case .leadReview: return 19
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -175,6 +178,7 @@ public nonisolated enum VPTaskSubstate: SwiftProtobuf.Enum, Swift.CaseIterable {
     .interrupted,
     .accepted,
     .returned,
+    .leadReview,
   ]
 
 }
@@ -1615,7 +1619,7 @@ nonisolated extension VPTaskStage: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension VPTaskSubstate: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0TASK_SUBSTATE_UNSPECIFIED\0\u{1}TASK_SUBSTATE_UNASSIGNED\0\u{1}TASK_SUBSTATE_ASSIGNEE_UNAVAILABLE\0\u{1}TASK_SUBSTATE_RUNNING\0\u{1}TASK_SUBSTATE_QUEUED\0\u{1}TASK_SUBSTATE_PREPARING\0\u{1}TASK_SUBSTATE_PAUSED\0\u{1}TASK_SUBSTATE_WAITING_CHILDREN\0\u{1}TASK_SUBSTATE_CHILD_NEEDS_YOU\0\u{1}TASK_SUBSTATE_NEEDS_APPROVAL\0\u{1}TASK_SUBSTATE_NEEDS_ANSWER\0\u{1}TASK_SUBSTATE_NEEDS_GATE\0\u{1}TASK_SUBSTATE_NEEDS_HANDBACK\0\u{1}TASK_SUBSTATE_FAILED\0\u{1}TASK_SUBSTATE_LIMITED\0\u{1}TASK_SUBSTATE_CANNOT_RUN\0\u{1}TASK_SUBSTATE_INTERRUPTED\0\u{1}TASK_SUBSTATE_ACCEPTED\0\u{1}TASK_SUBSTATE_RETURNED\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0TASK_SUBSTATE_UNSPECIFIED\0\u{1}TASK_SUBSTATE_UNASSIGNED\0\u{1}TASK_SUBSTATE_ASSIGNEE_UNAVAILABLE\0\u{1}TASK_SUBSTATE_RUNNING\0\u{1}TASK_SUBSTATE_QUEUED\0\u{1}TASK_SUBSTATE_PREPARING\0\u{1}TASK_SUBSTATE_PAUSED\0\u{1}TASK_SUBSTATE_WAITING_CHILDREN\0\u{1}TASK_SUBSTATE_CHILD_NEEDS_YOU\0\u{1}TASK_SUBSTATE_NEEDS_APPROVAL\0\u{1}TASK_SUBSTATE_NEEDS_ANSWER\0\u{1}TASK_SUBSTATE_NEEDS_GATE\0\u{1}TASK_SUBSTATE_NEEDS_HANDBACK\0\u{1}TASK_SUBSTATE_FAILED\0\u{1}TASK_SUBSTATE_LIMITED\0\u{1}TASK_SUBSTATE_CANNOT_RUN\0\u{1}TASK_SUBSTATE_INTERRUPTED\0\u{1}TASK_SUBSTATE_ACCEPTED\0\u{1}TASK_SUBSTATE_RETURNED\0\u{1}TASK_SUBSTATE_LEAD_REVIEW\0")
 }
 
 nonisolated extension VPTaskAssigneeKind: SwiftProtobuf._ProtoNameProviding {

@@ -41,6 +41,8 @@ Track either conversation as a task on the **Board**. Its history and workspace 
 
 Home and the Board show project verification results. If you see only turn commands or an agent’s report, open Task Details to check the latest delivery. The details also show when verification has expired. You can rerun project verification there before accepting the task.
 
+When a member delivers work assigned in a group chat for that project, the group lead can accept it or send it back for changes. If the lead is unavailable or ends the review without a verdict, the delivery appears in your review queue. If you ask the lead to merge, the lead runs Git in the shared checkout and checks the result. Acceptance alone leaves the changes in the task workspace.
+
 ### Merge Queue
 
 Set `verify` in `.veil/project.json` at the repository root. For a Swift project you can use the example below. For other projects, substitute your own verification command.

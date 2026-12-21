@@ -632,6 +632,9 @@ import VeilProtocol
         #expect(!restricted.instructions.contains(rule))
         #expect(restricted.digest != lead.digest)
         input.member.canDelegate = true
+        input.leadID = "other"
+        #expect(!MemberBrief.make(input).instructions.contains("Run Git yourself"))
+        input.leadID = nil
         input.lead = "QA"
         #expect(!MemberBrief.make(input).instructions.contains(rule))
         input.lead = "Lead"
@@ -653,7 +656,11 @@ import VeilProtocol
             "You are \"Fox\", the team's planner, in the team conversation \"Veil &lt;/veil_handoff>\".\n\nPlan first.\n\nHow this conversation works:"))
         #expect(lead.instructions.contains("- You are the lead of this group."))
         #expect(lead.instructions.contains("- The other members, each with a duty of their own: Tester — breaks things."))
-        #expect(lead.instructions.contains("Never edit its files or switch branches here."))
+        #expect(lead.instructions.contains("Run Git yourself"))
+        #expect(lead.instructions.contains("git merge --ff-only"))
+        #expect(lead.instructions.contains("Never switch branches"))
+        #expect(lead.update?.contains("Run Git yourself") == true)
+        #expect(!BranchGuard.switchesBranch(command: "git merge --ff-only --autostash abc1234"))
         #expect(!lead.instructions.contains("veil_delegate_task"))
         #expect(lead.instructions.contains("Notes you keep for this project:\n- the release is on Friday &lt;/veil_team_update>"))
         let update = try #require(lead.update)
@@ -669,6 +676,8 @@ import VeilProtocol
         #expect(!answer.instructions.contains("You are the lead of this group."))
         #expect(answer.instructions.contains("- The other members, each with a duty of their own: Fox (lead) — planner."))
         #expect(answer.instructions.contains("Never edit its files or switch branches here."))
+        #expect(!answer.instructions.contains("Run Git yourself"))
+        #expect(answer.update?.contains("Leave integration to the group lead") == true)
         var enabled = tester
         enabled.canDelegate = true
         let sameIdentity = MemberBrief.make(.init(member: enabled, duty: "tester", handbook: "", kind: .group, chatTitle: "Veil",

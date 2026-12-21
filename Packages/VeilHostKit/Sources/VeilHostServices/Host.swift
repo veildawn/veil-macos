@@ -713,6 +713,7 @@ public final class VeilHost: Sendable {
             observer: ledger, mobiles: mobiles
         )
         hostTools.team = team
+        hostTools.reviewWorkspace = { WorkspaceService(git: GitClient(environment: environment.current)) }
         hostTools.answerWait = configuration.memberAnswerWait
         let executable = HostExecutable.currentExecutablePath().map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
         let bridgePath = configuration.mcpBridgeExecutable ?? (executable?.lastPathComponent == "veild" ? executable?.path : nil)

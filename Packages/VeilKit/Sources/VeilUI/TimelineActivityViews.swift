@@ -92,24 +92,22 @@ public struct TurnFold: Identifiable, Equatable, Sendable {
 public struct TurnFoldRowView: View, Equatable {
     let fold: TurnFold
     let expanded: Bool
-    let chat: Bool
     let onOpenTurnDiff: ((String) -> Void)?
     let hasOpenTurnDiff: Bool
     let toggle: () -> Void
 
-    public init(_ fold: TurnFold, expanded: Bool, chat: Bool = false,
+    public init(_ fold: TurnFold, expanded: Bool,
                 onOpenTurnDiff: ((String) -> Void)? = nil,
                 toggle: @escaping () -> Void) {
         self.fold = fold
         self.expanded = expanded
-        self.chat = chat
         self.onOpenTurnDiff = onOpenTurnDiff
         hasOpenTurnDiff = onOpenTurnDiff != nil
         self.toggle = toggle
     }
 
     public nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.fold == rhs.fold && lhs.expanded == rhs.expanded && lhs.chat == rhs.chat
+        lhs.fold == rhs.fold && lhs.expanded == rhs.expanded
             && lhs.hasOpenTurnDiff == rhs.hasOpenTurnDiff
     }
 
@@ -118,17 +116,16 @@ public struct TurnFoldRowView: View, Equatable {
             HStack(spacing: 8) {
                 Button(action: toggle) {
                     HStack(spacing: 6) {
-                        if chat { Image(systemName: "clock") }
                         Text(verbatim: fold.label)
                             .monospacedDigit()
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .semibold))
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                             .foregroundStyle(VeilTheme.tertiaryText)
-                        if !chat { Spacer(minLength: 0) }
+                        Spacer(minLength: 0)
                     }
-                    .font(.system(size: chat ? 12 : 13))
-                    .foregroundStyle(chat ? VeilTheme.chatInk : VeilTheme.secondaryText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(VeilTheme.secondaryText)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -141,9 +138,7 @@ public struct TurnFoldRowView: View, Equatable {
                                 Image(systemName: "plus.forwardslash.minus")
                                     .font(.system(size: 10))
                                     .foregroundStyle(VeilTheme.tertiaryText)
-                                if !chat {
-                                    Text("message.turn_changes \(Int(stats.files))", bundle: .module).font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
-                                }
+                                Text("message.turn_changes \(Int(stats.files))", bundle: .module).font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
                                 ChangeCounts(additions: Int(stats.additions), deletions: Int(stats.deletions))
                             }
                             .timelineRowHover()
@@ -156,12 +151,9 @@ public struct TurnFoldRowView: View, Equatable {
                     }
                 }
             }
-            if !chat { Rectangle().fill(VeilTheme.separator.opacity(0.6)).frame(height: 1) }
+            Rectangle().fill(VeilTheme.separator.opacity(0.6)).frame(height: 1)
         }
-        .padding(.horizontal, chat ? 12 : 0)
-        .padding(.vertical, chat ? 6 : 0)
-        .background { if chat { Capsule().fill(VeilTheme.surface) } }
-        .frame(maxWidth: .infinity, alignment: chat ? .center : .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -320,12 +312,12 @@ public struct ActivityGroupView: View {
     }
 
     public var body: some View {
-        if !chatActivity, !group.turnID.isEmpty, group.items.count == 1,
+        if !group.turnID.isEmpty, group.items.count == 1,
            let item = group.items.first, item.kind == .reasoning {
             ReasoningDisclosure(item: item, live: isLive,
                                 expanded: isGroupExpanded, preview: toolDensity != .minimal,
                                 toggle: toggleExpansion, loadFullText: loadFullText)
-        } else if toolDensity == .standard, !chatActivity, !isLive, pending == nil, let item = group.directTool {
+        } else if toolDensity == .standard, !isLive, pending == nil, let item = group.directTool {
             ActivityEntryView(item: item, active: turnActive, workspaceRoot: workspaceRoot,
                               watchCommandOutput: watchCommandOutput, directExpansion: isGroupExpanded,
                               onToggle: toggleExpansion)
@@ -472,7 +464,7 @@ public struct ActivityGroupView: View {
     }
 
     private func heading(expandable: Bool) -> some View {
-        let native = !chatActivity && !group.turnID.isEmpty
+        let native = !group.turnID.isEmpty
         let command = liveItem.map { $0.kind == .command } ?? (group.summaryIcon == "terminal")
         return HStack(alignment: .center, spacing: 7) {
             if pending != nil {
@@ -515,7 +507,7 @@ public struct ActivityGroupView: View {
         // Let SwiftUI resolve the count with the same locale as the history cards.
         if let pending {
             Text(verbatim: Self.approvalHeadline(pending, workspaceRoot: workspaceRoot))
-        } else if !isLive, !chatActivity, !group.hasFailure, group.items.first?.turnID.isEmpty == true,
+        } else if !isLive, !group.hasFailure, group.items.first?.turnID.isEmpty == true,
            group.commandCount > 0, group.declinedCount == 0,
            group.items.allSatisfy({ $0.kind == .command || $0.kind == .reasoning }) {
             Text("activity.commands \(group.commandCount)", bundle: .module)
@@ -528,7 +520,7 @@ public struct ActivityGroupView: View {
         if isLive || (chatActivity && turnActive && group.runningCommandCount > 0) {
             return Self.liveHeadline(for: group, trailing: isLiveTrailing, workspaceRoot: workspaceRoot)
         }
-        if !chatActivity, !group.turnID.isEmpty, group.summaryIcon == "terminal",
+        if !group.turnID.isEmpty, group.summaryIcon == "terminal",
            !group.hasFailure, group.declinedCount == 0,
            group.commandCount == 1, let command = group.items.last(where: { $0.kind == .command }),
            command.status == .completed {

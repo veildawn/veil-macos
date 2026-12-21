@@ -82,7 +82,6 @@ struct MarkdownCallout {
 }
 
 struct MarkdownCalloutView: View {
-    @Environment(\.insideChatBubble) private var insideChatBubble
     let callout: MarkdownCallout
     let size: CGFloat
     let muted: Bool
@@ -92,7 +91,7 @@ struct MarkdownCalloutView: View {
     var body: some View {
         let (title, symbol, tint) = callout.kind.style
         let folding = callout.kind == .steps || callout.kind == .plan
-        let framed = !insideChatBubble && callout.kind != .question
+        let framed = callout.kind != .question
         let progress = callout.progress
         let header = HStack(spacing: 8) {
             Image(systemName: symbol).foregroundStyle(tint)
@@ -125,7 +124,7 @@ struct MarkdownCalloutView: View {
         }
         .font(.system(size: size - 1, weight: .semibold))
 
-        VStack(alignment: .leading, spacing: insideChatBubble ? 4 : 7) {
+        VStack(alignment: .leading, spacing: 7) {
             if folding {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 8) {

@@ -130,7 +130,7 @@ struct ComposerCard<Accessory: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: chat == nil ? 8 : 5) {
+        VStack(alignment: .leading, spacing: 8) {
             if let recordingError = recorder.lastError {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -199,74 +199,28 @@ struct ComposerCard<Accessory: View>: View {
                 .scrollIndicators(.never)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if chat != nil {
-                editor.padding(.horizontal, 4)
-                HStack(spacing: 8) {
-                    inputOptions
-                    Button {
-                        showingEmoji.toggle()
-                    } label: {
-                        Image(systemName: "face.smiling")
-                            .font(.system(size: 15))
-                            .foregroundStyle(VeilTheme.chatInk)
-                            .frame(width: 24, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoverHighlightStyle(cornerRadius: 10))
-                    .background(ComposerEmojiAnchor(target: emojiTarget))
-                    .popover(isPresented: $showingEmoji, arrowEdge: .bottom) {
-                        ChatEmojiPicker { emoji in
-                            showingEmoji = false
-                            emojiTarget.choose(emoji)
-                        }
-                    }
-                    .help(Text("team.chat.emoji"))
-                    .accessibilityLabel(Text("team.chat.emoji"))
-                    Spacer(minLength: 8)
-                    accessory
-                    sendButton
-                }
-            } else {
-                editor
-                // The editor keeps its identity (and marked text) when controls wrap.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        inputOptions
-                        Spacer(minLength: 8)
-                        quotaButton
-                        accessory
-                        modelButton
-                        sendButton
-                    }
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            inputOptions
-                            Spacer(minLength: 4)
-                        }
-                        HStack(spacing: 8) {
-                            modelButton
-                            Spacer(minLength: 0)
-                            quotaButton
-                            accessory
-                            sendButton
-                        }
-                    }
-                }
+            editor
+            ComposerToolbar {
+                inputOptions
+            } status: {
+                if chat == nil { quotaButton }
+                accessory
+            } picker: {
+                if chat == nil { modelButton }
+            } send: {
+                sendButton
             }
         }
-        .padding(.leading, chat == nil ? 16 : 12)
-        .padding(.trailing, chat == nil ? 16 : 10)
-        .padding(.vertical, chat == nil ? 12 : 10)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .background {
             // Clicking the empty margins focuses the editor, without taking
             // clicks or text selection away from the controls above it.
             Group {
                 if embeddedFocus != nil {
                     Color.clear.contentShape(Rectangle())
-                } else if chat == nil {
-                    ComposerSurface(focused: editorFocused)
                 } else {
-                    ChatComposerSurface(focused: editorFocused)
+                    ComposerSurface(focused: editorFocused)
                 }
             }
             .onTapGesture { if !isSecondarySplitPane { window.focusComposer() } }
@@ -355,7 +309,7 @@ struct ComposerCard<Accessory: View>: View {
 
     private var editor: some View {
         ComposerTextView(text: $draft, height: $height, focused: $editorFocused, isComposing: $isComposing,
-                         minimumHeight: chat == nil ? ComposerTextView.minHeight : 36, enabled: isEnabled && (inThread || enabled),
+                         enabled: isEnabled && (inThread || enabled),
                          emojiTarget: emojiTarget, focusRequest: isSecondarySplitPane ? 0 : focusRequest, clickAcceptNonce: clickAcceptNonce, submit: { if canSend { send() } },
                          submitBackground: sendBackground.map { bg in { if canSend { bg() } } },
                          pasteFiles: { urls in add(urls) },
@@ -369,7 +323,7 @@ struct ComposerCard<Accessory: View>: View {
                     Text(verbatim: placeholder)
                         .font(.system(size: 14))
                         .lineLimit(1)
-                        .foregroundStyle(chat == nil ? VeilTheme.composerSecondaryText : VeilTheme.chatInk)
+                        .foregroundStyle(VeilTheme.composerSecondaryText)
                         .padding(.top, 4)
                         .allowsHitTesting(false)
                 }
@@ -409,7 +363,7 @@ struct ComposerCard<Accessory: View>: View {
             Image(systemName: recorder.isRecording ? "record.circle.fill" : "plus")
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(recorder.isRecording ? VeilTheme.danger : VeilTheme.composerSecondaryText)
-                .frame(width: 24, height: chat == nil ? 28 : 32)
+                .frame(width: 24, height: 28)
                 .contentShape(Rectangle())
         }
         .menuStyle(.button)
@@ -419,7 +373,7 @@ struct ComposerCard<Accessory: View>: View {
         .foregroundStyle(VeilTheme.composerSecondaryText)
         .help(Text("composer.add"))
 
-        if recorder.isRecording && chat == nil {
+        if recorder.isRecording {
             Button {
                 Task {
                     await recorder.toggle { url in
@@ -440,7 +394,27 @@ struct ComposerCard<Accessory: View>: View {
             .buttonStyle(.plain)
         }
 
-        if chat == nil {
+        if chat != nil {
+            Button {
+                showingEmoji.toggle()
+            } label: {
+                Image(systemName: "face.smiling")
+                    .font(.system(size: 15))
+                    .foregroundStyle(VeilTheme.composerSecondaryText)
+                    .frame(width: 24, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(HoverHighlightStyle())
+            .background(ComposerEmojiAnchor(target: emojiTarget))
+            .popover(isPresented: $showingEmoji, arrowEdge: .bottom) {
+                ChatEmojiPicker { emoji in
+                    showingEmoji = false
+                    emojiTarget.choose(emoji)
+                }
+            }
+            .help(Text("team.chat.emoji"))
+            .accessibilityLabel(Text("team.chat.emoji"))
+        } else {
             ModeMenu(modes: provider?.capabilities.permissionModes ?? [.supervised], mode: mode, support: provider?.capabilities.modeSupport ?? [], change: changeMode)
                 .disabled(inThread && host.connection != .connected)
         }
@@ -473,13 +447,13 @@ struct ComposerCard<Accessory: View>: View {
             } else {
                 Image(systemName: isStopButton ? "stop.fill" : "arrow.up")
                     .font(.system(size: isStopButton ? 10 : 13, weight: .bold))
-                    .foregroundStyle(isStopButton ? VeilTheme.background : (chat != nil && !canSend ? VeilTheme.chatInk : .white))
+                    .foregroundStyle(isStopButton ? VeilTheme.background : .white)
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(width: chat == nil ? 28 : 32, height: chat == nil ? 28 : 32)
+                    .frame(width: 28, height: 28)
                     .background(
                         isStopButton
                             ? VeilTheme.primaryText
-                            : (chat == nil ? (canSend ? VeilTheme.accent : VeilTheme.tertiaryText) : (canSend ? VeilTheme.chatSent : VeilTheme.surface)),
+                            : (canSend ? VeilTheme.accent : VeilTheme.tertiaryText),
                         in: Circle()
                     )
             }
@@ -865,46 +839,6 @@ struct ComposerCard<Accessory: View>: View {
             }
             if let index = attachments.firstIndex(where: { $0.id == pending.id }) { attachments[index].attachment = uploaded }
         }
-    }
-}
-
-/// Keep the material and shadow behind the text view, so changing focus
-/// never remounts the editor or animates its selection and completion panels.
-private struct ComposerSurface: View {
-    let focused: Bool
-    @Environment(\.appearsActive) private var active
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: VeilTheme.Metrics.composerRadius, style: .continuous)
-        let highlighted = focused && active
-        let increasedContrast = contrast == .increased
-        let dark = scheme == .dark
-        Group {
-            if reduceTransparency || increasedContrast {
-                shape.fill(VeilTheme.surfaceRaised)
-            } else if #available(macOS 26, *) {
-                shape.fill(VeilTheme.surfaceRaised.opacity(0.5))
-                    .glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.regularMaterial)
-                    .overlay(shape.fill(VeilTheme.surfaceRaised.opacity(0.72)))
-            }
-        }
-        .shadow(color: .black.opacity(dark ? 0.24 : 0.09), radius: 12, y: 4)
-        .shadow(color: .black.opacity(dark ? 0.18 : 0.06), radius: 2, y: 1)
-        .overlay {
-            if highlighted || increasedContrast {
-                shape.strokeBorder(highlighted ? VeilTheme.link : VeilTheme.primaryText,
-                                   lineWidth: increasedContrast ? 2 : 1)
-                    .opacity(increasedContrast ? 1 : 0.48)
-            }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
-        .contentShape(shape)
     }
 }
 

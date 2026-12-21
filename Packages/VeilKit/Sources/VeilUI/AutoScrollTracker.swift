@@ -309,14 +309,27 @@ public struct AutoScrollTracker: Sendable {
     }
 }
 
-/// Non-observable box holding `AutoScrollTracker` so high-frequency geometry updates
-/// never trigger SwiftUI view body re-evaluations.
-@MainActor
+/// Publish only policy transitions. Pixel offsets must not invalidate the
+/// transcript, the composer or even the floating jump button.
+@MainActor @Observable
 public final class AutoScrollBox {
-    public var tracker: AutoScrollTracker
+    public private(set) var followsSizeChanges: Bool
+    public private(set) var isFollowing: Bool
+    public private(set) var showsJump = false
+
+    @ObservationIgnored public var tracker: AutoScrollTracker {
+        didSet {
+            let follows = tracker.isFollowing && !tracker.isUserInteracting
+            if follows != (oldValue.isFollowing && !oldValue.isUserInteracting) { followsSizeChanges = follows }
+            if tracker.isFollowing != oldValue.isFollowing { isFollowing = tracker.isFollowing }
+            if tracker.shouldShowJumpToBottom != oldValue.shouldShowJumpToBottom { showsJump = tracker.shouldShowJumpToBottom }
+        }
+    }
 
     public init(following: Bool = true) {
-        self.tracker = AutoScrollTracker(following: following)
+        tracker = AutoScrollTracker(following: following)
+        isFollowing = following
+        followsSizeChanges = following
     }
 
     public func reset(following: Bool) {
@@ -349,13 +362,56 @@ public final class AutoScrollBox {
 
     public func handleMetrics(
         _ metrics: ScrollViewportMetrics,
-        autoFollowEnabled: Bool = true
+        autoFollowEnabled: Bool = true,
+        isResizing: Bool = false,
+        observesScrollPhases: Bool = false
     ) -> AutoScrollTracker.Action {
         tracker.handleMetrics(
             metrics,
             autoFollowEnabled: autoFollowEnabled,
+            isResizing: isResizing,
+            observesScrollPhases: observesScrollPhases,
             now: ProcessInfo.processInfo.systemUptime
         )
+    }
+}
+
+/// The waiting hint extends the same button so the actions never overlap.
+public struct TimelineJumpButton: View {
+    let follow: AutoScrollBox
+    let title: Text
+    let hint: Text?
+    let action: () -> Void
+
+    public init(follow: AutoScrollBox, title: Text, hint: Text? = nil, action: @escaping () -> Void) {
+        self.follow = follow
+        self.title = title
+        self.hint = hint
+        self.action = action
+    }
+
+    public var body: some View {
+        if follow.showsJump || (hint != nil && !follow.isFollowing) {
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 12, weight: .semibold))
+                    if let hint {
+                        hint.font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    }
+                }
+                .foregroundStyle(VeilTheme.primaryText)
+                .padding(.horizontal, hint == nil ? 0 : 12)
+                .frame(minWidth: 30, minHeight: 30)
+                .background(VeilTheme.surfaceRaised, in: Capsule())
+                .overlay(Capsule().strokeBorder(VeilTheme.border))
+                .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+            }
+            .buttonStyle(.plain)
+            .help(title)
+            .accessibilityLabel(hint ?? title)
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        }
     }
 }
 
@@ -467,16 +523,23 @@ public struct AutoFollowingScrollView<Content: View>: View {
     }
 
     private func perform(_ action: AutoScrollTracker.Action, proxy: ScrollViewProxy) {
-        switch action {
+        action.perform(proxy: proxy, bottomID: Self.endAnchorID, reduceMotion: reduceMotion)
+    }
+}
+
+public extension AutoScrollTracker.Action {
+    @MainActor
+    func perform(proxy: ScrollViewProxy, bottomID: String, reduceMotion: Bool) {
+        switch self {
         case .none:
             return
         case let .scrollToBottom(animated):
             if animated && !reduceMotion {
                 withAnimation(.easeOut(duration: 0.2)) {
-                    proxy.scrollTo(Self.endAnchorID, anchor: .bottom)
+                    proxy.scrollTo(bottomID, anchor: .bottom)
                 }
             } else {
-                proxy.scrollTo(Self.endAnchorID, anchor: .bottom)
+                proxy.scrollTo(bottomID, anchor: .bottom)
             }
         }
     }

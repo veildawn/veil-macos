@@ -364,7 +364,6 @@ struct PendingItemScrollModifier: ViewModifier {
     let store: ThreadStore
     let viewport: ConversationViewport
     let proxy: ScrollViewProxy
-    let reduceMotion: Bool
 
     func body(content: Content) -> some View {
         content
@@ -380,9 +379,6 @@ struct PendingItemScrollModifier: ViewModifier {
         guard active, let targetID, !targetID.isEmpty,
               store.timeline.sources.contains(where: { $0.id == targetID }) else { return }
         window.pendingScrollItemID = nil
-        viewport.scrollTracker.pauseFollowing()
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            proxy.scrollTo(targetID, anchor: .center)
-        }
+        viewport.jumpToRow(targetID, anchor: .center, proxy: proxy)
     }
 }

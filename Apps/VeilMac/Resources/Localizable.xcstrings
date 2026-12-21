@@ -33362,6 +33362,41 @@
         }
       }
     },
+    "launch.member.group_review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The group lead reviews the delivery and can send it back for changes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループリーダーが成果を確認し、必要に応じて修正を依頼します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 리더가 결과물을 검토하고 필요하면 수정을 요청합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交付后由群聊负责人验收，必要时退回修改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交付後由群組負責人驗收，必要時退回修改。"
+          }
+        }
+      }
+    },
     "launch.member.intent_help" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44209,6 +44244,40 @@
         }
       }
     },
+    "mcp.builtin.tool.task_review" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The group lead can accept a delivery or request changes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループリーダーが成果を承認するか、修正を依頼します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 리더가 결과물을 승인하거나 수정을 요청합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群聊负责人可以验收通过或要求修改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群組負責人可以驗收通過或要求修改。"
+          }
+        }
+      }
+    },
     "mcp.builtin.tool.task_slots" : {
       "localizations" : {
         "en" : {
@@ -44239,6 +44308,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設置或預覽看板泳道中可並行工作的智能體數量。"
+          }
+        }
+      }
+    },
+    "mcp.builtin.tool.task_review.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review a delivery"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成果をレビュー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과물 검토"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验收交付"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗收交付"
           }
         }
       }
@@ -93344,6 +93448,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已中斷"
+          }
+        }
+      }
+    },
+    "task.substate.lead_review" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Under review by group lead"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループリーダーがレビュー中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 리더가 검토 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "负责人验收中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "負責人驗收中"
           }
         }
       }

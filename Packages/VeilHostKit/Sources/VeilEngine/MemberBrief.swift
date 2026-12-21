@@ -47,18 +47,20 @@ public struct MemberBrief: Sendable, Equatable {
         public var chatTitle: String
         /// The lead of a group; nil in a direct chat and when the group has none.
         public var lead: String?
+        public var leadID: String?
         /// The other members of a group with their duties, in roster order.
         public var peers: [Peer]
         public var notes: [Note] = []
 
         public init(member: MemberRef, duty: String, handbook: String, kind: ChatBinding.Kind, chatTitle: String,
-                    lead: String? = nil, peers: [Peer], notes: [Note] = []) {
+                    lead: String? = nil, leadID: String? = nil, peers: [Peer], notes: [Note] = []) {
             self.member = member
             self.duty = duty
             self.handbook = handbook
             self.kind = kind
             self.chatTitle = chatTitle
             self.lead = lead
+            self.leadID = leadID
             self.peers = peers
             self.notes = notes
         }
@@ -69,6 +71,16 @@ public struct MemberBrief: Sendable, Equatable {
     public static let noteLimit = 8_000
     static let peerLimit = 16
     static let updateLimit = 2_000
+
+    /// New and resumed group sessions must agree about who can integrate work.
+    static let leadIntegration = """
+        You are responsible for completing local merges requested by the user. The shared checkout permits this integration step. \
+        Run Git yourself using your normal permissions, including any required command approval. Do not hand a merge command to the user. \
+        Verify the intended branch is checked out, inspect HEAD, local edits and the reviewed task commit. If already integrated, verify and report it. \
+        Prefer git merge --ff-only with the verified commit. Preserve all local work. Before using --autostash, preflight overlapping edits and their restoration in isolation. \
+        Resolve divergence in a task worktree. Verify the resulting HEAD and local changes before reporting success. \
+        Never switch branches or edit implementation files in the shared checkout. Do not push or publish unless separately requested.
+        """
 
     public static func make(_ input: Input) -> MemberBrief {
         let group = input.kind == .group
@@ -83,7 +95,9 @@ public struct MemberBrief: Sendable, Equatable {
 
         // Keep tool names and availability in the scoped catalog. A resumed
         // session also needs to hear when its coordination role changes.
-        let coordinates = group && input.lead == input.member.name && input.member.canDelegate && !peers.isEmpty
+        let isLead = group && input.member.actsForItself
+            && (input.leadID.map { $0 == input.member.id } ?? (input.lead == input.member.name))
+        let coordinates = isLead && input.member.canDelegate && !peers.isEmpty
         let coordination = "For substantial project work, assign concrete tasks to named teammates by duty before doing the work yourself. "
             + "Give each owner a deliverable and acceptance criteria. Use independent testing or review when useful. "
             + "Check actual task receipts and returned results before reporting completion. Do not duplicate pending or finished work. "
@@ -92,13 +106,11 @@ public struct MemberBrief: Sendable, Equatable {
         if group {
             rules.append("The user talks to the members of this group here. A message that names nobody is for the lead"
                          + (lead.map { " (\($0))" } ?? "") + "; one that names a member with @ is for that member. This turn is yours.")
-            if input.lead == input.member.name { rules.append("You are the lead of this group.") }
+            if isLead { rules.append("You are the lead of this group.") }
             if !peers.isEmpty { rules.append("The other members, each with a duty of their own: " + peers.joined(separator: "; ") + ".") }
             if coordinates { rules.append(coordination) }
-            // The main checkout is everybody's workspace (WS-01): members read and
-            // run checks here, and changes belong in a task's own worktree (MA-52).
-            rules.append("The workspace is the project's shared main checkout. Never edit its files or switch branches here."
-                         + " Project changes belong in a task's own worktree.")
+            rules.append(isLead ? leadIntegration : "The workspace is the project's shared main checkout. Never edit its files or switch branches here."
+                         + " Project changes belong in a task's own worktree. Leave integration to the group lead.")
         } else {
             rules.append("Every message in this conversation is for you. Your workspace is a private scratch folder: "
                          + "write files there when that helps.")
@@ -115,7 +127,10 @@ public struct MemberBrief: Sendable, Equatable {
             .compactMap { $0 }.joined(separator: "\n\n")
 
         var state: [String] = []
-        if group { state.append("- Members: " + members + ".") }
+        if group {
+            state.append("- Members: " + members + ".")
+            state.append(isLead ? "- " + leadIntegration : "- Leave integration to the group lead. Do not modify the shared checkout.")
+        }
         if coordinates { state.append("- " + coordination) }
         let shortNotes = noteLines(input.notes, budget: updateLimit / 2)
         if !shortNotes.isEmpty { state.append("- Notes you keep for this project:\n" + shortNotes.map { "  - " + $0 }.joined(separator: "\n")) }

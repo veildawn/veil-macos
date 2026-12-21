@@ -4,6 +4,7 @@ import VeilProtocol
 import VeilProviders
 import VeilSurfaces
 import VeilSystem
+import VeilWorkspace
 
 /// Built-in host collaboration, wait, execution-window, share, task-DAG, and
 /// one-shot secret MCP tools (`architecture §8.6`).
@@ -57,6 +58,12 @@ public enum HostToolCatalog {
                           "findings": ["type": "array", "maxItems": 16, "items": ["type": "string", "maxLength": 512]]],
                          required: ["verdict", "summary"]), readOnly: false),
         delegation(inChat: false),
+        Tool(name: "veil_task_review",
+             description: "Group lead only. Record a verdict on a delivery assigned to this turn. Give actionable feedback for changes. Never applies or merges files.",
+             schema: obj(["task_id": ["type": "string"], "delivery_id": ["type": "string"],
+                          "verdict": ["type": "string", "enum": ["accepted", "changes_requested"]],
+                          "comment": ["type": "string", "minLength": 1, "maxLength": 4096]],
+                         required: ["task_id", "delivery_id", "verdict", "comment"]), readOnly: false),
         Tool(name: "veil_task_status", description: "Read status of this thread's delegated children.",
              schema: obj(["thread_id": ["type": "string"]]), readOnly: true),
         Tool(name: "veil_member_ask",
@@ -310,6 +317,7 @@ struct HostToolDispatcher: Sendable {
     var mobiles: MobileDevices? = nil
     /// The team (MA-50): a member's tasks, questions and notes go through it.
     var team: TeamService? = nil
+    var reviewWorkspace: (@Sendable () -> WorkspaceService)? = nil
     /// How long `veil_member_ask` holds the call for the answer (MA-54).
     var answerWait: TimeInterval = Self.inlineAnswerSeconds
 
@@ -329,6 +337,8 @@ struct HostToolDispatcher: Sendable {
                 let report = PipelineReport(verdict: verdict, summary: summary, findings: items)
                 _ = try await processor.submit(.stageReport(thread, sessionID, report), origin: .agent(thread))
                 return jsonResult(["ok": true])
+            case "veil_task_review":
+                return try await reviewGroupDelivery(arguments, chatID: thread, session: sessionID)
             case "veil_delegate_task", "veil_task_status":
                 return try await delegationTool(name, arguments, thread, sessionID)
             case "veil_member_ask", "veil_memory_write", "veil_rule_propose":

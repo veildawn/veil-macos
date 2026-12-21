@@ -45,6 +45,8 @@ struct SessionToolScope: Sendable, Equatable {
             case .chat, .memberTask: return HostToolCatalog.chatDelegation
             default: return tool
             }
+        case "veil_task_review":
+            guard context == .chat(.group) else { return nil }
         case "veil_member_ask":
             guard canDelegate, case .chat = context else { return nil }
         case "veil_memory_write":
@@ -62,7 +64,7 @@ struct SessionToolScope: Sendable, Equatable {
     /// host sees it. Only the advertised subset has host-side team authorization.
     func collaborationTools(in names: Set<String>) -> Set<String> {
         guard isMember else { return [] }
-        return names.intersection(["veil_delegate_task", "veil_task_status", "veil_thread_read",
+        return names.intersection(["veil_delegate_task", "veil_task_status", "veil_task_review", "veil_thread_read",
                                    "veil_member_ask", "veil_memory_write", "veil_rule_propose"])
     }
 }

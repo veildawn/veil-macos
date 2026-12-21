@@ -13,7 +13,6 @@ public struct CodeBlockView: View {
         let text: AttributedString
     }
 
-    @Environment(\.insideChatBubble) private var insideChatBubble
     @Environment(\.timelineFindQuery) private var query
     let language: String?
     let code: String
@@ -67,8 +66,8 @@ public struct CodeBlockView: View {
             .buttonStyle(.plain)
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(VeilTheme.secondaryText)
-            .padding(.horizontal, insideChatBubble ? 0 : 14)
-            .padding(.top, insideChatBubble ? 6 : 10)
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
             .padding(.bottom, 8)
 
             if file != nil {
@@ -84,9 +83,7 @@ public struct CodeBlockView: View {
             }
         }
         .background {
-            if !insideChatBubble {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(VeilTheme.codeBackground)
-            }
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(VeilTheme.codeBackground)
         }
         .task(id: key) {
             if let cached = MarkdownRenderingCache.shared.highlight(key.code, language: language) {
@@ -126,8 +123,8 @@ public struct CodeBlockView: View {
         .lineSpacing(2)
         .foregroundStyle(VeilTheme.primaryText)
         .textSelection(.enabled)
-        .padding(.horizontal, insideChatBubble ? 0 : 14)
-        .padding(.bottom, insideChatBubble ? 2 : 12)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
     }
 
     private func copy() {

@@ -24,7 +24,7 @@ struct ThreadPageContent: View, Equatable {
     @State private var orchestration: VPOrchestratorState?
     @State private var missingWorkspacePath: String?
     @State var viewport = ConversationViewport()
-    @State var scrollToBottomToken = 0
+    @State private var scrollToBottomToken = 0
     @State private var requestHeight: CGFloat = 0
     @State private var composerHeight: CGFloat = 0
     @State private var dockedPlanHeight: CGFloat = 0
@@ -161,18 +161,7 @@ struct ThreadPageContent: View, Equatable {
                                     if host.isConnected {
                                         OrchestrationMenu(thread: thread, config: orchestration)
                                     }
-                                    Menu { ThreadActions(thread: thread) } label: {
-                                        Image(systemName: "ellipsis").font(.system(size: 13)).frame(width: 28, height: 26).contentShape(Rectangle())
-                                    }
-                                    .menuStyle(.button)
-                                    .buttonStyle(HoverHighlightStyle())
-                                    .menuIndicator(.hidden)
-                                    .fixedSize()
-                                    .foregroundStyle(VeilTheme.secondaryText)
-                                    .help(Text("topbar.actions"))
-                                    .accessibilityLabel(Text("topbar.actions"))
-                                    .disabled(host.connection != .connected)
-                                    .accessibilityIdentifier("thread.actions")
+                                    ThreadActionsMenu(thread: thread)
                                 }
                             }
                         } trailing: {
@@ -197,7 +186,7 @@ struct ThreadPageContent: View, Equatable {
                     }
 
                     ConversationWithOverview(showsOverview: showsOverview) { size in
-                        let inset = chat == nil ? WorkspaceColumns.conversationInset(for: size.width) : ChatLayout.inset
+                        let inset = WorkspaceColumns.conversationInset(for: size.width)
                         let activePlan = store.failed == nil ? store.timeline.latestPlan : nil
                         ZStack(alignment: .bottom) {
                             if let failed = store.failed {
@@ -364,7 +353,7 @@ struct ThreadPageContent: View, Equatable {
             expandedActivityGroups: expandedActivityGroups,
             atBottom: viewport.atBottom,
             anchor: anchor,
-            scrollFraction: viewport.scrollTracker.scrollFraction,
+            scrollFraction: viewport.follow.tracker.scrollFraction,
             historyMeasurements: historyMeasurements,
             details: window.threadViewStates[threadID]?.details ?? viewport.details
         )
@@ -379,17 +368,17 @@ struct ThreadPageContent: View, Equatable {
         if let saved = window.threadViewStates[threadID] {
             expandedTurns = saved.expandedTurns
             expandedActivityGroups = saved.expandedActivityGroups
-            viewport.scrollTracker.reset(following: saved.atBottom)
+            viewport.follow.reset(following: saved.atBottom)
             if !saved.atBottom, let anchor = saved.anchor {
                 viewport.pendingRestore = anchor
             } else {
-                viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
+                viewport.jumpToBottom(proxy: proxy, animated: false)
             }
         } else {
             expandedTurns = []
             expandedActivityGroups = []
-            viewport.scrollTracker.reset(following: true)
-            viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
+            viewport.follow.reset(following: true)
+            viewport.jumpToBottom(proxy: proxy, animated: false)
         }
     }
 
@@ -422,8 +411,6 @@ struct ThreadPageContent: View, Equatable {
     }
 
     private func revealMatchedRow(_ rowID: String, proxy: ScrollViewProxy) {
-        viewport.pendingRestore = nil
-        viewport.navigationEpoch &+= 1
         if let foldTurnID = store.timeline.foldTurnID(for: rowID) {
             expandedTurns.insert(foldTurnID)
         }
@@ -435,12 +422,7 @@ struct ThreadPageContent: View, Equatable {
                 expandedActivityGroups.insert(rowID)
             }
         }
-        viewport.scrollTracker.pauseFollowing()
-        DispatchQueue.main.async {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                proxy.scrollTo(rowID, anchor: .center)
-            }
-        }
+        viewport.jumpToRow(rowID, anchor: .center, proxy: proxy, afterLayout: true)
     }
 
     private func attachFindObserver() {
@@ -465,11 +447,11 @@ struct ThreadPageContent: View, Equatable {
 
     // MARK: Timeline
 
-    private func timelineScroll(viewportHeight: CGFloat, inset: CGFloat, proxy: ScrollViewProxy) -> some View {
+    private func timelineScroll(inset: CGFloat, proxy: ScrollViewProxy) -> some View {
         let imported = store.timeline.rows.first?.turnID.isEmpty == true
         // Keep adjacent work steps close while preserving the space between messages.
-        let compactSteps = chat == nil && !imported
-        let rowSpacing: CGFloat = chat == nil ? (imported ? 18 : 6) : ChatLayout.rowGap
+        let compactSteps = !imported
+        let rowSpacing: CGFloat = imported ? 18 : 6
         let approvals = Set(store.openRequests.compactMap { request -> String? in
             guard request.kind == .commandApproval || request.kind == .fileChangeApproval,
                   !request.itemID.isEmpty else { return nil }
@@ -507,7 +489,7 @@ struct ThreadPageContent: View, Equatable {
                             .frame(maxWidth: .infinity)
                     }
                     TimelineRowStack(store.timeline, expandedTurns: expandedTurns, spacing: rowSpacing,
-                                     measurements: chat == nil ? historyMeasurements : nil) { row in
+                                     measurements: historyMeasurements) { row in
                         if let gap = timeLeads[row.id] { ChatTimeSeparator(gap: gap) }
                         if store.timeline.workingAnchorRowID == row.id, let workingHeader {
                             WorkingHeaderRowView(workingHeader)
@@ -517,7 +499,6 @@ struct ThreadPageContent: View, Equatable {
                             TurnFoldRowView(
                                 fold,
                                 expanded: expandedTurns.contains(fold.turnID),
-                                chat: chat != nil,
                                 onOpenTurnDiff: isGit ? { openTurnDiff($0) } : nil
                             ) {
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
@@ -533,7 +514,7 @@ struct ThreadPageContent: View, Equatable {
                                 ForEach(store.timeline.foldedActivityRows[fold.anchorRowID] ?? [], id: \.id) { row in
                                     if case let .activity(group) = row.unobservedValue {
                                         WorkResultCards(items: group.resultCardItems,
-                                                        filesSummarized: chat == nil && isGit && (fold.changeStats?.files ?? 0) > 0,
+                                                        filesSummarized: isGit && (fold.changeStats?.files ?? 0) > 0,
                                                         workspaceRoot: workspaceRoot,
                                                         openFileDiff: isGit ? { openFileDiff($0, turnID: row.turnID) } : nil, openLog: {
                                             expandedTurns.insert(fold.turnID)
@@ -547,6 +528,7 @@ struct ThreadPageContent: View, Equatable {
                             // A task came back, a member was asked, a note was written (MA-53 … MA-55).
                             chatLinkRow(task, open: openTask)
                                 .id(row.id)
+                                .trackTimelineRow(row.id, in: viewport.positions, isMessage: row.isUserMessage)
                         } else if !store.timeline.isRowHidden(row.id, expandedTurns: expandedTurns) {
                             let rowTurnActive = row.tracksTurnActive && !awaitingUser && !row.turnID.isEmpty && row.turnID == activeTurn
                             ConversationRow(
@@ -556,7 +538,7 @@ struct ThreadPageContent: View, Equatable {
                                 isLiveTrailing: row.id == store.timeline.liveTrailingActivityRowID,
                                 workspaceRoot: workspaceRoot,
                                 currentSelection: currentSelection,
-                                isTerminalAssistant: (chat != nil || row.turnID != activeTurn)
+                                isTerminalAssistant: row.turnID != activeTurn
                                     && store.timeline.terminalAssistantItemIDs.contains(row.id),
                                 isActivityExpanded: isActivityExpanded(row.id),
                                 isGit: isGit,
@@ -569,7 +551,7 @@ struct ThreadPageContent: View, Equatable {
                                 onToggleActivityExpanded: { toggleActivityExpanded(row.id) },
                                 onInspectActivity: {
                                     // A turn finishing should not close a detail the reader just opened.
-                                    if chat == nil, row.turnID == store.activeTurn?.id { expandedTurns.insert(row.turnID) }
+                                    if row.turnID == store.activeTurn?.id { expandedTurns.insert(row.turnID) }
                                 },
                                 openFileDiff: isGit ? { openFileDiff($0, turnID: row.turnID) } : nil,
                                 openTurnDiff: isGit ? { openTurnDiff($0) } : nil,
@@ -583,7 +565,6 @@ struct ThreadPageContent: View, Equatable {
                             )
                             .equatable()
                             .environment(\.veilChatActivity, chat != nil)
-                            .padding(.leading, chat != nil && row.isActivity ? ChatLayout.gutter : 0)
                             .padding(.vertical, compactSteps && !row.isActivity ? 3 : 0)
                             .contextMenu {
                                 if chat == nil, let info = rowForkRollbackInfo(row) {
@@ -624,10 +605,8 @@ struct ThreadPageContent: View, Equatable {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .padding(.leading, ChatLayout.gutter)
                         } else {
                             BottomLiveStatusView(bottomLiveStatus)
-                                .padding(.leading, chat == nil ? 0 : ChatLayout.gutter)
                         }
                     }
                     ForEach(store.resolvedQuestions, id: \.id) { questionRequest in
@@ -639,22 +618,22 @@ struct ThreadPageContent: View, Equatable {
                     if !store.recentDecisions.isEmpty {
                         DecisionReceiptsView(store.recentDecisions)
                     }
-                    // Include the floating controls in the scroll target, leaving a 24 pt gap.
-                    Color.clear.frame(height: dockHeight + (chat == nil ? 6 : 14)).id("bottom")
+                    // Keep the last row above the floating dock.
+                    Color.clear.frame(height: dockHeight + 6).id("bottom")
                 }
-                .frame(maxWidth: chat == nil ? VeilTheme.Metrics.conversationMaxWidth : ChatLayout.column)
+                .frame(maxWidth: VeilTheme.Metrics.conversationMaxWidth)
                 .padding(.horizontal, inset)
-                .padding(.top, chat == nil ? 20 : 8)
-                .frame(maxWidth: .infinity, minHeight: chat == nil ? nil : viewportHeight, alignment: .bottom)
+                .padding(.top, 20)
+                .frame(maxWidth: .infinity, alignment: .top)
                 .environment(\.timelineApprovalItemIDs, approvals)
                 .environment(\.timelineDetails, window.threadViewStates[store.threadID]?.details ?? viewport.details)
                 .modifier(ChatReadMarker(chatID: chat?.chatID, store: store))
                 .veilTimelineScroller(onAttach: { [weak viewport] in viewport?.scrollView = $0 },
-                                      onLiveScroll: { [weak viewport, reduceMotion] event in
-                    viewport?.syncLiveScroll(event, proxy: proxy, reduceMotion: reduceMotion)
+                                      onLiveScroll: { [weak viewport] event in
+                    viewport?.syncLiveScroll(event, proxy: proxy)
                 })
                 .trackTimelineDocument(viewport.positions) { metrics in
-                    viewport.syncMetrics(metrics, proxy: proxy, reduceMotion: reduceMotion)
+                    viewport.syncMetrics(metrics, proxy: proxy)
                 }
             }
     }
@@ -663,24 +642,16 @@ struct ThreadPageContent: View, Equatable {
         let messages = store.timeline.userMessages
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         return ScrollViewReader { proxy in
-            timelineScroll(viewportHeight: viewportSize.height, inset: inset, proxy: proxy)
+            timelineScroll(inset: inset, proxy: proxy)
             .modifier(TimelinePosition(memory: window.threadViewStates[store.threadID], follow: viewport.follow))
-            .overlay(alignment: .top) {
-                if chat != nil {
-                    LinearGradient(colors: [VeilTheme.background, VeilTheme.background.opacity(0)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: 14)
-                        .allowsHitTesting(false)
-                }
-            }
             .onChange(of: viewportSize) {
                 // The final line can move as the panel animates and text wraps.
-                guard viewport.atBottom, !viewport.scrollTracker.isUserInteracting else { return }
+                guard viewport.follow.followsSizeChanges else { return }
                 let epoch = viewport.navigationEpoch
                 let threadID = store.threadID
                 DispatchQueue.main.async {
                     guard viewport.restoredThreadID == threadID, viewport.navigationEpoch == epoch,
-                          viewport.atBottom, !viewport.scrollTracker.isUserInteracting else { return }
+                          viewport.follow.followsSizeChanges else { return }
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
             }
@@ -708,19 +679,17 @@ struct ThreadPageContent: View, Equatable {
                 await prepareHistory(proxy: proxy)
             }
             .onChange(of: store.timelineRevision) {
-                viewport.perform(viewport.handleContentSignal(), proxy: proxy, reduceMotion: reduceMotion)
+                viewport.perform(viewport.follow.handleContentSignal(), proxy: proxy)
             }
             .onChange(of: scrollToBottomToken) {
-                viewport.pendingRestore = nil
-                viewport.navigationEpoch &+= 1
-                viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
+                viewport.jumpToBottom(proxy: proxy, animated: false)
             }
             .onAppear {
                 if viewport.restoredThreadID == store.threadID {
                     if viewport.atBottom {
-                        viewport.perform(viewport.requestScrollToBottom(animated: false), proxy: proxy, reduceMotion: reduceMotion)
+                        viewport.jumpToBottom(proxy: proxy, animated: false)
                     } else if let anchor = viewport.hiddenScrollAnchor {
-                        viewport.scrollTracker.pauseFollowing()
+                        viewport.follow.pauseFollowing()
                         let epoch = viewport.navigationEpoch
                         Task { await viewport.settle(anchor, proxy: proxy, epoch: epoch) }
                     }
@@ -753,19 +722,18 @@ struct ThreadPageContent: View, Equatable {
                 }
             }
             .overlay(alignment: .leading) {
-                if chat == nil, messages.count > 1 {
+                if messages.count > 1 {
                     TurnScrubber(timeline: store.timeline, positions: viewport.positions) { id in
-                        viewport.navigationEpoch &+= 1
-                        viewport.pendingRestore = nil
-                        viewport.scrollTracker.pauseFollowing()
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .top) }
+                        viewport.jumpToRow(id, anchor: .top, proxy: proxy)
                     }
+                    // Keep the drag target off selectable text in narrow splits.
+                    .frame(width: min(24, inset))
                     .padding(.leading, max(0, inset - 26))
                     .padding(.bottom, dockHeight)
                 }
             }
-            .overlay(alignment: .bottom) { bottomOverlays(proxy: proxy, reduceMotion: reduceMotion) }
-            .modifier(PendingItemScrollModifier(store: store, viewport: viewport, proxy: proxy, reduceMotion: reduceMotion))
+            .overlay(alignment: .bottom) { bottomOverlays(proxy: proxy) }
+            .modifier(PendingItemScrollModifier(store: store, viewport: viewport, proxy: proxy))
         }
     }
 
@@ -886,20 +854,8 @@ struct ThreadPageContent: View, Equatable {
                                  changeMode: { mode in Task { await host.setSelection(thread: thread.id, runtimeMode: mode) } },
                                  changeSelection: { selection in choose(selection, for: thread) },
                                  send: send, stop: stop) {
-                        if usesChatJump && viewport.follow.showsJump {
-                            Button { scrollToBottomToken &+= 1 } label: {
-                                Image(systemName: "arrow.down.to.line")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(VeilTheme.chatAccent)
-                                    .frame(width: 28, height: 28)
-                                    .background(VeilTheme.chatSelected, in: Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(Text("conversation.scroll_to_bottom"))
-                            .help(Text("conversation.scroll_to_bottom"))
-                        }
                         if thread.hasContextUsage {
-                            ContextUsageButton(usage: thread.contextUsage, showsTitle: chat != nil && !viewport.follow.showsJump)
+                            ContextUsageButton(usage: thread.contextUsage)
                         }
                         if let chat {
                             ChatDispatchTaskButton(chat: chat, draft: draft, enabled: canStartMessage)
@@ -916,8 +872,8 @@ struct ThreadPageContent: View, Equatable {
             let result = await host.orchestration(thread: store.threadID)
             if !Task.isCancelled { orchestration = result }
         }
-        .frame(maxWidth: chat == nil ? VeilTheme.Metrics.conversationMaxWidth : ChatLayout.column)
-        .padding(.bottom, chat == nil ? 20 : 16)
+        .frame(maxWidth: VeilTheme.Metrics.conversationMaxWidth)
+        .padding(.bottom, 20)
         .background {
             // Soften text as it passes under the top edge, including when a
             // request is open. Keep the gaps between controls free of text.
@@ -979,5 +935,25 @@ struct ThreadPageContent: View, Equatable {
             ModelPickerSwitchDiff.modeChange(from: thread.selection.instanceID, to: $0, mode: thread.runtimeMode, inThread: true)
         }
         Task { await host.setSelection(thread: thread.id, selection: selection, runtimeMode: runtimeMode) }
+    }
+}
+
+struct ThreadActionsMenu: View {
+    @Environment(HostStore.self) private var host
+    let thread: VPThreadSummary
+
+    var body: some View {
+        Menu { ThreadActions(thread: thread) } label: {
+            Image(systemName: "ellipsis").font(.system(size: 13)).frame(width: 28, height: 26).contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(HoverHighlightStyle())
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(VeilTheme.secondaryText)
+        .help(Text("topbar.actions"))
+        .accessibilityLabel(Text("topbar.actions"))
+        .disabled(host.connection != .connected)
+        .accessibilityIdentifier("thread.actions")
     }
 }

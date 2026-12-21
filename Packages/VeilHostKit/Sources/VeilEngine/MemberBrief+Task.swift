@@ -40,7 +40,7 @@ extension MemberBrief {
             "\(from) handed you this task in the team conversation \"\(Handoff.neutralizeDelimiters(input.chatTitle))\"."
             + " The message that follows is the task itself.",
             place,
-            "Your last message is the result. It goes back to \(from) on its own, so say what you changed, what you checked and"
+            "Your last message is the result. It is returned automatically, so say what you changed, what you checked and"
             + " what is left. Nobody answers questions here: a decision only the user can make is a reason to stop, explained in that message.",
         ]
         let notes = noteLines(input.notes, budget: noteLimit)
@@ -81,7 +81,7 @@ extension MemberBrief {
         let place: String = switch input.workspaceMode {
         case .worktree:
             "You are in a dedicated git worktree" + (input.branch.map { " (\($0))" } ?? "")
-                + " created for this task: make changes here, run relevant checks, and stop when ready for human review."
+                + " created for this task: make changes here, run relevant checks, and stop when ready for review."
         case .main:
             "You are working in the project directory: keep changes focused on this task and do not switch branches while running."
         case .scratch:
@@ -90,7 +90,7 @@ extension MemberBrief {
         var rules = [
             "The user assigned you the task \"\(Handoff.neutralizeDelimiters(input.taskTitle))\".",
             place,
-            "When you finish, summarize what you changed, what checks you ran, and any remaining caveats. The user will review your delivery before merging.",
+            "When you finish, summarize what you changed, what checks you ran, and any remaining caveats. Leave integration to the requester.",
             "If you encounter an ambiguity or decision only the user can make, use the question request tool instead of guessing or ending silently.",
         ]
         if !input.acceptanceCriteria.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

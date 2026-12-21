@@ -4,23 +4,15 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
-/// Observe only the policy transition. The jump button has its own distance
-/// threshold and can remain hidden after a small upward scroll.
-@MainActor @Observable
-final class TimelineFollowState {
-    var enabled = true
-    var showsJump = false
-}
-
 struct TimelinePosition: ViewModifier {
     let memory: WindowModel.ThreadViewMemory?
-    let follow: TimelineFollowState
+    let follow: AutoScrollBox
 
     func body(content: Content) -> some View {
         if #available(macOS 15, *) {
             let y = memory?.atBottom == false ? memory?.scrollFraction ?? 0 : 1
             content.defaultScrollAnchor(UnitPoint(x: 0.5, y: y), for: .initialOffset)
-                .defaultScrollAnchor(follow.enabled ? .bottom : nil, for: .sizeChanges)
+                .defaultScrollAnchor(follow.followsSizeChanges ? .bottom : nil, for: .sizeChanges)
         } else {
             content
         }
@@ -40,20 +32,9 @@ struct TimelineAnchor: Equatable {
 final class ConversationViewport {
     let historyMeasurements = TimelineHistoryMeasurements()
     let details = TimelineDetails()
-    let follow = TimelineFollowState()
-    var scrollTracker = AutoScrollTracker(following: true) {
-        didSet {
-            let enabled = scrollTracker.isFollowing && !scrollTracker.isUserInteracting
-            if enabled != (oldValue.isFollowing && !oldValue.isUserInteracting) {
-                follow.enabled = enabled
-            }
-            if oldValue.shouldShowJumpToBottom != scrollTracker.shouldShowJumpToBottom {
-                follow.showsJump = scrollTracker.shouldShowJumpToBottom
-            }
-        }
-    }
-    var atBottom: Bool { scrollTracker.isFollowing }
-    var scrollRange: CGFloat { scrollTracker.scrollRange }
+    let follow = AutoScrollBox()
+    var atBottom: Bool { follow.isFollowing }
+    var scrollRange: CGFloat { follow.tracker.scrollRange }
     let positions = TimelineRowPositions()
     var readingAnchor: TimelineAnchor? {
         positions.readingAnchor.map { TimelineAnchor(id: $0.id, offset: $0.offset) }
@@ -93,10 +74,10 @@ final class ConversationViewport {
 
     func loadEarlier(store: ThreadStore, expandedTurns: Set<String>, proxy: ScrollViewProxy) async {
         guard prependPosition == nil else { return }
-        scrollTracker.pauseFollowing()
+        follow.pauseFollowing()
         let epoch = navigationEpoch
         let anchor = readingAnchor
-        prependPosition = (epoch, scrollTracker.distanceFromBottom)
+        prependPosition = (epoch, follow.tracker.distanceFromBottom)
         // SwiftUI can publish the new range before AppKit has resized its
         // document. Correct the offset as soon as the new range is usable.
         let observer = scrollView?.documentView.map { document in
@@ -127,32 +108,33 @@ final class ConversationViewport {
         transaction.addAnimationCompletion(criteria: .removed) { self.panelTransitions -= 1 }
     }
 
-    func handleMetrics(_ metrics: ScrollViewportMetrics) -> AutoScrollTracker.Action {
-        scrollTracker.handleMetrics(metrics, isResizing: panelTransitions > 0,
-                                    observesScrollPhases: true, now: ProcessInfo.processInfo.systemUptime)
+    /// A newer navigation always wins over an outstanding history restore.
+    private func cancelRestore() {
+        pendingRestore = nil
+        navigationEpoch &+= 1
     }
 
-    func handleContentSignal() -> AutoScrollTracker.Action {
-        scrollTracker.handleContentSignal(now: ProcessInfo.processInfo.systemUptime)
+    func jumpToBottom(proxy: ScrollViewProxy, animated: Bool) {
+        cancelRestore()
+        perform(follow.requestScrollToBottom(animated: animated), proxy: proxy)
     }
 
-    func requestScrollToBottom(animated: Bool) -> AutoScrollTracker.Action {
-        scrollTracker.requestScrollToBottom(animated: animated, now: ProcessInfo.processInfo.systemUptime)
-    }
-
-    func perform(_ action: AutoScrollTracker.Action, proxy: ScrollViewProxy, reduceMotion: Bool) {
-        switch action {
-        case .none:
-            return
-        case let .scrollToBottom(animated):
-            if animated && !reduceMotion {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    proxy.scrollTo("bottom", anchor: .bottom)
-                }
-            } else {
-                proxy.scrollTo("bottom", anchor: .bottom)
+    func jumpToRow(_ id: String, anchor: UnitPoint, proxy: ScrollViewProxy, afterLayout: Bool = false) {
+        cancelRestore()
+        follow.pauseFollowing()
+        let epoch = navigationEpoch
+        let scroll = { [self] in
+            guard navigationEpoch == epoch else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                proxy.scrollTo(id, anchor: anchor)
             }
         }
+        if afterLayout { DispatchQueue.main.async { scroll() } }
+        else { scroll() }
+    }
+
+    func perform(_ action: AutoScrollTracker.Action, proxy: ScrollViewProxy) {
+        action.perform(proxy: proxy, bottomID: "bottom", reduceMotion: reduceMotion)
     }
 
     private func restorePrependPosition() {
@@ -167,23 +149,20 @@ final class ConversationViewport {
         }
     }
 
-    func syncMetrics(_ metrics: ScrollViewportMetrics, proxy: ScrollViewProxy, reduceMotion: Bool) {
+    func syncMetrics(_ metrics: ScrollViewportMetrics, proxy: ScrollViewProxy) {
         // Apply the height delta in the layout pass that inserts the page.
         // The saved row then only needs refinement if grouping also changed.
         let previousRange = scrollRange
-        let action = handleMetrics(metrics)
+        let action = follow.handleMetrics(metrics, isResizing: panelTransitions > 0, observesScrollPhases: true)
         if metrics.scrollRange != previousRange { restorePrependPosition() }
-        if pendingRestore != nil { scrollTracker.pauseFollowing() }
-        else { perform(action, proxy: proxy, reduceMotion: reduceMotion) }
+        if pendingRestore != nil { follow.pauseFollowing() }
+        else { perform(action, proxy: proxy) }
     }
 
-    func syncLiveScroll(_ event: TimelineScrollEvent, proxy: ScrollViewProxy, reduceMotion: Bool) {
-        if event == .began {
-            pendingRestore = nil
-            navigationEpoch &+= 1
-        }
-        let action = scrollTracker.handleLiveScroll(event, now: ProcessInfo.processInfo.systemUptime)
-        perform(action, proxy: proxy, reduceMotion: reduceMotion)
+    func syncLiveScroll(_ event: TimelineScrollEvent, proxy: ScrollViewProxy) {
+        if event == .began { cancelRestore() }
+        let action = follow.tracker.handleLiveScroll(event, now: ProcessInfo.processInfo.systemUptime)
+        perform(action, proxy: proxy)
     }
 
     private weak var host: HostStore?
@@ -300,16 +279,16 @@ struct TurnScrubber: View {
             let selected = active.map { scale.mark(for: $0) }
             let top = (geometry.size.height - scale.height) / 2
             let highlighted = Set(visible.map { scale.mark(for: $0) })
-            Canvas { context, _ in
+            Canvas { context, size in
                 for mark in 0..<scale.marks {
                     let hot = selected == mark
                     let lit = highlighted.contains(mark)
-                    let rect = CGRect(x: 2, y: 7 + scale.y(for: mark), width: hot ? 24 : lit ? 12 : 8, height: 2)
+                    let rect = CGRect(x: 2, y: 7 + scale.y(for: mark), width: hot ? size.width - 2 : lit ? 12 : 8, height: 2)
                     context.fill(Path(roundedRect: rect, cornerRadius: 1),
                                  with: .color(hot ? VeilTheme.primaryText : lit ? VeilTheme.tickActive : VeilTheme.tick))
                 }
             }
-            .frame(width: 24, height: scale.height + 16)
+            .frame(width: geometry.size.width, height: scale.height + 16)
             .contentShape(Rectangle())
             .onContinuousHover { phase in
                 switch phase {
@@ -358,7 +337,6 @@ struct TurnScrubber: View {
                 .accessibilityHidden(true)
             }
         }
-        .frame(width: 24)
         .padding(.vertical, 18)
     }
 
@@ -607,7 +585,11 @@ struct ConversationRow: View, Equatable {
         Task {
             let text = await store.ensureFullText(itemID: item.id) ?? item.text
             let draft = host.draft(for: store.threadID)
-            draft.text = TeamPlan.quote(text, draft: draft.text)
+            var body = draft.text
+            if body.isEmpty, chat?.group == true, let author = chat?.author, !author.removed, !author.name.isEmpty {
+                body = "@\(author.name) "
+            }
+            draft.text = TeamPlan.quote(text, draft: body)
             if !isSecondarySplitPane { window.focusComposer() }
         }
     }
@@ -620,18 +602,11 @@ struct ConversationRow: View, Equatable {
     var body: some View {
         let value = row.value
         VStack(alignment: .leading, spacing: 10) {
-            if let chat, case let .assistant(item) = value {
-                let metadata = isTerminalAssistant ? meta(for: item) : nil
-                ChatMessageRow(chat: chat, item: item, store: store, metadata: metadata) {
-                    AssistantMessageView(item, meta: metadata,
-                                         onFork: isTerminalAssistant ? { fork(from: item) } : nil,
-                                         onOpenTurnDiff: isTerminalAssistant ? openTurnDiff : nil,
-                                         onRollbackTurn: (isTerminalAssistant && canRollback) ? onRollbackTurn : nil,
-                                         retryActions: isTerminalAssistant && canRetry ? retryActions(for: item) : nil).footer
+            if let chat, let item = value.messageItem {
+                ChatMessageRow(store: store, chat: chat, item: item, reply: { quote(item) }, edit: canRollback ? onEditResend : nil) {
+                    timelineRow(value)
                 }
-            } else if let chat, case let .user(item) = value {
-                ChatMessageRow(chat: chat, item: item, store: store, edit: canRollback ? onEditResend : nil) { EmptyView() }
-            } else if case let .activity(group) = value, chat == nil,
+            } else if case let .activity(group) = value,
                       !group.turnID.isEmpty, group.items.allSatisfy({ item in
                           item.isAppliedFileChange && item.fileChanges.contains {
                               !$0.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -641,32 +616,11 @@ struct ConversationRow: View, Equatable {
                 // and both actions. Avoid a second disclosure above it.
                 EmptyView()
             } else {
-                TimelineRowView(
-                    value,
-                    turnActive: turnActive,
-                    isLiveTrailing: isLiveTrailing && turnActive,
-                    workspaceRoot: workspaceRoot,
-                    threadTitle: { host.shell.threads[$0]?.title },
-                    assistantMeta: isTerminalAssistant ? { meta(for: $0) } : nil,
-                    openFileDiff: openFileDiff,
-                    onOpenTurnDiff: isTerminalAssistant ? openTurnDiff : nil,
-                    onRollbackTurn: (isTerminalAssistant && canRollback) ? onRollbackTurn : nil,
-                    isActivityExpanded: isActivityExpanded,
-                    onToggleActivityExpanded: toggleActivity,
-                    loadFullText: { id in Task { await store.loadFullText(itemID: id) } },
-                    onFork: isTerminalAssistant ? { fork(from: $0) } : nil,
-                    onQuote: quoteItems,
-                    onEditResend: canRollback ? onEditResend : nil,
-                    retryActions: (isTerminalAssistant && canRetry) ? { retryActions(for: $0) } : nil,
-                    watchCommandOutput: store.watchCommandOutput,
-                    planThreadStatus: planThreadStatus,
-                    onNoticeAction: handleNoticeAction
-                )
-                .confirmModeChange($pendingModeChange)
+                timelineRow(value)
             }
 
             if case let .activity(group) = value, !group.turnID.isEmpty || isActivityExpanded {
-                WorkResultCards(items: group.resultCardItems, inlineDiff: chat == nil, turnActive: turnActive, workspaceRoot: workspaceRoot,
+                WorkResultCards(items: group.resultCardItems, inlineDiff: true, turnActive: turnActive, workspaceRoot: workspaceRoot,
                                 openFileDiff: openFileDiff, onExpandDiff: onInspectActivity, openLog: toggleActivity)
             }
 
@@ -674,6 +628,31 @@ struct ConversationRow: View, Equatable {
                 ScheduledTaskResults(items: group.resultCardItems, revision: scheduleRevision).equatable()
             }
         }
+    }
+
+    private func timelineRow(_ value: TimelineRow) -> some View {
+        TimelineRowView(
+            value,
+            turnActive: turnActive,
+            isLiveTrailing: isLiveTrailing && turnActive,
+            workspaceRoot: workspaceRoot,
+            threadTitle: { host.shell.threads[$0]?.title },
+            assistantMeta: isTerminalAssistant ? { meta(for: $0) } : nil,
+            openFileDiff: openFileDiff,
+            onOpenTurnDiff: isTerminalAssistant ? openTurnDiff : nil,
+            onRollbackTurn: (isTerminalAssistant && canRollback) ? onRollbackTurn : nil,
+            isActivityExpanded: isActivityExpanded,
+            onToggleActivityExpanded: toggleActivity,
+            loadFullText: { id in Task { await store.loadFullText(itemID: id) } },
+            onFork: isTerminalAssistant ? { fork(from: $0) } : nil,
+            onQuote: quoteItems,
+            onEditResend: canRollback ? onEditResend : nil,
+            retryActions: (isTerminalAssistant && canRetry) ? { retryActions(for: $0) } : nil,
+            watchCommandOutput: store.watchCommandOutput,
+            planThreadStatus: planThreadStatus,
+            onNoticeAction: handleNoticeAction
+        )
+        .confirmModeChange($pendingModeChange)
     }
 
     private func retryActions(for item: VPItem) -> AssistantRetryActions? {
@@ -904,6 +883,15 @@ private struct ScheduledTaskResults: View, Equatable {
                 onOpenHub: { window.go(.scheduled) },
                 onDelete: { Task { _ = await host.deleteScheduledTask(id: displayed.id) } }
             )
+        }
+    }
+}
+
+private extension TimelineRow {
+    var messageItem: VPItem? {
+        switch self {
+        case let .user(item), let .assistant(item): item
+        default: nil
         }
     }
 }

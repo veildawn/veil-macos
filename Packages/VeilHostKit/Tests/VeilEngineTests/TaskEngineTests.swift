@@ -437,7 +437,7 @@ import VeilProtocol
         #expect(h.state.tasks[sub1TaskID]?.stage == .done)
         #expect(h.state.tasks[sub1TaskID]?.hasChanges == false)
 
-        // 3. Delegated subtask WITH changes enters awaitingReview (ENG-16).
+        // 3. Group changes go to the lead, independently of the human review queue.
         var sub2Spec = NewThread(
             projectID: project, title: "Patch bug", workspaceMode: .main,
             selection: ModelSelection(instance: h.codex), runtimeMode: .autoAcceptEdits,
@@ -452,8 +452,12 @@ import VeilProtocol
               let sub2Turn = maybeSub2Turn else { Issue.record("expected sub2"); return }
         let sub2TaskID = try #require(h.thread(sub2Thread).taskID)
         try settleTurn(&h, thread: sub2Thread, turn: sub2Turn, reply: "Patched", withChange: true, checkpoint: "cp-sub2")
-        #expect(h.state.tasks[sub2TaskID]?.stage == .awaitingReview)
+        #expect(h.state.tasks[sub2TaskID]?.stage == .inProgress)
+        #expect(h.state.tasks[sub2TaskID]?.leadReview?.chatID == chatID)
         #expect(h.state.tasks[sub2TaskID]?.hasChanges == true)
+
+        try checkLeadRevision(&h, chatID: chatID, chatTurn: chatTurn, leadRole: leadRole,
+                              sub1Thread: sub1Thread, sub2Thread: sub2Thread, sub2TaskID: sub2TaskID, worker: worker)
 
         // 4. ENG-17: member task thread honors canDelegate.
         let memberTaskDec = try h.run(.task(.create(
@@ -472,7 +476,82 @@ import VeilProtocol
         #expect(h.thread(sub1Thread).allowsDelegation(from: h.turn(sub1Turn)) == false)
     }
 
-    @Test func delegatedSubtaskEmptyDiffWithDistinctCheckpointSHAsAutoCompletesWhileUnaccountedWritesAwaitReview() throws {
+    private func checkLeadRevision(_ h: inout Harness, chatID: ThreadID, chatTurn: TurnID, leadRole: RoleAssignment,
+                                   sub1Thread: ThreadID, sub2Thread: ThreadID, sub2TaskID: TaskID, worker: MemberRef) throws {
+        let first = try #require(h.state.tasks[sub2TaskID]?.currentDelivery?.id)
+        try h.run(.task(.routeLeadReview(taskID: sub2TaskID, deliveryID: first, lead: leadRole)), origin: .system)
+        let review = try #require(h.state.tasks[sub2TaskID]?.leadReview?.turnID)
+        #expect(h.turn(review).pendingInput.flatMap(\.threadRefs) == [sub1Thread, sub2Thread])
+        try settleTurn(&h, thread: chatID, turn: chatTurn, withChange: false)
+        let session = try #require(h.turn(review).sessionID)
+        let revise = Command.task(.leadReview(taskID: sub2TaskID, deliveryID: first, session: session,
+                                             verdict: .changesRequested, comment: "Add a test"))
+        #expect(throws: DomainError.self) { try h.run(revise, origin: .agent(sub1Thread)) }
+        try h.run(revise, origin: .agent(chatID))
+        let revision = try #require(h.thread(sub2Thread).activeTurnID)
+        #expect(h.turn(revision).role?.member?.id == worker.id)
+        #expect(h.thread(sub2Thread).delegation?.returned == false)
+        #expect(h.state.tasks[sub2TaskID]?.roundCount == 2)
+        try settleTurn(&h, thread: chatID, turn: review, withChange: false)
+        try settleTurn(&h, thread: sub2Thread, turn: revision, checkpoint: "cp-revised")
+        let second = try #require(h.state.tasks[sub2TaskID]?.currentDelivery?.id)
+        #expect(first != second)
+        try h.run(.task(.routeLeadReview(taskID: sub2TaskID, deliveryID: second, lead: leadRole)), origin: .system)
+        let secondReview = try #require(h.thread(chatID).activeTurnID)
+        #expect(throws: DomainError.self) { try h.run(revise, origin: .agent(chatID)) }
+        try h.run(.task(.leadReview(taskID: sub2TaskID, deliveryID: second, session: h.session(of: secondReview),
+                                    verdict: .accepted, comment: "Tests pass")), origin: .agent(chatID))
+        #expect(h.state.tasks[sub2TaskID]?.stage == .done)
+        #expect(h.state.tasks[sub2TaskID]?.substate == .accepted)
+        #expect(h.state.tasks[sub2TaskID]?.integration == .unmerged)
+        #expect(h.state.tasks[sub2TaskID]?.currentDelivery?.id == second)
+    }
+
+    @Test(arguments: [ChatBinding.Kind.group, .direct])
+    func onlyGroupMemberDeliveriesWakeTheLeadAndUnansweredReviewsRemainVisible(kind: ChatBinding.Kind) throws {
+        var h = Harness()
+        let project = try h.addProject()
+        var chat = NewThread(projectID: kind == .group ? project : nil, workspaceMode: .main,
+                             selection: ModelSelection(instance: h.codex))
+        chat.chat = ChatBinding(kind: kind)
+        guard case let .thread(chatID, _) = try h.run(.createThread(chat)).result else {
+            Issue.record("Missing chat")
+            return
+        }
+        let member = TaskMemberAssignee(memberID: "worker", memberName: "Bee", memberRevision: 1,
+                                        selection: .init(instance: h.codex), ceiling: .autoAcceptEdits,
+                                        canDelegate: false, usedFallback: false, fallbackFrom: nil, driver: "codex", model: nil)
+        let spec = taskSpec(project: project, assignee: .member(member), source: .chatComposer(chatID: chatID))
+        let start = startSpec(h, project: project, role: member.asRoleAssignment())
+        guard case let .task(id, thread?, _) = try h.run(.task(.create(spec, start: start))).result else {
+            Issue.record("Missing task")
+            return
+        }
+        let turn = try #require(h.thread(thread).activeTurnID)
+        try settleTurn(&h, thread: thread, turn: turn, withChange: false)
+        if kind == .group {
+            #expect(h.state.tasks[id]?.substate == .leadReview)
+            let delivery = try #require(h.state.tasks[id]?.currentDelivery)
+            var lead = try #require(member.asRoleAssignment())
+            lead.member = MemberRef(id: "lead", name: "Fox", revision: 1, canDelegate: false)
+            let route = Command.task(.routeLeadReview(taskID: id, deliveryID: delivery.id, lead: lead))
+            try h.run(route, origin: .system)
+            try h.run(route, origin: .system)
+            let review = try #require(h.thread(chatID).activeTurnID)
+            #expect(h.thread(chatID).queuedTurnIDs.isEmpty)
+            #expect(h.turn(review).role?.member?.id == "lead")
+            let input = try #require(h.turn(review).inputItemIDs.first)
+            #expect(h.state.items[input]?.threadRefs == [thread])
+            #expect(h.state.items[input]?.notice?.code == "task.delivered")
+            try settleTurn(&h, thread: chatID, turn: review, withChange: false)
+        }
+        #expect(h.state.tasks[id]?.stage == .awaitingReview)
+        #expect(h.state.tasks[id]?.leadReview == nil)
+        #expect(h.state.tasks[id]?.latestReview == nil)
+        #expect(h.thread(chatID).activeTurnID == nil)
+    }
+
+    @Test func delegatedSubtaskEmptyDiffWithDistinctCheckpointSHAsAutoCompletesWhileUnaccountedWritesReachGroupLead() throws {
         var h = Harness()
         let project = try h.addProject()
         let lead = MemberRef(id: "mem_lead", name: "Fox", revision: 1, canDelegate: true)
@@ -544,7 +623,7 @@ import VeilProtocol
         #expect(h.state.tasks[qaTaskID]?.substate == .returned)
         #expect(h.state.tasks[qaTaskID]?.currentDelivery == nil)
 
-        // 2. Protection: a real completed fileChange write still enters awaitingReview even if checkpoint diff stats failed/stayed zero.
+        // 2. Protection: a real completed fileChange write still needs lead review even if checkpoint diff stats failed/stayed zero.
         let (writeThread, writeTurn, writeTaskID) = try delegateSubtask(&h, title: "Write file", prompt: "Edit README")
         try h.run(.checkpointCaptured(
             threadID: writeThread, turnID: writeTurn, phase: .before,
@@ -561,10 +640,10 @@ import VeilProtocol
         ), origin: .system)
         #expect(h.thread(writeThread).changeStats.files == 0)
         #expect(h.state.tasks[writeTaskID]?.hasChanges == true)
-        #expect(h.state.tasks[writeTaskID]?.stage == .awaitingReview)
+        #expect(h.state.tasks[writeTaskID]?.leadReview?.chatID == chatID)
         #expect(h.state.tasks[writeTaskID]?.currentDelivery?.hasChanges == true)
 
-        // 3. Real diff stats without a fileChange item (e.g. shell command edit) still enters awaitingReview.
+        // 3. Real diff stats without a fileChange item (e.g. shell command edit) still needs lead review.
         let (shellThread, shellTurn, shellTaskID) = try delegateSubtask(&h, title: "Shell edit", prompt: "Generate file")
         try h.run(.checkpointCaptured(
             threadID: shellThread, turnID: shellTurn, phase: .before,
@@ -582,7 +661,7 @@ import VeilProtocol
             changedPaths: ["generated.txt"]
         ), origin: .system)
         #expect(h.state.tasks[shellTaskID]?.hasChanges == true)
-        #expect(h.state.tasks[shellTaskID]?.stage == .awaitingReview)
+        #expect(h.state.tasks[shellTaskID]?.leadReview?.chatID == chatID)
 
         // 4. Declined fileChange item with empty diff does NOT mark hasChanges.
         let (declinedThread, declinedTurn, declinedTaskID) = try delegateSubtask(&h, title: "Declined edit", prompt: "Try edit")

@@ -15,6 +15,7 @@ struct ChatHeader: View {
     @Environment(WindowModel.self) private var window
     @Environment(HostStore.self) private var host
     let chat: VPTeamChat
+    let showsNavigation: Bool
     let showsDetails: Bool
     let toggleDetails: () -> Void
 
@@ -23,54 +24,49 @@ struct ChatHeader: View {
     var body: some View {
         let presence = host.shell.threads[chat.id].map(TeamPlan.presence(of:)) ?? .idle
         let tasks = TeamPlan.taskActivityByChat(in: host.shell.threads.values)[chat.id]
-        HStack(spacing: 12) {
-            Button(action: toggleDetails) {
-                HStack(spacing: 10) {
-                    if let member {
-                        MemberAvatarView(member.author, size: ChatLayout.avatar, active: presence == .working)
-                    } else {
-                        ChatGroupAvatar(chat: chat, size: ChatLayout.avatar)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: member?.name ?? chat.title)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(VeilTheme.primaryText)
-                        if presence == .needsYou {
-                            Text("team.status.needs_you")
-                                .foregroundStyle(VeilTheme.warning)
-                        } else if let tasks, let label = tasks.progressLabel {
-                            Text(verbatim: label)
-                                .foregroundStyle(tasks.attention > 0 ? VeilTheme.warning : VeilTheme.chatAccent)
-                        } else if let member {
-                            Text(verbatim: member.duty.isEmpty ? VeilLabels.selectionModel(member.selection, in: host.shell.providers[member.selection.instanceID]) : member.duty)
+        TopBar(showsNavigation: showsNavigation) {
+            HStack(spacing: 7) {
+                Button(action: toggleDetails) {
+                    HStack(spacing: 7) {
+                        if let member {
+                            MemberAvatarView(member.author, size: 22, active: presence == .working)
                         } else {
-                            Text("team.member_count \(chat.memberIds.count + 1)")
+                            ChatGroupAvatar(chat: chat, size: 22)
                         }
+                        Text(verbatim: member?.name ?? chat.title)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(VeilTheme.primaryText)
+                            .layoutPriority(1)
+                        Group {
+                            if presence == .needsYou {
+                                Text("team.status.needs_you")
+                                    .foregroundStyle(VeilTheme.warning)
+                            } else if let tasks, let label = tasks.progressLabel {
+                                Text(verbatim: label)
+                                    .foregroundStyle(tasks.attention > 0 ? VeilTheme.warning : VeilTheme.chatAccent)
+                            } else if let member {
+                                Text(verbatim: member.duty.isEmpty ? VeilLabels.selectionModel(member.selection, in: host.shell.providers[member.selection.instanceID]) : member.duty)
+                            } else {
+                                Text("team.member_count \(chat.memberIds.count + 1)")
+                            }
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(VeilTheme.secondaryText)
                     }
-                    .lineLimit(1)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(VeilTheme.chatInk)
+                    .contentShape(Rectangle())
                 }
-                .multilineTextAlignment(.leading)
-                .frame(minHeight: 42)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .help(Text("team.chat.show_details"))
+                if let thread = host.shell.threads[chat.id] {
+                    ThreadActionsMenu(thread: thread)
+                }
             }
-            .buttonStyle(.plain)
-            .help(Text("team.chat.show_details"))
-            Spacer(minLength: 0)
-            HStack(spacing: 4) {
-                RoundToolbarButton(icon: "magnifyingglass", help: "menu.find", diameter: 32, action: window.openFind)
-                RoundToolbarButton(icon: "sidebar.right", help: showsDetails ? "team.panel.hide" : "team.panel.show",
-                                   diameter: 32, selected: showsDetails, action: toggleDetails)
-                    .accessibilityAddTraits(showsDetails ? .isSelected : [])
-                    .accessibilityIdentifier("team.panel.toggle")
-            }
-            .fixedSize()
+        } trailing: {
+            ChromeButton("magnifyingglass", help: "menu.find", action: window.openFind)
+            ChromeButton("sidebar.right", help: showsDetails ? "team.panel.hide" : "team.panel.show",
+                         active: showsDetails, action: toggleDetails)
+                .accessibilityAddTraits(showsDetails ? .isSelected : [])
+                .accessibilityIdentifier("team.panel.toggle")
         }
-        .frame(maxWidth: ChatLayout.column, minHeight: 60)
-        .padding(.horizontal, ChatLayout.inset)
-        .frame(maxWidth: .infinity)
-        .background(WindowDragArea())
-        .overlay(alignment: .bottom) { Divider() }
     }
 }

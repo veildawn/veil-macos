@@ -23,6 +23,7 @@ struct TeamSidebar: View {
         }
         let rows = TeamPlan.chatRows(chats, threads: host.shell.threads, lastSeenAtMs: TeamSeen.shared.lastSeen)
         VStack(alignment: .leading, spacing: 0) {
+            TopBar { EmptyView() } trailing: { EmptyView() }
             DirectoryHeader(title: "team.chats", search: "team.search.chats", add: "team.chats.start",
                             addIcon: "plus.bubble", query: $query) {
                 if host.team.members.isEmpty { window.go(.members) } else { startChat() }

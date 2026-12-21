@@ -1,5 +1,7 @@
 import SwiftUI
 import Testing
+import VeilProtocol
+import VeilTestSupport
 @testable import VeilUI
 
 @Suite @MainActor struct ChatLayoutTests {
@@ -21,55 +23,85 @@ import Testing
         #expect(groups["l"]?.continues == true)
     }
 
-    @Test(arguments: [285.0, 480, 576, 840])
-    func reservesMenuAndLimitsReadingWidth(width: CGFloat) {
-        let text = ChatLayout.messageWidth(available: width, sent: false, wide: false)
-        let table = ChatLayout.messageWidth(available: width, sent: false, wide: true)
-        let sent = ChatLayout.messageWidth(available: width, sent: true, wide: false)
-        #expect(sent <= text && text <= table && table + 36 <= width)
-        #expect(sent <= 600 && text <= 680)
-        if width == 840 { #expect(table > text) }
-    }
-
     private struct Marker: NSViewRepresentable {
         let view: NSView
         func makeNSView(context: Context) -> NSView { view }
         func updateNSView(_ nsView: NSView, context: Context) {}
     }
 
-    @Test(arguments: [true, false])
-    func measuredBubblesKeepActionsOutside(sent: Bool) {
+    @Test(arguments: [true, false], [325.0, 760.0])
+    func chatActionsUseTheThreadFooterWithoutChangingMessageHeight(sent: Bool, width: CGFloat) {
         _ = NSApplication.shared
-        func frames(_ text: String) -> (CGRect, CGRect) {
-            let bubble = NSView(), menu = NSView()
-            let row = ChatMessageFrame(author: sent ? nil : MessageAuthor(name: "小林"), ms: 1, grouping: .init()) {
-                Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
-                    .chatBubble(sent: sent, grouping: .init()).background(Marker(view: bubble))
-            } actions: {
-                ViewThatFits(in: .horizontal) {
-                    Color.clear.frame(width: 160, height: 28)
-                    Color.clear.frame(width: 28, height: 28)
-                }.background(Marker(view: menu))
-            }.frame(width: 325, height: 600, alignment: .topLeading)
-            let host = NSHostingView(rootView: row)
-            host.frame.size = CGSize(width: 325, height: 600)
+        let item = VPItem.with {
+            $0.id = "message"
+            $0.turnID = "turn"
+            $0.kind = sent ? .userMessage : .assistantMessage
+            $0.status = .completed
+            $0.text = String(repeating: "一行很长的文字 ", count: 24)
+        }
+        let row = TimelineRowView(sent ? .user(item) : .assistant(item), turnActive: false,
+                                  onFork: { _ in }, onQuote: { _ in })
+        let baseline = NSHostingView(rootView: row.frame(width: width)).fittingSize
+        let marker = NSView()
+        let accessory = AnyView(Color.clear.frame(width: 22, height: 22).background(Marker(view: marker)))
+        let host = NSHostingView(rootView: row.environment(\.timelineMessageAccessory, accessory).frame(width: width))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        let frame = marker.convert(marker.bounds, to: host)
+        #expect(host.frame.size == baseline)
+        #expect(frame.width == 22)
+        #expect(frame.minX >= 0 && frame.maxX <= width)
+        #expect(frame.minY >= 0 && frame.maxY <= baseline.height)
+    }
+
+    @Test(arguments: [true, false])
+    func composerWrapsControlsWithoutChangingTheSendButton(chat: Bool) {
+        _ = NSApplication.shared
+        let send = NSView()
+        let toolbar = ComposerToolbar {
+            Color.clear.frame(width: 90, height: 28)
+        } status: {
+            Color.clear.frame(width: chat ? 150 : 50, height: 28)
+        } picker: {
+            if !chat { Color.clear.frame(width: 100, height: 26) }
+        } send: {
+            Color.clear.frame(width: 28, height: 28).background(Marker(view: send))
+        }
+        for (width, height): (CGFloat, CGFloat) in [(480, 28), (260, 64)] {
+            let host = NSHostingView(rootView: toolbar.frame(width: width))
+            host.frame.size = host.fittingSize
             host.layoutSubtreeIfNeeded()
-            return (bubble.convert(bubble.bounds, to: host), menu.convert(menu.bounds, to: host))
+            let frame = send.convert(send.bounds, to: host)
+            #expect(host.frame.height == height)
+            #expect(frame.size == CGSize(width: 28, height: 28))
+            #expect(frame.maxX == width)
         }
-        let short = frames("收到")
-        let long = frames(String(repeating: "中文长文本换行", count: 24))
-        #expect(short.0.width > 0 && short.0.width < 100)
-        #expect(long.0.height > short.0.height)
-        #expect(short.1.width == 160 && long.1.width == (sent ? 160 : 28))
-        for (body, menu) in [short, long] {
-            #expect(menu.minX >= 0 && menu.maxX <= 325)
-            if sent {
-                #expect(menu.maxX == body.maxX)
-                #expect(menu.minY > body.maxY)
-            } else {
-                #expect(body.maxX < menu.minX)
-            }
-            #expect(sent ? body.maxX == 325 : body.minX == ChatLayout.gutter)
-        }
+    }
+
+    @Test func waitingHintAndJumpHaveOneSharedVisibilityPolicy() async throws {
+        _ = NSApplication.shared
+        let follow = AutoScrollBox()
+        let title = Text(verbatim: "Jump")
+        let jump = NSHostingView(rootView: TimelineJumpButton(follow: follow, title: title) {})
+        let hint = NSHostingView(rootView: TimelineJumpButton(follow: follow, title: title, hint: Text(verbatim: "Waiting")) {})
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView?.addSubview(jump)
+        window.contentView?.addSubview(hint)
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        #expect(jump.fittingSize.height == 0 && hint.fittingSize.height == 0)
+        _ = follow.handleMetrics(.init(contentHeight: 1000, viewportHeight: 400, visibleMinY: 600, visibleMaxY: 1000))
+        _ = follow.handleScrollPhase(interacting: true)
+        #expect(!follow.followsSizeChanges && follow.isFollowing)
+        _ = follow.handleMetrics(.init(contentHeight: 1000, viewportHeight: 400, visibleMinY: 590, visibleMaxY: 990))
+        try await waitUntil { jump.fittingSize.height == 0 && hint.fittingSize.height == 30 }
+        _ = follow.handleMetrics(.init(contentHeight: 1000, viewportHeight: 400, visibleMinY: 300, visibleMaxY: 700))
+        try await waitUntil { jump.fittingSize == CGSize(width: 30, height: 30) }
+        #expect(hint.fittingSize.width > jump.fittingSize.width)
+        #expect(follow.handleContentSignal() == .none)
+        #expect(follow.requestScrollToBottom(animated: true) == .scrollToBottom(animated: true))
+        try await waitUntil { jump.fittingSize.height == 0 && hint.fittingSize.height == 0 }
+        #expect(follow.followsSizeChanges && follow.isFollowing)
     }
 }

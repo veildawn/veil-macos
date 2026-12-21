@@ -44,6 +44,7 @@ public enum TaskSubstate: String, Codable, Sendable, CaseIterable {
     case interrupted
     case accepted
     case returned
+    case leadReview
 }
 
 public enum TaskIntegrationState: String, Codable, Sendable, CaseIterable {
@@ -329,6 +330,26 @@ public struct TaskRecord: Codable, Sendable, Equatable {
     public var updatedAt: Date
     public var blockedSince: Date?
 
+    /// Present only while a group delivery is being routed to or checked by its lead.
+    public struct LeadReview: Codable, Sendable, Equatable {
+        public var chatID: ThreadID
+        public var turnID: TurnID?
+    }
+    public var leadReview: LeadReview?
+
+    func reviewGroup(in state: EngineState) -> ThreadID? {
+        guard case .member = assignee else { return nil }
+        let group: ThreadID?
+        if case let .delegation(parent, _) = source, isDelegatedSubtask {
+            group = parent
+        } else {
+            group = source.chatID
+        }
+        guard let group, let chat = state.threads[group], chat.chat?.kind == .group,
+              chat.projectID == projectID, chat.lifecycle == .active else { return nil }
+        return group
+    }
+
     public var isActiveInShell: Bool { !archived && !stage.isTerminal }
 }
 
@@ -376,6 +397,9 @@ public enum TaskCommand: Sendable, Equatable {
                  commandEvidence: [TaskCommandEvidence])
     case enrichDelivery(taskID: TaskID, deliveryID: TaskDeliveryID, summary: String?,
                         finalReplyItemID: ItemID?, finalReplyText: String?, commandEvidence: [TaskCommandEvidence])
+    case routeLeadReview(taskID: TaskID, deliveryID: TaskDeliveryID, lead: RoleAssignment?)
+    case leadReview(taskID: TaskID, deliveryID: TaskDeliveryID, session: SessionID,
+                    verdict: TaskReviewVerdict, comment: String)
     case review(taskID: TaskID, deliveryID: TaskDeliveryID, verdict: TaskReviewVerdict,
                 comment: String?, followUp: MessageInput?)
     case cancel(taskID: TaskID)
@@ -471,7 +495,7 @@ public enum TaskDerivation {
         }
         if task.isDelegatedSubtask, let threadID = task.threadID,
            let thread = state.threads[threadID], thread.delegation?.returned == true,
-           thread.delegation?.cancelled != true, !task.hasChanges,
+           thread.delegation?.cancelled != true, !task.hasChanges, task.currentDelivery?.superseded != false,
            let lastTurnID = thread.lastTurnID, state.turns[lastTurnID]?.status == .completed {
             return Result(stage: .done, substate: .returned, statusError: nil, blockingRequestID: nil)
         }
@@ -555,6 +579,9 @@ public enum TaskDerivation {
         // 9. Thread idle, current round has an unsuperseded delivery -> Awaiting Review
         //    (Covers both automatic turn settlement and manual "deliver current" from a paused state.)
         if let delivery = task.currentDelivery, !delivery.superseded {
+            if task.leadReview != nil {
+                return Result(stage: .inProgress, substate: .leadReview, statusError: nil, blockingRequestID: nil)
+            }
             return Result(stage: .awaitingReview, substate: .none, statusError: nil, blockingRequestID: nil)
         }
 

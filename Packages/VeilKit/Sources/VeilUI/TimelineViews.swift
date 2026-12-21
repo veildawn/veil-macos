@@ -1,4 +1,5 @@
 import SwiftUI
+import VeilClientRuntime
 import VeilProtocol
 
 public struct StatusBadge: View {
@@ -443,8 +444,9 @@ public enum TimelineLayout {
 
 // MARK: - Rows
 
-/// The user's own message: a right-aligned bubble. Shown verbatim.
+/// Right-aligned message with the original text retained for copy and editing.
 public struct UserMessageBubble: View {
+    @Environment(\.timelineMessageAccessory) private var accessory
     let item: VPItem
     /// Titles for `@thread` reference chips (THR-04); nil hides them nowhere,
     /// they just fall back to a generic label.
@@ -486,6 +488,8 @@ public struct UserMessageBubble: View {
                     }
                 }
                 if !item.text.isEmpty {
+                    let parts = !item.turnID.isEmpty && item.historyAnswers.isEmpty && item.text.hasPrefix("> ")
+                        ? TeamPlan.replyParts(item.text) : (quote: nil, body: item.text)
                     VStack(alignment: .leading, spacing: 6) {
                         Group {
                             if !item.historyAnswers.isEmpty {
@@ -508,7 +512,17 @@ public struct UserMessageBubble: View {
                                 MarkdownView(item.text).equatable()
                                     .environment(\.veilBubbleMarkdown, true)
                             } else {
-                                MessageFileText(item.text, highlightsSlashCommand: !item.turnID.isEmpty)
+                                if let quote = parts.quote {
+                                    MessageFileText(quote)
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(VeilTheme.userBubbleText.opacity(0.78))
+                                        .lineLimit(isLong && !expanded ? 3 : nil)
+                                        .padding(.leading, 9)
+                                        .overlay(alignment: .leading) {
+                                            Rectangle().fill(VeilTheme.userBubbleText.opacity(0.45)).frame(width: 2)
+                                        }
+                                }
+                                MessageFileText(parts.body, highlightsSlashCommand: !item.turnID.isEmpty)
                             }
                         }
                             .font(.system(size: 14))
@@ -554,6 +568,7 @@ public struct UserMessageBubble: View {
 
     private var actions: some View {
         HStack(spacing: 2) {
+            accessory
             if let onEditResend {
                 Button(action: onEditResend) {
                     Image(systemName: "pencil")
@@ -707,9 +722,6 @@ public struct AssistantMessageView: View {
         return String(remaining)
     }
 
-    /// Chats show this same action set in a popover instead of beneath every bubble.
-    public var footer: some View { messageActions }
-
     private var messageActions: AssistantMessageFooter {
         AssistantMessageFooter(text: Self.displayText(item.text), meta: meta, onFork: onFork, onQuote: onQuote,
                                onOpenTurnDiff: onOpenTurnDiff, onRollbackTurn: onRollbackTurn,
@@ -751,7 +763,7 @@ public struct AssistantMessageView: View {
             HStack(alignment: .top, spacing: 8) {
                 MarkdownView(Self.displayText(item.text)).equatable()
                 if inline && hasActions {
-                    footer.fixedSize().opacity(hovering || voiceOver ? 1 : 0)
+                    messageActions.fixedSize().opacity(hovering || voiceOver ? 1 : 0)
                 }
             }
             if item.textTruncated, let loadFullText {
@@ -763,7 +775,7 @@ public struct AssistantMessageView: View {
                 .buttonStyle(.plain)
             }
             if !inline, hasActions {
-                footer
+                messageActions
                     .padding(.top, 2)
                     .opacity(hovering || voiceOver ? 1 : 0)
             }
@@ -865,4 +877,9 @@ public struct LiveShimmer: ViewModifier {
             content
         }
     }
+}
+
+public extension EnvironmentValues {
+    /// Extra actions belong in the existing hover footer, outside the text layout.
+    @Entry var timelineMessageAccessory: AnyView?
 }

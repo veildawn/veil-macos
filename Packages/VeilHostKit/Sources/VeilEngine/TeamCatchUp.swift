@@ -50,7 +50,7 @@ public enum TeamCatchUp {
             case "task.delivered":
                 let taskID = notice.args["task"].map(Handoff.neutralizeDelimiters) ?? ""
                 let title = notice.args["title"].map(Handoff.neutralizeDelimiters) ?? ""
-                return "Team: task \"\(title)\" (\(taskID)) delivered a result awaiting human review."
+                return "Team: task \"\(title)\" (\(taskID)) delivered a result for review."
             default:
                 return nil
             }

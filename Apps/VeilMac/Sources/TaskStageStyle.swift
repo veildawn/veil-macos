@@ -80,6 +80,7 @@ enum TaskStageStyle {
         case .cannotRun: String(localized: "task.substate.cannot_run")
         case .interrupted: String(localized: "task.substate.interrupted")
         case .accepted: String(localized: "task.substate.accepted")
+        case .leadReview: String(localized: "task.substate.lead_review")
         case .returned: String(localized: "task.substate.returned")
         default: nil
         }

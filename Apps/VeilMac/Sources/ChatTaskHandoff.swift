@@ -335,7 +335,6 @@ struct ChatTimelineTaskCard: View {
             }
         }
         .frame(maxWidth: 460, alignment: .leading)
-        .padding(.leading, ChatLayout.gutter)
         .task(id: detailTaskKey) {
             let id = resolvedTaskID
             guard !id.isEmpty else { return }
@@ -478,7 +477,7 @@ struct ChatTaskDeliveredRow: View {
             }
             return nil
         case .inProgress:
-            if summary.hasLatestReview && !summary.latestReview.reverted && summary.latestReview.verdict == .changesRequested {
+            if summary.substate != .leadReview, summary.hasLatestReview && !summary.latestReview.reverted && summary.latestReview.verdict == .changesRequested {
                 return ("arrow.uturn.left.circle", String(localized: "task.round.outcome.changes_requested"), VeilTheme.warning)
             }
             if summary.substate != .running, let sub = TaskStageStyle.substateLabel(summary.substate) {
@@ -599,7 +598,6 @@ struct ChatTaskDeliveredRow: View {
         .frame(maxWidth: 460, alignment: .leading)
         .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(borderTint))
-        .padding(.leading, ChatLayout.gutter)
         .accessibilityIdentifier("chat.task.delivered.\(taskID)")
         .task(id: detailTaskKey) {
             let id = resolvedTaskID

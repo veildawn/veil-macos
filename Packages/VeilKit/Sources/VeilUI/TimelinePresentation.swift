@@ -299,7 +299,7 @@ public final class TimelinePresentation {
                 reusableRows[existing.id] = existing
             }
         }
-        let computedRows: [Row] = TimelineLayout.rows(visible, separateSteps: rules == nil).map { rowValue in
+        let computedRows: [Row] = TimelineLayout.rows(visible, separateSteps: true).map { rowValue in
             if let existing = reusableRows.removeValue(forKey: rowValue.id) {
                 existing.update(rowValue)
                 return existing

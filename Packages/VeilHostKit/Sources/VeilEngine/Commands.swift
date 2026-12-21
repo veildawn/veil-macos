@@ -274,6 +274,7 @@ public enum Command: Sendable {
                 References(tasks: spec.parentTaskID.map { [$0] } ?? [], tasksByThread: spec.trackThreadID.map { [$0] } ?? [])
             case let .start(taskID, _, _), let .update(taskID, _, _, _, _, _, _, _, _),
                  let .deliver(taskID, _, _, _, _, _, _, _), let .enrichDelivery(taskID, _, _, _, _, _),
+                 let .routeLeadReview(taskID, _, _), let .leadReview(taskID, _, _, _, _),
                  let .review(taskID, _, _, _, _), let .cancel(taskID), let .reopen(taskID),
                  let .untrack(taskID), let .archive(taskID), let .recordVerification(taskID, _, _),
                  let .recordIntegration(taskID, _, _, _):

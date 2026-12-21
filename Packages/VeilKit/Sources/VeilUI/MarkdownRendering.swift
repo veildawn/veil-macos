@@ -740,7 +740,6 @@ struct MarkdownTableLayout: Layout {
 }
 
 struct TableBlockView: View {
-    @Environment(\.insideChatBubble) private var insideChatBubble
     @Environment(\.veilOpenFileLink) private var openFileLink
     @Environment(\.veilOpenWebURL) private var openWebURL
     let header: [String]
@@ -776,9 +775,7 @@ struct TableBlockView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if !insideChatBubble {
-                Rectangle().fill(VeilTheme.separator).frame(height: 1)
-            }
+            Rectangle().fill(VeilTheme.separator).frame(height: 1)
         }
     }
 
@@ -789,7 +786,7 @@ struct TableBlockView: View {
                 .lineLimit(nil)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, insideChatBubble ? 12 : 7).padding(.vertical, 8)
+        .padding(.horizontal, 7).padding(.vertical, 8)
     }
 
     private var table: some View {
@@ -797,7 +794,7 @@ struct TableBlockView: View {
             HStack(spacing: 0) {
                 Color.clear.frame(width: 1, height: 1).id(EdgeID.start)
                 MarkdownTableLayout(columns: header.count, viewport: max(0, viewportWidth - 2), fontSize: fontSize - 1) {
-                    Rectangle().fill(insideChatBubble ? VeilTheme.surface : Color.clear)
+                    Rectangle().fill(Color.clear)
                     ForEach(header.indices, id: \.self) { column in
                         tableCell(header[column], weight: .semibold)
                     }

@@ -96,6 +96,17 @@ extension DecisionContext {
             guard envelope.origin == .system else { throw DomainError(VPErrorCode.notAuthorized) }
             enrichTaskDelivery(taskID, deliveryID: deliveryID, summary: summary,
                                finalReplyItemID: replyItemID, finalReplyText: replyText, commandEvidence: evidence)
+        case let .routeLeadReview(taskID, deliveryID, lead):
+            guard envelope.origin == .system else { throw DomainError(VPErrorCode.notAuthorized) }
+            try routeLeadReview(taskID, deliveryID: deliveryID, lead: lead)
+        case let .leadReview(taskID, deliveryID, session, verdict, comment):
+            let record = try task(taskID)
+            guard let pending = record.leadReview, envelope.origin == .agent(pending.chatID),
+                  let turnID = pending.turnID, state.threads[pending.chatID]?.activeTurnID == turnID,
+                  let turn = state.turns[turnID], turn.sessionID == session, turn.status.isActive,
+                  turn.role?.member?.actsForItself == true else { throw DomainError(VPErrorCode.notAuthorized) }
+            let feedback = MessageInput(text: "The group lead requested changes to this delivery:\n" + comment)
+            try reviewTask(taskID, deliveryID: deliveryID, verdict: verdict, comment: comment, followUp: feedback)
         case let .review(taskID, deliveryID, verdict, comment, followUp):
             guard envelope.origin == .local else { throw DomainError(VPErrorCode.notAuthorized) }
             try reviewTask(taskID, deliveryID: deliveryID, verdict: verdict, comment: comment, followUp: followUp)
@@ -417,9 +428,9 @@ extension DecisionContext {
         record.deliveredAt = now
         record.settledTurnID = row.lastTurnID
         record.updatedAt = now
-        put(record)
         enqueue(.taskDelivered(taskID: taskID, deliveryID: delivery.id), lane: threadID)
-        emitChatTaskNotice(for: record, code: "task.delivered", deliveryID: delivery.id)
+        prepareDeliveryReview(&record, delivery: delivery)
+        put(record)
         result = .task(taskID, thread: threadID, alreadyApplied: false)
     }
 
@@ -464,7 +475,7 @@ extension DecisionContext {
             }
             throw DomainError(VPErrorCode.taskAlreadyReviewed, ["task": taskID.rawValue])
         }
-        guard record.stage == .awaitingReview else {
+        guard record.stage == .awaitingReview || (record.substate == .leadReview && envelope.origin != .local) else {
             throw DomainError(VPErrorCode.taskNotAwaitingReview, ["task": taskID.rawValue, "stage": record.stage.rawValue])
         }
         guard var delivery = record.currentDelivery, delivery.id == deliveryID, !delivery.superseded else {
@@ -477,6 +488,7 @@ extension DecisionContext {
             throw DomainError(VPErrorCode.threadBusy, ["thread": threadID.rawValue])
         }
 
+        record.leadReview = nil
         switch verdict {
         case .accepted:
             let review = TaskReviewRecord(id: mint.next(), taskID: taskID, deliveryID: deliveryID,
@@ -503,7 +515,14 @@ extension DecisionContext {
             }
             var input = followUp ?? MessageInput(text: trimmed)
             if input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { input.text = trimmed }
-            if input.role == nil, case let .member(m) = record.assignee {
+            if row.delegation != nil {
+                // Keep the original member and re-enable delegation budgets for the revision.
+                input.role = nil
+                if record.substate == .leadReview {
+                    row.delegation?.returned = false
+                    put(row)
+                }
+            } else if input.role == nil, case let .member(m) = record.assignee {
                 input.role = m.asRoleAssignment(fallbackSelection: row.selection)
             }
             delivery.superseded = true

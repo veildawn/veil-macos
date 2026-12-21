@@ -47,6 +47,7 @@ extension VPMap {
         case .interrupted: .interrupted
         case .accepted: .accepted
         case .returned: .returned
+        case .leadReview: .leadReview
         }
     }
 

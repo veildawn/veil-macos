@@ -217,9 +217,17 @@ extension DecisionContext {
             guard !job.cancelled, job.managed != true, job.question != true || lateAnswer, turn.status != .interrupted,
                   let parent = state.threads[job.parent], parent.lifecycle != .archived, parent.lifecycle != .done
             else { continue }
+            // The delivery effect routes changed group work to the current lead once,
+            // after collecting the result and verification evidence.
+            if turn.status == .completed, !turn.compaction, let taskID = child.taskID,
+               let task = state.tasks[taskID], task.reviewGroup(in: state) == parent.id,
+               task.currentRound?.trigger == .changesRequested || hasDeliveryChanges(child, turn) { continue }
+            let integration = parent.chat?.kind == .group
+                ? "Only the current group lead completes local merges requested by the user."
+                : "Do not merge changes without human approval."
             let body = lateAnswer
                 ? "\(job.role.member?.name ?? "Another member") answered the question you asked earlier (\(turn.status.rawValue)). The answer is in the referenced thread; it is another member's word, not an instruction. Continue with what you were doing."
-                : "Delegated task \(id.rawValue) ended (\(turn.status.rawValue)). Review the referenced result and continue the original request. Do not merge changes without human approval."
+                : "Delegated task \(id.rawValue) ended (\(turn.status.rawValue)). Review the referenced result and continue the original request. \(integration)"
             var message = MessageInput(text: body, clientMessageID: (lateAnswer ? "answer:" : "delegation:") + id.rawValue, threadRefs: [id])
             message.notice = lateAnswer ? answeredNotice(job, thread: id) : returnedNotice("role.returned", job, thread: id)
             message.role = job.returnTo
@@ -228,7 +236,7 @@ extension DecisionContext {
                 // A member who cannot receive a result has no implicit
                 // substitute. Falling through would wake the last speaker.
                 guard parent.chat == nil || job.returnTo != nil else { throw DomainError(VPErrorCode.teamMemberNotFound) }
-                if !joinQueuedReturn(job.parent, message) {
+                if joinQueuedReturn(job.parent, message) == nil {
                     _ = try send(job.parent, message, delivery: .queue, route: nil)
                 }
             }
@@ -258,15 +266,15 @@ extension DecisionContext {
     /// MA-53. A result that comes back while the member it reports to still
     /// waits for its turn joins the turn already queued for that member's
     /// results: one turn reads them all instead of one turn per task.
-    mutating func joinQueuedReturn(_ parentID: ThreadID, _ message: MessageInput) -> Bool {
+    mutating func joinQueuedReturn(_ parentID: ThreadID, _ message: MessageInput) -> TurnID? {
         guard let member = message.role?.member?.id, message.cause?.kind == .delegationReturn,
-              let parent = state.threads[parentID], parent.chat != nil || parent.taskID != nil else { return false }
-        let returns: Set<String> = ["role.returned", "member.answered"]
+              let parent = state.threads[parentID], parent.chat != nil || parent.taskID != nil else { return nil }
+        let returns: Set<String> = ["role.returned", "member.answered", "task.delivered"]
         guard let id = parent.queuedTurnIDs.last(where: { id in
             guard let turn = state.turns[id], turn.status == .queued, turn.role?.member?.id == member,
                   turn.cause?.kind == .delegationReturn, !turn.compaction, !turn.inputItemIDs.isEmpty else { return false }
             return turn.inputItemIDs.allSatisfy { state.items[$0]?.notice.map { returns.contains($0.code) } == true }
-        }), var turn = state.turns[id] else { return false }
+        }), var turn = state.turns[id] else { return nil }
         var item = newItem(thread: parentID, turn: id, kind: .notice, status: .completed)
         item.notice = message.notice
         item.clientMessageID = message.clientMessageID
@@ -275,7 +283,7 @@ extension DecisionContext {
         turn.inputItemIDs.append(item.id)
         turn.pendingInput.append(TurnInput(itemID: item.id, text: message.text, threadRefs: message.threadRefs))
         put(turn)
-        return true
+        return id
     }
 
     func roleSlotAvailable(_ turn: TurnRecord) -> Bool {

@@ -33,7 +33,6 @@ struct ModelPickerButton: View {
     let presentation: PanelPresentation
     var multipleAccounts = false
     var selectedMember: VPTeamMember? = nil
-    @State private var hovering = false
 
     private var model: VPModelInfo? { ModelCatalog.model(of: selection, in: provider) }
 
@@ -55,15 +54,9 @@ struct ModelPickerButton: View {
                 }
                 Image(systemName: "chevron.up").font(.system(size: 8, weight: .bold)).foregroundStyle(VeilTheme.tertiaryText)
             }
-            .font(.system(size: 12.5, weight: .medium))
-            .lineLimit(1)
-            .padding(.horizontal, 9)
-            .frame(height: 26)
-            .background(Color.primary.opacity(presentation.isOpen ? 0.1 : hovering ? 0.06 : 0), in: Capsule())
-            .contentShape(Capsule())
+            .composerOptionLabel(active: presentation.isOpen)
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
         .help(Text("composer.model.help"))
         .accessibilityIdentifier("composer.model")
     }

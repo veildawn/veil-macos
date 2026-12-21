@@ -313,7 +313,7 @@ struct TaskRoutes {
         if verdict == .accepted, !isIdempotentReplay, task.stage == .awaitingReview,
            let delivery = task.currentDelivery, delivery.id == deliveryID, !delivery.superseded,
            let threadID = task.threadID, let thread = try host.store.thread(threadID) {
-            try await verifyDeliveryVersion(delivery: delivery, thread: thread, taskID: taskID)
+            try await Self.verifyDeliveryVersion(delivery: delivery, thread: thread, taskID: taskID, service: host.workspace())
         }
 
         var followUp: MessageInput?
@@ -539,12 +539,11 @@ struct TaskRoutes {
     }
 
     /// HS-06: verify workspace contents still match the frozen delivery checkpoint before acceptance.
-    private func verifyDeliveryVersion(delivery: TaskDeliveryRecord, thread: ThreadRecord, taskID: TaskID) async throws {
+    static func verifyDeliveryVersion(delivery: TaskDeliveryRecord, thread: ThreadRecord, taskID: TaskID, service: WorkspaceService) async throws {
         guard case let .ready(path, _, true) = thread.workspace,
               let checkpoint = delivery.checkpoint, !checkpoint.isEmpty else {
             return
         }
-        let service = host.workspace()
         switch thread.workspaceMode {
         case .worktree:
             let currentTree = try await service.snapshotTree(workspace: path)

@@ -9,10 +9,11 @@ struct TopBar<Leading: View, Trailing: View>: View {
     @Environment(\.windowChrome) private var chrome
     @Environment(\.isSecondarySplitPane) private var isSecondarySplitPane
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var showsNavigation = true
     @ViewBuilder let leading: Leading
     @ViewBuilder let trailing: Trailing
 
-    private var showsWindowChromeControls: Bool { !isSecondarySplitPane && !window.showsSidebarList }
+    private var showsWindowChromeControls: Bool { showsNavigation && !isSecondarySplitPane && !window.showsSidebarList }
     private var leadingPadding: CGFloat {
         showsWindowChromeControls ? max(16, chrome.leadingInset - VeilTheme.Metrics.railWidth) : 16
     }

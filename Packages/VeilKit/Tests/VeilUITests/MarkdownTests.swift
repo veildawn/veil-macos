@@ -261,7 +261,9 @@ import VeilProtocol
             item.ordinal = UInt64(index + 1)
             return item
         }
-        #expect(TimelinePresentation(chatItems, chat: .init()).rows.count == 1)
+        let chat = TimelinePresentation(chatItems, chat: .init())
+        #expect(chat.rows.map(\.id) == timeline.rows.map(\.id))
+        #expect(chat.fileItems.map(\.id) == timeline.fileItems.map(\.id))
         let history = items.map { item in
             var imported = item
             imported.turnID = ""
