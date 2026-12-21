@@ -58,16 +58,28 @@ struct AgentEngineHeaderCard: View {
     private var identity: some View {
         HStack(spacing: 12) {
             AgentTile(group.driver, size: 42)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: VeilLabels.driver(group.driver))
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(VeilTheme.primaryText)
-                HStack(spacing: 6) {
-                    if setup.isRunning && setup.isInstall {
-                        Text("install.versionPending")
-                    } else if setup.isRunning && !setup.progress.current.isEmpty {
-                        Text(verbatim: String(localized: "agents.version \(setup.progress.current)"))
-                    } else if !primary.updateFromVersion.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(verbatim: VeilLabels.driver(group.driver))
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(VeilTheme.primaryText)
+                        .lineLimit(1)
+                    // The state reads at a glance; a running setup states itself below.
+                    if !setup.isRunning {
+                        agentBadge(primary.state == .unsupported ? String(localized: "agents.coming_soon") : VeilLabels.providerState(primary),
+                                   tint: primary.agentStatusTint)
+                    }
+                }
+                if setup.isRunning && setup.isInstall {
+                    Text("install.versionPending")
+                        .font(.callout)
+                        .foregroundStyle(VeilTheme.secondaryText)
+                } else if setup.isRunning && !setup.progress.current.isEmpty {
+                    Text(verbatim: String(localized: "agents.version \(setup.progress.current)"))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(VeilTheme.secondaryText)
+                } else if !primary.updateFromVersion.isEmpty {
+                    HStack(spacing: 6) {
                         if !setup.isRunning && !primary.checkedUpdateVersion.isEmpty {
                             Text(verbatim: String(localized: "agents.version_arrow \(primary.updateFromVersion) \(primary.checkedUpdateVersion)"))
                                 .foregroundStyle(VeilTheme.link)
@@ -78,12 +90,18 @@ struct AgentEngineHeaderCard: View {
                             Text(verbatim: "·")
                             Text(verbatim: source)
                         }
-                    } else {
-                        Text(verbatim: VeilLabels.providerState(primary))
                     }
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .lineLimit(1)
+                } else if let intro = VeilLabels.agentIntro(group.driver) {
+                    // Nothing is installed: say what the engine is instead of a version.
+                    Text(verbatim: intro)
+                        .font(.callout)
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(VeilTheme.secondaryText)
             }
         }
     }
@@ -96,7 +114,23 @@ struct AgentEngineHeaderCard: View {
             .buttonStyle(SecondaryCapsuleStyle())
             .disabled(host.connection != .connected)
             engineActionControl
+            // One place to re-check the engine, whatever state it is in. Retry already is one,
+            // and an engine Veil does not support yet has nothing to re-check.
+            if !setup.isRunning, next != .retry, !group.isUnsupported {
+                refreshButton
+            }
         }
+    }
+
+    private var refreshButton: some View {
+        Button(action: onRefresh) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.clockwise")
+                Text("agents.refresh")
+            }
+        }
+        .buttonStyle(SecondaryCapsuleStyle())
+        .disabled(host.connection != .connected)
     }
 
     @ViewBuilder private var engineActionControl: some View {
@@ -113,13 +147,6 @@ struct AgentEngineHeaderCard: View {
                 }
                 .buttonStyle(SecondaryCapsuleStyle())
             }
-        } else if primary.state == .unsupported {
-            Text("agents.coming_soon")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(VeilTheme.secondaryText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .overlay(Capsule().strokeBorder(VeilTheme.border))
         } else if let appUpdateURL {
             Button("agents.open_for_update \(VeilLabels.driver(group.driver))") {
                 Task {
@@ -140,22 +167,23 @@ struct AgentEngineHeaderCard: View {
             Button(primary.manualUpdateHint ? "setup.manualReview" : "setup.action.update", action: onPrimarySetup)
                 .buttonStyle(SecondaryCapsuleStyle())
                 .disabled(host.connection != .connected)
+        } else if next == .logIn {
+            // Signing in is the step that unlocks everything below it.
+            if primary.capabilities.accountLoginTargets.isEmpty {
+                Button("setup.action.log_in", action: onPrimarySetup)
+                    .buttonStyle(PrimaryCapsuleStyle())
+                    .disabled(host.connection != .connected)
+            } else {
+                CapsuleMenu("setup.action.log_in") { AccountLoginButtons(provider: primary) }
+                    .disabled(host.connection != .connected)
+            }
         } else if let next, [.setUp, .update, .copyCommand, .retry].contains(next) {
             Button(action: {
                 if next == .retry { onRefresh() } else { onPrimarySetup() }
             }) {
                 Text(next == .copyCommand || (next == .update && primary.manualUpdateHint) ? "setup.manualReview" : next.title)
             }
-            .buttonStyle(AnyCapsule(primary: next.isProminent))
-            .disabled(host.connection != .connected)
-        } else {
-            Button(action: onRefresh) {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.clockwise")
-                    Text("agents.refresh")
-                }
-            }
-            .buttonStyle(SecondaryCapsuleStyle())
+            .buttonStyle(AnyCapsule(primary: next.isProminent || next == .retry))
             .disabled(host.connection != .connected)
         }
     }
@@ -244,34 +272,20 @@ struct AgentEngineHeaderCard: View {
             Label("agents.engine.non_disruptive_update", systemImage: "arrow.triangle.2.circlepath")
                 .font(.callout).foregroundStyle(VeilTheme.secondaryText)
         }
+        // The same banners as the MCP workspace, so both pages warn alike.
         if primary.state == .versionTooLow {
-            Label { Text(verbatim: primary.updateRequirement) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
-                .font(.callout).foregroundStyle(VeilTheme.warning)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                .background(VeilTheme.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
+            mcpCalloutBanner(icon: "exclamationmark.triangle.fill", tint: VeilTheme.warning) {
+                Text(verbatim: primary.updateRequirement)
+            }
         } else if primary.state == .cannotAutoUpdate && appUpdateURL == nil {
-            HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VeilTheme.warning)
+            mcpCalloutBanner(icon: "exclamationmark.triangle.fill", tint: VeilTheme.warning) {
                 Text(verbatim: String(localized: "agents.manual_update \(primary.installSourceLabel ?? VeilLabels.installSource(.unknown) ?? "")"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.primaryText)
-                Spacer(minLength: 8)
             }
-            .padding(10)
-            .background(VeilTheme.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         } else if primary.hasError && primary.state != .notLoggedIn {
-            HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(primary.state == .error ? VeilTheme.danger : VeilTheme.warning)
+            mcpCalloutBanner(icon: "exclamationmark.circle.fill",
+                             tint: primary.state == .error ? VeilTheme.danger : VeilTheme.warning) {
                 Text(verbatim: ErrorText.describe(primary.error))
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
             }
-            .padding(10)
-            .background((primary.state == .error ? VeilTheme.danger : VeilTheme.warning).opacity(0.1),
-                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
     }
 

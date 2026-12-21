@@ -11,31 +11,20 @@ struct AgentAccountsSection: View {
     let group: AgentEngineGroup
     let selectedAccountID: String?
     let onSelect: (VPProviderInstance) -> Void
-    let onAddAccount: () -> Void
 
     var body: some View {
         if group.primary.state == .notInstalled || group.primary.state == .unsupported {
             emptyState
         } else {
+            // Adding an instance lives in the page's top bar, once, for every engine.
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: String(localized: "agents.accounts.header \(group.accounts.count)"))
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(VeilTheme.primaryText)
-                        Text("agents.accounts.subtitle")
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                    }
-                    Spacer(minLength: 12)
-                    Button(action: onAddAccount) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "plus")
-                            Text("agents.accounts.add")
-                        }
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(host.connection != .connected)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: String(localized: "agents.accounts.header \(group.accounts.count)"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(VeilTheme.primaryText)
+                    Text("agents.accounts.subtitle")
+                        .font(.system(size: 12))
+                        .foregroundStyle(VeilTheme.secondaryText)
                 }
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: 12, alignment: .top)], spacing: 12) {
@@ -131,6 +120,7 @@ private struct AgentAccountCard: View {
     let siblingCount: Int
     let isSelected: Bool
     let onSelect: () -> Void
+    @State private var hovering = false
 
     private var supportsAccounts: Bool { !provider.isSynthetic && provider.state != .unsupported }
     private var visibleModelsCount: Int { provider.models.filter { !$0.hidden }.count }
@@ -161,7 +151,7 @@ private struct AgentAccountCard: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(isSelected ? VeilTheme.accent.opacity(0.07) : VeilTheme.surface,
+            .background(isSelected ? VeilTheme.accent.opacity(0.07) : (hovering ? VeilTheme.rowHover : VeilTheme.surface),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -170,6 +160,7 @@ private struct AgentAccountCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .onKeyPress(.return) { onSelect(); return .handled }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .overlay(alignment: .topTrailing) {
@@ -219,16 +210,8 @@ private struct AgentAccountCard: View {
         .background(statusColor.opacity(0.12), in: Capsule())
     }
 
-    private var statusColor: Color {
-        switch provider.state {
-        case .ready, .updateAvailable, .cannotAutoUpdate:
-            let windows = provider.canQueryUsage ? usageRecord?.response?.account.usage ?? [] : provider.account.usage
-            return windows.contains { UsageMetrics.remainingPercent($0) <= 10 } ? VeilTheme.warning : VeilTheme.added
-        case .error: return VeilTheme.danger
-        case .checking, .installing, .loggingIn: return VeilTheme.secondaryText
-        default: return VeilTheme.warning
-        }
-    }
+    /// The badge states the agent; a low quota is the quota row's own warning color.
+    private var statusColor: Color { provider.agentStatusTint }
 
     private var accountSubtitle: String {
         if provider.hasAccount || usageRecord?.response != nil {

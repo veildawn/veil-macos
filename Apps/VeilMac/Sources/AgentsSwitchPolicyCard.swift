@@ -16,78 +16,78 @@ struct AgentsSwitchPolicyCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("agents.failover.title")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(VeilTheme.primaryText)
-
-            HStack {
-                Text("agents.failover.fallback")
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.secondaryText)
-                Spacer(minLength: 12)
-                Picker("agents.failover.fallback", selection: fallbackBinding) {
-                    Text("agents.failover.none").tag("")
-                    ForEach(crossProviderCandidates, id: \.id) { candidate in
-                        Text(verbatim: candidateLabel(candidate)).tag(candidate.id)
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 240, alignment: .trailing)
-            }
-
-            if !provider.preferences.fallbackInstanceID.isEmpty {
-                Toggle("agents.failover.on_limit", isOn: autoSwitchOnLimitBinding)
-                    .font(.system(size: 12))
+        agentSectionCard {
+            VStack(alignment: .leading, spacing: 12) {
+                agentSectionHeader(Text("agents.failover.title")) { EmptyView() }
 
                 HStack {
-                    Text("agents.failover.after_failures")
+                    Text("agents.failover.fallback")
                         .font(.system(size: 12))
                         .foregroundStyle(VeilTheme.secondaryText)
                     Spacer(minLength: 12)
-                    Picker("agents.failover.after_failures", selection: failuresThresholdBinding) {
-                        Text("agents.failover.off").tag(UInt32(0))
-                        Text("agents.failover.failures_1").tag(UInt32(1))
-                        Text("agents.failover.failures_2").tag(UInt32(2))
-                        Text("agents.failover.failures_3").tag(UInt32(3))
-                        Text("agents.failover.failures_5").tag(UInt32(5))
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 160, alignment: .trailing)
-                }
-            }
-
-            if provider.capabilities.compaction {
-                Divider()
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("agents.idle_compaction.title")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(VeilTheme.primaryText)
-                        if !provider.capabilities.reportsCacheExpiry {
-                            Text("agents.idle_compaction.no_cache_expiry")
-                                .font(.system(size: 11))
-                                .foregroundStyle(VeilTheme.tertiaryText)
+                    Picker("agents.failover.fallback", selection: fallbackBinding) {
+                        Text("agents.failover.none").tag("")
+                        ForEach(crossProviderCandidates, id: \.id) { candidate in
+                            Text(verbatim: candidateLabel(candidate)).tag(candidate.id)
                         }
                     }
-                    Spacer(minLength: 12)
-                    Picker("agents.idle_compaction.title", selection: idleCompactionBinding) {
-                        Text("agents.idle_compaction.ask").tag("ask")
-                        if provider.capabilities.reportsCacheExpiry {
-                            Text("agents.idle_compaction.auto").tag("auto")
-                        }
-                        Text("agents.idle_compaction.never").tag("never")
-                    }
                     .labelsHidden()
-                    .frame(maxWidth: 160, alignment: .trailing)
+                    .frame(maxWidth: 240, alignment: .trailing)
                 }
-            }
 
-            if provider.capabilities.longRunningGoal {
-                Divider()
-                Label("agents.capability.long_running_goal", systemImage: "flag.checkered")
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.secondaryText)
+                if !provider.preferences.fallbackInstanceID.isEmpty {
+                    Toggle("agents.failover.on_limit", isOn: autoSwitchOnLimitBinding)
+                        .font(.system(size: 12))
+
+                    HStack {
+                        Text("agents.failover.after_failures")
+                            .font(.system(size: 12))
+                            .foregroundStyle(VeilTheme.secondaryText)
+                        Spacer(minLength: 12)
+                        Picker("agents.failover.after_failures", selection: failuresThresholdBinding) {
+                            Text("agents.failover.off").tag(UInt32(0))
+                            Text("agents.failover.failures_1").tag(UInt32(1))
+                            Text("agents.failover.failures_2").tag(UInt32(2))
+                            Text("agents.failover.failures_3").tag(UInt32(3))
+                            Text("agents.failover.failures_5").tag(UInt32(5))
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 160, alignment: .trailing)
+                    }
+                }
+
+                if provider.capabilities.compaction {
+                    Divider()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("agents.idle_compaction.title")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(VeilTheme.primaryText)
+                            if !provider.capabilities.reportsCacheExpiry {
+                                Text("agents.idle_compaction.no_cache_expiry")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(VeilTheme.tertiaryText)
+                            }
+                        }
+                        Spacer(minLength: 12)
+                        Picker("agents.idle_compaction.title", selection: idleCompactionBinding) {
+                            Text("agents.idle_compaction.ask").tag("ask")
+                            if provider.capabilities.reportsCacheExpiry {
+                                Text("agents.idle_compaction.auto").tag("auto")
+                            }
+                            Text("agents.idle_compaction.never").tag("never")
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 160, alignment: .trailing)
+                    }
+                }
+
+                if provider.capabilities.longRunningGoal {
+                    Divider()
+                    Label("agents.capability.long_running_goal", systemImage: "flag.checkered")
+                        .font(.system(size: 12))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                }
             }
         }
     }

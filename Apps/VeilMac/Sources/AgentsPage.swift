@@ -21,6 +21,7 @@ struct AgentsPage: View {
     @State private var selectedAccountID: String?
     @State private var activeTab: AgentInspectorTab = .config
     @State private var pendingPlan: SetupPlanItem?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var providers: [VPProviderInstance] { AgentOrder.sorted(host.shell.providers.values) }
     private var groups: [AgentEngineGroup] {
@@ -56,67 +57,15 @@ struct AgentsPage: View {
     var body: some View {
         VStack(spacing: 0) {
             TopBar {
-                GlobalPageTitle(image: .agent, title: "agents.title")
-            } trailing: {
-                HStack(spacing: 8) {
-                    if updatable.count >= 2 {
-                        Button { updateAll = true } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "arrow.up.circle")
-                                Text("agents.update_all")
-                            }
-                        }
-                        .buttonStyle(PrimaryCapsuleStyle())
-                        .disabled(host.connection != .connected)
-                    }
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(VeilSetupPrompt.markdown, forType: .string)
-                        copiedPrompt = true
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .seconds(2))
-                            copiedPrompt = false
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: copiedPrompt ? "checkmark" : "doc.on.doc")
-                            Text(copiedPrompt ? "agents.copied" : "agents.copy_setup_prompt")
-                        }
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    Button {
-                        addAccountDriver = AddAccountSelection(driver: selectedGroup?.driver)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "plus")
-                            Text("agents.add_account")
-                        }
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(!hasSupportedDriver || host.connection != .connected)
-                    Button { refresh("") } label: {
-                        HStack(spacing: 5) {
-                            if refreshing { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise") }
-                            Text("agents.refresh_all")
-                        }
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(refreshing || host.connection != .connected)
+                HStack(spacing: 10) {
+                    GlobalPageTitle(image: .agent, title: "agents.title")
+                    if !groups.isEmpty { summaries }
                 }
-            }
-
-            if let checkResult {
-                Text(verbatim: checkResult)
-                    .font(.callout)
-                    .foregroundStyle(checkFailed ? VeilTheme.warning : VeilTheme.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .task(id: checkResult) {
-                        guard !checkFailed else { return }
-                        try? await Task.sleep(for: .seconds(6))
-                        if !Task.isCancelled { self.checkResult = nil }
-                    }
+            } trailing: {
+                ViewThatFits(in: .horizontal) {
+                    topBarActions(compact: false)
+                    topBarActions(compact: true)
+                }
             }
 
             if groups.isEmpty && !host.shell.hasSnapshot {
@@ -160,13 +109,19 @@ struct AgentsPage: View {
                             }
                         )
                     } else {
-                        ContentUnavailableView("agents.filter.empty", systemImage: "line.3.horizontal.decrease.circle")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        ContentUnavailableView {
+                            Label("agents.filter.empty", systemImage: "line.3.horizontal.decrease.circle")
+                        } actions: {
+                            Button("agents.filter.show_all") { filter = .all }
+                                .buttonStyle(SecondaryCapsuleStyle())
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .overlay(alignment: .bottom) { checkResultToast }
         .onAppear { syncSelection() }
         .onChange(of: filteredGroups.map(\.driver)) { syncSelection() }
         .onChange(of: filter) { syncSelection() }
@@ -190,6 +145,171 @@ struct AgentsPage: View {
         .sheet(item: $pendingPlan) { item in
             AccountLoginSheet(provider: item.provider, target: "", plan: item.plan)
         }
+    }
+
+    // MARK: Top bar
+
+    /// What needs doing, next to the title: each pill is the matching filter.
+    private var summaries: some View {
+        let attention = groups.filter(\.inAttentionFilter).count
+        let failing = groups.contains { $0.accounts.contains { $0.state == .error } }
+        let updates = groups.filter(\.hasUpdate).count
+        // The pills keep their full names; "update all" is what gives up its title first.
+        return ViewThatFits(in: .horizontal) {
+            summaryGroup(attention: attention, failing: failing, updates: updates, titledUpdateAll: true)
+            summaryGroup(attention: attention, failing: failing, updates: updates, titledUpdateAll: false)
+        }
+    }
+
+    private func summaryGroup(attention: Int, failing: Bool, updates: Int, titledUpdateAll: Bool) -> some View {
+        HStack(spacing: 6) {
+            if attention > 0 {
+                summaryPill(count: attention, label: "agents.filter.attention",
+                            icon: failing ? "exclamationmark.circle.fill" : "exclamationmark.circle",
+                            tint: failing ? VeilTheme.danger : VeilTheme.warning,
+                            active: filter == .attention) { filter = .attention }
+            }
+            if updates > 0 {
+                summaryPill(count: updates, label: "agents.filter.updatable", icon: "arrow.up.circle.fill",
+                            tint: VeilTheme.link, active: filter == .updatable) { filter = .updatable }
+                if updatable.count >= 2 {
+                    Button { updateAll = true } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.up.circle")
+                            if titledUpdateAll { Text("agents.update_all") }
+                        }
+                    }
+                    .buttonStyle(PrimaryCapsuleStyle())
+                    .disabled(host.connection != .connected)
+                    .tooltip("agents.update_all", whenUntitled: !titledUpdateAll)
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    private func summaryPill(count: Int, label: LocalizedStringKey, icon: String, tint: Color, active: Bool,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                Text(label)
+                Text(verbatim: String(count)).monospacedDigit()
+            }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(tint.opacity(active ? 0.24 : 0.12), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func topBarActions(compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(VeilSetupPrompt.markdown, forType: .string)
+                copiedPrompt = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    copiedPrompt = false
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: copiedPrompt ? "checkmark" : "doc.on.doc")
+                    if !compact { Text(copiedPrompt ? "agents.copied" : "agents.copy_setup_prompt") }
+                }
+            }
+            .buttonStyle(SecondaryCapsuleStyle())
+            .tooltip(copiedPrompt ? "agents.copied" : "agents.copy_setup_prompt", whenUntitled: compact)
+            .accessibilityLabel(Text(copiedPrompt ? "agents.copied" : "agents.copy_setup_prompt"))
+            Button {
+                addAccountDriver = AddAccountSelection(driver: selectedGroup?.driver)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                    if !compact { Text("agents.add_account") }
+                }
+            }
+            .buttonStyle(PrimaryCapsuleStyle())
+            .disabled(!hasSupportedDriver || host.connection != .connected)
+            .tooltip("agents.add_account", whenUntitled: compact)
+            .accessibilityLabel(Text("agents.add_account"))
+            checkUpdatesButton(compact: compact)
+        }
+    }
+
+    @ViewBuilder private func checkUpdatesButton(compact: Bool) -> some View {
+        let disabled = refreshing || host.connection != .connected
+        if compact {
+            Button { refresh("") } label: {
+                Group {
+                    if refreshing { ProgressView().controlSize(.mini) }
+                    else { Image(systemName: "arrow.clockwise").font(.system(size: 13)) }
+                }
+                .frame(width: 28, height: 26)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HoverHighlightStyle())
+            .disabled(disabled)
+            .help(Text("agents.refresh_all"))
+            .accessibilityLabel(Text("agents.refresh_all"))
+        } else {
+            Button { refresh("") } label: {
+                HStack(spacing: 5) {
+                    if refreshing { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise") }
+                    Text("agents.refresh_all")
+                }
+            }
+            .buttonStyle(SecondaryCapsuleStyle())
+            .disabled(disabled)
+        }
+    }
+
+    /// The outcome of an update check, over the page instead of above it, so
+    /// the workspace does not jump while someone is reading it.
+    private var checkResultToast: some View {
+        Group {
+            if let checkResult {
+                HStack(spacing: 10) {
+                    Image(systemName: checkFailed ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(checkFailed ? VeilTheme.warning : VeilTheme.added)
+                    Text(verbatim: checkResult)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(VeilTheme.primaryText)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button { self.checkResult = nil } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(VeilTheme.secondaryText)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(HoverHighlightStyle())
+                    .accessibilityLabel(Text("action.close"))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .frame(maxWidth: 520)
+                .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VeilTheme.border))
+                .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+                .padding(.bottom, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task(id: checkResult) {
+                    guard !checkFailed else { return }
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { self.checkResult = nil }
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: checkResult)
     }
 
     private func syncSelection() {
@@ -236,6 +356,13 @@ struct AgentsPage: View {
             if host.connection == .connected { await host.agentLibrary.load(host) }
             refreshing = false
         }
+    }
+}
+
+private extension View {
+    /// A tooltip only where the control has no visible title.
+    @ViewBuilder func tooltip(_ key: LocalizedStringKey, whenUntitled: Bool) -> some View {
+        if whenUntitled { help(Text(key)) } else { self }
     }
 }
 
