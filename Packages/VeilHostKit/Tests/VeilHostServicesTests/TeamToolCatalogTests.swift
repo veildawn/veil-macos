@@ -7,6 +7,32 @@ import VeilProviders
 @testable import VeilHostServices
 
 extension TeamEndToEndTests {
+    @Test func emptyDeviceListExplainsPreviewOptionsToTeamMembers() async throws {
+        let fixture = Fixture()
+        defer { cleanup(fixture) }
+        let script = ReplayScript(turns: [[.tool(id: "list", name: "veil_device_list", arguments: "{}")]])
+        let agents: Agents = (TeamRecordingDriver(kind: "replay", script: script), TeamRecordingDriver(kind: "second"))
+        let rig = try await start(fixture, agents)
+        defer { rig.client.close(); Task { await rig.host.shutdown() } }
+        let client = rig.client
+        let repo = try await fixture.repository()
+        let project: VPProjectAddResponse = try await client.call(.projectAdd, VPProjectAddRequest.with { $0.path = repo })
+        let lead = try await member(client, name: "Fox", duty: "", handbook: "", instance: rig.instances[0])
+        let worker = try await member(client, name: "Bee", duty: "", handbook: "", instance: rig.instances[1])
+        let chat = try await group(client, project: project.projectID, fox: lead, tester: worker, opening: "Show the preview")
+        let model = try await settle(client, chat.threadID, chat.turnID)
+        let instructions = try #require(agents.fox.opened.first?.instructions)
+        #expect(instructions.contains("ImageRenderer"))
+        #expect(instructions.contains("iOS target"))
+        let call = try #require(model.order.compactMap { model.items[$0]?.toolCall }.first { $0.tool == "veil_device_list" })
+        let response = try JSONValue.parse(Data(call.resultSummary.utf8))
+        #expect(response["ok"] == true)
+        #expect(response["devices"] == [])
+        let hint = try #require(response["hint"]?.string)
+        #expect(hint.contains("macOS"))
+        #expect(hint.contains("iOS"))
+    }
+
     /// Exercise the exact loopback endpoints given to providers, including
     /// their initialize instructions and the schemas a model sees before a call.
     @Test func eachSessionDiscoversOnlyItsOwnToolsAndArguments() async throws {

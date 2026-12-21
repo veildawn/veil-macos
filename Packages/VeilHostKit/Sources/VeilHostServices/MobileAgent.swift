@@ -56,7 +56,11 @@ extension HostToolDispatcher {
             let caller = try await MobilePermission.resolve(thread: thread, session: session, processor: processor, store: store)
             if name == "veil_device_list" {
                 let devices = await mobiles.accessible(caller)
-                return jsonResult(["ok": true, "devices": .array(devices)])
+                var result: [String: JSON] = ["ok": true, "devices": .array(devices)]
+                if devices.isEmpty {
+                    result["hint"] = "No mobile devices or simulators are shared with this thread. For UI previews, check local macOS rendering or the iOS target's Xcode previews and snapshot tests separately."
+                }
+                return jsonResult(.object(result))
             }
             guard let id = arguments["id"]?.string else { return errorResult("invalid_arguments") }
             let (token, result) = try await mobiles.agentCall(caller, id: id, tool: name, arguments: arguments)

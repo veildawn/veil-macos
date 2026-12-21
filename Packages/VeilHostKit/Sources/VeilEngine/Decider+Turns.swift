@@ -8,6 +8,12 @@ enum MediaPresentation {
     ![Screenshot](/workspace/screenshot.png)
     ![Audio](/workspace/audio.mp3)
     ![Video](/workspace/video.mp4)
+
+    When asked to show a macOS or iOS UI, render the actual view, verify the PNG and embed it in chat. Adding #Preview or building alone does not show the result.
+    An empty shared device list says nothing about local rendering or Xcode previews. Use Xcode's preview tool when available.
+    For macOS, try SwiftUI ImageRenderer or an NSHostingView snapshot locally without a simulator.
+    For iOS, use the iOS target's preview, run a snapshot test with ImageRenderer or UIHostingController, or capture the app on an authorized simulator or device.
+    Respect device permissions. Identify how you rendered the image and report any concrete blocker if rendering fails.
     """
 }
 

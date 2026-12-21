@@ -379,6 +379,23 @@ import VeilProtocol
         #expect(throws: DomainError.self) { try h.run(.updateLimits(globalConcurrency: 4, perProjectConcurrency: 17)) }
     }
 
+    @Test func previewGuidanceReachesDifferentDriversBeforeAnyPreviewRequest() throws {
+        var h = Harness()
+        let project = try h.addProject()
+        for instance in [h.codex, h.kiro] {
+            _ = try h.createThread(project: project, message: "Hello", instance: instance)
+            let instructions = try #require(h.takeOutbox().compactMap { effect -> String? in
+                guard case let .startTurn(start) = effect, start.instanceID == instance else { return nil }
+                return start.systemInstructions
+            }.first)
+            #expect(instructions.contains("ImageRenderer"))
+            #expect(instructions.contains("NSHostingView"))
+            #expect(instructions.contains("iOS target"))
+            #expect(instructions.contains("snapshot test"))
+            #expect(instructions.contains("![Screenshot]"))
+        }
+    }
+
     @Test func replyLanguagePreferenceInjectsSystemInstructions() throws {
         var h = Harness()
         let worktreeProject = try h.addProject(git: false)
