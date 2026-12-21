@@ -92,6 +92,18 @@ import VeilProtocol
         }
     }
 
+    @Test func acknowledgementsOnlyChangeTheExpandedReceipt() throws {
+        for delivery: VPDecisionDelivery in [.sent, .confirmed] {
+            let summary = try #require(ReceiptSummary([
+                .with { $0.delivery = delivery },
+                .with { $0.delivery = .sent },
+            ]))
+            #expect(summary.latest == delivery)
+            #expect(summary.collapsedStatus == .sent)
+            #expect(!summary.hasProblem)
+        }
+    }
+
     @Test func lateDeliveryProblemsDoNotReplaceTheLatestStatus() throws {
         var model = ThreadModel()
         func record(_ id: String, _ time: Int64, _ delivery: VPDecisionDelivery, seq: UInt64) {
@@ -102,14 +114,15 @@ import VeilProtocol
         }
         #expect(ReceiptSummary(model.recentDecisions) == nil)
         record("a", 1, .pending, seq: 1)
-        #expect(ReceiptSummary(model.recentDecisions)?.latest == .pending)
+        #expect(ReceiptSummary(model.recentDecisions)?.collapsedStatus == .pending)
         record("a", 1, .failed, seq: 2)
-        #expect(ReceiptSummary(model.recentDecisions)?.latest == .failed)
+        #expect(ReceiptSummary(model.recentDecisions)?.collapsedStatus == .failed)
         record("b", 2, .uncertain, seq: 3)
-        #expect(ReceiptSummary(model.recentDecisions)?.latest == .uncertain)
+        #expect(ReceiptSummary(model.recentDecisions)?.collapsedStatus == .uncertain)
         record("c", 3, .confirmed, seq: 4)
         let summary = try #require(ReceiptSummary(model.recentDecisions))
         #expect(summary.latest == .confirmed)
+        #expect(summary.collapsedStatus == .sent)
         #expect(summary.earlierProblems == 2)
         #expect(summary.hasProblem)
         record("b", 2, .confirmed, seq: 5)

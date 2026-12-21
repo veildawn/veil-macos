@@ -279,29 +279,9 @@ struct TurnScrubber: View {
             let selected = active.map { scale.mark(for: $0) }
             let top = (geometry.size.height - scale.height) / 2
             let highlighted = Set(visible.map { scale.mark(for: $0) })
-            Canvas { context, size in
-                for mark in 0..<scale.marks {
-                    let hot = selected == mark
-                    let lit = highlighted.contains(mark)
-                    let rect = CGRect(x: 2, y: 7 + scale.y(for: mark), width: hot ? size.width - 2 : lit ? 12 : 8, height: 2)
-                    context.fill(Path(roundedRect: rect, cornerRadius: 1),
-                                 with: .color(hot ? VeilTheme.primaryText : lit ? VeilTheme.tickActive : VeilTheme.tick))
-                }
+            TurnScrubberTrack(scale: scale, width: geometry.size.width, highlighted: highlighted, hovered: $hovered) { index in
+                if messages.indices.contains(index) { jump(messages[index].id) }
             }
-            .frame(width: geometry.size.width, height: scale.height + 16)
-            .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                switch phase {
-                case let .active(point): hovered = scale.index(at: point.y - 8)
-                case .ended: hovered = nil
-                }
-            }
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { hovered = scale.index(at: $0.location.y - 8) }
-                .onEnded { event in
-                    let index = scale.index(at: event.location.y - 8)
-                    if messages.indices.contains(index) { jump(messages[index].id) }
-                })
             .focusable()
             .focused($focused)
             .onChange(of: focused) { hovered = focused ? (current ?? 0) : nil }
@@ -343,6 +323,70 @@ struct TurnScrubber: View {
     private func preview(_ text: String) -> String {
         let source = String(text.prefix(480)).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         return (try? AttributedString(markdown: source)).map { String($0.characters) } ?? source
+    }
+}
+
+private struct TurnScrubberTrack: View {
+    let scale: TimelineScale
+    let width: CGFloat
+    let highlighted: Set<Int>
+    @Binding var hovered: Int?
+    let jump: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pointerY: CGFloat?
+
+    // Keep sub-tick pointer movement local so it doesn't rebuild the message preview.
+    private var centerY: CGFloat? {
+        guard let hovered, (0..<scale.count).contains(hovered) else { return nil }
+        if let pointerY, scale.index(at: pointerY) == hovered { return pointerY }
+        return scale.y(for: scale.mark(for: hovered))
+    }
+
+    var body: some View {
+        let center = centerY
+        let radius = max(22, scale.y(for: 1) * 3.5)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: scale.height + 16)
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<scale.marks, id: \.self) { mark in
+                let y = scale.y(for: mark)
+                let lit = highlighted.contains(mark)
+                let base: CGFloat = lit ? 12 : 8
+                let t = center.map { max(0, 1 - abs(y - $0) / radius) } ?? 0
+                let weight = t * t * (3 - 2 * t)
+                Capsule()
+                    .fill(lit ? VeilTheme.tickActive : VeilTheme.tick)
+                    .overlay(Capsule().fill(VeilTheme.primaryText).opacity(pow(weight, 4)))
+                    .frame(width: base + (width - 2 - base) * weight, height: 2)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: weight)
+                    .offset(x: 2, y: 7 + y)
+            }
+        }
+        .frame(width: bounds.width, height: bounds.height, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onContinuousHover { phase in
+            switch phase {
+            case let .active(point): track(point)
+            case .ended: clearHover()
+            }
+        }
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { track($0.location) }
+            .onEnded { event in
+                if !bounds.contains(event.location) { clearHover() }
+                jump(scale.index(at: event.location.y - 8))
+            })
+    }
+
+    private func clearHover() {
+        pointerY = nil
+        hovered = nil
+    }
+
+    private func track(_ point: CGPoint) {
+        let y = min(scale.height, max(0, point.y - 8))
+        pointerY = y
+        let index = scale.index(at: y)
+        if hovered != index { hovered = index }
     }
 }
 

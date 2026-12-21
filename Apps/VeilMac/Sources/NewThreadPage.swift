@@ -17,40 +17,54 @@ struct LaunchPage: View {
                                 title: isTask ? "palette.action.new_task" : "sidebar.new_thread")
             } trailing: { EmptyView() }
 
-            VStack(spacing: 0) {
-                Spacer(minLength: 16)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(isTask ? "new.task.title" : "new.title")
-                        .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(VeilTheme.primaryText)
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, 16)
-                        .accessibilityAddTraits(.isHeader)
-                    LaunchComposerView(
-                        source: .with { $0.kind = fromHome ? .home : .thread },
-                        initialProject: initialProject
-                    ) { outcome in
-                        // Return to progress only if the user is still in the editor opened from Home.
-                        guard case .task = outcome, fromHome,
-                              window.route == .compose(projectID: initialProject, fromHome: true),
-                              window.back.last == .home else { return }
-                        window.homeLaunchConfirmation = outcome
-                        window.goBack()
-                    }
-                    if isTask && fromHome {
-                        ViewThatFits(in: .vertical) {
-                            GuidedTaskDraft().padding(.top, 8)
-                            Color.clear.frame(height: 0)
+            // Keep the form's top edge tied to the available window height. The
+            // previous pair of Spacers centered the whole form, so async agent
+            // and project state could make the composer visibly move as its
+            // height changed during launch.
+            GeometryReader { geometry in
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(isTask ? "new.task.title" : "new.title")
+                            .font(.system(size: 28, weight: .semibold))
+                            .foregroundStyle(VeilTheme.primaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 16)
+                            .accessibilityAddTraits(.isHeader)
+                        LaunchComposerView(
+                            source: .with { $0.kind = fromHome ? .home : .thread },
+                            initialProject: initialProject
+                        ) { outcome in
+                            // Return to progress only if the user is still in the editor opened from Home.
+                            guard case .task = outcome, fromHome,
+                                  window.route == .compose(projectID: initialProject, fromHome: true),
+                                  window.back.last == .home else { return }
+                            window.homeLaunchConfirmation = outcome
+                            window.goBack()
+                        }
+                        if isTask && fromHome {
+                            ViewThatFits(in: .vertical) {
+                                GuidedTaskDraft().padding(.top, 8)
+                                Color.clear.frame(height: 0)
+                            }
                         }
                     }
+                    .frame(maxWidth: VeilTheme.Metrics.conversationMaxWidth)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .padding(.top, formTopInset(for: geometry.size.height))
+                    .padding(.horizontal, 32)
+                    .padding(.bottom, 40)
+                    .frame(minHeight: max(0, geometry.size.height - 40), alignment: .top)
                 }
-                .frame(maxWidth: VeilTheme.Metrics.conversationMaxWidth)
-                Spacer(minLength: 16)
+                .scrollIndicators(.automatic)
             }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 72)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// A stable anchor keeps async validation and option rows from shifting the
+    /// input box. It still gives a tall window a comfortable, centered start
+    /// without depending on the form's current content height.
+    private func formTopInset(for height: CGFloat) -> CGFloat {
+        min(180, max(40, (height - 360) * 0.30))
     }
 }
 

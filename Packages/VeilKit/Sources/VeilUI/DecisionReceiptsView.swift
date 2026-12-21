@@ -12,6 +12,9 @@ struct ReceiptSummary {
         earlierProblems = receipts.dropFirst().filter { $0.delivery == .failed || $0.delivery == .uncertain }.count
     }
 
+    // Keep the summary stable across agents and late acknowledgements.
+    // Expanded rows still show the exact delivery state.
+    var collapsedStatus: VPDecisionDelivery { latest == .confirmed ? .sent : latest }
     var hasProblem: Bool { earlierProblems > 0 || latest == .failed || latest == .uncertain }
 }
 
@@ -36,7 +39,7 @@ public struct DecisionReceiptsView: View {
                                 Text("receipt.recent", bundle: .module)
                                 Text(verbatim: receipts.count.formatted()).monospacedDigit()
                             }
-                            if !expanded { status(summary.latest) }
+                            if !expanded { status(summary.collapsedStatus) }
                         }
                         if !expanded && summary.earlierProblems > 0 {
                             HStack(spacing: 4) {
@@ -62,9 +65,6 @@ public struct DecisionReceiptsView: View {
                     }
                     if summary.hasProblem {
                         Text("receipt.problem", bundle: .module).foregroundStyle(VeilTheme.warning)
-                    }
-                    if receipts.contains(where: { $0.delivery == .sent }) {
-                        Text("receipt.sent_detail", bundle: .module)
                     }
                 }
             }

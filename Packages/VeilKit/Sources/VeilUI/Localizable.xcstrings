@@ -16562,66 +16562,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sent · unconfirmed"
+            "value" : "Sent"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "送信済み・未確認"
+            "value" : "送信済み"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "전송됨 · 미확인"
+            "value" : "전송됨"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已发送，未确认"
+            "value" : "已发送"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已發送，未確認"
-          }
-        }
-      }
-    },
-    "receipt.sent_detail" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Veil wrote the response. Some agents do not acknowledge delivery."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Veil は応答を書き込みました。一部のエージェントは配信確認を返しません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Veil이 응답을 기록했습니다. 일부 에이전트는 전달 확인을 지원하지 않습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Veil 已写入答复，部分智能体不提供送达确认。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Veil 已寫入答復，部分智能體不提供送達確認。"
+            "value" : "已發送"
           }
         }
       }
