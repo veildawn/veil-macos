@@ -28,7 +28,8 @@ struct SkillArtwork: View {
 
     var body: some View {
         Group {
-            if let icon = Self.icons[name] ?? Self.icons["fallback"] {
+            let asset = SlashCommandArtwork.asset(for: name, isSkill: true, available: Self.available)
+            if let icon = Self.icons[asset] ?? Self.icons["fallback"] {
                 Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
             } else {
                 Image(systemName: "puzzlepiece.extension")

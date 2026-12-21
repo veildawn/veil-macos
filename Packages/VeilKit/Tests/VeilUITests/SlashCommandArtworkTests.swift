@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import VeilUI
 
@@ -26,6 +27,27 @@ import VeilUI
         for (name, icon) in examples {
             #expect(SlashCommandArtwork.asset(for: name, isSkill: true, available: available) == "command-" + icon)
         }
+    }
+
+    @Test func importedSkillsUseShippedArtworkAndRespectExactNames() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let folder = root.appendingPathComponent("Apps/VeilMac/Resources/SkillIcons")
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let available = Set(files.filter { $0.pathExtension == "png" }.map { $0.deletingPathExtension().lastPathComponent })
+        let examples = [
+            "/PONYTAIL": "ponytail", "$Unslop": "unslop", "skill:anthropic:frontend_design": "frontend-design",
+            "web-design-guidelines": "web-design-guidelines", "superpowers:brainstorming": "brainstorming",
+            "vercel-react-best-practices": "react-best-practices", "pptx": "slides", "skill:Git Commit": "git-commit",
+            "test-driven-development": "test-driven-development", "skill:code-review": "code-review"
+        ]
+        for (input, expected) in examples {
+            #expect(available.contains(expected))
+            #expect(SlashCommandArtwork.asset(for: input, isSkill: true, available: available) == expected)
+        }
+        #expect(SlashCommandArtwork.asset(for: "pptx", isSkill: true, available: available.union(["pptx"])) == "pptx")
+        #expect(SlashCommandArtwork.asset(for: "ponytail", isSkill: false, available: available) == "command-terminal")
+        #expect(SlashCommandArtwork.asset(for: "unsloppy", isSkill: true, available: available) == "skill-spark")
     }
 
     @Test func unknownNamesHaveDistinctFallbacksAndDoNotMatchSubstrings() {

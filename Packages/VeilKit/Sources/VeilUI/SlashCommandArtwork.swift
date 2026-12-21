@@ -8,6 +8,9 @@ public enum SlashCommandArtwork {
         if isSkill {
             if available.contains(key) { return key }
             if available.contains(leaf) { return leaf }
+            let slug = leaf.replacingOccurrences(of: "_", with: "-").replacingOccurrences(of: " ", with: "-")
+            if available.contains(slug) { return slug }
+            if let asset = aliases[slug], available.contains(asset) { return asset }
         }
         switch leaf {
         case "create-skill": return "command-template"
@@ -21,6 +24,25 @@ public enum SlashCommandArtwork {
         }
         return isSkill ? "skill-spark" : "command-terminal"
     }
+
+    // Common manifest names and provider-specific spellings for the same artwork.
+    private static let aliases: [String: String] = [
+        "vercel-react-best-practices": "react-best-practices", "react": "react-best-practices",
+        "nextjs": "next-best-practices", "nextjs-best-practices": "next-best-practices",
+        "tailwindcss": "tailwind-css", "tailwind-design-system": "tailwind-css",
+        "swiftui-expert-skill": "swiftui", "swiftui-expert": "swiftui", "vue-best-practices": "vue",
+        "flutter-expert": "flutter", "figma-implement-design": "figma", "taste-skill": "design-taste-frontend",
+        "remotion-best-practices": "remotion", "image-gen": "imagegen", "image-generation": "imagegen",
+        "pptx": "slides", "presentations": "slides", "spreadsheets": "xlsx", "excel": "xlsx",
+        "documents": "docx", "obsidian-markdown": "obsidian", "notion-knowledge-capture": "notion",
+        "playwright-interactive": "playwright", "chrome-devtools-mcp": "chrome-devtools",
+        "superpowers": "using-superpowers", "commit": "git-commit", "github-actions": "gh-fix-ci",
+        "security-best-practices": "security-review", "web-perf": "performance-optimization",
+        "rust": "rust-skills", "python-patterns": "python", "typescript-expert": "typescript",
+        "k8s": "kubernetes", "postgresql": "postgres", "supabase": "supabase-postgres-best-practices",
+        "cloudflare-deploy": "cloudflare", "stripe-best-practices": "stripe", "transcribe": "audio-transcription",
+        "humanizer-zh": "humanizer", "youtube-transcript": "youtube", "sora": "video-generation"
+    ]
 
     // More specific intent wins, e.g. site-analytics before site, docs before code,
     // and analytics-dashboard before the generic artifact-template category.

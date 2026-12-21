@@ -402,7 +402,7 @@ private struct SkillsPage: View {
                 showDetail = true
             } label: {
                 HStack(spacing: 13) {
-                    SkillIcon(skill: skill, size: 42)
+                    SkillArtwork(name: skill.name, size: 42)
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 7) {
                             Text(verbatim: skill.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
@@ -451,38 +451,6 @@ private struct SkillsPage: View {
     }
 }
 
-private struct SkillIcon: View {
-    let skill: VPSkill
-    let size: CGFloat
-
-    private var artwork: (String, Color) {
-        let words = Set(skill.name.lowercased().split { !$0.isLetter })
-        if words.contains("tdd") { return ("checkmark.seal", .green) }
-        if words.contains("bugs") { return ("ladybug", .orange) }
-        if words.contains("grill") || words.contains("ask") { return ("bubble.left.and.bubble.right", .teal) }
-        if words.contains("handoff") { return ("arrow.left.arrow.right", .blue) }
-        if words.contains("domain") || words.contains("codebase") { return ("square.3.layers.3d", .indigo) }
-        if words.contains("impeccable") { return ("paintpalette", .indigo) }
-        if !words.isDisjoint(with: ["code", "review", "git"]) { return ("chevron.left.forwardslash.chevron.right", .purple) }
-        if !words.isDisjoint(with: ["release", "notes", "docs"]) { return ("doc.text", .green) }
-        if !words.isDisjoint(with: ["design", "ui", "web"]) { return ("desktopcomputer", .blue) }
-        if words.contains("pdf") { return ("doc.richtext", .orange) }
-        if words.contains("test") { return ("testtube.2", .pink) }
-        if words.contains("translate") { return ("character.bubble", .yellow) }
-        return ("puzzlepiece.extension", .indigo)
-    }
-
-    var body: some View {
-        if !skill.builtinVersion.isEmpty {
-            SkillArtwork(name: skill.name, size: size)
-        } else {
-            let (symbol, tint) = artwork
-            Image(systemName: symbol).font(.system(size: size * 0.46, weight: .medium)).foregroundStyle(tint)
-                .frame(width: size, height: size).background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: size * 0.25))
-        }
-    }
-}
-
 private struct SkillInspector: View {
     @Environment(HostStore.self) private var host
     let skill: VPSkill
@@ -499,7 +467,7 @@ private struct SkillInspector: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
-                    SkillIcon(skill: skill, size: 54)
+                    SkillArtwork(name: skill.name, size: 54)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(verbatim: skill.name).font(.title2.bold()).textSelection(.enabled)
                         HStack(spacing: 6) {

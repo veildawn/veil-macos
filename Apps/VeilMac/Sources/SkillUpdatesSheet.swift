@@ -86,11 +86,7 @@ private struct SkillPackageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                if !skill.githubURL.isEmpty {
-                    Image(systemName: "puzzlepiece.extension").font(.title).frame(width: 44)
-                } else {
-                    SkillArtwork(name: skill.isMattPocock ? "mattpocock" : skill.name, size: 44)
-                }
+                SkillArtwork(name: skill.isMattPocock ? "mattpocock" : skill.name, size: 44)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         if skill.isMattPocock {

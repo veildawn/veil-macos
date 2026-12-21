@@ -281,10 +281,13 @@ extension AgentAccountInspector {
                         get: { !skill.excludedInstances.contains(provider.id) },
                         set: { _ in toggleSkill(skill) }
                     )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: skill.name).font(.system(size: 12.5, weight: .medium))
-                            if !skill.localizedSummary.isEmpty {
-                                Text(verbatim: skill.localizedSummary).font(.system(size: 11.5)).foregroundStyle(VeilTheme.secondaryText).lineLimit(1)
+                        HStack(spacing: 10) {
+                            SkillArtwork(name: skill.name, size: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: skill.name).font(.system(size: 12.5, weight: .medium))
+                                if !skill.localizedSummary.isEmpty {
+                                    Text(verbatim: skill.localizedSummary).font(.system(size: 11.5)).foregroundStyle(VeilTheme.secondaryText).lineLimit(1)
+                                }
                             }
                         }
                     }
