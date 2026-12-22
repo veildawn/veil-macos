@@ -43,13 +43,35 @@ struct SkillArtwork: View {
 enum SkillGuide: String {
     case impeccable = "Impeccable"
     case mattPocock = "Matt Pocock"
+    case anthropicDocuments = "Anthropic Documents"
+    case unslop = "Unslop"
 
     init?(skill: VPSkill) {
         guard !skill.builtinVersion.isEmpty else { return nil }
         switch skill.source {
         case "pbakaus/impeccable": self = .impeccable
         case "mattpocock/skills": self = .mattPocock
+        case "anthropics/skills": self = .anthropicDocuments
+        case "heydamir/unslop": self = .unslop
         default: return nil
+        }
+    }
+
+    var artwork: String {
+        switch self {
+        case .impeccable: "impeccable"
+        case .mattPocock: "mattpocock"
+        case .anthropicDocuments: "anthropic-docs"
+        case .unslop: "unslop"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .impeccable: rawValue
+        case .mattPocock: String(localized: "library.skills.matt")
+        case .anthropicDocuments: String(localized: "library.skills.anthropic_docs")
+        case .unslop: rawValue
         }
     }
 
@@ -70,7 +92,7 @@ struct SkillGuideButton: View {
                 SkillArtwork(name: "guide", size: 27)
                 Text("library.skills.guide").font(.body.weight(.medium))
                 Spacer()
-                Text(verbatim: guide.rawValue).font(.callout).foregroundStyle(.secondary)
+                Text(verbatim: guide.displayName).font(.callout).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -82,8 +104,8 @@ struct SkillGuideButton: View {
             let url = guide.url
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    SkillArtwork(name: guide == .impeccable ? "impeccable" : "mattpocock", size: 28)
-                    Text(verbatim: guide.rawValue).font(.headline)
+                    SkillArtwork(name: guide.artwork, size: 28)
+                    Text(verbatim: guide.displayName).font(.headline)
                     Text("library.skills.guide").foregroundStyle(.secondary)
                     Spacer()
                     if let url {

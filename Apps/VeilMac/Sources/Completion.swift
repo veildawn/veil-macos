@@ -164,7 +164,10 @@ enum SlashCompletionResolver {
                 continue
             }
             let source: SlashEntrySource = command.kind == .skill ? .builtinSkill : .builtinCommand
-            builtinEntries.append((normalized, command.description_p, command.inputHint, true, source))
+            let detail = command.kind == .skill
+                ? Bundle.main.localizedString(forKey: "library.skills.summary.\(rawKey)", value: command.description_p, table: nil)
+                : command.description_p
+            builtinEntries.append((normalized, detail, command.inputHint, true, source))
         }
         if canCompact, !seenBuiltins.contains("compact"), !claimedNames.contains("compact") {
             builtinEntries.append(("compact", String(localized: "completion.command.compact"), "", false, .builtinCommand))
@@ -419,12 +422,43 @@ private struct CompletionRow: View {
             let provider = VeilLabels.instance(model.provider)
             row(model.model?.displayName ?? provider, model.model == nil ? "" : provider) { Image(systemName: "cpu") }
         case let .command(name, detail, inputHint, _, source):
-            row("\(commandPrefix)\(name)", detail.isEmpty ? inputHint : detail) {
-                SkillArtwork.commandIcon(name, isSkill: source != .builtinCommand)
-                    .resizable().interpolation(.high).scaledToFit()
-                    .frame(width: 18, height: 18)
+            commandRow("\(commandPrefix)\(name)", detail.isEmpty ? inputHint : detail, name: name,
+                       isSkill: source != .builtinCommand)
+        }
+    }
+
+    private func commandRow(_ title: String, _ detail: String, name: String, isSkill: Bool) -> some View {
+        HStack(spacing: 8) {
+            if isSkill {
+                HStack(spacing: 5) {
+                    SkillArtwork.commandIcon(name, isSkill: true)
+                        .resizable().interpolation(.high).scaledToFit()
+                        .frame(width: 17, height: 17)
+                        .accessibilityHidden(true)
+                    Text(verbatim: title)
+                        .font(.system(size: 13))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(VeilTheme.userCommand)
+                        .lineLimit(1)
+                }
+                .padding(.leading, 5)
+                .padding(.trailing, 8)
+                .padding(.vertical, 3)
+                .background(VeilTheme.userCommand.opacity(0.11), in: RoundedRectangle(cornerRadius: 7))
+            } else {
+                Text(verbatim: title)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+            }
+            if !detail.isEmpty {
+                Text(verbatim: detail)
+                    .foregroundStyle(VeilTheme.primaryText.opacity(contrast == .increased ? 0.8 : selected ? 0.68 : 0.55))
+                    .lineLimit(1)
             }
         }
+        .foregroundStyle(VeilTheme.primaryText.opacity(selected || contrast == .increased ? 1 : 0.76))
+        .padding(.horizontal, 8)
+        .help(Text(verbatim: detail.isEmpty ? title : "\(title) — \(detail)"))
     }
 
     private func row(_ title: String, _ detail: String, truncation: Text.TruncationMode = .tail, @ViewBuilder icon: () -> some View) -> some View {

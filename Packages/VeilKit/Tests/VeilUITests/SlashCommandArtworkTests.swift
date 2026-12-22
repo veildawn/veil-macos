@@ -38,14 +38,14 @@ import VeilUI
         let examples = [
             "/PONYTAIL": "ponytail", "$Unslop": "unslop", "skill:anthropic:frontend_design": "frontend-design",
             "web-design-guidelines": "web-design-guidelines", "superpowers:brainstorming": "brainstorming",
-            "vercel-react-best-practices": "react-best-practices", "pptx": "slides", "skill:Git Commit": "git-commit",
+            "vercel-react-best-practices": "react-best-practices", "pptx": "pptx", "anthropic-docs": "anthropic-docs", "skill:Git Commit": "git-commit",
             "test-driven-development": "test-driven-development", "skill:code-review": "code-review"
         ]
         for (input, expected) in examples {
             #expect(available.contains(expected))
             #expect(SlashCommandArtwork.asset(for: input, isSkill: true, available: available) == expected)
         }
-        #expect(SlashCommandArtwork.asset(for: "pptx", isSkill: true, available: available.union(["pptx"])) == "pptx")
+        #expect(SlashCommandArtwork.asset(for: "pptx", isSkill: true, available: available.subtracting(["pptx"])) == "slides")
         #expect(SlashCommandArtwork.asset(for: "ponytail", isSkill: false, available: available) == "command-terminal")
         #expect(SlashCommandArtwork.asset(for: "unsloppy", isSkill: true, available: available) == "skill-spark")
     }

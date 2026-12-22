@@ -532,6 +532,47 @@ struct AgentLibraryTests {
         #expect(try Impeccable.latestVersion(Data(releases.utf8)) == "4.11.0")
     }
 
+    @Test func anthropicDocumentsLifecycle() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        try await t.library.installBundledSkills(source: AnthropicDocuments.source, records: [t.a])
+        let initial = await t.library.list([t.a])
+        let docs = initial.skills.filter { $0.source == AnthropicDocuments.source }
+        #expect(Set(docs.map(\.name)) == ["docx", "pdf", "pptx", "xlsx"])
+        #expect(docs.allSatisfy { !$0.enabled && $0.builtinVersion == AnthropicDocuments.bundledVersion })
+        var pdf = try #require(docs.first { $0.name == "pdf" })
+        #expect(try await t.library.preview(pdf.id).markdown.contains("name: pdf"))
+        pdf.enabled = true
+        pdf.projectOverrides = ["example": false]
+        let enabled = try await t.change(.skillPut, .with {
+            $0.revision = initial.revision; $0.id = pdf.id; $0.skill = pdf
+        })
+        let package = try await AnthropicDocuments.bundled()
+        defer { package.discard() }
+        let updated = try await t.library.change(.skillPut, request: .with {
+            $0.id = pdf.id; $0.revision = enabled.revision; $0.refreshFromSource = true
+        }, records: [t.a], command: UUID().uuidString, package: package)
+        let updatedPDF = try #require(updated.skills.first { $0.name == "pdf" })
+        #expect(updatedPDF.id != pdf.id && updatedPDF.enabled && updatedPDF.projectOverrides == pdf.projectOverrides)
+        #expect(updated.skills.filter { $0.source == AnthropicDocuments.source && $0.enabled }.count == 1)
+    }
+
+    @Test func unslopLifecycle() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        try await t.library.installBundledSkills(source: Unslop.source, records: [t.a])
+        let initial = await t.library.list([t.a])
+        let item = try #require(initial.skills.first)
+        #expect(item.name == "unslop" && item.builtinVersion == Unslop.bundledVersion && !item.enabled)
+        #expect(try await t.library.preview(item.id).markdown.contains("name: unslop"))
+        let t2 = try TestLibrary()
+        defer { t2.clean() }
+        let dir = try t2.skillFolder("unslop")
+        let imported = try await t2.change(.skillPut, .with { $0.importPath = dir.path })
+        try await t2.library.installBundledSkills(source: Unslop.source, records: [t2.a])
+        #expect(await t2.library.list([t2.a]).skills == imported.skills)
+    }
+
     @Test func managementOverVP() async throws {
         let t = try TestLibrary()
         defer { t.clean() }
@@ -544,7 +585,9 @@ struct AgentLibraryTests {
         _ = try await client.handshake(kind: .macApp, appVersion: "test")
         let empty: VPAgentLibrary = try await client.call(.environmentList, VPLibraryRequest())
         #expect(empty.skills.contains { $0.name == "impeccable" })
+        #expect(empty.skills.contains { $0.name == "unslop" && $0.source == Unslop.source })
         #expect(empty.skills.filter { $0.source == MattPocock.source }.count == 27)
+        #expect(empty.skills.filter { $0.source == AnthropicDocuments.source }.count == 4)
         #expect(empty.skills.allSatisfy { !$0.enabled })
         #expect(empty.servers.isEmpty)
         let dir = try t.skillFolder()

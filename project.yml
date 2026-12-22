@@ -13,7 +13,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.2.18"
+    MARKETING_VERSION: "0.2.19"
     CURRENT_PROJECT_VERSION: "1"
     ONLY_ACTIVE_ARCH: YES
     CODE_SIGN_STYLE: Manual
@@ -57,10 +57,16 @@ targets:
       - path: Apps/VeilMac/Resources/AppIcon.icon
         type: file
         buildPhase: resources
+      - path: Packages/VeilHostKit/Sources/VeilHostServices/AnthropicDocuments.zip
+        type: file
+        buildPhase: resources
       - path: Packages/VeilHostKit/Sources/VeilHostServices/MattPocock.zip
         type: file
         buildPhase: resources
       - path: Packages/VeilHostKit/Sources/VeilHostServices/Impeccable.zip
+        type: file
+        buildPhase: resources
+      - path: Packages/VeilHostKit/Sources/VeilHostServices/Unslop.zip
         type: file
         buildPhase: resources
       - path: Packages/VeilHostKit/Sources/VeilHostServices/Qwen3.5-0.8B-Summary.gguf

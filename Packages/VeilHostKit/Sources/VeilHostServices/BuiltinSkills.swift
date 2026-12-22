@@ -29,6 +29,168 @@ struct BuiltinSkillPackage: Sendable {
         }
         return file
     }
+
+    private struct Commit: Decodable {
+        let sha: String
+    }
+
+    static func latestCommit(repo: String) async throws -> String {
+        let file = try await download("https://api.github.com/repos/\(repo)/commits/main", limit: 1 << 20)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let commit = try JSONDecoder().decode(Commit.self, from: Data(contentsOf: file))
+        guard commit.sha.wholeMatch(of: /[0-9a-f]{40}/) != nil else { throw invalid }
+        return commit.sha
+    }
+
+    static func unpackArchive(_ archive: URL, into directory: URL, paths: [String]) async throws {
+        let result = try await CommandRunner.run("/usr/bin/tar", ["-xf", archive.path, "-C", directory.path] + paths,
+                                                 environment: ["PATH": "/usr/bin:/bin"])
+        guard result.succeeded else { throw invalid }
+    }
+
+    static let sources = [Impeccable.source, MattPocock.source, AnthropicDocuments.source, Unslop.source]
+
+    static func singleSkillName(for source: String) -> String? {
+        switch source {
+        case Impeccable.source: Impeccable.name
+        case Unslop.source: Unslop.name
+        default: nil
+        }
+    }
+
+    static func isCommitPinned(_ source: String) -> Bool {
+        source == AnthropicDocuments.source || source == Unslop.source
+    }
+
+    static func bundled(for source: String) async throws -> BuiltinSkillPackage {
+        switch source {
+        case Impeccable.source: try await Impeccable.bundled()
+        case MattPocock.source: try await MattPocock.bundled()
+        case AnthropicDocuments.source: try await AnthropicDocuments.bundled()
+        case Unslop.source: try await Unslop.bundled()
+        default: throw invalid
+        }
+    }
+
+    static func latestVersion(for source: String) async throws -> String {
+        switch source {
+        case Impeccable.source: try await Impeccable.latestVersion()
+        case MattPocock.source: try await MattPocock.latestVersion()
+        case AnthropicDocuments.source: try await AnthropicDocuments.latestVersion()
+        case Unslop.source: try await Unslop.latestVersion()
+        default: throw invalid
+        }
+    }
+
+    static func download(source: String, version: String) async throws -> BuiltinSkillPackage {
+        switch source {
+        case Impeccable.source: try await Impeccable.download(version: version)
+        case MattPocock.source: try await MattPocock.download(version: version)
+        case AnthropicDocuments.source: try await AnthropicDocuments.download(version: version)
+        case Unslop.source: try await Unslop.download(version: version)
+        default: throw invalid
+        }
+    }
+}
+
+enum AnthropicDocuments {
+    static let source = "anthropics/skills"
+    static let bundledVersion = "c82f95bc9d46711013adb11f692bcd915f559ce0"
+    private static let invalid = DomainError(VPErrorCode.invalidSkill)
+
+    private struct Marketplace: Decodable {
+        struct Plugin: Decodable {
+            let name: String
+            let skills: [String]
+        }
+        let plugins: [Plugin]
+    }
+
+    static func bundled() async throws -> BuiltinSkillPackage {
+        try await extract(BuiltinSkillPackage.archive("AnthropicDocuments"), version: bundledVersion)
+    }
+
+    static func latestVersion() async throws -> String {
+        try await BuiltinSkillPackage.latestCommit(repo: source)
+    }
+
+    static func download(version: String) async throws -> BuiltinSkillPackage {
+        guard version.wholeMatch(of: /[0-9a-f]{40}/) != nil else { throw invalid }
+        let archive = try await BuiltinSkillPackage.download("https://codeload.github.com/\(source)/zip/\(version)", limit: 32 << 20)
+        defer { try? FileManager.default.removeItem(at: archive) }
+        return try await extract(archive, version: version)
+    }
+
+    /// Only extract the document-skills plugin entries listed in marketplace.json.
+    private static func extract(_ archive: URL, version: String) async throws -> BuiltinSkillPackage {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            let root = "skills-\(version)"
+            let manifest = root + "/.claude-plugin/marketplace.json"
+            try await BuiltinSkillPackage.unpackArchive(archive, into: directory, paths: [manifest])
+            let file = directory.appendingPathComponent(manifest)
+            guard file.resolvingSymlinksInPath().path == file.path,
+                  try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw invalid }
+            let marketplace = try JSONDecoder().decode(Marketplace.self, from: Data(contentsOf: file))
+            guard let plugin = marketplace.plugins.first(where: { $0.name == "document-skills" }),
+                  (1...32).contains(plugin.skills.count) else { throw invalid }
+            let paths = try plugin.skills.map { path in
+                guard path.wholeMatch(of: /\.\/skills\/[a-z0-9-]+/) != nil else { throw invalid }
+                return root + String(path.dropFirst())
+            }
+            try await BuiltinSkillPackage.unpackArchive(archive, into: directory, paths: paths)
+            let folders = paths.map { directory.appendingPathComponent($0) }
+            guard folders.allSatisfy({ $0.resolvingSymlinksInPath().path == $0.path }),
+                  Set(folders.map(\.lastPathComponent)).count == folders.count else { throw invalid }
+            return BuiltinSkillPackage(directory: directory, source: source, version: version, folders: folders)
+        } catch {
+            try? fm.removeItem(at: directory)
+            throw error
+        }
+    }
+}
+
+enum Unslop {
+    static let name = "unslop"
+    static let source = "heydamir/unslop"
+    static let bundledVersion = "7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd"
+    private static let invalid = DomainError(VPErrorCode.invalidSkill)
+
+    static func bundled() async throws -> BuiltinSkillPackage {
+        try await extract(BuiltinSkillPackage.archive("Unslop"), version: bundledVersion)
+    }
+
+    static func latestVersion() async throws -> String {
+        try await BuiltinSkillPackage.latestCommit(repo: source)
+    }
+
+    static func download(version: String) async throws -> BuiltinSkillPackage {
+        guard version.wholeMatch(of: /[0-9a-f]{40}/) != nil else { throw invalid }
+        let archive = try await BuiltinSkillPackage.download("https://codeload.github.com/\(source)/zip/\(version)", limit: 16 << 20)
+        defer { try? FileManager.default.removeItem(at: archive) }
+        return try await extract(archive, version: version)
+    }
+
+    private static func extract(_ archive: URL, version: String) async throws -> BuiltinSkillPackage {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            let folderPath = "unslop-\(version)/skills/unslop"
+            try await BuiltinSkillPackage.unpackArchive(archive, into: directory, paths: [folderPath])
+            let folder = directory.appendingPathComponent(folderPath)
+            guard folder.resolvingSymlinksInPath().path == folder.path,
+                  try folder.appendingPathComponent("SKILL.md").resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw invalid
+            }
+            return BuiltinSkillPackage(directory: directory, source: source, version: version, folders: [folder])
+        } catch {
+            try? fm.removeItem(at: directory)
+            throw error
+        }
+    }
 }
 
 enum MattPocock {

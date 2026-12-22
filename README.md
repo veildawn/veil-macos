@@ -75,13 +75,13 @@ Markdown previews render common README markup, including centered headings, coll
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
-**Skills** includes [Impeccable](https://github.com/pbakaus/impeccable) and the [Matt Pocock collection](https://github.com/mattpocock/skills). Each skill starts disabled. Veil preserves existing imports with the same name. Open **Skill Updates** to compare installed and available versions, then choose which package to install. Matt Pocock skills update together. Existing settings are preserved, and new skills start disabled.
+**Skills** includes [Impeccable](https://github.com/pbakaus/impeccable), the [Matt Pocock collection](https://github.com/mattpocock/skills), [Anthropic Documents](https://github.com/anthropics/skills) for DOCX, PDF, PPTX and XLSX files, and [Unslop](https://github.com/heydamir/unslop) for editing prose. Built-in skills start disabled. Expand a package to choose individual skills, or select the package to enable or disable all its skills. Veil keeps existing imports with the same name. Open **Skill Updates** to compare versions and update packages. Updates preserve your settings and leave new skills disabled.
 
 In **Skills → Install from GitHub**, paste a public repository, skill folder, or `SKILL.md` link. Click **Find Skills**, review the source, then choose a skill to import. Repository links follow the latest stable release or the default branch when there are no releases. Folder and file links follow the specified branch or revision. **Skill Updates** checks for changes by commit and preserves toggles, agent assignments, and project settings. Without a release, Veil shows the declared skill version or a short commit ID.
 
 For local imports, select a folder to include scripts and references, or select `SKILL.md` to import only that file. Custom skills start enabled. Only install skills you trust. Type `/` in a compatible agent to see the skills available in the current project.
 
-Select a built-in skill and click **PDF Guide** to read its offline guide. Impeccable and Matt Pocock have separate guides with sample prompts and quick references.
+Select a built-in skill and click **PDF Guide** to read its offline guide. Each of the four built-in packages has its own guide.
 
 Skill descriptions are translated with each Veil release. A new skill without a translation shows its original description. Updating a package does not translate its instructions or change the language of the source file.
 
@@ -118,6 +118,8 @@ Veil uses a private ACP process for OpenCode 2.x. You can switch models, resume 
 DeepSeek Harness requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
 
 Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi and DeepSeek Harness instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
+
+In **Settings → Model settings**, select a shared provider and expand a model to edit its context window, maximum output, image input and reasoning levels. Saving changes affects every linked instance.
 
 Existing custom providers stay private to their original instance. Under **Settings → Model settings → Instance providers**, choose **Move to model settings** to keep the saved key and models and automatically link the original instance. Providers with the same ID are never merged automatically. You can still add a private custom provider in the instance’s **Model Providers** panel.
 

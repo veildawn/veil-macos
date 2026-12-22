@@ -112,12 +112,25 @@ final class AgentLibraryModel {
         return createdIDs
     }
 
+    func setSkillsEnabled(_ host: HostStore, ids: Set<String>, enabled: Bool) async {
+        let targets = catalog.skills.filter { ids.contains($0.id) && $0.enabled != enabled }
+        for target in targets {
+            var updated = target
+            updated.enabled = enabled
+            let request = VPLibraryRequest.with {
+                $0.id = updated.id
+                $0.skill = updated
+            }
+            guard await save(host, .skillPut, request) else { break }
+        }
+    }
+
     static func message(_ error: Error) -> String {
         VeilLabels.error((error as? VPRemoteError)?.error ?? VPVeilError(code: VPErrorCode.connectionClosed))
     }
 }
 
-private enum Resource: Identifiable {
+enum Resource: Identifiable {
     case skill(VPSkill), server(VPMcpServer)
     var id: String { switch self { case .skill(let s): s.id; case .server(let s): s.id } }
     var excluded: [String] { switch self { case .skill(let s): s.excludedInstances; case .server(let s): s.excludedInstances } }
@@ -173,458 +186,27 @@ struct AgentLibraryPage: View {
     }
 }
 
-private enum SkillFilter: CaseIterable {
-    case all, enabled, disabled
-
-    var title: String.LocalizationValue {
-        switch self {
-        case .all: "library.skills.all"
-        case .enabled: "library.skills.enabled"
-        case .disabled: "library.skills.disabled"
-        }
-    }
-
-    func matches(_ skill: VPSkill) -> Bool {
-        self == .all || skill.enabled == (self == .enabled)
-    }
-}
-
 extension VPSkill {
     var supportsUpdates: Bool { !builtinVersion.isEmpty || !githubURL.isEmpty }
+    var isMattPocock: Bool { !builtinVersion.isEmpty && source == "mattpocock/skills" }
+    var isAnthropicDocuments: Bool { !builtinVersion.isEmpty && source == "anthropics/skills" }
+    var isUnslop: Bool { !builtinVersion.isEmpty && source == "heydamir/unslop" }
+    var isCommitPinnedBuiltin: Bool { isAnthropicDocuments || isUnslop }
+    var isBuiltinCollection: Bool { isMattPocock || isAnthropicDocuments }
     var versionLabel: String {
+        if isCommitPinnedBuiltin { return String(builtinVersion.prefix(10)) }
         if !builtinVersion.isEmpty { return "v" + builtinVersion }
         if !declaredVersion.isEmpty { return declaredVersion }
         return String(githubRevision.prefix(10))
     }
-    var isMattPocock: Bool { !builtinVersion.isEmpty && source == "mattpocock/skills" }
 
     // A package may ship new skills before the app has translations for them.
     var localizedSummary: String {
         guard !builtinVersion.isEmpty else { return summary }
         if source == "pbakaus/impeccable" { return String(localized: "library.skills.impeccable") }
-        guard isMattPocock else { return summary }
+        if isUnslop { return String(localized: "library.skills.unslop") }
+        guard isMattPocock || isAnthropicDocuments else { return summary }
         return Bundle.main.localizedString(forKey: "library.skills.summary.\(name)", value: summary, table: nil)
-    }
-}
-
-private struct SkillsPage: View {
-    @Environment(HostStore.self) private var host
-    @State private var search = ""
-    @State private var filter = SkillFilter.all
-    @State private var selection: String?
-    @State private var removal: VPSkill?
-    @State private var showDetail = false
-    @State private var showUpdates = false
-    @State private var showGitHub = false
-
-    private var library: AgentLibraryModel { host.agentLibrary }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            TopBar {
-                GlobalPageTitle(image: AgentLibrarySection.skills.icon, title: "library.skills")
-            } trailing: {
-                ChromeButton("arrow.clockwise", help: "library.refresh") {
-                    Task { await library.load(host) }
-                }
-                if library.catalog.skills.contains(where: \.supportsUpdates) {
-                    Button { showUpdates = true } label: {
-                        Label("library.skills.updates", systemImage: "arrow.down.circle")
-                            .labelStyle(.titleAndIcon)
-                    }.buttonStyle(SecondaryCapsuleStyle())
-                }
-                Button { showGitHub = true } label: {
-                    Label("library.skills.github", systemImage: "link")
-                }.buttonStyle(SecondaryCapsuleStyle()).disabled(!library.loaded)
-                Button { importSkill() } label: {
-                    Label("library.import", systemImage: "plus")
-                }.buttonStyle(PrimaryCapsuleStyle()).disabled(!library.loaded)
-            }
-            .disabled(library.saving)
-            Divider()
-            if let error = library.error {
-                Text(verbatim: error).foregroundStyle(VeilTheme.danger).textSelection(.enabled).padding(12)
-            }
-            if !library.loaded && library.error == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if library.catalog.skills.isEmpty {
-                ContentUnavailableView {
-                    Label("library.skills.empty", systemImage: "puzzlepiece.extension")
-                } description: { Text("library.skills.hint") }
-            } else {
-                GeometryReader { proxy in
-                    columns(width: proxy.size.width)
-                }
-            }
-        }
-        .disabled(!host.isConnected)
-        .loadAgentLibrary(from: host)
-        .sheet(isPresented: $showGitHub) {
-            GitHubSkillSheet { id in
-                selection = id
-                search = ""
-                filter = .all
-                showDetail = true
-            }
-        }
-        .sheet(isPresented: $showUpdates) {
-            SkillUpdatesSheet(selection: $selection)
-        }
-        .alert("library.remove.title", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { skill in
-            Button("library.remove", role: .destructive) {
-                Task {
-                    if await library.save(host, .skillDelete, .with { $0.id = skill.id }) {
-                        showDetail = false
-                    }
-                }
-            }
-            Button("setup.confirm.cancel", role: .cancel) {}
-        } message: { skill in Text("library.remove.detail \(skill.name)") }
-    }
-
-    private func columns(width: CGFloat) -> some View {
-        let compact = width < 780
-        let matches = library.catalog.skills.filter {
-            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.summary.localizedCaseInsensitiveContains(search)
-                || $0.source.localizedCaseInsensitiveContains(search)
-                || ($0.isMattPocock && "Matt Pocock".localizedCaseInsensitiveContains(search))
-                || (!$0.builtinVersion.isEmpty && ($0.localizedSummary.localizedCaseInsensitiveContains(search)
-                    || $0.builtinVersion.localizedCaseInsensitiveContains(search)))
-        }.sorted { lhs, rhs in
-            if lhs.isMattPocock != rhs.isMattPocock { return rhs.isMattPocock }
-            return !lhs.builtinVersion.isEmpty && rhs.builtinVersion.isEmpty
-        }
-        let visible = matches.filter(filter.matches)
-        let current = visible.first { $0.id == selection } ?? visible.first
-        return HStack(spacing: 0) {
-            if !compact || !showDetail || current == nil {
-                VStack(spacing: 12) {
-                    controls(matches)
-                    if visible.isEmpty {
-                        ContentUnavailableView {
-                            Label("library.skills.no_matches", systemImage: "magnifyingglass")
-                        } actions: {
-                            Button("library.skills.reset") {
-                                filter = .all
-                                search = ""
-                            }
-                        }
-                    } else {
-                        ScrollView {
-                            LazyVStack(spacing: 2, pinnedViews: [.sectionHeaders]) {
-                                ForEach(visible.filter { !$0.isMattPocock }, id: \.id) { skill in
-                                    row(skill, selected: !compact && current?.id == skill.id)
-                                }
-                                let collection = visible.filter(\.isMattPocock)
-                                if let first = collection.first {
-                                    Section {
-                                        ForEach(collection, id: \.id) { skill in
-                                            row(skill, selected: !compact && current?.id == skill.id)
-                                        }
-                                    } header: {
-                                        HStack(spacing: 8) {
-                                            SkillArtwork(name: "mattpocock", size: 20)
-                                            Text("library.skills.matt").font(.headline)
-                                            Text(verbatim: String(collection.count)).foregroundStyle(.secondary)
-                                            Spacer()
-                                            Text("library.skills.version \(first.builtinVersion)").monospacedDigit()
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .padding(.horizontal, 14).padding(.vertical, 10)
-                                        .background(VeilTheme.background)
-                                    }
-                                }
-                            }.padding(.horizontal, 12)
-                        }
-                    }
-                }
-                .padding(.top, 16)
-                .frame(width: compact || visible.isEmpty ? width : min(560, width * 0.49))
-            }
-            if !compact && current != nil { Divider() }
-            if let current, !compact || showDetail {
-                VStack(alignment: .leading, spacing: 0) {
-                    if compact {
-                        Button { showDetail = false } label: { Label("nav.back", systemImage: "chevron.left") }
-                            .buttonStyle(.plain).padding([.top, .leading], 16)
-                    }
-                    SkillInspector(skill: current, replace: { importSkill(replacing: current.id) },
-                                   remove: { removal = current }, update: { showUpdates = true },
-                                   refreshed: { selection = $0 })
-                        .id(current.id)
-                }
-            }
-        }
-        .onChange(of: current?.id) { _, id in
-            if id == nil { showDetail = false }
-        }
-        .onChange(of: compact) { _, _ in showDetail = false }
-    }
-
-    private func controls(_ matches: [VPSkill]) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                searchField.frame(minWidth: 170)
-                filters(matches).fixedSize()
-            }
-            VStack(spacing: 10) {
-                searchField
-                filters(matches)
-            }
-        }.padding(.horizontal, 18)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("library.search", text: $search).textFieldStyle(.plain)
-            if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).accessibilityLabel(Text("library.clear"))
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func filters(_ matches: [VPSkill]) -> some View {
-        Picker("library.enabled", selection: $filter) {
-            ForEach(SkillFilter.allCases, id: \.self) { state in
-                Text(verbatim: "\(String(localized: state.title))  \(matches.filter(state.matches).count)").tag(state)
-            }
-        }.labelsHidden().pickerStyle(.segmented).help(Text("library.scope"))
-    }
-
-    private func row(_ skill: VPSkill, selected: Bool) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                selection = skill.id
-                showDetail = true
-            } label: {
-                HStack(spacing: 13) {
-                    SkillArtwork(name: skill.name, size: 42)
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 7) {
-                            Text(verbatim: skill.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                            if !skill.builtinVersion.isEmpty && !skill.isMattPocock {
-                                Text("library.skills.builtin").font(.caption.weight(.medium)).foregroundStyle(VeilTheme.accent)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(VeilTheme.accent.opacity(0.1), in: Capsule())
-                            }
-                            if !skill.versionLabel.isEmpty && !skill.isMattPocock {
-                                Text(verbatim: skill.versionLabel).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                        }
-                        Text(verbatim: skill.localizedSummary).foregroundStyle(.secondary).lineLimit(2)
-                        if !skill.projectOverrides.isEmpty {
-                            Text("library.project_overrides.badge \(skill.projectOverrides.count)").font(.caption).foregroundStyle(VeilTheme.accent)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 16).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-            Toggle("library.enabled", isOn: Binding(get: { skill.enabled }, set: { Resource.skill(skill).update(host, enabled: $0) }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(library.saving).help(Text("library.enabled"))
-        }
-        .padding(.horizontal, 14)
-        .background(selected ? VeilTheme.accent.opacity(0.11) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(alignment: .bottom) { if !selected { Divider().padding(.leading, 69) } }
-    }
-
-    private func importSkill(replacing id: String = "") {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = true
-        panel.allowedContentTypes = [.folder, .init(filenameExtension: "md") ?? .plainText]
-        panel.message = String(localized: "library.skills.import_hint")
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let path = url.resolvingSymlinksInPath().path
-        let previous = Set(library.catalog.skills.map(\.id))
-        Task {
-            guard await library.save(host, .skillPut, .with { $0.id = id; $0.importPath = path }) else { return }
-            selection = library.catalog.skills.first { !previous.contains($0.id) }?.id
-            search = ""
-            filter = .all
-            showDetail = true
-        }
-    }
-}
-
-private struct SkillInspector: View {
-    @Environment(HostStore.self) private var host
-    let skill: VPSkill
-    let replace: () -> Void
-    let remove: () -> Void
-    let update: () -> Void
-    let refreshed: (String) -> Void
-    @State private var source = false
-    @State private var markdown: String?
-    @State private var failure: String?
-    private var library: AgentLibraryModel { host.agentLibrary }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 14) {
-                    SkillArtwork(name: skill.name, size: 54)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: skill.name).font(.title2.bold()).textSelection(.enabled)
-                        HStack(spacing: 6) {
-                            Circle().fill(skill.enabled ? Color.green : Color.secondary).frame(width: 7, height: 7)
-                            Text(skill.enabled ? "library.skills.enabled" : "library.skills.disabled").foregroundStyle(.secondary)
-                        }.help(Text("library.enabled"))
-                    }
-                    Spacer()
-                    if skill.builtinVersion.isEmpty {
-                        Menu {
-                            Button("library.replace", action: replace)
-                            Button("library.remove", role: .destructive, action: remove)
-                        } label: { Image(systemName: "ellipsis.circle").font(.title2) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .accessibilityLabel(Text("library.actions")).disabled(library.saving)
-                    } else {
-                        Text("library.skills.builtin").foregroundStyle(.secondary)
-                    }
-                }
-                if !skill.builtinVersion.isEmpty {
-                    Text(verbatim: skill.localizedSummary).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                }
-                metadata
-                Divider()
-                HStack {
-                    Label { Text("library.skills.document").font(.headline) } icon: { Image(systemName: "doc.text") }
-                    Spacer()
-                    Picker("library.preview", selection: $source) {
-                        Text("inspector.files.mode.preview").tag(false)
-                        Text("inspector.files.mode.source").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                }
-                if let failure {
-                    Text(verbatim: failure).foregroundStyle(VeilTheme.danger)
-                    Button("library.refresh") { Task { await loadPreview() } }
-                } else if let markdown {
-                    if source {
-                        Text(verbatim: markdown).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                            .background(VeilTheme.codeBackground, in: RoundedRectangle(cornerRadius: 8))
-                    } else {
-                        MarkdownView(previewBody(markdown)).textSelection(.enabled)
-                    }
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .task(id: library.catalog.revision) { await loadPreview() }
-    }
-
-    private func loadPreview() async {
-        do {
-            let result: VPSkillPreview = try await host.request(.skillPreview, VPLibraryRequest.with { $0.id = skill.id })
-            guard !Task.isCancelled else { return }
-            failure = nil
-            markdown = result.markdown
-        } catch {
-            if !Task.isCancelled { failure = AgentLibraryModel.message(error) }
-        }
-    }
-
-    // Keep the YAML header intact in source mode only.
-    private func previewBody(_ text: String) -> String {
-        guard text.hasPrefix("---") else { return text }
-        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return text }
-        return lines.dropFirst(end + 1).joined(separator: "\n")
-    }
-
-    private var metadata: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            if !skill.supportsUpdates {
-                LabeledContent("library.source") { Text(verbatim: skill.source).textSelection(.enabled) }
-                if !skill.versionLabel.isEmpty { Text(verbatim: skill.versionLabel).foregroundStyle(.secondary) }
-            } else {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: skill.source).font(.callout.weight(.medium)).textSelection(.enabled)
-                        Text(verbatim: skill.versionLabel).monospacedDigit().foregroundStyle(.secondary)
-                        if !skill.githubURL.isEmpty, let link = URL(string: "https://github.com/\(skill.source)/tree/\(skill.githubRevision)") {
-                            Link(destination: link.appendingPathComponent(skill.githubFolder)) {
-                                Text(verbatim: (skill.githubFolder.isEmpty ? "/" : skill.githubFolder) + " · " + skill.githubRevision.prefix(10))
-                            }.font(.caption)
-                        }
-                    }
-                    Spacer()
-                    Button(action: update) {
-                        Label("library.skills.updates.check", systemImage: "arrow.triangle.2.circlepath")
-                    }.buttonStyle(SecondaryCapsuleStyle()).disabled(library.saving)
-                }
-                if let guide = SkillGuide(skill: skill) {
-                    SkillGuideButton(guide: guide)
-                }
-            }
-            if !skill.sourcePath.isEmpty {
-                Divider()
-                LabeledContent("library.source_path") {
-                    Text(verbatim: (skill.sourcePath as NSString).abbreviatingWithTildeInPath)
-                        .lineLimit(1).truncationMode(.middle).help(skill.sourcePath)
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(skill.sourcePath, forType: .string)
-                    } label: { Label("agents.copy_path", systemImage: "doc.on.doc") }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).help(Text("agents.copy_path"))
-                }
-            }
-            Divider()
-            DisclosureGroup {
-                assignments
-            } label: {
-                HStack {
-                    Text("library.skills.scope")
-                    Spacer()
-                    if skill.projectOverrides.isEmpty {
-                        Text("board.project.all").foregroundStyle(.secondary)
-                    } else {
-                        Text("library.project_overrides.badge \(skill.projectOverrides.count)").foregroundStyle(.secondary)
-                    }
-                }
-            }
-            if !skill.sourcePath.isEmpty {
-                Button {
-                    Task {
-                        let previous = Set(library.catalog.skills.map(\.id))
-                        if await library.save(host, .skillPut, .with {
-                            $0.id = skill.id
-                            $0.refreshFromSource = true
-                        }), let replacement = library.catalog.skills.first(where: { !previous.contains($0.id) }) {
-                            refreshed(replacement.id)
-                        }
-                    }
-                } label: { Label("library.refresh_source", systemImage: "arrow.triangle.2.circlepath") }
-                .buttonStyle(SecondaryCapsuleStyle()).disabled(library.saving)
-            }
-        }
-    }
-
-    private var assignments: some View {
-        let item = Resource.skill(skill)
-        let ids = Set(library.catalog.environments.filter(\.skills).map(\.instanceID))
-        let providers = AgentOrder.sorted(ids.compactMap { host.shell.providers[$0] })
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("library.scope").foregroundStyle(.secondary)
-            Text("library.assignments").font(.headline)
-            if providers.isEmpty { Text("library.no.compatible").foregroundStyle(.secondary) }
-            ForEach(providers, id: \.id) { provider in
-                Toggle(isOn: Binding(get: { !item.excluded.contains(provider.id) },
-                                     set: { _ in item.update(host, instance: provider.id) })) {
-                    Text(verbatim: VeilLabels.instance(provider))
-                }.toggleStyle(.checkbox).disabled(!skill.isActiveAnywhere)
-            }
-            ProjectOverridesEditor(globalEnabled: skill.enabled, overrides: skill.projectOverrides,
-                                   projects: Array(host.shell.projects.values), disabled: library.saving,
-                                   onChange: { item.update(host, projectOverrides: $0) })
-        }.padding(.vertical, 10).disabled(library.saving)
     }
 }
 

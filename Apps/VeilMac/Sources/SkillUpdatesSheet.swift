@@ -65,6 +65,7 @@ private struct SkillPackageRow: View {
 
     private var availableLabel: String {
         if case let .available(version) = phase {
+            if skill.isCommitPinnedBuiltin { return String(version.prefix(10)) }
             if skill.githubURL.isEmpty { return "v" + version }
             return candidateLabel.isEmpty || candidateLabel == skill.versionLabel ? String(version.prefix(10)) : candidateLabel
         }
@@ -79,6 +80,9 @@ private struct SkillPackageRow: View {
         }
         let version: String
         if case let .available(candidate) = phase { version = candidate } else { version = skill.builtinVersion }
+        if skill.isCommitPinnedBuiltin {
+            return URL(string: "https://github.com/\(skill.source)/commit/\(version)")
+        }
         let base = skill.isMattPocock ? "mattpocock/skills/releases/tag/v" : "pbakaus/impeccable/releases/tag/skill-v"
         return URL(string: "https://github.com/" + base + version)
     }
@@ -86,15 +90,17 @@ private struct SkillPackageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                SkillArtwork(name: skill.isMattPocock ? "mattpocock" : skill.name, size: 44)
+                SkillArtwork(name: skill.isMattPocock ? "mattpocock" : (skill.isAnthropicDocuments ? "anthropic-docs" : skill.name), size: 44)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         if skill.isMattPocock {
                             Text("library.skills.matt").font(.headline)
+                        } else if skill.isAnthropicDocuments {
+                            Text("library.skills.anthropic_docs").font(.headline)
                         } else {
                             Text(verbatim: skill.githubURL.isEmpty ? skill.name.capitalized : skill.name).font(.headline)
                         }
-                        if skill.isMattPocock {
+                        if skill.isBuiltinCollection {
                             Text("library.skills.updates.count \(count)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -106,7 +112,7 @@ private struct SkillPackageRow: View {
                         }
                         if let releaseURL {
                             Link(destination: releaseURL) {
-                                if skill.githubURL.isEmpty { Text("library.skills.updates.release") }
+                                if skill.githubURL.isEmpty && !skill.isCommitPinnedBuiltin { Text("library.skills.updates.release") }
                                 else { Text("library.skills.github.commit") }
                             }.font(.caption)
                         }
@@ -127,9 +133,14 @@ private struct SkillPackageRow: View {
                 let info: VPSkillUpdateInfo = try await host.request(.skillUpdateCheck, VPLibraryRequest.with { $0.id = skill.id })
                 guard !Task.isCancelled else { return }
                 candidateLabel = info.declaredVersion
-                let changed = skill.githubURL.isEmpty
-                    ? skill.builtinVersion.compare(info.latestVersion, options: .numeric) == .orderedAscending
-                    : skill.githubRevision != info.latestVersion
+                let changed: Bool
+                if !skill.githubURL.isEmpty {
+                    changed = skill.githubRevision != info.latestVersion
+                } else if skill.isCommitPinnedBuiltin {
+                    changed = skill.builtinVersion != info.latestVersion
+                } else {
+                    changed = skill.builtinVersion.compare(info.latestVersion, options: .numeric) == .orderedAscending
+                }
                 phase = changed ? .available(info.latestVersion) : .current
             } catch {
                 if !Task.isCancelled { phase = .checkFailed }
@@ -162,7 +173,7 @@ private struct SkillPackageRow: View {
             Button {
                 Task { await install(version) }
             } label: {
-                Text(skill.isMattPocock ? "library.skills.updates.collection" : "library.skills.updates.install")
+                Text(skill.isBuiltinCollection ? "library.skills.updates.collection" : "library.skills.updates.install")
             }.buttonStyle(PrimaryCapsuleStyle()).disabled(host.agentLibrary.saving || !host.isConnected)
         }
     }

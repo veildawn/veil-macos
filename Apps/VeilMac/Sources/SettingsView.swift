@@ -402,74 +402,88 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, minHeight: max(52, topBarHeight), alignment: .leading)
                     .background(WindowDragArea())
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if !hostConnected && selectedCategory.sidebarGroup != .device {
+                if selectedCategory == .models {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if !hostConnected {
                             hostOfflineBanner
                         }
-
-                        switch selectedCategory {
-                        case .appearance:
-                            SettingsAppearanceSection()
-                        case .models:
-                            SettingsModelsSection()
-                        case .workflow:
-                            SettingsWorkflowSection(
-                                settings: $hostSettings,
-                                hostConnected: hostConnected,
-                                loading: loadingHostSettings,
-                                save: saveHostSettings,
-                                retry: { host.retryNow() }
-                            )
-                        case .browser:
-                            SettingsBrowserSection(
-                                settings: $hostSettings,
-                                hostConnected: hostConnected,
-                                loading: loadingHostSettings,
-                                save: saveHostSettings,
-                                revokeGrant: revokeSurfaceGrant,
-                                retry: { host.retryNow() },
-                                searchQuery: trimmedSearchQuery
-                            )
-                        case .surfaces:
-                            SettingsSurfacesSection(
-                                settings: $hostSettings,
-                                hostConnected: hostConnected,
-                                loading: loadingHostSettings,
-                                save: saveHostSettings,
-                                revokeGrant: revokeSurfaceGrant,
-                                retry: { host.retryNow() }
-                            )
-                        case .notifications:
-                            SettingsNotificationsSection()
-                        case .shortcuts:
-                            SettingsShortcutsSection()
-                        case .projects:
-                            SettingsProjectsSection(
-                                settings: hostSettings, save: saveHostSettings,
-                                hostConnected: hostConnected,
-                                loading: loadingHostSettings,
-                                retry: { host.retryNow() }
-                            )
-                        case .updates:
-                            SettingsHostSection(page: .updates, settings: hostSettings, save: saveHostSettings)
-                        case .host:
-                            SettingsHostSection(page: .connection, settings: hostSettings, save: saveHostSettings)
-                        case .phoneAccess:
-                            SettingsPhoneAccessSection()
-                        case .audit:
-                            if hostConnected { AuditSettings() }
-                        case .diagnostics:
-                            SettingsHostSection(page: .diagnostics, settings: hostSettings, save: saveHostSettings)
-                        }
+                        SettingsModelsSection()
                     }
                     .padding(.horizontal, 28)
                     .padding(.top, 4)
-                    .padding(.bottom, 28)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 22)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .id(selectedCategory)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if !hostConnected && selectedCategory.sidebarGroup != .device {
+                                hostOfflineBanner
+                            }
+
+                            switch selectedCategory {
+                            case .appearance:
+                                SettingsAppearanceSection()
+                            case .models:
+                                EmptyView()
+                            case .workflow:
+                                SettingsWorkflowSection(
+                                    settings: $hostSettings,
+                                    hostConnected: hostConnected,
+                                    loading: loadingHostSettings,
+                                    save: saveHostSettings,
+                                    retry: { host.retryNow() }
+                                )
+                            case .browser:
+                                SettingsBrowserSection(
+                                    settings: $hostSettings,
+                                    hostConnected: hostConnected,
+                                    loading: loadingHostSettings,
+                                    save: saveHostSettings,
+                                    revokeGrant: revokeSurfaceGrant,
+                                    retry: { host.retryNow() },
+                                    searchQuery: trimmedSearchQuery
+                                )
+                            case .surfaces:
+                                SettingsSurfacesSection(
+                                    settings: $hostSettings,
+                                    hostConnected: hostConnected,
+                                    loading: loadingHostSettings,
+                                    save: saveHostSettings,
+                                    revokeGrant: revokeSurfaceGrant,
+                                    retry: { host.retryNow() }
+                                )
+                            case .notifications:
+                                SettingsNotificationsSection()
+                            case .shortcuts:
+                                SettingsShortcutsSection()
+                            case .projects:
+                                SettingsProjectsSection(
+                                    settings: hostSettings, save: saveHostSettings,
+                                    hostConnected: hostConnected,
+                                    loading: loadingHostSettings,
+                                    retry: { host.retryNow() }
+                                )
+                            case .updates:
+                                SettingsHostSection(page: .updates, settings: hostSettings, save: saveHostSettings)
+                            case .host:
+                                SettingsHostSection(page: .connection, settings: hostSettings, save: saveHostSettings)
+                            case .phoneAccess:
+                                SettingsPhoneAccessSection()
+                            case .audit:
+                                if hostConnected { AuditSettings() }
+                            case .diagnostics:
+                                SettingsHostSection(page: .diagnostics, settings: hostSettings, save: saveHostSettings)
+                            }
+                        }
+                        .padding(.horizontal, 28)
+                        .padding(.top, 4)
+                        .padding(.bottom, 28)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .id(selectedCategory)
+                    .modifier(SettingsScrollEdgeCleanup())
                 }
-                .id(selectedCategory)
-                .modifier(SettingsScrollEdgeCleanup())
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

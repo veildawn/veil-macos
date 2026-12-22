@@ -612,7 +612,7 @@ actor AgentLibrary {
 
     /// A damaged optional resource must not prevent the host from starting.
     func prepareBundledSkills(records: [InstanceRecord]) async {
-        for source in [Impeccable.source, MattPocock.source] {
+        for source in BuiltinSkillPackage.sources {
             do {
                 try await installBundledSkills(source: source, records: records)
             } catch {
@@ -624,15 +624,9 @@ actor AgentLibrary {
 
     func installBundledSkills(source: String, records: [InstanceRecord]) async throws {
         guard !catalog.skills.contains(where: { !$0.builtinVersion.isEmpty && $0.source == source }) else { return }
-        let package: BuiltinSkillPackage
-        switch source {
-        case Impeccable.source:
-            guard !catalog.skills.contains(where: { $0.name.lowercased() == Impeccable.name }) else { return }
-            package = try await Impeccable.bundled()
-        case MattPocock.source:
-            package = try await MattPocock.bundled()
-        default: throw DomainError(VPErrorCode.invalidSkill)
-        }
+        if let name = BuiltinSkillPackage.singleSkillName(for: source),
+           catalog.skills.contains(where: { $0.name.lowercased() == name }) { return }
+        let package = try await BuiltinSkillPackage.bundled(for: source)
         defer { package.discard() }
         _ = try change(.skillPut, request: .with { $0.revision = catalog.revision }, records: records,
                        command: UUID().uuidString, package: package)
@@ -648,12 +642,7 @@ actor AgentLibrary {
             }
         }
         guard !skill.builtinVersion.isEmpty else { throw DomainError(VPErrorCode.invalidSkill) }
-        let version: String
-        switch skill.source {
-        case Impeccable.source: version = try await Impeccable.latestVersion()
-        case MattPocock.source: version = try await MattPocock.latestVersion()
-        default: throw DomainError(VPErrorCode.invalidSkill)
-        }
+        let version = try await BuiltinSkillPackage.latestVersion(for: skill.source)
         return .with { $0.latestVersion = version }
     }
 
@@ -684,13 +673,11 @@ actor AgentLibrary {
         guard request.expectedVersion.isEmpty || request.expectedVersion == version else {
             throw DomainError(VPErrorCode.libraryConflict)
         }
-        guard skill.builtinVersion.compare(version, options: .numeric) == .orderedAscending else { return list(records) }
-        let package: BuiltinSkillPackage
-        switch skill.source {
-        case Impeccable.source: package = try await Impeccable.download(version: version)
-        case MattPocock.source: package = try await MattPocock.download(version: version)
-        default: throw DomainError(VPErrorCode.invalidSkill)
-        }
+        let hasUpdate = BuiltinSkillPackage.isCommitPinned(skill.source)
+            ? skill.builtinVersion != version
+            : skill.builtinVersion.compare(version, options: .numeric) == .orderedAscending
+        guard hasUpdate else { return list(records) }
+        let package = try await BuiltinSkillPackage.download(source: skill.source, version: version)
         defer { package.discard() }
         return try change(.skillPut, request: request, records: records, knownProjects: knownProjects,
                           command: command, package: package)

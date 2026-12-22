@@ -30,7 +30,7 @@ public enum VeilTheme {
     public static let chatSelected = dynamic(light: 0xEBEDF8, dark: 0x30334C)
     public static let userBubble = dynamic(light: 0xEFEFEF, dark: 0x303030)
     public static let userBubbleText = dynamic(light: 0x1D1D1F, dark: 0xECECEC)
-    static let userCommand = dynamic(light: 0x215DB5, dark: 0x87BCFF)
+    public static let userCommand = dynamic(light: 0x215DB5, dark: 0x87BCFF)
     public static let accent = dynamic(light: 0x2B6CD9, dark: 0x2C67C5)
     public static let badge = dynamic(light: 0x2F86EE, dark: 0x349AFC)
     public static let link = dynamic(light: 0x1A6FD8, dark: 0x5AA9FF)

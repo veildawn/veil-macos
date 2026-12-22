@@ -135,16 +135,31 @@ for catalog, _ in CATALOGS.items():
     catalog_keys[catalog] = keys
 
 # Online updates may introduce skills ahead of Veil. Every bundled skill must have a translation.
+mac_keys = catalog_keys["Apps/VeilMac/Resources/Localizable.xcstrings"]
 with zipfile.ZipFile(ROOT / "Packages/VeilHostKit/Sources/VeilHostServices/MattPocock.zip") as archive:
     manifest = next(path for path in archive.namelist() if path.endswith("/.claude-plugin/plugin.json"))
     for folder in json.loads(archive.read(manifest))["skills"]:
         key = "library.skills.summary." + pathlib.PurePosixPath(folder).name
-        if key not in catalog_keys["Apps/VeilMac/Resources/Localizable.xcstrings"]:
+        if key not in mac_keys:
             errors.append(f"Missing bundled skill description: {key}")
+
+with zipfile.ZipFile(ROOT / "Packages/VeilHostKit/Sources/VeilHostServices/AnthropicDocuments.zip") as archive:
+    manifest = next(path for path in archive.namelist() if path.endswith("/.claude-plugin/marketplace.json"))
+    plugins = json.loads(archive.read(manifest))["plugins"]
+    doc_plugin = next(p for p in plugins if p["name"] == "document-skills")
+    for folder in doc_plugin["skills"]:
+        key = "library.skills.summary." + pathlib.PurePosixPath(folder).name
+        if key not in mac_keys:
+            errors.append(f"Missing bundled skill description: {key}")
+
+for key in ("library.skills.impeccable", "library.skills.unslop", "library.skills.matt", "library.skills.matt.summary",
+            "library.skills.anthropic_docs", "library.skills.anthropic_docs.summary"):
+    if key not in mac_keys:
+        errors.append(f"Missing bundled skill label/description: {key}")
 
 # The offline guides are localized PDF resources, separate from the String Catalog.
 for language in LANGUAGES:
-    for guide in ("Impeccable", "Matt Pocock"):
+    for guide in ("Impeccable", "Matt Pocock", "Anthropic Documents", "Unslop"):
         pdf = ROOT / "Apps/VeilMac/Resources/SkillGuides" / language / f"{guide}.pdf"
         if not pdf.is_file() or pdf.stat().st_size == 0:
             errors.append(f"Missing {language} guide for {guide}")
