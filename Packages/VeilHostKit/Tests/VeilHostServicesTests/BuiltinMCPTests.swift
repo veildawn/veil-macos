@@ -8,7 +8,7 @@ import VeilSurfaces
 @testable import VeilHostServices
 
 struct BuiltinMCPTests {
-    @Test func libraryProjectsTheLiveCatalogForEveryAdapterWithoutStoringIt() async throws {
+    @Test func libraryProjectsTheLiveCatalogOnlyForMCPAdaptersWithoutStoringIt() async throws {
         let fixture = Fixture()
         defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
         var configuration = fixture.configuration(others: DriverRegistry.builtInDrivers())
@@ -27,7 +27,11 @@ struct BuiltinMCPTests {
         #expect(builtin.name == "veil" && builtin.available)
         #expect(builtin.tools == HostToolCatalog.tools.map(\.name) + BrowserCatalog.tools.map(\.name))
         let instances = await host.context.processor.read { $0.instances }
-        #expect(builtin.instanceIds == instances.keys.map(\.rawValue).sorted())
+        let desktop = try #require(instances.values.first { $0.capabilities.desktopApplication == true })
+        #expect(!builtin.instanceIds.contains(desktop.id.rawValue))
+        #expect(!list.environments.contains { $0.instanceID == desktop.id.rawValue })
+        let recipients = instances.values.filter { $0.capabilities.desktopApplication != true }
+        #expect(builtin.instanceIds == recipients.map { $0.id.rawValue }.sorted())
         #expect(builtin.instanceIds.count == 12)
         var runtimeOnly = list
         runtimeOnly.mcpCatalog = []

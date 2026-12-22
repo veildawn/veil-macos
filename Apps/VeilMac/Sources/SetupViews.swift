@@ -158,6 +158,7 @@ enum SetupNextStep: Equatable {
     case setUp, logIn, configureProviders, update, copyCommand, cancel, manage, retry
 
     static func of(_ provider: VPProviderInstance, running: Bool) -> SetupNextStep? {
+        if provider.capabilities.desktopApplication { return nil }
         if running { return .cancel }
         switch provider.state {
         case .notInstalled: return .setUp

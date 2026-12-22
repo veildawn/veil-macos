@@ -35,7 +35,8 @@ extension HostContext {
     }
 
     func handleProviderCreate(_ request: VPProviderCreateRequest, _ call: CallContext) async throws -> VPProviderCreateResponse {
-        guard let driver = drivers[request.driver], !driver.descriptor.isPlaceholder, !driver.descriptor.isSynthetic else {
+        guard let driver = drivers[request.driver], !driver.descriptor.isPlaceholder,
+              !driver.descriptor.isSynthetic, !driver.descriptor.desktopApplication else {
             throw DomainError(VPErrorCode.providerUnsupported, ["driver": request.driver])
         }
         let receipt = try await submit(.createInstance(driver: request.driver, displayName: request.displayName),

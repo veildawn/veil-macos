@@ -735,6 +735,8 @@ message Capabilities {
   bool account_usage_requires_quota = 34;
   // Encoding used for attachments when guiding the running turn.
   SteeringMedia steering_media = 35;
+  // Uses the signed-in desktop app, without CLI setup or isolated accounts.
+  bool desktop_application = 36;
 }
 
 enum SteeringMedia {

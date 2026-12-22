@@ -1,6 +1,111 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "agents.desktop.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリを開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 열기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开应用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開 App"
+          }
+        }
+      }
+    },
+    "agents.desktop.accessibility" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accessibility settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセシビリティ設定"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "손쉬운 사용 설정"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "辅助功能设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輔助使用設定"
+          }
+        }
+      }
+    },
+    "agents.desktop.instructions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install Gemini in Applications and sign in. Veil uses Tasks. Connect a folder only for project threads. Select the model in Veil. Switching may briefly show Gemini. Leave one window with its sidebar visible, press ⌘H and keep your Mac unlocked. Handle permissions in Gemini."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini を「アプリケーション」にインストールしてログインします。Veil はタスクを使用します。プロジェクトのある場合のみフォルダを接続してください。Veil でモデルを切り替えると Gemini が一瞬表示されることがあります。ウインドウを 1 つだけ開き、サイドバーを表示して ⌘H で隠します。Mac はロックせず、権限の要求は Gemini で確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응용 프로그램에 Gemini를 설치하고 로그인하세요. Veil은 작업 모드를 사용합니다. 프로젝트가 있을 때만 폴더를 연결하세요. Veil에서 모델을 바꿀 때 Gemini가 잠시 나타날 수 있습니다. 창 하나만 열고 사이드바를 표시한 뒤 ⌘H로 가리세요. Mac을 잠그지 말고 권한 요청은 Gemini에서 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 Gemini 安装到「应用程序」并登录。Veil 仅使用「任务」，有项目时才需关联工作区目录。在 Veil 中切换模型时，Gemini 窗口可能短暂显示。只保留一个窗口，展开边栏后按 ⌘H 隐藏。保持 Mac 解锁，权限请求请在 Gemini 中处理。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 Gemini 安裝到「應用程式」並登入。Veil 只使用「工作」，有專案時才需連結工作區目錄。在 Veil 切換模型時，Gemini 視窗可能短暫顯示。只保留一個視窗，展開側邊欄後按 ⌘H 隱藏。保持 Mac 解鎖，在 Gemini 中處理權限要求。"
+          }
+        }
+      }
+    },
     "composer.attachment.pasted_video" : {
       "extractionState" : "manual",
       "localizations" : {

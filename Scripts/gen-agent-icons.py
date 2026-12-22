@@ -30,6 +30,7 @@ MARKS = {
     # Without its white tile the Codex mark only fills the middle 18 units.
     "codex": ("codex-color", None, False, "3 3 18 18"),
     "antigravity": ("antigravity-color", None, False, None),
+    "gemini": ("gemini-color", None, False, None),
     "kiro": ("kiro", "#9046FF", False, None),
     "grok": ("grok", "#000000", True, None),
     "dsh": ("deepseek-color", None, False, None),

@@ -231,7 +231,8 @@ actor SessionManager {
         guard let driver = drivers[effect.driver] else { throw ProviderFailure(VPErrorCode.providerNotFound, ["driver": effect.driver]) }
         guard let record = await instance(effect.instanceID) else { throw ProviderFailure(VPErrorCode.providerNotFound) }
         let selected = record.models.first { $0.id == effect.selection.model }
-        let includeServers = effect.readOnlyRole != true && toolScope.context != .answer && (selected?.supportsExternalMCP ?? true)
+        let includeServers = !driver.descriptor.desktopApplication && effect.readOnlyRole != true
+            && toolScope.context != .answer && (selected?.supportsExternalMCP ?? true)
         let launch: (environment: [String: String], revision: UInt64, servers: [SessionMCPServer])
         let compatSpecs: [CompatServerSpec]
         do {
@@ -252,6 +253,7 @@ actor SessionManager {
                                      environment: launch.environment,
                                      executablePath: record.executablePath, processObserver: observer,
                                      traceDirectory: (launch.servers.isEmpty && compatSpecs.isEmpty) ? traceDirectory : nil)
+        request.isScratchWorkspace = effect.projectID == nil
         request.diagnostics = diagnostics
         request.externalMCP = launch.servers
         request.environmentRevision = launch.revision
@@ -266,7 +268,8 @@ actor SessionManager {
         var issuedTokens: [String] = []
         let disabledBuiltin = await library.disabledBuiltinGroups(for: record, projectID: effect.projectID)
         if effect.stageReport == true, disabledBuiltin.contains(.tasks) { throw ProviderFailure(VPErrorCode.providerUnsupported) }
-        if effect.readOnlyRole != true || effect.stageReport == true, disabledBuiltin.count < VPBuiltinMcpGroup.allCases.count,
+        if !driver.descriptor.desktopApplication, effect.readOnlyRole != true || effect.stageReport == true,
+           disabledBuiltin.count < VPBuiltinMcpGroup.allCases.count,
            let builtinEndpoint = mcp?.issue(
             for: effect.threadID, sessionID: effect.sessionID, reportOnly: effect.readOnlyRole == true,
             stageReporting: effect.stageReport == true, videoInput: record.capabilities.videoInput,

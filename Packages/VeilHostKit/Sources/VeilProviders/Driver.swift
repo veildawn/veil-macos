@@ -38,6 +38,8 @@ public struct CloudProviderSupport: Sendable, Equatable {
 /// Static lifecycle and capability metadata declared by a driver (§7.2).
 public struct DriverDescriptor: Sendable, Equatable {
     public var isSynthetic: Bool
+    /// Desktop apps own their account and lifecycle outside the CLI manifest.
+    public var desktopApplication = false
     public var isPlaceholder: Bool
     public var supportsPassiveLoginCheck: Bool
     /// The executable probe only checks installation. A session must confirm authentication.
@@ -255,6 +257,8 @@ public struct SessionRequest: Sendable {
     public var sessionID: SessionID
     public var instanceID: InstanceID
     public var workspacePath: String
+    /// A scratch directory belongs to Veil and is not a user-selected project folder.
+    public var isScratchWorkspace = false
     public var selection: ModelSelection
     public var runtimeMode: RuntimeMode
     public var resumeNativeSessionID: String?
@@ -422,7 +426,7 @@ public final class DriverRegistry: Sendable {
     /// Every real agent driver built into this host binary, in canonical order.
     public static func builtInDrivers() -> [any ProviderDriver] {
         [CodexDriver(), ClaudeDriver(), ACPDriver(.antigravity), ACPDriver(.kiro),
-         ACPDriver(.grok), ACPDriver(.kimi), DSHDriver(), ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver()]
+         ACPDriver(.grok), ACPDriver(.kimi), DSHDriver(), ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver(), GeminiAppDriver()]
     }
 }
 

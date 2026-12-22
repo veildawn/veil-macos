@@ -389,7 +389,7 @@ struct AgentEngineWorkspace: View {
                 if group.primary.state != .installing { Divider() }
                 let needsInstallation = group.primary.state == .notInstalled || group.primary.state == .unsupported
                 let showAccounts = !needsInstallation && group.primary.state != .installing
-                if needsInstallation || (showAccounts && group.accounts.count > 1) {
+                if !group.primary.capabilities.desktopApplication && (needsInstallation || (showAccounts && group.accounts.count > 1)) {
                     AgentAccountsSection(
                         group: group,
                         selectedAccountID: selectedAccount?.id,
@@ -417,7 +417,7 @@ struct AgentEngineWorkspace: View {
         }
         .id(group.driver)
         .onChange(of: selectedAccount?.id, initial: true) {
-            if selectedAccount?.state == .notLoggedIn { activeTab = .config }
+            if selectedAccount?.state == .notLoggedIn || selectedAccount?.capabilities.desktopApplication == true { activeTab = .config }
         }
         .background(VeilTheme.background)
         .sheet(isPresented: $showDiagnostics) {

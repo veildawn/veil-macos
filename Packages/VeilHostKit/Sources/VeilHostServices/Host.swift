@@ -568,8 +568,7 @@ public final class VeilHost: Sendable {
             ? ManifestOnlyDriver.placeholders(for: activeManifest, besides: baseDrivers) : []
         let drivers = DriverRegistry(baseDrivers + placeholders)
 
-        // Seed the initial default instance per driver if none exists yet, and
-        // ensure every driver with instances has exactly one default.
+        // Seed missing instances and ensure exactly one default per driver.
         var initial: [InstanceRecord] = []
         let known = await processor.read { $0.instances }
         let seededAt = Date()
@@ -583,6 +582,7 @@ public final class VeilHost: Sendable {
                 if savedID == nil { try store.setSetting(key, id.rawValue) }
                 var capabilities = Capabilities()
                 capabilities.isSynthetic = synthetic
+                capabilities.desktopApplication = drivers[kind]?.descriptor.desktopApplication
                 initial.append(InstanceRecord(id: id, driver: kind, authMode: .vendorCLI, state: .checking,
                                               capabilities: capabilities, models: [], isDefault: true, createdAt: seededAt))
             } else {

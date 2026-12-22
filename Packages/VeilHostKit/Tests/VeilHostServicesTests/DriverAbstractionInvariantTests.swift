@@ -8,7 +8,15 @@ import VeilToolchain
 @Suite("Driver Abstraction Invariants")
 struct DriverAbstractionInvariantTests {
     @Test func builtInDriversMatchManifestAndIsolationProfiles() async {
-        let drivers = DriverRegistry.builtInDrivers()
+        let builtIns = DriverRegistry.builtInDrivers()
+        let apps = builtIns.filter { $0.descriptor.desktopApplication }
+        #expect(apps.map(\.kind) == ["gemini"])
+        for app in apps {
+            #expect(app.descriptor.isolation == nil)
+            #expect(!app.descriptor.receivesBuiltinMCP)
+            #expect(ProviderManifest.entry(for: app.kind) == nil)
+        }
+        let drivers = builtIns.filter { !$0.descriptor.desktopApplication }
         let manifest = ProviderManifest.builtIn
 
         #expect(drivers.count == manifest.count)

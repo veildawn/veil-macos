@@ -362,6 +362,7 @@ public struct RuntimeModeSupport: Codable, Sendable, Equatable {
 /// What an agent natively supports (§7.3). Only declared capabilities are ever
 /// offered; nothing is simulated.
 public struct Capabilities: Codable, Sendable, Equatable {
+    public var desktopApplication: Bool?
     public var supervisedReadOnly: Bool?
     public var nativeCompactWindow: Bool?
     public var toolFreeGeneration: Bool?

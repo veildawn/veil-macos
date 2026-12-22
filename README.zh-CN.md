@@ -110,6 +110,11 @@ Codex 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的
 | --- | --- |
 | 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`） |
 | Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek Harness（`dsh`）、OpenCode 2.x（`opencode`） |
+| macOS 辅助功能 | Gemini App（`gemini`） |
+
+**Gemini App** 使用本机已登录的账号。在运行 macOS 15 或更高版本的 Apple 芯片 Mac 上，将 Gemini 安装到「应用程序」并打开登录。在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Veil（或运行 veild 的进程），然后刷新智能体。只保留一个 Gemini 窗口，展开边栏，处理未发送的草稿后按 ⌘H 隐藏。请保持 Mac 解锁。当前适配 Gemini 的简体中文和英文界面。Gemini 窗口显示或系统锁屏时，Veil 暂停读取。遇到权限请求时，请在 Gemini 中处理后再次隐藏。
+
+Veil 仅使用 **Gemini Tasks**。在 Veil 中选择 **Helium（氦）** 或 **Neon**，实际可用性取决于账号。切换模型时 Gemini 窗口可能短暂显示。发送前 Veil 会核对模型，切换失败时不会发送。无项目线程无需关联目录。有项目时，请先在 Gemini 中关联工作区的具体目录，独立 worktree 也需单独关联。Veil 流式显示当前会话并回收后台结果。不安装 CLI，不隔离 Google 账号，不传递 MCP 工具或上传附件。可用 `veil thread start --scratch --agent gemini --model gemini-helium --mode supervised --follow "你好"` 验证。
 
 未保存过权限设置的隔离实例默认可使用本机的 Git 和 GitHub CLI 配置、SSH Agent 及 npm 配置。已保存的选择保持不变。可在实例的「隔离与权限」中逐项关闭。更改从下一回合生效，已打开的终端需重新打开。
 
@@ -141,7 +146,7 @@ Veil 内置的对话模型预设来自 [veildawn/ai-model-registry](https://gith
 
 Pi 和 DeepSeek Harness 支持「关闭」及六个思考档位。点「添加等级」选择可用档位后，可分别填写显示名称和 API 参数值。例如，将「高」命名为「深度推理」，API 值填 `deep`，选择器中就会显示「深度推理」。名称留空时显示默认名称。上限留空时沿用智能体的默认值。Veil 只在本地保存这些设置，不会向接口验证，请按模型实际支持的能力填写。
 
-模型选项、权限和工具取决于各自的 CLI。离线测试时，可在启动开发用 Host 时传入 `--replay-agents 1` 启用 Replay。
+模型选项、权限和工具取决于所选智能体。离线测试时，可在启动开发用 Host 时传入 `--replay-agents 1` 启用 Replay。
 
 **完全访问**会跳过 Veil 的内置命令护栏，递归删除、强制推送和硬重置等操作可能无需确认就会执行。显式配置的全局规则和项目规则仍然生效，Codex 的受管网络请求仍需审批。
 
@@ -151,7 +156,7 @@ Pi 和 DeepSeek Harness 支持「关闭」及六个思考档位。点「添加�
 
 [桌面应用](./Apps/VeilMac)和[命令行客户端](./Apps/VeilCLI)通过 Unix 套接字连接到同一个本地服务 [`veild`](./Apps/VeilHost)。对话历史和任务状态保存在本机的 SQLite 数据库里。打开 Veil 时会自动启动宿主，无需开启登录项。开启「登录时启动」，退出应用后智能体仍可继续运行。
 
-Veil 直接调用服务商的 CLI。这些工具可能根据账号设置，将提示词、代码和工具输出发送给服务商。每条线程都有独立的[浏览器](https://github.com/veildawn/veil-browser)会话，与你日常使用的浏览器分开。
+Veil 直接调用服务商的 CLI，通过 macOS 辅助功能向 Gemini App 发送请求。这些工具可能根据账号设置，将提示词、代码和工具输出发送给服务商。每条线程都有独立的[浏览器](https://github.com/veildawn/veil-browser)会话，与你日常使用的浏览器分开。
 
 首次打开浏览器时，Veil 从 GitHub 下载经过签名的 Chromium 组件。可在「设置 → 浏览器」中提前安装，或运行 `veil browser install`。用 `veil browser status` 查看状态，`veil browser remove` 移除组件并保留浏览器配置和数据。
 

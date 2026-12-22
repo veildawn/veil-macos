@@ -113,7 +113,16 @@ struct AgentEngineHeaderCard: View {
             }
             .buttonStyle(SecondaryCapsuleStyle())
             .disabled(host.connection != .connected)
-            engineActionControl
+            if primary.capabilities.desktopApplication {
+                if !primary.executablePath.isEmpty {
+                    Button("agents.desktop.open") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: primary.executablePath))
+                    }
+                    .buttonStyle(SecondaryCapsuleStyle())
+                }
+            } else {
+                engineActionControl
+            }
             // One place to re-check the engine, whatever state it is in. Retry already is one,
             // and an engine Veil does not support yet has nothing to re-check.
             if !setup.isRunning, next != .retry, !group.isUnsupported {
@@ -265,7 +274,22 @@ struct AgentEngineHeaderCard: View {
     }
 
     @ViewBuilder private var providerCallout: some View {
-        if appUpdateURL != nil {
+        if primary.capabilities.desktopApplication {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("agents.desktop.instructions")
+                    .font(.callout)
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if primary.error.code == VPErrorCode.desktopAccessibility {
+                    Button("agents.desktop.accessibility") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(SecondaryCapsuleStyle())
+                }
+            }
+        } else if appUpdateURL != nil {
             Label("agents.app_update_hint", systemImage: "arrow.triangle.2.circlepath")
                 .font(.callout).foregroundStyle(VeilTheme.secondaryText)
         } else if primary.state == .updateAvailable {
