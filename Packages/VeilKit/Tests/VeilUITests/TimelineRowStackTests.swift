@@ -114,6 +114,49 @@ import VeilProtocol
         try #require(ready(), sourceLocation: location)
     }
 
+    @Test func imageHeavyReplyOnlyDecodesNearViewportAndKeepsMeasuredHeights() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 320,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let png = try #require(image.representation(using: .png, properties: [:]))
+        let files = (0..<30).map { folder.appendingPathComponent("image-\($0).png") }
+        for file in files { try png.write(to: file) }
+
+        // Even an eager VStack (a single message or the measured tail) should
+        // only decode a small neighborhood. Jump over the middle in both directions.
+        let view = ScrollView {
+            VStack(spacing: 0) {
+                ForEach(files, id: \.self) { file in LocalMediaCard(generatedImage: file) }
+            }
+            .frame(width: 400)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 400),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let scroll = try #require(findScrollView(host))
+        let document = try #require(scroll.documentView)
+        func loaded(_ index: Int) -> Bool { MediaThumbnail.cachedAspectRatio(files[index]) != nil }
+        let height = CGFloat(files.count * 200)
+        try await settle { loaded(0) && loaded(3) && document.frame.height == height }
+        #expect(!loaded(15) && !loaded(29))
+        document.scroll(NSPoint(x: 0, y: document.frame.height))
+        try await settle { loaded(29) && loaded(26) }
+        #expect(!loaded(15))
+        #expect(document.frame.height == height)
+        document.scroll(.zero)
+        try await settle { scroll.documentVisibleRect.minY == 0 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(document.frame.height == height)
+        #expect(files.indices.filter(loaded).count <= 10)
+    }
+
     @Test func mouseWheelCanLeaveBottomAndCrossIntoLazyHistory() async throws {
         let timeline = timeline(finished: false, earlierTurns: 200)
         let positions = TimelineRowPositions()
@@ -180,6 +223,10 @@ import VeilProtocol
             try wheel(-20)
             try await settle { box.tracker.distanceFromBottom < previous && !box.tracker.isUserInteracting }
         }
+        // The first single step is now outside the 24-point follow threshold.
+        #expect(box.tracker.distanceFromBottom == scroll.verticalLineScroll)
+        #expect(!box.tracker.isFollowing)
+        try wheel(-1)
         try await settle { box.tracker.isFollowing && box.tracker.distanceFromBottom <= 1 && !box.tracker.isUserInteracting }
     }
 

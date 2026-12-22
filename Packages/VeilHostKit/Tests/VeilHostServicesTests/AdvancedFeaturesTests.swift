@@ -432,7 +432,11 @@ private struct NoopPowerBackend: PowerAssertionBackend {
         let client = try await fixture.client()
         let providers: VPProviderListResponse = try await client.call(.providerList)
         let replayID = try #require(providers.providers.first { $0.driver == "replay" }).id
+        let repo = try await fixture.repository()
+        let project: VPProjectAddResponse = try await client.call(.projectAdd, VPProjectAddRequest.with { $0.path = repo })
         let threadRes: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.projectID = project.projectID
+            $0.workspaceMode = .main
             $0.selection = .with { $0.instanceID = replayID }
             $0.runtimeMode = .fullAccess
         })
@@ -482,10 +486,13 @@ private struct NoopPowerBackend: PowerAssertionBackend {
         let createdTasks = try await host.context.workBoard.list()
         #expect(createdTasks.contains { $0.title == "MCP task" })
 
-        let windowCall = try await rpc(body: #"{"jsonrpc":"2.0","method":"tools/call","id":4,"params":{"name":"veil_window_run","arguments":{"kind":"heavy","command":"echo mcp-ok"}}}"#)
+        let windowCall = try await rpc(body: #"{"jsonrpc":"2.0","method":"tools/call","id":4,"params":{"name":"veil_window_run","arguments":{"kind":"heavy","command":"git switch -c mcp-feature && git branch --show-current"}}}"#)
         #expect(windowCall.status == 200)
         let windowText = windowCall.json?["result"]?["content"]?.array?.first?["text"]?.string ?? ""
-        #expect(windowText.contains("mcp-ok"))
+        #expect(windowText.contains("mcp-feature"))
+        let branch = try await CommandRunner.run("/usr/bin/git", ["branch", "--show-current"],
+                                                 environment: ProcessInfo.processInfo.environment, directory: repo)
+        #expect(branch.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "mcp-feature")
 
         await host.shutdown()
     }

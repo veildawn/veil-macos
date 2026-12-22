@@ -90,7 +90,10 @@ import VeilProtocol
         let timeline = TimelinePresentation([command, thought], activeTurnID: "turn")
         let row = try #require(timeline.rows.last)
         let delta = VPThreadDelta.with { $0.appends = [.with { $0.itemID = "thought" }] }
-        let receipts = (0..<20).map { i in VPDecisionReceipt.with { $0.requestID = "request-\(i)"; $0.delivery = .sent } }
+        // A fully delivered batch has no row to track.
+        let receipts = (0..<20).map { i in
+            VPDecisionReceipt.with { $0.requestID = "request-\(i)"; $0.delivery = i == 0 ? .pending : .sent }
+        }
         let disclosure = Disclosure()
         let tracker = AutoScrollBox()
         let positions = TimelineRowPositions()

@@ -1,6 +1,5 @@
 import AppKit
 import AVFoundation
-import ImageIO
 import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
@@ -53,72 +52,6 @@ public struct LocalImagePreview: Codable, Hashable, Sendable {
     }
 }
 
-struct MediaThumbnail: Sendable {
-    let image: CGImage
-    let dimensions: String
-
-    // NSCache synchronizes access from thumbnail workers. Keep decoded pixels
-    // bounded and revalidate the file after the caller checks the allowed root.
-    private final class Cache: @unchecked Sendable {
-        final class Entry {
-            let thumbnail: MediaThumbnail
-            let info: URLResourceValues
-
-            init(_ thumbnail: MediaThumbnail, info: URLResourceValues) {
-                self.thumbnail = thumbnail
-                self.info = info
-            }
-        }
-        let images = NSCache<NSURL, Entry>()
-
-        init() {
-            images.totalCostLimit = 48 * 1024 * 1024
-            images.countLimit = 64
-        }
-    }
-
-    private static let cache = Cache()
-
-    // Reserve the previous extent while the worker rechecks access and file
-    // identity. Never display previously decoded pixels before those checks.
-    static func cachedAspectRatio(_ url: URL) -> CGFloat? {
-        guard let image = cache.images.object(forKey: url as NSURL)?.thumbnail.image else { return nil }
-        return CGFloat(image.width) / CGFloat(image.height)
-    }
-
-    static func read(_ url: URL) -> Self? {
-        guard url.isFileURL, !Task.isCancelled else { return nil }
-        // A URL can carry cached resource values from a previous appearance.
-        let file = URL(fileURLWithPath: url.path)
-        guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey,
-                                                             .contentModificationDateKey, .fileResourceIdentifierKey]),
-              info.isRegularFile == true, let size = info.fileSize, size <= LocalImagePreview.byteLimit else { return nil }
-        if let entry = cache.images.object(forKey: file as NSURL),
-           let identifier = info.fileResourceIdentifier, identifier.isEqual(entry.info.fileResourceIdentifier),
-           info.contentModificationDate == entry.info.contentModificationDate, size == entry.info.fileSize {
-            return entry.thumbnail
-        }
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-              let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true,
-              let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = metadata[kCGImagePropertyPixelWidth] as? Int,
-              let height = metadata[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0, width <= 100_000_000 / height,
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: height > width * 2 ? min(4096, 1040 * height / width) : 1040
-              ] as CFDictionary) else { return nil }
-        let thumbnail = Self(image: image, dimensions: "\(width) × \(height)")
-        if info.fileResourceIdentifier != nil, info.contentModificationDate != nil {
-            let entry = Cache.Entry(thumbnail, info: info)
-            cache.images.setObject(entry, forKey: file as NSURL, cost: image.bytesPerRow * image.height)
-        }
-        return thumbnail
-    }
-}
-
 extension MarkdownMediaContext {
     /// Resolve symlinks before deciding whether to load a thumbnail without a click.
     func allowsThumbnail(_ url: URL) -> Bool {
@@ -168,6 +101,7 @@ public struct LocalMediaCard: View {
     @State private var player: AVPlayer?
     @State private var fitLongImage = false
 
+    private var imageLayout: MediaThumbnail.Layout { thumbnailOnly ? .tool : .card }
     private var title: String { alt.isEmpty ? url.lastPathComponent : alt }
     private var ext: String { url.pathExtension.uppercased() }
     private var isImage: Bool { kind == .image || ext == "SVG" }
@@ -215,6 +149,21 @@ public struct LocalMediaCard: View {
     }
 
     public var body: some View {
+        if kind == .image {
+            media.modifier(TimelineImageTask(request: request, load: load) {
+                // A click can authorize a single preview outside the workspace.
+                // Keep that result instead of replaying the click on every pass.
+                if request == 0, case .image = content {
+                    content = nil
+                    loading = true
+                }
+            })
+        } else {
+            media.task(id: [request, page]) { await load() }
+        }
+    }
+
+    private var media: some View {
         VStack(alignment: .leading, spacing: 0) {
             if thumbnailOnly {
                 imageThumbnail
@@ -243,7 +192,6 @@ public struct LocalMediaCard: View {
         }
         .quickLookPreview($preview)
         .onDisappear { player?.pause() }
-        .task(id: [request, page]) { await load() }
     }
 
     @ViewBuilder private var imageThumbnail: some View {
@@ -254,13 +202,13 @@ public struct LocalMediaCard: View {
                     .background(VeilTheme.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(VeilTheme.border))
-                    .frame(maxWidth: 180, maxHeight: 120, alignment: .leading)
+                    .frame(maxWidth: imageLayout.size.width, maxHeight: imageLayout.size.height, alignment: .leading)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: title))
             .help(Text("media.preview", bundle: .module))
         } else if loading {
-            ProgressView().controlSize(.small)
+            TimelineImagePlaceholder(url: url, layout: .tool, context: context)
         } else {
             Button { retry() } label: {
                 Label {
@@ -283,7 +231,7 @@ public struct LocalMediaCard: View {
                     ScrollView(.vertical) {
                         picture(image, transparent: alpha, scrollable: true)
                     }
-                    .frame(height: 360)
+                    .frame(height: imageLayout.size.height)
                     .scrollIndicators(.visible)
                 } else {
                     picture(image, transparent: alpha)
@@ -296,14 +244,10 @@ public struct LocalMediaCard: View {
                 picture(image, transparent: ext == "SVG")
             default: EmptyView()
             }
-            if isImage && loading {
-                if let ratio = MediaThumbnail.cachedAspectRatio(url) {
-                    Color.clear.aspectRatio(ratio, contentMode: .fit)
-                        .frame(maxWidth: .infinity, maxHeight: 360)
-                        .overlay { ProgressView().controlSize(.small) }
-                } else {
-                    ProgressView().controlSize(.small).padding(12)
-                }
+            if kind == .image && loading {
+                TimelineImagePlaceholder(url: url, layout: .card, context: context)
+            } else if isImage && loading {
+                ProgressView().controlSize(.small).padding(12)
             } else if !isImage || content == nil || missing || isUnavailable {
                 controls
             }
@@ -311,7 +255,7 @@ public struct LocalMediaCard: View {
                 MediaAudio(url: url, peaks: peaks, duration: duration, player: $player)
             }
         }
-        .frame(maxWidth: 520)
+        .frame(maxWidth: imageLayout.size.width)
         .background(VeilTheme.background)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(VeilTheme.border))
@@ -368,7 +312,7 @@ public struct LocalMediaCard: View {
     private func picture(_ image: CGImage, transparent: Bool, scrollable: Bool = false) -> some View {
         Button { open() } label: {
             Image(decorative: image, scale: 2).resizable().scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: scrollable ? nil : 360)
+                .frame(maxWidth: .infinity, maxHeight: scrollable ? nil : imageLayout.size.height)
                 .background {
                     if transparent {
                         Canvas { context, size in
@@ -413,17 +357,18 @@ public struct LocalMediaCard: View {
             guard case .page(_, let current, _) = content, current != page else { return }
         }
         loading = true
-        defer { loading = false }
+        let layout = imageLayout
         let force = request > 0
         let task = Task.detached(priority: .userInitiated) { [url, context, kind, page] () -> (Int?, MediaInspection?) in
             guard force || context?.allowsThumbnail(url) != false else { return (nil, nil) }
             guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
                   info.isRegularFile == true, let size = info.fileSize else { return (nil, .unavailable) }
             guard !Task.isCancelled else { return (nil, nil) }
-            return (size, await MediaInspection.read(url, kind: kind, page: page))
+            return (size, await MediaInspection.read(url, kind: kind, page: page, layout: layout))
         }
         let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         guard !Task.isCancelled else { return }
+        loading = false
         bytes = result.0
         content = result.1
         missing = bytes == nil && content != nil

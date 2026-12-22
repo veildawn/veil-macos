@@ -187,6 +187,7 @@ import VeilProtocol
         }
         #expect(after.phase == .after)
         #expect(after.headBefore == "deadbeef")
+        #expect(after.branchBefore == "main")
         #expect(after.driver == "codex")
         #expect(after.model == "gpt-5")
         #expect(after.promptItemID == h.turn(turnID).inputItemIDs.first)

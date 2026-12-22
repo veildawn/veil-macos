@@ -185,6 +185,7 @@ public enum BrowserCatalog {
         case "page_unresponsive": "The page did not answer in time. Check veil_browser_pages and try veil_browser_navigate with action=\"reload\"."
         case "timeout": "The wait condition did not hold in time. Look at the page again."
         case "navigation_failed": "The navigation failed; see the reason."
+        case "certificate_error": "The browser rejected the local server's HTTPS certificate. Check the development server's advertised URL, protocol, port and certificate. Do not bypass the warning or disable certificate checks."
         case "site_not_allowed": "That site needs the person's approval; a request was sent. Wait for the decision, or continue with other work."
         case "surface_not_allowed": "Agent browser use is not allowed here yet. Stop using the browser; a person can allow first use or change the host/project setting."
         case "page_budget_reached": "At the tab limit. Use veil_browser_navigate on a reusable page or veil_browser_pages with close or closeOthers to free tabs."

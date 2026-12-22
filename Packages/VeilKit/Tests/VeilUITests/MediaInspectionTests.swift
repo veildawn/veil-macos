@@ -22,6 +22,26 @@ import Testing
         #expect(MediaThumbnail.read(file) == nil)
     }
 
+    @Test @MainActor func thumbnailPixelsMatchDisplaySizeAndCacheSeparately() async throws {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 3600,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try #require(image.representation(using: .png, properties: [:])).write(to: file)
+        let decoder = MediaThumbnail.Decoder.shared
+        let tool = try #require(await decoder.load(file, layout: .tool))
+        let attachment = try #require(await decoder.load(file, layout: .attachment))
+        let card = try #require(await decoder.load(file, layout: .card))
+        #expect(tool.image.height == 240)
+        #expect(attachment.image.height == 520)
+        #expect(card.image.height == 3120)
+        #expect(await decoder.load(file, layout: .tool)?.image === tool.image)
+        let otherRoot = file.deletingLastPathComponent().appendingPathComponent("other")
+        #expect(await decoder.load(file, layout: .attachment, blobRoot: otherRoot) == nil)
+        #expect(await decoder.aspectRatio(file, context: nil, blobRoot: otherRoot) == nil)
+    }
+
     @Test @MainActor func remountedCardReservesImageHeightBeforeLoading() throws {
         VeilScrollbars.install()
         _ = NSApplication.shared

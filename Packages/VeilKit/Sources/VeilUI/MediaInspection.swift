@@ -10,11 +10,11 @@ enum MediaInspection: Sendable {
     case cover(CGImage)
     case unavailable
 
-    static func read(_ url: URL, kind: MarkdownMedia.Kind, page: Int) async -> Self {
+    static func read(_ url: URL, kind: MarkdownMedia.Kind, page: Int, layout: MediaThumbnail.Layout = .card) async -> Self {
         guard !Task.isCancelled else { return .unavailable }
         switch kind {
         case .image:
-            return MediaThumbnail.read(url).map(Self.image) ?? .unavailable
+            return await MediaThumbnail.Decoder.shared.load(url, layout: layout).map(Self.image) ?? .unavailable
         case .document:
             if url.pathExtension.lowercased() == "pdf" {
                 return pdf(url, page: page)

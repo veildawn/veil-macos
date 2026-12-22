@@ -90,6 +90,7 @@ public final class PageDriver: Sendable {
         var consoleCapture = false
         var humanControlled = false
         var mainNavigations = 0
+        var localCertificateError: (seq: Int, host: String, code: Int?)?
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -249,6 +250,11 @@ public final class PageDriver: Sendable {
                 if main {
                     state.mainFrame = id
                     state.mainNavigations += 1
+                    // The privacy warning commits its own document. Only a
+                    // subsequent non-error document clears the failed load.
+                    if !url.hasPrefix("chrome-error:"), frame["unreachableUrl"]?.string == nil {
+                        state.localCertificateError = nil
+                    }
                     if let childSession = event.session {
                         state.inflight = state.inflight.filter { !$0.key.hasPrefix(childSession) }
                     } else {
@@ -458,6 +464,21 @@ public final class PageDriver: Sendable {
     public var currentSeq: Int { state.withLock { $0.seq } }
     public var mainNavigations: Int { state.withLock { $0.mainNavigations } }
 
+    func recordLocalCertificateError(host: String, code: Int?) {
+        state.withLock { state in
+            guard !state.humanControlled else { return }
+            state.seq += 1
+            state.localCertificateError = (state.seq, host, code)
+        }
+    }
+
+    func localCertificateFailure(after seq: Int = 0) -> StepFailure? {
+        guard let error = state.withLock({ $0.localCertificateError }), error.seq > seq else { return nil }
+        var details: [String: JSON] = ["host": JSON(error.host)]
+        if let code = error.code { details["netError"] = JSON(code) }
+        return StepFailure("certificate_error", details)
+    }
+
     public func frame(_ id: String) -> FrameRecord? { state.withLock { $0.frames[id] } }
 
     public func lifecycle(_ frame: String) -> Set<String> {
@@ -657,6 +678,7 @@ public final class PageDriver: Sendable {
     public func reset() {
         state.withLock { state in
             state.frames = [:]
+            state.localCertificateError = nil
             state.mainFrame = nil
             state.lifecycle = [:]
             state.worlds = [:]

@@ -412,12 +412,9 @@ extension DecisionContext {
                                      kind: request.kind, decision: decision), lane: thread.id)
             return
         }
-        // WS-01: branch switching is forbidden on the shared main checkout, in
-        // every permission mode. The host declines it itself, with feedback
-        // telling the agent how to reach the same goal; the turn never blocks.
-        if thread.workspaceMode == .main, agentRequest.kind == .commandApproval, let command = agentRequest.command,
-           BranchGuard.switchesBranch(command: command) {
-            let decision = RequestDecision(kind: .decline, feedback: BranchGuard.declineFeedback)
+        if agentRequest.kind == .commandApproval, let command = agentRequest.command,
+           BranchGuard.blocksGroupSwitch(command, in: thread) {
+            let decision = RequestDecision(kind: .decline, feedback: BranchGuard.groupFeedback)
             request.status = .resolved
             request.resolution = Resolution(decision: decision, resolvedAt: now, delivery: .pending)
             put(request)
@@ -445,6 +442,10 @@ extension DecisionContext {
                                          kind: request.kind, decision: decision), lane: thread.id)
                 return
             }
+        }
+        // Append the notice after any writes to the thread's item ordinal.
+        defer {
+            if request.kind == .commandApproval { warnAboutBranchSwitch(request, in: thread) }
         }
         let autoApproved = (agentRequest.autoApproveAfterGuardrails && effectiveMode == .fullAccess)
             || (agentRequest.builtinVeilMCP && effectiveMode != .supervised)

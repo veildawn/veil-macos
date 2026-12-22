@@ -69,7 +69,7 @@ extension BrowserService {
         beginPageActivity(thread, on: live, space: space)
         defer { endPageActivity(thread, on: live) }
         var receipt: [String: JSON] = [:]
-        if existing != nil, let current = live.driver.mainFrame?.url, Self.sameAddress(current, url) {
+        if existing != nil, live.driver.localCertificateFailure() == nil, let current = live.driver.mainFrame?.url, Self.sameAddress(current, url) {
             // Keep unsaved form values, JS state, history and scroll position intact.
             receipt = ["url": JSON(current), "committed": false, "unchanged": true]
         } else if existing?.lifecycleMark != nil {
@@ -150,11 +150,21 @@ extension BrowserService {
             result = try await live.driver.call("Page.navigate", ["url": JSON(url)], timeout: limit)
         } catch CDPError.timeout {
             _ = try? await live.driver.call("Page.stopLoading", timeout: .seconds(2))
+            if let failure = live.driver.localCertificateFailure(after: startSeq) { throw failure }
             throw StepFailure("page_unresponsive", ["committed": false, "url": JSON(live.driver.url)])
         }
         if let error = result["errorText"]?.string, !error.isEmpty {
             let blocked = live.driver.observations(after: startSeq).contains { if case .navigationBlocked = $0.kind { true } else { false } }
-            throw StepFailure(blocked ? "site_not_allowed" : "navigation_failed", ["reason": JSON(error), "url": JSON(url)])
+            if blocked { throw StepFailure("site_not_allowed", ["reason": JSON(error), "url": JSON(url)]) }
+            if var failure = live.driver.localCertificateFailure(after: startSeq) {
+                failure.details["reason"] = JSON(error)
+                throw failure
+            }
+            // DevTools can reply before the kernel event arrives.
+            if error.hasPrefix("net::ERR_CERT_"), let host = URL(string: url)?.host, Self.isLoopbackHost(host) {
+                throw StepFailure("certificate_error", ["host": JSON(host), "reason": JSON(error)])
+            }
+            throw StepFailure("navigation_failed", ["reason": JSON(error), "url": JSON(url)])
         }
         let targetLoader = result["loaderId"]?.string
         let expectation: PageDriver.NavigationExpectation = if let targetLoader, !targetLoader.isEmpty, targetLoader != baseline.loader {
@@ -170,22 +180,21 @@ extension BrowserService {
                      after baseline: PageDriver.NavigationBaseline, limit: Duration,
                      isCancelled: @Sendable () -> Bool = { false }) async throws {
         let deadline = ContinuousClock.now + limit
-        while ContinuousClock.now < deadline {
+        while true {
             if isCancelled() { throw ActionCancelled() }
             let progress = live.driver.navigationProgress(waitUntil: waitUntil, expectation: expectation, after: baseline)
-            if progress.ready { return }
-            if live.driver.dialog != nil { return }
+            if let failure = live.driver.localCertificateFailure(after: baseline.seq) { throw failure }
+            if progress.ready || live.driver.dialog != nil { return }
+            if ContinuousClock.now >= deadline {
+                let currentURL = live.driver.mainFrame?.url ?? live.driver.url
+                if !progress.committed {
+                    _ = try? await live.driver.call("Page.stopLoading", timeout: .seconds(2))
+                    throw StepFailure("page_unresponsive", ["committed": false, "url": JSON(currentURL)])
+                }
+                throw StepFailure("timeout", ["waitUntil": JSON(waitUntil), "committed": true, "url": JSON(currentURL), "title": JSON(live.driver.title)])
+            }
             try await Task.sleep(for: .milliseconds(50))
-            if isCancelled() { throw ActionCancelled() }
         }
-        let progress = live.driver.navigationProgress(waitUntil: waitUntil, expectation: expectation, after: baseline)
-        if progress.ready || live.driver.dialog != nil { return }
-        let currentURL = live.driver.mainFrame?.url ?? live.driver.url
-        if !progress.committed {
-            _ = try? await live.driver.call("Page.stopLoading", timeout: .seconds(2))
-            throw StepFailure("page_unresponsive", ["committed": false, "url": JSON(currentURL)])
-        }
-        throw StepFailure("timeout", ["waitUntil": JSON(waitUntil), "committed": true, "url": JSON(currentURL), "title": JSON(live.driver.title)])
     }
 
     func navigate(_ thread: ThreadID, _ arguments: JSON) async throws -> BrowserToolResult {
@@ -221,7 +230,7 @@ extension BrowserService {
         } else {
             targetURL = nil
         }
-        let (record, live) = try await target(thread, arguments)
+        let (record, live) = try await target(thread, arguments, forNavigation: true)
         if let targetURL { try await checkSite(targetURL, thread: thread) }
         let space = try await acquire(thread, page: record.id, deadline: deadline)
         beginPageActivity(thread, on: live, space: space)

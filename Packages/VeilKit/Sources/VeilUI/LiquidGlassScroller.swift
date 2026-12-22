@@ -427,8 +427,8 @@ private struct NativeScrollerAnchor: NSViewRepresentable {
         func synchronize() {
             guard let scroll = enclosingScrollView else { return }
             observe(scroll)
-            // Move roughly one text line per wheel unit. Precise deltas stay in points.
-            scroll.verticalLineScroll = 20
+            // Give discrete wheels a longer step without scaling precise trackpad deltas.
+            scroll.verticalLineScroll = 32
             onAttach?(scroll)
             guard active else { return }
             if let current = scroll.verticalScroller as? LiquidGlassScroller {

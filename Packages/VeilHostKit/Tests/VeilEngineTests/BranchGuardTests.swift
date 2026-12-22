@@ -31,6 +31,8 @@ import VeilProtocol
 
     @Test func fileRestorationAndOtherGitWorkIsNotASwitch() {
         for command in [
+            "git branch feature",
+            "git checkout -- -backup",
             "git checkout -- file.txt",
             "git checkout -- .",
             "git checkout main -- file.txt",
@@ -58,28 +60,72 @@ import VeilProtocol
 }
 
 @Suite struct BranchGuardEnforcementTests {
-    @Test func aBranchSwitchOnTheMainCheckoutIsDeclinedByTheHost() throws {
+    @Test(arguments: ["git branch feature", "git checkout -b feature", "git switch -c feature", "git switch main"])
+    func branchCommandsUseNormalApproval(command: String) throws {
         var h = Harness()
         let project = try h.addProject()
         let (thread, turn) = try h.createThread(project: project)
         let turnID = try #require(turn)
+        _ = try h.createThread(project: project, message: nil)
+        let other = try h.addProject(path: "/Users/me/src/other")
+        _ = try h.createThread(project: other)
         _ = h.takeOutbox()
-        try h.agent(thread, turnID, .sessionReady(nativeSessionID: "n1"), .turnStarted(nativeTurnID: "t1"))
-
-        try h.agent(thread, turnID, .requestOpened(AgentRequest(nativeID: "r1", kind: .commandApproval, command: "git checkout -b feature")))
+        try h.agent(thread, turnID, .turnStarted(nativeTurnID: "t1"),
+                    .requestOpened(AgentRequest(nativeID: "r1", kind: .commandApproval, command: command)))
         let request = try #require(h.state.requests.values.first)
-        // Resolved on the spot: the user is never asked, the turn never blocks.
-        #expect(request.status == .resolved)
-        #expect(request.resolution?.decision.kind == .decline)
-        #expect(request.resolution?.decision.feedback?.isEmpty == false)
-        #expect(h.turn(turnID).status == .running)
-        #expect(h.thread(thread).pendingRequestCount == 0)
-        guard case let .deliverDecision(_, _, nativeID, _, decision) = h.takeOutbox().first else {
-            Issue.record("expected the decline to go back to the agent")
+        #expect(request.status == .open)
+        #expect(h.turn(turnID).status == .waitingRequest)
+        #expect(h.state.items.values.allSatisfy { $0.notice?.code != "workspace.branch_switch_shared" })
+        try h.run(.respondToRequest(requestID: request.id, decision: RequestDecision(kind: .accept)))
+        #expect(h.state.requests[request.id]?.resolution?.decision.kind == .accept)
+    }
+
+    @Test(arguments: [RuntimeMode.supervised, .fullAccess])
+    func concurrentSwitchWarnsWithoutChangingPermissions(mode: RuntimeMode) throws {
+        var h = Harness()
+        let project = try h.addProject()
+        let spec = NewThread(projectID: project, workspaceMode: .main, selection: ModelSelection(instance: h.codex),
+                             runtimeMode: mode, initialMessage: MessageInput(text: "Switch branches"))
+        guard case let .thread(thread, turn) = try h.run(.createThread(spec)).result else {
+            Issue.record("expected thread")
             return
         }
-        #expect(nativeID == "r1")
-        #expect(decision.kind == .decline)
+        let turnID = try #require(turn)
+        try h.agent(thread, turnID, .turnStarted(nativeTurnID: "t1"))
+        // The other thread starts after the session opens.
+        _ = try h.createThread(project: project)
+        let ordinal = h.thread(thread).nextItemOrdinal
+        try h.agent(thread, turnID, .requestOpened(AgentRequest(nativeID: "switch", kind: .commandApproval,
+                                                                command: "git switch -c feature", autoApproveAfterGuardrails: true)))
+        let request = try #require(h.state.requests.values.first)
+        if mode == .fullAccess {
+            #expect(request.resolution?.decision.kind == .accept)
+            #expect(h.thread(thread).pendingRequestCount == 0)
+        } else {
+            #expect(request.status == .open)
+        }
+        let notices = h.state.items.values.filter { $0.notice?.code == "workspace.branch_switch_shared" }
+        #expect(notices.count == 1)
+        #expect(notices.first?.turnID == turnID)
+        #expect(h.thread(thread).nextItemOrdinal == ordinal + 1)
+    }
+
+    @Test func hostToolsOnlyWarnForSwitchesAndCheckpointsCatchUnobservedChanges() throws {
+        var h = Harness()
+        let project = try h.addProject()
+        let (thread, turn) = try h.createThread(project: project)
+        let turnID = try #require(turn)
+        _ = try h.createThread(project: project)
+        for command in ["git branch feature", "git checkout -- README.md", "git switch feature"] {
+            try h.run(.openHostRequest(threadID: thread, nativeID: command, kind: .commandApproval,
+                                       command: command, cwd: nil, reason: nil, paths: []), origin: .agent(thread))
+            let notices = h.state.items.values.filter { $0.notice?.code == "workspace.branch_switch_shared" }
+            #expect(notices.count == (command == "git switch feature" ? 1 : 0))
+        }
+        try h.run(.checkpointCaptured(threadID: thread, turnID: turnID, phase: .before, ref: "r1", stats: nil, branch: "other"),
+                  origin: .system)
+        let change = try #require(h.state.items.values.first { $0.notice?.code == "workspace.branch_changed" })
+        #expect(change.notice?.args["concurrent"] == "1")
     }
 
     @Test func fileRestorationOnTheMainCheckoutStillReachesTheUser() throws {
@@ -116,7 +162,7 @@ import VeilProtocol
         let (_, turn) = try h.createThread(project: project)
         _ = try #require(turn)
         guard case let .startTurn(start) = h.takeOutbox().last else { Issue.record("expected startTurn"); return }
-        #expect(start.systemInstructions?.contains("shared main checkout") == true)
+        #expect(start.systemInstructions?.contains("may create and switch local branches") == true)
     }
 
     @Test func worktreeSessionsCarryNoBranchRule() throws {
@@ -150,6 +196,8 @@ import VeilProtocol
         try h.run(.checkpointCaptured(threadID: thread, turnID: turnID, phase: .before, ref: "r2", stats: nil, branch: "feature"),
                   origin: .system)
         #expect(h.state.items.values.count == count)
+        let (next, _) = try h.createThread(project: project, message: nil)
+        #expect(h.thread(next).workspace == h.thread(thread).workspace)
     }
 
     @Test func theSameBranchIsNotDrift() throws {

@@ -15039,6 +15039,76 @@
         }
       }
     },
+    "notice.workspace.branch_changed_solo %@ %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switched from %1$@ to %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブランチが %1$@ から %2$@ に切り替わりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브랜치가 %1$@에서 %2$@(으)로 변경되었습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分支已从 %1$@ 切换到 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分支已從 %1$@ 切換到 %2$@。"
+          }
+        }
+      }
+    },
+    "notice.workspace.branch_switch_shared" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another thread is using this directory. Switching branches may affect its work."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のスレッドがこのディレクトリを使用しています。ブランチを切り替えると、その作業に影響する可能性があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 스레드가 이 디렉터리를 사용하고 있습니다. 브랜치를 전환하면 해당 작업에 영향을 줄 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他线程正在使用这个目录，切换分支可能影响它们的工作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他執行緒正在使用這個目錄，切換分支可能影響它們的工作。"
+          }
+        }
+      }
+    },
     "notice.workspace.recovery_saved %@" : {
       "extractionState" : "manual",
       "localizations" : {

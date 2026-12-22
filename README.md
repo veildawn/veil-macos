@@ -45,6 +45,8 @@ Home and the Board show project verification results. If you see only turn comma
 
 When a member delivers work assigned in a group chat for that project, the group lead can accept it or send it back for changes. If the lead is unavailable or ends the review without a verdict, the delivery appears in your review queue. If you ask the lead to merge, the lead runs Git in the shared checkout and checks the result. Acceptance alone leaves the changes in the task workspace.
 
+In a project thread, you can ask the agent to create or switch local branches under the usual command permissions. A switch affects all threads using the same directory. Veil warns when it sees a switch request while another thread is active there. Use separate worktrees to work on different branches in parallel.
+
 ### Merge Queue
 
 Set `verify` in `.veil/project.json` at the repository root. For a Swift project you can use the example below. For other projects, substitute your own verification command.

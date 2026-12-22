@@ -111,8 +111,8 @@ extension MarkdownHistoryTests {
         let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: height,
                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-        try #require(image.representation(using: .png, properties: [:]))
-            .write(to: directory.appendingPathComponent(item.attachments[0].fileName))
+        let file = directory.appendingPathComponent(item.attachments[0].fileName)
+        try #require(image.representation(using: .png, properties: [:])).write(to: file)
         let view = UserMessageBubble(item)
             .environment(\.veilMarkdownMedia, MarkdownMediaContext(workspaceRoot: nil, blobRoot: root))
             .frame(width: 480).fixedSize(horizontal: false, vertical: true)
@@ -122,9 +122,10 @@ extension MarkdownHistoryTests {
         defer { window.orderOut(nil) }
         window.contentView = host
         window.orderBack(nil)
-        for _ in 0..<60 where host.fittingSize.height < 150 {
+        for _ in 0..<60 where MediaThumbnail.cachedAspectRatio(file) == nil {
             try await Task.sleep(for: .milliseconds(25))
         }
+        #expect(MediaThumbnail.cachedAspectRatio(file) != nil)
         #expect((150...260).contains(host.fittingSize.height))
     }
 

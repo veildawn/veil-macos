@@ -125,6 +125,7 @@ public struct CaptureCheckpointEffect: Codable, Sendable, Equatable {
     public var turnBase: String? = nil
     /// HEAD before the turn started, plus attribution context for `.after`.
     public var headBefore: String? = nil
+    public var branchBefore: String? = nil
     public var driver: String? = nil
     public var model: String? = nil
     public var promptItemID: ItemID? = nil

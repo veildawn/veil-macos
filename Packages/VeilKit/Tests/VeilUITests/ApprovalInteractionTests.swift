@@ -92,15 +92,17 @@ import VeilProtocol
         }
     }
 
-    @Test func acknowledgementsOnlyChangeTheExpandedReceipt() throws {
-        for delivery: VPDecisionDelivery in [.sent, .confirmed] {
-            let summary = try #require(ReceiptSummary([
-                .with { $0.delivery = delivery },
-                .with { $0.delivery = .sent },
-            ]))
-            #expect(summary.latest == delivery)
-            #expect(summary.collapsedStatus == .sent)
-            #expect(!summary.hasProblem)
+    @MainActor @Test func successfulDecisionsLeaveNoReceiptRow() {
+        func height(_ deliveries: [VPDecisionDelivery]) -> CGFloat {
+            let receipts = deliveries.enumerated().map { index, delivery in
+                VPDecisionReceipt.with { $0.requestID = String(index); $0.delivery = delivery }
+            }
+            return NSHostingView(rootView: DecisionReceiptsView(receipts).frame(width: 400)).fittingSize.height
+        }
+        #expect(height([.sent]) == 0)
+        #expect(height([.confirmed, .sent]) == 0)
+        for delivery: VPDecisionDelivery in [.pending, .failed, .uncertain] {
+            #expect(height([.confirmed, delivery]) > 0)
         }
     }
 

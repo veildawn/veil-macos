@@ -729,8 +729,8 @@ struct HostToolDispatcher: Sendable {
         }
         guard let record = snapshot.0 else { throw DomainError(VPErrorCode.threadNotFound, ["thread": thread.rawValue]) }
         let cwd = record.workspace.path
-        if record.workspaceMode == .main, BranchGuard.switchesBranch(command: command) {
-            throw HostToolFailure("branch_guard_blocked: Switching branches on the shared main checkout is blocked.")
+        if BranchGuard.blocksGroupSwitch(command, in: record) {
+            throw HostToolFailure("branch_guard_blocked: \(BranchGuard.groupFeedback)")
         }
         let mode = snapshot.3 ?? .supervised
         let rules = CommandGuardrails.effectiveRules(global: snapshot.1, project: snapshot.2, runtimeMode: mode)

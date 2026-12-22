@@ -153,7 +153,9 @@ import Testing
         let turn = try #require(maybeTurn)
         _ = harness.takeOutbox()
 
-        // Main-checkout branch switch triggers system-origin auto-decline with feedback.
+        // An explicit project guardrail can still decline a branch switch.
+        let rule = GuardrailRule(id: "stay-on-branch", match: "git checkout", guidance: "Use a worktree")
+        try harness.run(.updateGuardrails(global: nil, projects: [project: GuardrailPolicy(rules: [rule])]), origin: .system)
         let session = harness.session(of: turn)
         try harness.run(.agentEvents([
             AgentEventEnvelope(

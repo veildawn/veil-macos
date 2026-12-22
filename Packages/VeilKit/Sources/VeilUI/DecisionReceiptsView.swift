@@ -7,7 +7,8 @@ struct ReceiptSummary {
     let earlierProblems: Int
 
     init?(_ receipts: [VPDecisionReceipt]) {
-        guard let first = receipts.first else { return nil }
+        guard let first = receipts.first,
+              receipts.contains(where: { $0.delivery != .sent && $0.delivery != .confirmed }) else { return nil }
         latest = first.delivery
         earlierProblems = receipts.dropFirst().filter { $0.delivery == .failed || $0.delivery == .uncertain }.count
     }

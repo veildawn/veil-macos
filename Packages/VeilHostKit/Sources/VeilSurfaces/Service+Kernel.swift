@@ -303,6 +303,17 @@ extension BrowserService {
         watchers.forEach { $0.finish() }
     }
 
+    func handleCertificateError(_ page: LivePage, _ event: JSON) {
+        let host = URL(string: event["url"]?.string ?? "")?.host ?? ""
+        // The kernel still rejects the certificate. Keep control so the agent
+        // can check the local server's address instead of waiting for handback.
+        if Self.isLoopbackHost(host) {
+            page.driver.recordLocalCertificateError(host: host, code: event["code"]?.int)
+        } else {
+            Task.detached { [weak self] in await self?.automaticHandoff(page: page, reason: "confirmation", note: host) }
+        }
+    }
+
     private func kernelEvent(_ event: JSON, kernelStamp: ProcessStamp) {
         guard let name = event["ev"]?.string, let id = event["page"]?.int else { return }
         if name == "created" || name == "createFailed" {
@@ -383,9 +394,7 @@ extension BrowserService {
             let authHost = event["host"]?.string ?? ""
             Task.detached { [weak self] in await self?.automaticHandoff(page: page, reason: "signin", note: authHost) }
         case "certificateError":
-            let raw = event["url"]?.string ?? ""
-            let certHost = URL(string: raw)?.host ?? raw
-            Task.detached { [weak self] in await self?.automaticHandoff(page: page, reason: "confirmation", note: certHost) }
+            handleCertificateError(page, event)
         case "crashed":
             // The renderer is gone: fail pending calls, reset state, and cap auto-reloads (§4.5.11).
             log.error("renderer of page \(page.kernelPage, privacy: .public) ended: \(event["status"]?.string ?? event.text, privacy: .public)")

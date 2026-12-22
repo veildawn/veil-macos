@@ -318,7 +318,18 @@ private struct MessageImage: View {
     @Environment(\.veilImageQuote) private var quote
 
     var body: some View {
+        preview.modifier(TimelineImageTask(load: {
+            guard thumbnail == nil, !failed else { return }
+            let result = await MediaThumbnail.Decoder.shared.load(url, layout: .attachment, blobRoot: root)
+            guard !Task.isCancelled else { return }
+            thumbnail = result
+            failed = result == nil
+        }, release: { thumbnail = nil }))
+    }
+
+    @ViewBuilder private var preview: some View {
         if let thumbnail {
+            let size = MediaThumbnail.Layout.attachment.size
             Button {
                 openWindow(value: LocalImagePreview(url: url, title: attachment.fileName, quote: quote))
             } label: {
@@ -326,7 +337,7 @@ private struct MessageImage: View {
                     .resizable().scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VeilTheme.border))
-                    .frame(maxWidth: 340, maxHeight: 260, alignment: .trailing)
+                    .frame(maxWidth: size.width, maxHeight: size.height, alignment: .trailing)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: attachment.fileName))
@@ -335,17 +346,7 @@ private struct MessageImage: View {
         } else if failed {
             AttachmentChip(attachment: attachment)
         } else {
-            ProgressView().controlSize(.small)
-                .task {
-                    let result = await Task.detached(priority: .userInitiated) { [url, root] () -> MediaThumbnail? in
-                        let resolved = url.resolvingSymlinksInPath()
-                        guard resolved.path.hasPrefix(root.resolvingSymlinksInPath().path + "/") else { return nil }
-                        return MediaThumbnail.read(resolved)
-                    }.value
-                    guard !Task.isCancelled else { return }
-                    thumbnail = result
-                    failed = result == nil
-                }
+            TimelineImagePlaceholder(url: url, layout: .attachment, blobRoot: root)
         }
     }
 }

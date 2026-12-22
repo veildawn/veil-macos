@@ -436,13 +436,12 @@ extension DecisionContext {
                                                                ref: Self.checkpointRef(threadID, turn.ordinal, .before), parent: thread.lastCheckpoint,
                                                                statsBase: nil)), lane: threadID)
         }
-        // WS-01: a shared checkout is everybody's workspace, so the session
-        // hears the branch rule directly where the agent has a channel for it.
+        // Group chats receive their own integration rules in the member brief.
         // I18N-08: also include the host reply language preference when configured.
         // A member's own instructions are read by the host when it opens the session (MA-50).
         let instructions = [
             MediaPresentation.instructions,
-            thread.workspaceMode == .main && isGit ? BranchGuard.instructions : nil,
+            thread.workspaceMode == .main && isGit && thread.chat?.kind != .group ? BranchGuard.instructions : nil,
             config.replyLanguage.systemInstruction,
             turn.role?.instructions ?? (thread.workMode == .orchestrated && !turn.isRouted ? thread.orchestrationPrompt : nil),
         ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
@@ -797,14 +796,14 @@ extension DecisionContext {
             outbox.append(OutboxEntry(id: mint.next(), lane: "utility", effect: .summarize(thread.id, turn.id),
                                       bootID: state.bootID, createdAt: now))
         }
-        if case let .ready(path, _, true) = thread.workspace, turn.startedAt != nil {
+        if case let .ready(path, branch, true) = thread.workspace, turn.startedAt != nil {
             thread.settlingTurnID = turnID
             let driver = turn.sessionID.flatMap { state.sessions[$0]?.driver } ?? state.instances[turn.selection.instance]?.driver
             let model = state.instances[turn.selection.instance].flatMap { Self.model(turn.selection, on: $0)?.id } ?? turn.selection.model
             enqueue(.captureCheckpoint(CaptureCheckpointEffect(threadID: thread.id, turnID: turnID, phase: .after, workspacePath: path,
                                                                ref: Self.checkpointRef(thread.id, turn.ordinal, .after),
                                                                parent: thread.lastCheckpoint, statsBase: thread.baseCheckpoint,
-                                                               turnBase: turn.checkpointBefore, headBefore: turn.headBefore,
+                                                               turnBase: turn.checkpointBefore, headBefore: turn.headBefore, branchBefore: branch,
                                                                driver: driver, model: model, promptItemID: turn.inputItemIDs.first)),
                     lane: thread.id)
         }
@@ -874,18 +873,29 @@ extension DecisionContext {
     mutating func checkpointCaptured(_ threadID: ThreadID, _ turnID: TurnID, phase: CheckpointPhase, ref: String?, stats: ChangeStats?,
                                      turnStats: ChangeStats?, branch: String? = nil, head: String? = nil, paths: [String]? = nil) throws {
         var thread = try thread(threadID)
-        // WS-01's detective layer: the branch of a shared checkout is read back
-        // with every checkpoint. A drift the approval interception could not
-        // see (higher permission modes, the user's own terminal) becomes a
-        // visible notice, and the record tracks reality from then on.
+        // Checkpoints also catch changes made without an approval request,
+        // including full-access commands and switches in an external terminal.
         if thread.workspaceMode == .main, let branch, case let .ready(path, recorded, isGit) = thread.workspace,
-           let recorded, branch != recorded {
-            thread.workspace = .ready(path: path, branch: branch, isGit: isGit)
-            put(thread)
-            var item = newItem(thread: threadID, turn: thread.activeTurnID ?? turnID, kind: .notice, status: .completed)
-            item.notice = NoticeRecord(code: "workspace.branch_changed", args: ["from": recorded, "to": branch])
-            put(item)
-            thread = state.threads[threadID]!
+           isGit {
+            // New threads start from the last observed branch of the project root.
+            if let id = thread.projectID, var project = state.projects[id], project.rootPath == path,
+               project.git?.isRepository == true, project.git?.currentBranch != branch {
+                project.git?.currentBranch = branch
+                state.projects[id] = project
+                touch(.project(id))
+            }
+            if branch != recorded {
+                thread.workspace = .ready(path: path, branch: branch, isGit: isGit)
+                put(thread)
+            }
+            if let recorded, branch != recorded {
+                var item = newItem(thread: threadID, turn: thread.activeTurnID ?? turnID, kind: .notice, status: .completed)
+                var args = ["from": recorded, "to": branch]
+                if hasOtherActiveThread(in: thread) { args["concurrent"] = "1" }
+                item.notice = NoticeRecord(code: "workspace.branch_changed", args: args)
+                put(item)
+                thread = state.threads[threadID]!
+            }
         }
         if var turn = state.turns[turnID] {
             switch phase {

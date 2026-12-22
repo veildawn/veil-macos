@@ -169,7 +169,11 @@ public struct NoticeRowView: View {
                 return VeilLabels.string("notice.compaction.failed")
             }
         case "workspace.branch_changed":
-            return VeilLabels.string("notice.workspace.branch_changed \(notice.args["from"] ?? "") \(notice.args["to"] ?? "")")
+            let from = notice.args["from"] ?? ""
+            let to = notice.args["to"] ?? ""
+            return notice.args["concurrent"] == "1"
+                ? VeilLabels.string("notice.workspace.branch_changed \(from) \(to)")
+                : VeilLabels.string("notice.workspace.branch_changed_solo \(from) \(to)")
         case "workspace.recovery_saved":
             return VeilLabels.string("notice.workspace.recovery_saved \(notice.args["ref"] ?? "")")
         case "turn.steer_queued": return VeilLabels.string("notice.turn.steer_queued")

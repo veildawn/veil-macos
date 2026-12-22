@@ -51,7 +51,7 @@ extension WorkspaceService {
         await git.value(["rev-parse", "--verify", "--quiet", "HEAD"], in: workspace)
     }
 
-    public func newCommits(workspace: String, from base: String?, to head: String, limit: Int = 50) async throws -> [String] {
+    public func newCommits(workspace: String, from base: String?, to head: String, branchChanged: Bool = false, limit: Int = 50) async throws -> [String] {
         guard !head.isEmpty, !head.hasPrefix("-") else {
             throw GitError(step: "rev-list", exitCode: 128, detail: "invalid head")
         }
@@ -61,8 +61,21 @@ extension WorkspaceService {
             }
             if base == head { return [] }
         }
+        // A switch can make existing history reachable. Exclude everything
+        // already on the destination branch when it was checked out. If the
+        // reflog is unavailable, skip attribution instead of guessing.
+        var exclusions: [String] = []
+        if branchChanged {
+            let log = try await git.run(["reflog", "show", "--format=%H%x09%gs", "--max-count=256", "HEAD"],
+                                        in: workspace, readOnly: true)
+            let entries = log.split(whereSeparator: \.isNewline)
+            guard entries.first?.hasPrefix(head + "\t") == true,
+                  let checkout = entries.first(where: { $0.contains("\tcheckout: ") }),
+                  let destination = checkout.split(separator: "\t").first, destination != head else { return [] }
+            exclusions.append("^" + destination)
+        }
         let range = base.map { "\($0)..\(head)" } ?? head
-        let output = try await git.run(["rev-list", "--max-count=\(max(1, limit))", range], in: workspace, readOnly: true)
+        let output = try await git.run(["rev-list", "--max-count=\(max(1, limit))", range] + exclusions, in: workspace, readOnly: true)
         return output.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
     }
 

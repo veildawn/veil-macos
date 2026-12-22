@@ -590,6 +590,7 @@ struct DecisionContext {
                 wake(&presenter)
                 put(presenter)
             }
+            warnAboutBranchSwitch(record, in: thread)
             result = .request(record.id)
         case let .recordRollback(threadID, targetTurnID, restoredCheckpoint, safetyCheckpoint, rolledBackTurns, replacementID):
             try recordRollback(threadID: threadID, targetTurnID: targetTurnID, restoredCheckpoint: restoredCheckpoint,

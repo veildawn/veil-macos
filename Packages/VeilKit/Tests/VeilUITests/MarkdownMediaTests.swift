@@ -61,7 +61,7 @@ import Testing
             let host = NSHostingView(rootView: view)
             window.contentView = host
             window.orderBack(nil)
-            for _ in 0..<60 where host.fittingSize.height < 180 {
+            for _ in 0..<60 where abs(host.fittingSize.height - 200) >= 2 {
                 try await Task.sleep(for: .milliseconds(25))
             }
             // A 2:1 image fills the 400pt row without an additional file toolbar.

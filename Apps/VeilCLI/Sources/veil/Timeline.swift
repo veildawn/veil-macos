@@ -206,7 +206,9 @@ final class TimelinePrinter {
         case "workspace.branch_changed":
             let from = notice.args["from"] ?? ""
             let to = notice.args["to"] ?? ""
-            return L("notice.workspace.branch_changed \(from) \(to)")
+            return notice.args["concurrent"] == "1"
+                ? L("notice.workspace.branch_changed \(from) \(to)")
+                : L("notice.workspace.branch_changed_solo \(from) \(to)")
         case "workspace.recovery_saved":
             return L("notice.workspace.recovery_saved \(notice.args["ref"] ?? "")")
         case "turn.steer_queued": return L("notice.turn.steer_queued")

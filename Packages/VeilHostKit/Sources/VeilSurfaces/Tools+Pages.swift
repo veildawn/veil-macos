@@ -49,7 +49,7 @@ extension BrowserService {
     }
 
     /// The page a call names, or the most recently used one.
-    func target(_ thread: ThreadID, _ arguments: JSON) async throws -> (BrowserPageRecord, LivePage) {
+    func target(_ thread: ThreadID, _ arguments: JSON, forNavigation: Bool = false) async throws -> (BrowserPageRecord, LivePage) {
         try await assertAgentMayReturn(thread)
         let pages = await spacePages(thread)
         let record: BrowserPageRecord?
@@ -65,7 +65,10 @@ extension BrowserService {
             try await assertAgentMayReturn(thread)
             throw StepFailure("page_closed", ["pages": pageList(pages)])
         }
-        return (record, try await ensureLive(record.id))
+        let live = try await ensureLive(record.id)
+        // Allow navigation away, but never automate the privacy warning itself.
+        if !forNavigation, let failure = live.driver.localCertificateFailure() { throw failure }
+        return (record, live)
     }
 
     func pagesTool(_ thread: ThreadID, _ arguments: JSON) async throws -> BrowserToolResult {

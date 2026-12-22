@@ -335,6 +335,69 @@ import Testing
         await harness.shutdown()
     }
 
+    @Test func localCertificateErrorsFailOnlyTheCurrentNavigation() async throws {
+        let harness = try await Harness(app: Kernel.appPath ?? "/unused", runtimeMode: .fullAccess)
+        defer { Task { await harness.shutdown() } }
+        let thread = harness.thread
+        let service = harness.service
+        let grant = try await service.acquire(thread, deadline: .now + .seconds(1))
+        let driver = PageDriver(page: 1, channel: DevToolsChannel(page: 1) { _ in })
+        let page = LivePage(surface: .make(), kernelPage: 1, threadID: thread, incognito: false,
+                            driver: driver, kernelStamp: ProcessStamp(pid: getpid(), startSeconds: 1, startMicros: 0))
+
+        for host in ["127.0.0.1", "localhost", "[::1]", "preview.localhost"] {
+            let baseline = driver.navigationBaseline()
+            service.handleCertificateError(page, ["url": JSON("https://\(host):8443/preview?private=1"), "code": -202])
+            do {
+                try await service.waitForLoad(page, waitUntil: "load", expectation: .newDocument,
+                                              after: baseline, limit: .milliseconds(100))
+                Issue.record("Expected a certificate failure")
+            } catch let failure as StepFailure {
+                #expect(failure.code == "certificate_error")
+                #expect(failure.details["netError"] == -202)
+                #expect(failure.details["host"] == JSON(host == "[::1]" ? "::1" : host))
+                #expect(failure.details["url"] == nil)
+            }
+            #expect(driver.localCertificateFailure(after: driver.navigationBaseline().seq) == nil)
+        }
+        let space = try #require(await harness.processor.read { $0.browserSpaces[thread] })
+        #expect(space.controller == .agent(thread))
+        #expect(space.epoch == grant.epoch)
+        #expect(space.handoffRequestID == nil)
+
+        // A lookalike external hostname must still follow the confirmation flow.
+        service.handleCertificateError(page, ["url": "https://localhost.example.com/", "code": -202])
+        let deadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < deadline {
+            if let request = await harness.processor.read({ state in
+                state.browserSpaces[thread]?.handoffRequestID.flatMap { state.requests[$0] }
+            }) {
+                #expect(request.kind == .browserHandoff)
+                #expect(request.reason == "localhost.example.com")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record("Expected an external certificate warning to request handoff")
+    }
+
+    @Test func localCertificateWarningBlocksActionsUntilNavigationRecovers() async throws {
+        guard let app = Kernel.appPath else { return }
+        let harness = try await Harness(app: app)
+        defer { Task { await harness.shutdown() } }
+        let fixture = try Fixture()
+        defer { fixture.server.stop() }
+        let blank = await harness.call("veil_browser_open")
+        let page = try #require(await harness.service.pages(in: harness.thread).first)
+        harness.service.handleCertificateError(page, ["url": "https://127.0.0.1/", "code": -202])
+        let action = await harness.call("veil_browser_act", ["steps": [["press": ["key": "Enter"]]]])
+        #expect(action.json["error"]?["code"] == "certificate_error")
+        let retry = await harness.call("veil_browser_navigate", ["url": JSON(fixture.base + "/index.html")])
+        #expect(!retry.isError)
+        #expect(retry.json["page"] == blank.json["page"])
+        #expect(page.driver.localCertificateFailure() == nil)
+    }
+
     @Test func authRequiredAndCertificateErrorTriggerAutomaticHandoffDuringAgentControl() async throws {
         let harness = try await Harness(app: Kernel.appPath ?? "/unused", runtimeMode: .fullAccess)
         defer { Task { await harness.shutdown() } }

@@ -382,6 +382,10 @@ extension BrowserService {
         for (index, step) in steps.enumerated() {
             // Taken over between steps: stop, report what ran, no snapshot (§4.5.4).
             if isCancelled() { return await stoppedResult(step: index) }
+            if let error = live.driver.localCertificateFailure() {
+                failure = (index, error)
+                break
+            }
             guard let (kind, args) = step.object?.first, step.object?.count == 1 else {
                 failure = (index, StepFailure("invalid_argument", ["field": JSON("steps[\(index)]"), "expected": "one key naming the step"]))
                 break
@@ -419,6 +423,7 @@ extension BrowserService {
                 _ = try? await live.driver.call("Runtime.evaluate", ["expression": "0"], timeout: .seconds(1))
                 if isCancelled() { return await stoppedResult(step: index) }
                 try await assertAgentMayReturn(thread, requireAgent: true)
+                if let error = live.driver.localCertificateFailure(after: seq) { throw error }
                 receipt.merge(await observations(live, after: seq, thread: thread)) { $1 }
                 let stepMs = Self.millis(since: started)
                 receipt["step"] = JSON(index)

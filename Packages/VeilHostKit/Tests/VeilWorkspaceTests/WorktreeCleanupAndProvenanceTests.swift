@@ -155,6 +155,22 @@ private func makeTestRepo() async throws -> (WorkspaceService, String) {
         #expect(entry2.dirty)
     }
 
+    @Test func switchingBranchesDoesNotAttributeExistingHistoryToTheTurn() async throws {
+        let (service, root) = try await makeTestRepo()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try await service.git.run(["switch", "-c", "feature"], in: root)
+        try await service.git.run(["commit", "--allow-empty", "-m", "existing work"], in: root)
+        try await service.git.run(["switch", "main"], in: root)
+        let base = try #require(await service.currentHead(workspace: root))
+
+        try await service.git.run(["switch", "feature"], in: root)
+        let existing = try #require(await service.currentHead(workspace: root))
+        #expect(try await service.newCommits(workspace: root, from: base, to: existing, branchChanged: true).isEmpty)
+        try await service.git.run(["commit", "--allow-empty", "-m", "new work"], in: root)
+        let new = try #require(await service.currentHead(workspace: root))
+        #expect(try await service.newCommits(workspace: root, from: base, to: new, branchChanged: true) == [new])
+    }
+
     @Test func provenanceNotesTrailersAndLineBlame() async throws {
         let (service, root) = try await makeTestRepo()
         let headBefore = await service.currentHead(workspace: root)

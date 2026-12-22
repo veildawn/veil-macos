@@ -633,6 +633,18 @@ import VeilProtocol
 
     // MARK: What a member is told
 
+    @Test func groupIntegrationKeepsTheCheckedOutBranch() throws {
+        var h = Harness()
+        let project = try h.addProject()
+        let group = try chat(&h, project: project)
+        let turn = try say(&h, group, role: role("lead", h.codex), "Merge the reviewed change")
+        let start = try launch(&h, turn)
+        #expect(start.systemInstructions?.contains(BranchGuard.instructions) != true)
+        try h.agent(group, turn, .turnStarted(nativeTurnID: "t1"),
+                    .requestOpened(AgentRequest(nativeID: "switch", kind: .commandApproval, command: "git switch other")))
+        #expect(h.state.requests.values.first?.resolution?.decision.feedback == BranchGuard.groupFeedback)
+    }
+
     @Test func onlyAnEligibleGroupLeadCoordinatesNamedPeers() {
         var input = MemberBrief.Input(member: .init(id: "lead", name: "Lead", revision: 1, canDelegate: true),
                                       duty: "", handbook: "", kind: .group, chatTitle: "Project",

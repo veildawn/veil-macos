@@ -1,39 +1,23 @@
 import Foundation
 
-/// WS-01: a thread running on the shared main checkout must not switch
-/// branches — every thread on that checkout would suddenly work on something
-/// else. Enforcement is layered:
-///
-/// 1. Commands that funnel through the approval flow are declined outright
-///    here, with feedback telling the agent what to do instead.
-/// 2. Sessions opened on a shared checkout carry `instructions` (where the
-///    agent has a native instructions channel), so the rule is not a surprise.
-/// 3. The post-turn checkpoint reads the branch back; a drift the first two
-///    layers missed becomes a visible notice in the timeline.
-///
-/// Detection is static and conservative: an ambiguous `git checkout` target
-/// counts as a switch, because only the repository knows whether it names a
-/// branch or a path. File restoration with `--` never counts.
+/// A switch affects every thread using the same checkout. Warn on contention
+/// without changing the normal approval policy for project work.
 public enum BranchGuard {
-    /// Model-facing guidance for sessions on a shared checkout (§7.2 hosts
-    /// instructions in English, like handoffs).
     public static let instructions = """
-        This workspace is the user's shared main checkout, not a private branch. \
-        Never switch, create, or delete branches here: no git checkout or git switch to another branch, \
-        no git branch -d. Stay on the current branch. To discard file changes use git restore instead.
+        This is the project's shared main checkout. You may create and switch local branches here as needed for the user's task. \
+        Check the current branch and working tree first, preserve uncommitted changes, and verify the target branch before committing or pushing. \
+        A switch affects other threads using this directory. Do not delete branches unless requested.
         """
 
-    /// What a declined branch switch tells the agent.
-    public static let declineFeedback = """
-        Switching branches is not allowed in this workspace: it is a shared checkout, \
-        and other threads depend on the current branch. Stay on the current branch. \
-        To discard file changes use `git restore` (or `git checkout -- <path>`); \
-        to inspect history use read-only commands like git log and git show.
-        """
+    /// Group members integrate reviewed work on the checked-out branch only.
+    public static func blocksGroupSwitch(_ command: String, in thread: ThreadRecord) -> Bool {
+        thread.chat?.kind == .group && thread.workspaceMode == .main && switchesBranch(command: command)
+    }
 
-    /// True when the command line would move HEAD onto another branch or
-    /// detach it. Anything the lexer cannot parse is not proof of a switch —
-    /// it is already high risk and reaches a person.
+    public static let groupFeedback = "Group members must leave the shared checkout on its current branch. Use a task worktree for separate work."
+
+    /// Ambiguous checkout targets may name a branch or a file. An explicit
+    /// path list disambiguates file restoration.
     public static func switchesBranch(command: String) -> Bool {
         guard let segments = ShellLexer.segments(command) else { return false }
         return segments.contains { switchesBranch(words: $0.words) }
@@ -102,7 +86,7 @@ public enum BranchGuard {
     }
 
     static func checkoutSwitches(_ arguments: [String]) -> Bool {
-        for word in arguments {
+        for word in arguments.prefix(while: { $0 != "--" }) {
             // Create-or-move flags in any spelling: separate, combined short, long.
             if ["-b", "-B", "-c", "-C", "-d", "--detach", "--orphan"].contains(word) { return true }
             if word.hasPrefix("-"), !word.hasPrefix("--"), word.dropFirst().contains(where: { "bBcCd".contains($0) }) { return true }
@@ -114,5 +98,22 @@ public enum BranchGuard {
         // No `--` disambiguation: any target (including `-` for `@{-1}`) is
         // ambiguous between branch and path, and git prefers the branch.
         return arguments.contains { $0 == "-" || !$0.hasPrefix("-") }
+    }
+}
+
+extension DecisionContext {
+    func hasOtherActiveThread(in thread: ThreadRecord) -> Bool {
+        guard thread.workspaceMode == .main, let path = thread.workspace.path else { return false }
+        return state.threads.values.contains {
+            $0.id != thread.id && $0.activeTurnID != nil && $0.workspace.path == path
+        }
+    }
+
+    mutating func warnAboutBranchSwitch(_ request: RequestRecord, in thread: ThreadRecord) {
+        guard thread.workspaceMode == .main, let command = request.command,
+              BranchGuard.switchesBranch(command: command), hasOtherActiveThread(in: thread) else { return }
+        var notice = newItem(thread: thread.id, turn: request.turnID, kind: .notice, status: .completed)
+        notice.notice = NoticeRecord(code: "workspace.branch_switch_shared")
+        put(notice)
     }
 }

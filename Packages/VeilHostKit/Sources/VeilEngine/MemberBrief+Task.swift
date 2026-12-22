@@ -83,7 +83,7 @@ extension MemberBrief {
             "You are in a dedicated git worktree" + (input.branch.map { " (\($0))" } ?? "")
                 + " created for this task: make changes here, run relevant checks, and stop when ready for review."
         case .main:
-            "You are working in the project directory: keep changes focused on this task and do not switch branches while running."
+            "You are working in the project directory: keep changes focused on this task and preserve existing work."
         case .scratch:
             "You are in a dedicated scratch directory for this task."
         }

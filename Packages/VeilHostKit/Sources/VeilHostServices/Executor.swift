@@ -296,8 +296,10 @@ struct HostEffectExecutor: EffectExecutor {
                 await onTurnBaseline(effect.threadID, effect.workspacePath)
             }
             let commit = try await service.captureCheckpoint(workspace: effect.workspacePath, ref: effect.ref, parent: effect.parent)
+            let branch = await service.currentBranch(workspace: effect.workspacePath)
             if effect.phase == .after, let head, head != effect.headBefore, let driver = effect.driver {
-                let commits = (try? await service.newCommits(workspace: effect.workspacePath, from: effect.headBefore, to: head)) ?? []
+                let commits = (try? await service.newCommits(workspace: effect.workspacePath, from: effect.headBefore, to: head,
+                                                             branchChanged: effect.headBefore != nil && effect.branchBefore != branch)) ?? []
                 if !commits.isEmpty {
                     let provenance = CommitProvenance(threadID: effect.threadID.rawValue, turnID: effect.turnID.rawValue,
                                                       driver: driver, model: effect.model,
@@ -317,8 +319,6 @@ struct HostEffectExecutor: EffectExecutor {
             }
             let thread = await overview(from: effect.statsBase, paths: scoped.thread)
             let turn = await overview(from: effect.turnBase, paths: scoped.turn)
-            // WS-01's detective layer: "HEAD" is what a detached head reports.
-            let branch = await service.currentBranch(workspace: effect.workspacePath)
             return .checkpointCaptured(threadID: effect.threadID, turnID: effect.turnID, phase: effect.phase, ref: commit,
                                        stats: thread?.stats, turnStats: turn?.stats,
                                        branch: branch, head: head, changedPaths: thread?.paths)

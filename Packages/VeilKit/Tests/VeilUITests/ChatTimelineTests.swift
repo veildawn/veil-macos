@@ -16,6 +16,23 @@ import VeilProtocol
         #expect(TimelineSearch.matches(.notice(recommendation), needle: "Kiro", workspaceRoot: nil))
     }
 
+    @Test func branchNoticesDistinguishSoloAndConcurrentWork() {
+        var notice = VPNotice.with { $0.code = "workspace.branch_switch_shared" }
+        let warning = NoticeRowView.text(notice, status: .completed)
+        #expect(warning != VeilLabels.string("notice.unknown"))
+        #expect(!warning.contains("notice.workspace"))
+        notice.code = "workspace.branch_changed"
+        notice.args = ["from": "main", "to": "feature"]
+        let solo = NoticeRowView.text(notice, status: .completed)
+        notice.args["concurrent"] = "1"
+        let concurrent = NoticeRowView.text(notice, status: .completed)
+        #expect(solo != concurrent)
+        for text in [solo, concurrent] {
+            #expect(text.contains("main"))
+            #expect(text.contains("feature"))
+        }
+    }
+
     @Test func guardrailNoticeUsesLocalizedTemplate() {
         let notice = VPNotice.with {
             $0.code = "guardrail.blocked"
