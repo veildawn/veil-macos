@@ -288,6 +288,12 @@ service Host {
   rpc SkillPreview(LibraryRequest) returns (veil.vp.v1.SkillPreview);
   // @op skill.update.check
   rpc SkillUpdateCheck(LibraryRequest) returns (SkillUpdateInfo);
+  // @op skill.token.status
+  rpc SkillTokenStatusGet(Empty) returns (SkillTokenStatus);
+  // @op skill.token.set mutating
+  rpc SkillTokenSet(SkillTokenRequest) returns (SkillTokenStatus);
+  // @op skill.market.list
+  rpc SkillMarketList(SkillMarketRequest) returns (SkillMarketResponse);
   // @op skill.workspace.list
   rpc SkillWorkspaceList(WorkspaceSkillListRequest) returns (WorkspaceSkillListResponse);
   // @op mcp.put mutating

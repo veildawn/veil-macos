@@ -36658,6 +36658,3296 @@
         }
       }
     },
+    "library.skills.market" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skill Market"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "技能市场"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "技能市場"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキルマーケット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킬 마켓"
+          }
+        }
+      }
+    },
+    "library.skills.market.available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インストール可能"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치 가능"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可安装"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可安裝"
+          }
+        }
+      }
+    },
+    "library.skills.market.layout" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View options"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示形式"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보기 방식"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示方式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示方式"
+          }
+        }
+      }
+    },
+    "library.skills.market.grid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grid"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グリッド"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그리드"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多栏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多欄"
+          }
+        }
+      }
+    },
+    "library.skills.market.end" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End of results"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これ以上の結果はありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 결과입니다"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已到底"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已到底"
+          }
+        }
+      }
+    },
+    "library.skills.market.github" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View on GitHub"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub で表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에서 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 查看"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 查看"
+          }
+        }
+      }
+    },
+    "library.skills.market.local" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Local Skill"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルスキルを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 스킬 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看本地技能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢視本機技能"
+          }
+        }
+      }
+    },
+    "library.skills.market.original" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original description"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元の説明"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원문 설명"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始简介"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始簡介"
+          }
+        }
+      }
+    },
+    "library.skills.market.checking" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking source…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ソースを確認中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출처 확인 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查来源…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查來源…"
+          }
+        }
+      }
+    },
+    "library.skills.market.popular" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Popular skills"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "热门技能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "熱門技能"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人気のスキル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인기 스킬"
+          }
+        }
+      }
+    },
+    "library.skills.market.results" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search results"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋結果"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索結果"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 결과"
+          }
+        }
+      }
+    },
+    "library.skills.market.search" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search skills.sh and press Return"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索 skills.sh，按回车确认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋 skills.sh，按 Return 確認"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skills.sh を検索（Return で確定）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skills.sh 검색 후 Return 누르기"
+          }
+        }
+      }
+    },
+    "library.skills.market.length" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter at least two characters and keep your query under 512 bytes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入至少两个字符，搜索词不超过 512 字节。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入至少兩個字元，搜尋詞不超過 512 位元組。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 文字以上、512 バイト以内で入力してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2자 이상, 512바이트 이하로 입력하세요."
+          }
+        }
+      }
+    },
+    "library.skills.market.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load skills. Check your connection and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载技能，请检查网络后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入技能，請檢查網路後再試。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキルを読み込めません。接続を確認して再試行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킬을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "library.skills.market.installs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installs on skills.sh"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skills.sh 安装量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skills.sh 安裝次數"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skills.sh のインストール数"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skills.sh 설치 횟수"
+          }
+        }
+      }
+    },
+    "library.skills.market.install" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安裝"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インストール"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치"
+          }
+        }
+      }
+    },
+    "library.skills.market.installed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安裝"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インストール済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치됨"
+          }
+        }
+      }
+    },
+    "library.skills.market.conflict" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name in use"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有同名技能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有同名技能"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同名のスキルあり"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "같은 이름의 스킬 있음"
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.101-skills/superpowers/ai-avatar-video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create videos with an AI avatar presenting your script."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让 AI 数字人按你的文稿录制讲解视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓 AI 虛擬人依照你的講稿製作解說影片。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "台本に沿って AI アバターが話す動画を作成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 아바타가 대본에 따라 설명하는 동영상을 만듭니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.101-skills/superpowers/ai-image-generation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generate images from text descriptions using AI models."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 AI 模型根据文字描述生成图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 AI 模型根據文字描述產生圖片。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストの説明をもとに AI モデルで画像を生成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트 설명을 바탕으로 AI 모델로 이미지를 생성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.101-skills/superpowers/ai-video-generation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generate videos from text prompts or reference images using AI models."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 AI 模型根据文字描述或参考图生成视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 AI 模型根據文字描述或參考圖產生影片。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストや参考画像から AI モデルで動画を生成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 모델로 텍스트 설명이나 참고 이미지에서 동영상을 생성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.101-skills/superpowers/twitter-automation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automate posting and interactions on X (Twitter)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动在 X（Twitter）上发布帖子并参与互动。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動在 X（Twitter）上發布貼文並參與互動。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "X（Twitter）での投稿ややり取りを自動化します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "X(Twitter)에서 게시물 작성과 상호작용을 자동화합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.anthropics/skills/frontend-design" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a visual direction, typography and layout for a new or existing interface."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为新界面或现有界面确定视觉风格，选择字体并设计布局。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為新介面或現有介面決定視覺風格，選擇字型並設計版面。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規または既存の画面に合うデザインの方向性を決め、書体やレイアウトを選びます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 화면이나 기존 화면의 시각적 방향을 정하고 글꼴과 레이아웃을 선택합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.designed-by-ai/skills/design-mobile-apps" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Design mobile screens in Sleek and build them with React Native or HTML."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Sleek 设计移动应用界面，再用 React Native 或 HTML 实现。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Sleek 設計行動應用程式介面，再以 React Native 或 HTML 實作。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleek でモバイル画面を設計し、React Native または HTML で実装します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleek에서 모바일 앱 화면을 디자인하고 React Native 또는 HTML로 구현합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.flowkit-labs/skills/reddit-automation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find relevant Reddit questions and draft helpful replies that disclose your affiliation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Reddit 查找相关提问，起草实用的回复并说明你与产品的关系。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Reddit 尋找相關提問，草擬實用的回覆並說明你與產品的關係。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reddit で関連する質問を探し、製品との関係を明示した役立つ回答を下書きします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reddit에서 관련 질문을 찾고 제품과의 관계를 밝히는 유용한 답변 초안을 작성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.gencraft-labs/skills/ai-music" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generate music with AI from a description of the style and mood you want."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描述想要的风格和氛围，用 AI 生成音乐。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描述想要的風格和氛圍，用 AI 產生音樂。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好みのスタイルや雰囲気を伝えて AI で音楽を生成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원하는 스타일과 분위기를 설명해 AI로 음악을 생성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.gencraft-labs/skills/image-to-video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animate a still image to create a video clip."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让静态图片动起来，生成视频片段。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓靜態圖片動起來，產生影片片段。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静止画に動きをつけて動画クリップを作成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "정지 이미지에 움직임을 넣어 동영상 클립을 만듭니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.gencraft-labs/skills/video-edit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit video footage and combine clips into a finished sequence."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剪辑视频素材，将多个片段组合成完整视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剪輯影片素材，將多個片段組合成完整影片。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "映像素材を編集し、複数のクリップをつないで動画に仕上げます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "영상 소스를 편집하고 여러 클립을 연결해 동영상을 완성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.google/agents-cli/google-agents-cli-adk-code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write and debug Google ADK agents, including tools, callbacks and subagents."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编写和调试 Google ADK 智能体代码，配置工具、回调和子智能体。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撰寫和偵錯 Google ADK 代理程式碼，設定工具、回呼和子代理程式。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google ADK でツール、コールバック、サブエージェントを実装し、デバッグします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google ADK 에이전트 코드를 작성하고 도구, 콜백과 하위 에이전트를 디버깅합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.google/agents-cli/google-agents-cli-deploy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deploy agents to Agent Runtime, Cloud Run or GKE with agents-cli."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 agents-cli 将智能体部署到 Agent Runtime、Cloud Run 或 GKE。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 agents-cli 將代理程式部署到 Agent Runtime、Cloud Run 或 GKE。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agents-cli を使い、Agent Runtime、Cloud Run、GKE にエージェントをデプロイします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agents-cli로 에이전트를 Agent Runtime, Cloud Run 또는 GKE에 배포합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.google/agents-cli/google-agents-cli-eval" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create evaluation cases and compare agent replies and tool use across runs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编写评测用例，对比智能体在多次运行中的回答和工具使用情况。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撰寫評測案例，比較代理程式多次執行時的回答和工具使用情況。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "評価ケースを作成し、実行ごとにエージェントの回答とツールの使い方を比較します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "평가 사례를 만들고 실행별로 에이전트의 답변과 도구 사용을 비교합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.google/agents-cli/google-agents-cli-observability" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trace agent runs and monitor logs, token usage and costs locally or on Google Cloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在本地或 Google Cloud 上追踪智能体运行，监控日志、令牌用量和费用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在本機或 Google Cloud 上追蹤代理程式執行狀況，監控記錄、權杖用量和費用。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルや Google Cloud でエージェントの実行を追跡し、ログ、トークン使用量、費用を監視します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 또는 Google Cloud에서 에이전트 실행을 추적하고 로그, 토큰 사용량과 비용을 모니터링합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.google/agents-cli/google-agents-cli-publish" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Register and manage deployed agents in Gemini Enterprise and Agent Registry."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Gemini Enterprise 和 Agent Registry 中注册和管理已部署的智能体。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Gemini Enterprise 和 Agent Registry 中註冊和管理已部署的代理程式。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デプロイ済みのエージェントを Gemini Enterprise と Agent Registry に登録して管理します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "배포된 에이전트를 Gemini Enterprise와 Agent Registry에 등록하고 관리합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.google/agents-cli/google-agents-cli-scaffold" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create or upgrade agents-cli projects using framework templates."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用框架模板创建或升级 agents-cli 项目。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用框架範本建立或升級 agents-cli 專案。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フレームワークのテンプレートから agents-cli プロジェクトを作成、更新します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프레임워크 템플릿으로 agents-cli 프로젝트를 만들거나 업그레이드합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.google/agents-cli/google-agents-cli-workflow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Design and build agents with agents-cli, adding memory, document search or human approval."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 agents-cli 构建智能体，添加记忆、文档搜索或人工审批功能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 agents-cli 建置代理程式，加入記憶、文件搜尋或人工核准功能。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agents-cli でエージェントを構築し、記憶、文書検索、人による承認などを追加します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agents-cli로 에이전트를 만들고 메모리, 문서 검색 또는 사용자 승인 기능을 추가합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/general-video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan a video and assemble scenes and media in HyperFrames."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规划视频内容，在 HyperFrames 中编排场景和素材。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "規劃影片內容，在 HyperFrames 中編排場景和素材。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画の内容を企画し、HyperFrames でシーンと素材を組み合わせます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동영상을 기획하고 HyperFrames에서 장면과 미디어를 구성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/hyperframes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn HTML into videos with animated text, charts, maps and captions in HyperFrames."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 HyperFrames 将 HTML 制成视频，加入动态文字、图表、地图和字幕。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 HyperFrames 將 HTML 製成影片，加入動態文字、圖表、地圖和字幕。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames で HTML を動画に変換し、動く文字やグラフ、地図、字幕を加えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames로 HTML을 동영상으로 만들고 움직이는 텍스트, 차트, 지도와 자막을 추가합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/hyperframes-animation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animate elements in HyperFrames and adjust motion timing and easing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 HyperFrames 画面元素添加动画，调整时序和缓动效果。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 HyperFrames 畫面元素加入動畫，調整時序和緩動效果。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames の要素にアニメーションを加え、タイミングとイージングを調整します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames 요소에 애니메이션을 추가하고 타이밍과 가속도를 조정합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/hyperframes-audio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add and synchronize music, narration and sound effects in HyperFrames."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 HyperFrames 中添加音乐、旁白和音效，并与画面同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 HyperFrames 中加入音樂、旁白和音效，並與畫面同步。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames で音楽、ナレーション、効果音を追加し、映像に合わせます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames에서 음악, 내레이션과 효과음을 추가하고 영상에 맞춥니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/hyperframes-cli" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the HyperFrames CLI to set up projects, edit timelines, preview and render videos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 HyperFrames 命令行创建项目、编辑时间线、预览和渲染视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過 HyperFrames 命令列建立專案、編輯時間軸、預覽和算繪影片。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames CLI でプロジェクトを作成し、タイムラインの編集、動画のプレビューとレンダリングを行います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames CLI로 프로젝트를 만들고 타임라인을 편집하며 동영상을 미리 보고 렌더링합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/hyperframes-core" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up the HTML structure and timeline for a HyperFrames video."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搭建 HyperFrames 视频的 HTML 结构和时间线。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立 HyperFrames 影片的 HTML 結構和時間軸。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames 動画の HTML 構造とタイムラインを設定します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames 동영상의 HTML 구조와 타임라인을 설정합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/hyperframes-creative" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan the visual direction and scene design of a HyperFrames video."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 HyperFrames 视频规划视觉风格和场景设计。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 HyperFrames 影片規劃視覺風格和場景設計。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames 動画の映像表現やシーン構成を企画します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames 동영상의 시각적 방향과 장면 구성을 기획합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/hyperframes-keyframes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set keyframes to control how elements change over time in HyperFrames."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 HyperFrames 中设置关键帧，控制画面元素随时间的变化。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 HyperFrames 中設定關鍵影格，控制畫面元素隨時間的變化。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames でキーフレームを設定し、時間に沿って要素の変化を制御します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames에서 키프레임을 설정해 시간에 따른 요소의 변화를 조절합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/hyperframes-registry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add editable transitions, titles, captions and charts from the HyperFrames component library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 HyperFrames 组件库添加可编辑的转场、标题、字幕和图表。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從 HyperFrames 元件庫加入可編輯的轉場、標題、字幕和圖表。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames のライブラリから、編集可能なトランジション、タイトル、字幕、グラフを追加します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames 구성 요소 라이브러리에서 편집 가능한 전환 효과, 제목, 자막과 차트를 추가합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/media-use" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find or create images, music, voiceovers and other media for HyperFrames videos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 HyperFrames 视频查找或制作图片、音乐、旁白等素材。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 HyperFrames 影片尋找或製作圖片、音樂、旁白等素材。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames 動画に使う画像、音楽、ナレーションなどの素材を探したり作成したりします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HyperFrames 동영상에 쓸 이미지, 음악, 내레이션 등의 자료를 찾거나 만듭니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/remotion-to-hyperframes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move existing video code or footage to HyperFrames and compare it with the original frame by frame."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将视频代码或素材迁移到 HyperFrames，逐帧对照原片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將影片程式碼或素材移轉到 HyperFrames，逐格比對原片。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画のコードや映像素材を HyperFrames に移し、元の映像とフレーム単位で比較します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동영상 코드나 영상을 HyperFrames로 옮기고 원본과 프레임별로 비교합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.heygen-com/hyperframes/slideshow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build a live HyperFrames presentation with staged reveals, interactive links and speaker notes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "制作可现场演示的 HyperFrames 幻灯片，支持分步展示、交互跳转和演讲者备注。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "製作可現場簡報的 HyperFrames 投影片，支援逐步顯示、互動跳轉和講者備忘稿。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "段階表示、対話型リンク、発表者ノートを備えた HyperFrames のスライドを作成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단계별 표시, 대화형 링크와 발표자 노트를 갖춘 HyperFrames 슬라이드를 만듭니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.juliusbrussee/caveman/caveman" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make replies brief and direct while preserving technical details."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让回复先给结论、少用套话，同时保留技术细节。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓回覆先給結論、少用套話，同時保留技術細節。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "技術的な詳細を保ちながら、結論から簡潔に答えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기술적 세부 사항을 유지하면서 결론부터 간결하게 답합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.leonxlnx/taste-skill/design-taste-frontend" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refine the layout, typography and visual style of a web interface."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整网页界面的布局、排版和视觉风格。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調整網頁介面的版面配置、排版和視覺風格。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウェブ画面のレイアウト、文字組み、配色などを整えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 화면의 레이아웃, 타이포그래피와 시각적 스타일을 다듬습니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.mattpocock/skills/git-guardrails-claude-code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up Claude Code hooks to block risky Git commands before they run."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 Claude Code 配置钩子，在执行前拦截高风险 Git 命令。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 Claude Code 設定掛鉤，在執行前攔截高風險 Git 指令。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code のフックを設定し、危険な Git コマンドを実行前にブロックします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 훅을 설정해 위험한 Git 명령이 실행되기 전에 차단합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.mattpocock/skills/migrate-to-shoehorn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace TypeScript as assertions in tests with @total-typescript/shoehorn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 TypeScript 测试中的 as 类型断言替换为 @total-typescript/shoehorn。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 TypeScript 測試中的 as 型別斷言替換為 @total-typescript/shoehorn。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TypeScript テストの as による型アサーションを @total-typescript/shoehorn に置き換えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TypeScript 테스트의 as 타입 단언을 @total-typescript/shoehorn으로 대체합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.mattpocock/skills/scaffold-exercises" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up course exercise folders with sections, problems, solutions and explanations."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按章节创建课程练习目录，包含题目、答案和讲解。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依章節建立課程練習目錄，包含題目、解答和說明。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "章ごとに問題、解答、解説をまとめた演習用フォルダを作成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단원별로 문제, 정답과 해설을 담은 실습 폴더를 만듭니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.mattpocock/skills/setup-pre-commit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up Git hooks to run project checks before each commit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置 Git 钩子，在提交前自动运行项目检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 Git 掛鉤，在提交前自動執行專案檢查。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コミット前にプロジェクトのチェックを自動実行する Git フックを設定します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커밋 전에 프로젝트 검사를 자동으로 실행하는 Git 훅을 설정합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.mattpocock/skills/writing-beats" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrange notes into a narrative that introduces each idea before building on it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "梳理素材的叙述顺序，先介绍关键概念，再逐步展开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "梳理素材的敘述順序，先介紹關鍵概念，再逐步展開。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "素材を並べ替え、必要な概念を先に紹介しながら話を展開します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핵심 개념을 먼저 소개한 뒤 이야기를 전개하도록 자료의 순서를 정리합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.mattpocock/skills/writing-fragments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collect ideas and fragments for a draft before deciding on its structure."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在确定文章结构前，收集想法和写作片段。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在決定文章結構前，收集想法和寫作片段。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文章の構成を決める前に、アイデアや文章の断片を集めます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "글의 구성을 정하기 전에 아이디어와 글감을 모읍니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.mattpocock/skills/writing-shape" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn raw material into an article, one paragraph at a time."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将零散素材逐段整理成一篇文章。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將零散素材逐段整理成一篇文章。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "集めた素材を段落ごとに整理し、一本の記事にまとめます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "흩어진 자료를 문단별로 정리해 한 편의 글로 만듭니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/airunway-aks-setup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up AI Runway on AKS, check GPU capacity and deploy your first model."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 AKS 上配置 AI Runway，检查 GPU 容量并部署首个模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 AKS 上設定 AI Runway，檢查 GPU 容量並部署第一個模型。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AKS に AI Runway を設定し、GPU 容量を確認して最初のモデルをデプロイします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AKS에 AI Runway를 설정하고 GPU 용량을 확인한 뒤 첫 모델을 배포합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/appinsights-instrumentation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up the Application Insights SDK to collect telemetry from web apps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置 Application Insights SDK，收集 Web 应用的遥测数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 Application Insights SDK，收集網頁應用程式的遙測資料。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Application Insights SDK を設定し、ウェブアプリのテレメトリを収集します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Application Insights SDK를 설정해 웹 앱의 원격 분석 데이터를 수집합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-ai" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build and troubleshoot apps that use Azure AI for search, speech, translation or document processing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开发和调试使用 Azure AI 搜索、语音、翻译或文档处理服务的应用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發與偵錯使用 Azure AI 搜尋、語音、翻譯或文件處理服務的應用程式。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure AI の検索、音声、翻訳、文書処理を使うアプリを開発し、問題を解決します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure AI 검색, 음성, 번역 또는 문서 처리 서비스를 사용하는 앱을 개발하고 문제를 해결합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-aigateway" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up Azure API Management as a gateway for AI models, agents and MCP tools."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 Azure API 管理配置为 AI 模型、智能体和 MCP 工具的网关。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 Azure API 管理設定為 AI 模型、代理程式和 MCP 工具的閘道。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure API Management を AI モデル、エージェント、MCP ツールのゲートウェイとして設定します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure API Management를 AI 모델, 에이전트와 MCP 도구의 게이트웨이로 설정합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-cloud-migrate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assess workloads on other clouds and convert code for migration to Azure."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "评估其他云平台上的工作负载，转换代码以便迁移到 Azure。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "評估其他雲端平台上的工作負載，轉換程式碼以便移轉至 Azure。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他のクラウドのワークロードを評価し、Azure への移行に合わせてコードを変換します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 클라우드의 워크로드를 평가하고 Azure로 이전할 수 있도록 코드를 변환합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-compliance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audit Azure resources for security and compliance issues and check Key Vault expiration dates."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "审核 Azure 资源的安全与合规情况，检查 Key Vault 中各项的到期时间。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "稽核 Azure 資源的安全性與合規性，檢查 Key Vault 中各項目的到期日。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure リソースのセキュリティと準拠状況を監査し、Key Vault の有効期限を確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure 리소스의 보안과 규정 준수 상태를 감사하고 Key Vault 항목의 만료일을 확인합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-compute" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare Azure VM sizes and costs, then plan deployments and automatic scaling."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比较 Azure 虚拟机规格和费用，规划部署与自动扩缩容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比較 Azure 虛擬機器規格和費用，規劃部署與自動調整規模。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure 仮想マシンのサイズと料金を比較し、デプロイと自動スケーリングを計画します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure 가상 머신의 크기와 비용을 비교하고 배포와 자동 크기 조정을 계획합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-deploy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deploy a prepared application to Azure using its deployment plan and infrastructure files."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按现有部署计划和基础设施文件，将准备好的应用部署到 Azure。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依現有部署計畫和基礎結構檔案，將準備好的應用程式部署到 Azure。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既存のデプロイ計画とインフラ定義を使って、準備済みのアプリを Azure にデプロイします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기존 배포 계획과 인프라 파일을 사용해 준비된 앱을 Azure에 배포합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-diagnostics" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagnose Azure production issues using logs, monitoring data and resource health reports."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结合日志、监控数据和资源运行状况报告，排查 Azure 生产环境故障。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結合記錄、監視資料和資源健康情況報告，排查 Azure 正式環境的故障。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログや監視データ、リソースの正常性レポートから Azure 本番環境の障害を調査します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그, 모니터링 데이터와 리소스 상태 보고서로 Azure 운영 환경의 문제를 진단합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-enterprise-infra-planner" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan enterprise Azure networks, identity and security around workload requirements."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根据工作负载需求，规划企业 Azure 网络、身份管理和安全架构。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依工作負載需求，規劃企業 Azure 網路、身分識別管理和安全架構。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークロードの要件に合わせ、企業向け Azure のネットワーク、ID 管理、セキュリティを設計します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "워크로드 요구 사항에 맞춰 기업용 Azure 네트워크, ID 관리 및 보안 구조를 설계합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-kubernetes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan and configure Azure Kubernetes Service clusters for production workloads."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规划和配置适用于生产环境的 Azure Kubernetes 服务集群。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "規劃和設定適用於正式環境的 Azure Kubernetes 服務叢集。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本番環境向けの Azure Kubernetes Service クラスターを設計し、設定します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "운영 환경을 위한 Azure Kubernetes Service 클러스터를 설계하고 구성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-kusto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use KQL to analyze logs, telemetry and time series in Azure Data Explorer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Azure Data Explorer 中用 KQL 分析日志、遥测和时间序列数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Azure Data Explorer 中用 KQL 分析記錄、遙測和時間序列資料。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure Data Explorer で KQL を使い、ログ、テレメトリ、時系列データを分析します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure Data Explorer에서 KQL로 로그, 원격 분석 데이터와 시계열을 분석합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-messaging" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troubleshoot connections, authentication and message handling in Event Hubs and Service Bus SDKs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排查 Event Hubs 和 Service Bus SDK 的连接、身份验证及消息处理问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排查 Event Hubs 和 Service Bus SDK 的連線、身分驗證及訊息處理問題。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Event Hubs と Service Bus の SDK で接続、認証、メッセージ処理の問題を調査します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Event Hubs와 Service Bus SDK의 연결, 인증 및 메시지 처리 문제를 해결합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-prepare" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepare an Azure Developer CLI project for deployment with infrastructure files and Dockerfiles."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 Azure Developer CLI 项目生成部署配置、基础设施文件和 Dockerfile。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 Azure Developer CLI 專案產生部署設定、基礎結構檔案和 Dockerfile。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure Developer CLI でのデプロイに必要な設定、インフラ定義、Dockerfile を生成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure Developer CLI 프로젝트 배포에 필요한 구성 파일, 인프라 정의와 Dockerfile을 생성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-quotas" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Azure quotas and usage by region and plan requests for more capacity."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按区域查看 Azure 配额和用量，规划扩容申请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依區域查看 Azure 配額和用量，規劃增加配額的申請。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リージョン別に Azure のクォータと使用量を確認し、上限の引き上げを計画します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지역별 Azure 할당량과 사용량을 확인하고 증설 요청을 계획합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-reliability" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Azure Functions and App Service for redundancy, health probes and failover readiness."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查 Azure Functions 和应用服务的冗余配置、运行状况探测与故障转移能力。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查 Azure Functions 和應用程式服務的備援設定、健康情況探查與容錯移轉能力。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure Functions と App Service の冗長性、正常性プローブ、フェールオーバーの準備状況を確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure Functions와 App Service의 중복 구성, 상태 프로브 및 장애 조치 준비 상태를 점검합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-resource-lookup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find and list Azure resources across subscriptions and resource groups."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跨订阅和资源组查找并列出 Azure 资源。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跨訂用帳戶和資源群組尋找並列出 Azure 資源。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数のサブスクリプションやリソースグループから Azure リソースを検索して一覧表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여러 구독과 리소스 그룹에서 Azure 리소스를 검색하고 목록으로 표시합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-resource-visualizer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generate Mermaid diagrams showing how resources in an Azure resource group connect."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Mermaid 绘制架构图，展示 Azure 资源组内各资源之间的关系。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Mermaid 繪製架構圖，呈現 Azure 資源群組內各資源之間的關係。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure リソースグループ内の各リソースの関係を Mermaid の構成図で示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure 리소스 그룹 안의 리소스 연결 관계를 Mermaid 다이어그램으로 그립니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-storage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare Azure storage services and access tiers for files, blobs, queues and tables."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比较 Azure 文件、Blob、队列和表存储服务，选择合适的访问层级。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比較 Azure 檔案、Blob、佇列和資料表儲存體服務，選擇合適的存取層。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure のファイル、Blob、キュー、テーブルのストレージを比較し、アクセス層を選びます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure 파일, Blob, 큐와 테이블 스토리지 서비스를 비교하고 액세스 계층을 선택합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-upgrade" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan Azure service tier changes and update SDK dependencies in your code."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "评估 Azure 服务层级变更，升级项目中的 SDK 依赖。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "評估 Azure 服務層級變更，升級專案中的 SDK 相依套件。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure サービスのプラン変更を検討し、コード内の SDK 依存関係を更新します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure 서비스 계층 변경을 검토하고 코드의 SDK 종속성을 업데이트합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/azure-validate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Azure configuration, infrastructure and access permissions before deployment."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部署前检查 Azure 配置、基础设施和访问权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部署前檢查 Azure 設定、基礎結構和存取權限。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デプロイ前に Azure の設定、インフラ、アクセス権を確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "배포 전에 Azure 구성, 인프라와 액세스 권한을 확인합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/entra-agent-id" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Microsoft Entra identities for agents and configure OAuth 2.0 token exchange."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为智能体创建 Microsoft Entra 身份并配置 OAuth 2.0 令牌交换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為代理程式建立 Microsoft Entra 身分識別並設定 OAuth 2.0 權杖交換。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェント用の Microsoft Entra ID を作成し、OAuth 2.0 のトークン交換を設定します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트용 Microsoft Entra ID를 만들고 OAuth 2.0 토큰 교환을 설정합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/entra-app-registration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Register apps in Microsoft Entra ID and set up OAuth 2.0 sign-in with MSAL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Microsoft Entra ID 中注册应用，通过 MSAL 配置 OAuth 2.0 登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Microsoft Entra ID 中註冊應用程式，透過 MSAL 設定 OAuth 2.0 登入。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microsoft Entra ID にアプリを登録し、MSAL で OAuth 2.0 サインインを設定します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microsoft Entra ID에 앱을 등록하고 MSAL로 OAuth 2.0 로그인을 설정합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.microsoft/azure-skills/microsoft-foundry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build, deploy, evaluate and fine-tune agents and models in Microsoft Foundry."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Microsoft Foundry 中构建、部署、评估和微调智能体与模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Microsoft Foundry 中建置、部署、評估和微調代理程式與模型。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microsoft Foundry でエージェントとモデルを構築、デプロイ、評価、微調整します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microsoft Foundry에서 에이전트와 모델을 구축, 배포, 평가하고 미세 조정합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-best-practices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the right Remotion skill for your video project."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根据视频制作任务选择合适的 Remotion 技能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依影片製作需求選擇合適的 Remotion 技能。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画制作の目的に合った Remotion スキルを選びます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동영상 제작 작업에 맞는 Remotion 스킬을 선택합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-captions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add captions to a Remotion video and adjust their appearance."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 Remotion 视频添加字幕并调整样式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 Remotion 影片加入字幕並調整樣式。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion の動画に字幕を追加し、スタイルを調整します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion 동영상에 자막을 추가하고 스타일을 조정합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-create" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a new video with Remotion."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Remotion 创建新视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Remotion 建立新影片。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion で新しい動画を作成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion으로 새 동영상을 만듭니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-docs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search the Remotion documentation for guidance and examples."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Remotion 文档中查找使用说明和示例。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Remotion 文件中搜尋使用說明和範例。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion のドキュメントから使い方や例を検索します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion 문서에서 사용법과 예제를 검색합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-interactivity" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Structure video markup so you can edit it in Remotion Studio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整视频标记代码的结构，使其可在 Remotion Studio 中编辑。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調整影片標記程式碼的結構，使其可在 Remotion Studio 中編輯。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion Studio で編集できるように動画のマークアップを整えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion Studio에서 편집할 수 있도록 동영상 마크업 구조를 정리합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-markup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write structured markup for Remotion videos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 Remotion 视频编写结构清晰的标记代码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 Remotion 影片撰寫結構清楚的標記程式碼。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion 動画用のマークアップを整理して記述します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion 동영상용 마크업을 체계적으로 작성합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-multimedia" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Work with video and audio in Remotion using Mediabunny."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Remotion 中用 Mediabunny 处理视频和音频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Remotion 中用 Mediabunny 處理影片和音訊。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion で Mediabunny を使って映像と音声を処理します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion에서 Mediabunny로 동영상과 오디오를 처리합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-render" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export a Remotion composition as video, audio or a still image."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 Remotion 合成内容导出为视频、音频或静态图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 Remotion 合成內容匯出為影片、音訊或靜態圖片。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion のコンポジションを動画、音声、静止画として書き出します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion 컴포지션을 동영상, 오디오 또는 정지 이미지로 내보냅니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-saas" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build an app that creates videos with Remotion."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开发使用 Remotion 生成视频的应用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發使用 Remotion 產生影片的應用程式。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion で動画を生成するアプリを開発します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion으로 동영상을 생성하는 앱을 개발합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.remotion-dev/skills/remotion-upgrade" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgrade Remotion and its related skills."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "升级 Remotion 及相关技能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "升級 Remotion 及相關技能。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion と関連スキルを更新します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remotion과 관련 스킬을 업그레이드합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.vercel-labs/agent-browser/agent-browser" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automate browser tasks such as filling forms, capturing screenshots and extracting page data."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动操作浏览器，填写表单、截取屏幕或提取网页数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動操作瀏覽器，填寫表單、擷取畫面或取得網頁資料。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブラウザを自動操作して、フォーム入力、画面の撮影、ページのデータ抽出を行います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저를 자동으로 조작해 양식을 작성하고 화면을 캡처하거나 웹 데이터를 추출합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.vercel-labs/agent-skills/vercel-react-best-practices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review React and Next.js code for rendering and data fetching performance."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查 React 和 Next.js 代码，优化渲染和数据加载性能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查 React 和 Next.js 程式碼，最佳化算繪和資料載入效能。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "React と Next.js のコードを確認し、描画とデータ取得の性能を改善します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "React와 Next.js 코드를 검토해 렌더링과 데이터 로딩 성능을 개선합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.vercel-labs/agent-skills/web-design-guidelines" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review web interfaces for accessibility, usability and consistency with design guidelines."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对照网页设计指南检查界面的无障碍支持和易用性。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對照網頁設計指南檢查介面的無障礙支援和易用性。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウェブデザインの指針に沿って、画面のアクセシビリティと使いやすさを確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 디자인 지침에 따라 화면의 접근성과 사용성을 점검합니다."
+          }
+        }
+      }
+    },
+    "library.skills.market.summary.vercel-labs/skills/find-skills" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find and install agent skills for the task you have in mind."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按任务查找并安装合适的智能体技能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依任務尋找並安裝合適的代理程式技能。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目的に合ったエージェントスキルを探してインストールします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업에 맞는 에이전트 스킬을 찾아 설치합니다."
+          }
+        }
+      }
+    },
     "library.skills.github" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36829,6 +40119,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "스킬 찾기"
+          }
+        }
+      }
+    },
+    "library.skills.github.limited" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub request limit reached. Try again later."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 请求次数已达上限，请稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 請求次數已達上限，請稍後再試。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub のリクエスト上限に達しました。しばらくしてから再試行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 요청 한도에 도달했습니다. 나중에 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "library.skills.github.limited %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub request limit reached. Try again after %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 请求次数已达上限，请在 %@ 后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 請求次數已達上限，請在 %@ 後重試。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub のリクエスト上限に達しました。%@ 以降に再試行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 요청 한도에 도달했습니다. %@ 이후에 다시 시도하세요."
           }
         }
       }
@@ -37424,6 +40784,321 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除篩選"
+          }
+        }
+      }
+    },
+    "library.skills.expand" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand package"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パッケージを展開"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지 펼치기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开技能包"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開技能包"
+          }
+        }
+      }
+    },
+    "library.skills.collapse" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse package"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パッケージを折りたたむ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지 접기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "折叠技能包"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合技能包"
+          }
+        }
+      }
+    },
+    "library.skills.scope.global" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Global defaults"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グローバル設定"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전역 기본값"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全局默认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全域預設"
+          }
+        }
+      }
+    },
+    "library.skills.scope.assigned" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "割り当て済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "할당됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已分配"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已指派"
+          }
+        }
+      }
+    },
+    "library.skills.scope.unassigned" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unassigned"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未割り当て"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미할당"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未分配"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未指派"
+          }
+        }
+      }
+    },
+    "library.skills.scope.assign_all" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign All"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて割り当てる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 할당"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部分配"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部指派"
+          }
+        }
+      }
+    },
+    "library.skills.scope.unassign_all" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unassign All"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて解除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 할당 해제"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部取消分配"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部取消指派"
+          }
+        }
+      }
+    },
+    "library.skills.scope.agent_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assignment applies across projects. A skill also needs to be enabled in the project to be available."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "割り当ては全プロジェクト共通です。利用するには、プロジェクトでスキルを有効にしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "할당은 모든 프로젝트에 적용됩니다. 프로젝트에서 활성화한 스킬만 사용할 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能体分配对所有项目生效。只有在项目中启用的技能才能使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智慧代理的指派適用於所有專案。只有在專案中啟用的技能才能使用。"
+          }
+        }
+      }
+    },
+    "library.skills.scope.project_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switches change only this project. Choose Inherit in Scope to follow global settings."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スイッチの変更はこのプロジェクトだけに適用されます。適用範囲で継承を選ぶとグローバル設定に戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트에만 적용됩니다. 적용 범위에서 상속을 선택하면 전역 설정을 따릅니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开关只影响当前项目。在「作用范围」中可恢复继承全局设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開關只影響目前專案。在「作用範圍」中可恢復繼承全域設定。"
           }
         }
       }
@@ -81100,6 +84775,426 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本機守護進程 veild 是線程、會話與實時畫面的唯一事實來源。"
+          }
+        }
+      }
+    },
+    "settings.github.anonymous" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anonymous access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匿名访问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匿名存取"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匿名アクセス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "익명 액세스"
+          }
+        }
+      }
+    },
+    "settings.github.confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the token from Keychain and resume anonymous access?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从钥匙串移除令牌并恢复匿名访问？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從鑰匙圈移除權杖並恢復匿名存取？"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーチェーンからトークンを削除し、匿名アクセスに戻しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키체인에서 토큰을 제거하고 익명 액세스로 돌아갈까요?"
+          }
+        }
+      }
+    },
+    "settings.github.create" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create token on GitHub ↗"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 创建令牌 ↗"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 建立權杖 ↗"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub で作成 ↗"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에서 만들기 ↗"
+          }
+        }
+      }
+    },
+    "settings.github.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not verify the token. Check your connection and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能验证令牌，请检查网络后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法驗證權杖，請檢查網路後再試。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トークンを検証できません。接続を確認して再試行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "토큰을 확인하지 못했습니다. 연결을 확인하고 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "settings.github.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raise GitHub API limits for Skill Market, installs and updates. Use a personal access token with read-only access to public repositories. Veil stores it in Keychain and sends it only to api.github.com."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提高技能市场、安装和更新的 GitHub API 请求额度。使用仅可读取公开仓库的个人访问令牌。令牌保存在钥匙串中，只发送给 api.github.com。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提高技能市場、安裝和更新的 GitHub API 請求額度。請使用僅可讀取公開儲存庫的個人存取權杖。權杖儲存在鑰匙圈中，僅傳送至 api.github.com。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキルマーケット、インストール、更新の GitHub API リクエスト上限を引き上げます。公開リポジトリの読み取り専用の個人用アクセストークンを使用してください。キーチェーンに保存し、api.github.com にのみ送信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킬 마켓, 설치 및 업데이트의 GitHub API 요청 한도를 늘립니다. 공개 저장소 읽기 전용 개인용 액세스 토큰을 사용하세요. 키체인에 저장하고 api.github.com으로만 전송합니다."
+          }
+        }
+      }
+    },
+    "settings.github.invalid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid or expired GitHub token. Enter a new token."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 令牌无效或已过期，请填写新令牌。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 權杖無效或已過期，請輸入新權杖。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub トークンが無効か期限切れです。新しいトークンを入力してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 토큰이 유효하지 않거나 만료되었습니다. 새 토큰을 입력하세요."
+          }
+        }
+      }
+    },
+    "settings.github.placeholder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal access token"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴个人访问令牌（Token）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上個人存取權杖（Token）"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "個人用アクセストークン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인용 액세스 토큰"
+          }
+        }
+      }
+    },
+    "settings.github.remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove token"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除令牌"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除權杖"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トークンを削除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "토큰 제거"
+          }
+        }
+      }
+    },
+    "settings.github.replace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste a replacement token"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴新令牌以替换"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上新權杖以取代"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいトークンを貼り付けて変更"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 토큰을 붙여넣어 교체"
+          }
+        }
+      }
+    },
+    "settings.github.save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify and save"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证并保存"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證並儲存"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検証して保存"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인 후 저장"
+          }
+        }
+      }
+    },
+    "settings.github.saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token saved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存令牌"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存權杖"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トークン保存済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "토큰 저장됨"
+          }
+        }
+      }
+    },
+    "settings.github.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Token"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 令牌"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 權杖"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub トークン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 토큰"
           }
         }
       }

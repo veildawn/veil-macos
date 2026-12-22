@@ -32,6 +32,19 @@ import VeilTransport
             model.activeTurn == nil && model.turns.values.contains { $0.status == .completed }
         })
 
+        let _: VPEmpty = try await client.call(.threadSetLifecycle, VPThreadSetLifecycleRequest.with {
+            $0.threadID = referenced.threadID
+            $0.lifecycle = .archived
+        })
+
+        let lookup: VPThreadSearchResponse = try await client.call(.threadSearch, VPThreadSearchRequest.with {
+            $0.query = "@" + referenced.threadID
+        })
+        #expect(lookup.matches.map(\.thread.title) == ["Tidy the parser"])
+        let missing: VPThreadSearchResponse = try await client.call(.threadSearch, VPThreadSearchRequest.with {
+            $0.query = TypeID.make("thr")
+        })
+        #expect(missing.matches.isEmpty)
         let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
             $0.workspaceMode = .scratch
             $0.selection = .with { $0.instanceID = replay }
@@ -40,7 +53,7 @@ import VeilTransport
         let _: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
             $0.threadID = created.threadID
             $0.message = .with {
-                $0.text = "Do it differently here"
+                $0.text = "Use @1「Tidy the parser」 here"
                 $0.clientMessageID = "local-b"
                 $0.threadRefs = [referenced.threadID]
             }
@@ -52,7 +65,13 @@ import VeilTransport
 
         // The message item carries the reference for the timeline.
         let message = try #require(model.timeline.first { $0.kind == .userMessage })
+        #expect(message.text == "Use @1「Tidy the parser」 here")
         #expect(message.threadRefs == [referenced.threadID])
+        #expect(message.threadRefTitles[referenced.threadID] == "Tidy the parser")
+        let page: VPThreadPageResponse = try await client.call(.threadPage, VPThreadPageRequest.with {
+            $0.threadID = created.threadID
+        })
+        #expect(page.items.first { $0.id == message.id }?.threadRefTitles[referenced.threadID] == "Tidy the parser")
         // The replay echo shows what reached the agent: the brief ahead of the
         // message, naming the referenced thread, marked as background.
         let echoed = model.timeline.filter { [.reasoning, .assistantMessage].contains($0.kind) }.map(\.text).joined(separator: "\n")

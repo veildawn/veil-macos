@@ -132,6 +132,29 @@ message SkillUpdateInfo {
   string declared_version = 3;
 }
 message SkillPreview { string markdown = 1; }
+// A write-only GitHub credential for skill API requests. Never returned to clients.
+message SkillTokenRequest {
+  string token = 1;
+  bool remove = 2;
+}
+message SkillTokenStatus {
+  bool configured = 1;
+}
+message SkillMarketRequest {
+  string query = 1; // Empty for popular skills.
+  uint32 page = 2; // Zero-based.
+}
+message SkillMarketEntry {
+  string source = 1;
+  string folder = 2;
+  string name = 3;
+  string summary = 4;
+  uint64 installs = 5;
+}
+message SkillMarketResponse {
+  repeated SkillMarketEntry entries = 1;
+  bool has_more = 2;
+}
 message McpTestResult { repeated string tools = 1; }
 
 message WorkspaceSkill {

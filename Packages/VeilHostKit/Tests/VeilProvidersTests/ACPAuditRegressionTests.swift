@@ -317,6 +317,7 @@ extension ACPAuditRegressionTests {
         let missing = ACPMapping.request(native: "r", call: ["title":"MCP Tool veil_thread_read"], options: [], workspace: "/w")
         let unknown = try #require(missing.threadReadScope)
         #expect(unknown.incomplete && unknown.target == nil)
+        #expect(ACPMapping.readScope(["args":["thread_id":.string("@" + id)]]).target?.rawValue == id)
         #expect(ACPMapping.readScope(["args":["thread_id":.string(id), "limit":99]]).incomplete)
         #expect(ACPMapping.readScope(["args":["thread_id":.string(id)], "rawInput":["thread_id":"unknown"]]).target == nil)
     }

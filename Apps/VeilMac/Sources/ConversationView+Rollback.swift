@@ -64,7 +64,7 @@ extension ThreadPageContent {
                   host.draft(for: store.threadID).pending == nil,
                   store.model.items[item.id]?.turnID == item.turnID else { return }
             let refs = item.threadRefs.map { id in
-                DraftThreadRef(id: id, title: host.shell.threads[id]?.title ?? VeilLabels.string("timeline.thread_ref"))
+                DraftThreadRef(id: id, title: InlineThreadReference.title(host.shell.threads[id]?.title, fallback: item.threadRefTitles[id]))
             }
             let contents = ComposerContents(text: text, attachments: item.attachments, threadRefs: refs, route: route)
             // Capture the original target before rollback removes the turn.

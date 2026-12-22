@@ -60,6 +60,13 @@ public typealias TaskRoundID = EntityID<TaskRoundIDKind>
 public typealias TaskDeliveryID = EntityID<TaskDeliveryIDKind>
 public typealias TaskReviewID = EntityID<TaskReviewIDKind>
 
+extension EntityID where Kind == ThreadIDKind {
+    /// A user-facing thread mention or the bare ID used by the read tool.
+    public init?(mention: String) {
+        self.init(validating: mention.hasPrefix("@") ? String(mention.dropFirst()) : mention)
+    }
+}
+
 /// Mints ids deterministically from a command, so `decide` stays a pure
 /// function: the same envelope always yields the same ids.
 struct IDMint {

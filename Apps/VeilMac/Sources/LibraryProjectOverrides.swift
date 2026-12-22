@@ -9,10 +9,8 @@ extension VPSkill {
     }
 
     func isEnabled(forProject projectID: String?) -> Bool {
-        if let projectID, !projectID.isEmpty, let override = projectOverrides[projectID] {
-            return override
-        }
-        return enabled
+        guard let projectID, !projectID.isEmpty else { return enabled }
+        return SkillEditingScope.project(projectID).isOn(self)
     }
 }
 
@@ -53,6 +51,8 @@ struct ProjectOverridesEditor: View {
     let overrides: [String: Bool]
     let projects: [VPProject]
     let disabled: Bool
+    var focusedProjectID: String? = nil
+    var showsSkillHeading = false
     let onChange: ([String: Bool]) -> Void
 
     private var projectsByID: [String: VPProject] {
@@ -62,7 +62,8 @@ struct ProjectOverridesEditor: View {
     private var sortedProjects: [VPProject] {
         let lookup = projectsByID
         return projects.sorted {
-            $0.displayName(in: lookup).localizedStandardCompare($1.displayName(in: lookup)) == .orderedAscending
+            if ($0.id == focusedProjectID) != ($1.id == focusedProjectID) { return $0.id == focusedProjectID }
+            return $0.displayName(in: lookup).localizedStandardCompare($1.displayName(in: lookup)) == .orderedAscending
         }
     }
 
@@ -70,11 +71,11 @@ struct ProjectOverridesEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("library.project_overrides.title")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(showsSkillHeading ? .headline : .subheadline.weight(.medium))
+                    .foregroundStyle(showsSkillHeading ? VeilTheme.primaryText : VeilTheme.secondaryText)
                 Text("library.project_overrides.subtitle")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(VeilTheme.tertiaryText)
+                    .foregroundStyle(showsSkillHeading ? VeilTheme.secondaryText : VeilTheme.tertiaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -88,9 +89,11 @@ struct ProjectOverridesEditor: View {
                     ForEach(Array(sortedProjects.enumerated()), id: \.element.id) { index, project in
                         if index > 0 { Divider() }
                         projectRow(project, in: lookup)
+                            .background(project.id == focusedProjectID ? VeilTheme.accent.opacity(0.09) : .clear)
                     }
                 }
-                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(VeilTheme.background)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
@@ -154,6 +157,7 @@ struct ProjectOverridesEditor: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
+            .accessibilityLabel(Text(verbatim: project.displayName(in: lookup)))
             .frame(width: 150)
             .disabled(disabled)
         }

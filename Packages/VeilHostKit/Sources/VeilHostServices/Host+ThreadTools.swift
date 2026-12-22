@@ -22,6 +22,13 @@ struct ThreadToolRoutes {
     func handleThreadSearch(_ request: VPThreadSearchRequest, _ call: CallContext) async throws -> VPThreadSearchResponse {
         let query = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, query.utf8.count <= 512, !query.contains("\0") else { throw DomainError(VPErrorCode.invalidArgument) }
+        // Composer ID lookups must include inactive threads and never fuzzy-match message bodies.
+        if let id = ThreadID(mention: query) {
+            return await processor.read { state in
+                guard let row = state.threads[id] else { return VPThreadSearchResponse() }
+                return .with { $0.matches = [.with { $0.thread = VPMap.thread(row, instances: state.instances) }] }
+            }
+        }
         let excerpts = try store.searchExcerpts(query)
         let (threads, instances, projects) = await processor.read { ($0.threads, $0.instances, $0.projects) }
         let projectsFound = Set(projects.values.filter { $0.name.localizedCaseInsensitiveContains(query) }.map(\.id))

@@ -37,6 +37,8 @@ import VeilUI
         let available = Set(files.filter { $0.pathExtension == "png" }.map { $0.deletingPathExtension().lastPathComponent })
         let examples = [
             "/PONYTAIL": "ponytail", "$Unslop": "unslop", "skill:anthropic:frontend_design": "frontend-design",
+            "ai-image-generation": "imagegen", "ai-video-generation": "video-generation", "remotion-multimedia": "remotion",
+            "hyperframes-cli": "hyperframes-cli", "design-mobile-apps": "design-mobile-apps",
             "web-design-guidelines": "web-design-guidelines", "superpowers:brainstorming": "brainstorming",
             "vercel-react-best-practices": "react-best-practices", "pptx": "pptx", "anthropic-docs": "anthropic-docs", "skill:Git Commit": "git-commit",
             "test-driven-development": "test-driven-development", "skill:code-review": "code-review"

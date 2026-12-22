@@ -2320,6 +2320,12 @@ public nonisolated struct VPItem: @unchecked Sendable {
     set {_uniqueStorage()._historyAnswers = newValue}
   }
 
+  /// Display fallback when a referenced thread is outside the active sidebar.
+  public var threadRefTitles: Dictionary<String,String> {
+    get {_storage._threadRefTitles}
+    set {_uniqueStorage()._threadRefTitles = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5050,7 +5056,7 @@ nonisolated extension VPNotice: SwiftProtobuf.Message, SwiftProtobuf._MessageImp
 
 nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Item"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}turn_id\0\u{1}ordinal\0\u{1}kind\0\u{1}status\0\u{1}text\0\u{3}text_truncated\0\u{1}command\0\u{3}file_changes\0\u{3}tool_call\0\u{1}plan\0\u{1}notice\0\u{1}error\0\u{3}client_message_id\0\u{3}created_at_ms\0\u{3}updated_at_ms\0\u{1}attachments\0\u{3}thread_refs\0\u{3}history_answers\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}turn_id\0\u{1}ordinal\0\u{1}kind\0\u{1}status\0\u{1}text\0\u{3}text_truncated\0\u{1}command\0\u{3}file_changes\0\u{3}tool_call\0\u{1}plan\0\u{1}notice\0\u{1}error\0\u{3}client_message_id\0\u{3}created_at_ms\0\u{3}updated_at_ms\0\u{1}attachments\0\u{3}thread_refs\0\u{3}history_answers\0\u{3}thread_ref_titles\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -5073,6 +5079,7 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
     var _attachments: [VPAttachment] = []
     var _threadRefs: [String] = []
     var _historyAnswers: [VPHistoryAnswer] = []
+    var _threadRefTitles: Dictionary<String,String> = [:]
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5103,6 +5110,7 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
       _attachments = source._attachments
       _threadRefs = source._threadRefs
       _historyAnswers = source._historyAnswers
+      _threadRefTitles = source._threadRefTitles
     }
   }
 
@@ -5141,6 +5149,7 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
         case 18: try { try decoder.decodeRepeatedMessageField(value: &_storage._attachments) }()
         case 19: try { try decoder.decodeRepeatedStringField(value: &_storage._threadRefs) }()
         case 20: try { try decoder.decodeRepeatedMessageField(value: &_storage._historyAnswers) }()
+        case 21: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &_storage._threadRefTitles) }()
         default: break
         }
       }
@@ -5213,6 +5222,9 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
       if !_storage._historyAnswers.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._historyAnswers, fieldNumber: 20)
       }
+      if !_storage._threadRefTitles.isEmpty {
+        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: _storage._threadRefTitles, fieldNumber: 21)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5242,6 +5254,7 @@ nonisolated extension VPItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
         if _storage._attachments != rhs_storage._attachments {return false}
         if _storage._threadRefs != rhs_storage._threadRefs {return false}
         if _storage._historyAnswers != rhs_storage._historyAnswers {return false}
+        if _storage._threadRefTitles != rhs_storage._threadRefTitles {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -448,8 +448,7 @@ public enum TimelineLayout {
 public struct UserMessageBubble: View {
     @Environment(\.timelineMessageAccessory) private var accessory
     let item: VPItem
-    /// Titles for `@thread` reference chips (THR-04); nil hides them nowhere,
-    /// they just fall back to a generic label.
+    /// Active titles override the fallback delivered with each message.
     var threadTitle: (String) -> String? = { _ in nil }
     var loadFullText: ((String) -> Void)? = nil
     var onEditResend: (() -> Void)? = nil
@@ -480,19 +479,20 @@ public struct UserMessageBubble: View {
                 if !item.attachments.isEmpty {
                     HistoryAttachmentViews(item: item, foldsLargeSets: true)
                 }
-                if !item.threadRefs.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(Array(item.threadRefs.enumerated()), id: \.offset) { _, ref in
-                            ThreadRefChip(title: threadTitle(ref))
-                        }
-                    }
+                let refs = item.threadRefs.map { id in
+                    DraftThreadRef(id: id, title: InlineThreadReference.title(threadTitle(id), fallback: item.threadRefTitles[id]))
                 }
-                if !item.text.isEmpty {
+                if !item.text.isEmpty || !refs.isEmpty {
                     let parts = !item.turnID.isEmpty && item.historyAnswers.isEmpty && item.text.hasPrefix("> ")
                         ? TeamPlan.replyParts(item.text) : (quote: nil, body: item.text)
                     VStack(alignment: .leading, spacing: 6) {
+                        ForEach(InlineThreadReference.unplaced(item.text, refs: refs)) { ref in
+                            ThreadRefChip(title: ref.title)
+                        }
                         Group {
-                            if !item.historyAnswers.isEmpty {
+                            if item.text.isEmpty {
+                                EmptyView()
+                            } else if !item.historyAnswers.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ForEach(Array(item.historyAnswers.enumerated()), id: \.offset) { pair in
                                         if pair.offset > 0 { Divider() }
@@ -513,7 +513,7 @@ public struct UserMessageBubble: View {
                                     .environment(\.veilBubbleMarkdown, true)
                             } else {
                                 if let quote = parts.quote {
-                                    MessageFileText(quote)
+                                    MessageFileText(quote, threadRefs: refs)
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(VeilTheme.userBubbleText.opacity(0.78))
                                         .lineLimit(isLong && !expanded ? 3 : nil)
@@ -522,7 +522,7 @@ public struct UserMessageBubble: View {
                                             Rectangle().fill(VeilTheme.userBubbleText.opacity(0.45)).frame(width: 2)
                                         }
                                 }
-                                MessageFileText(parts.body, highlightsSlashCommand: !item.turnID.isEmpty)
+                                MessageFileText(parts.body, highlightsSlashCommand: !item.turnID.isEmpty, threadRefs: refs)
                             }
                         }
                             .font(.system(size: 14))
@@ -592,7 +592,7 @@ public struct UserMessageBubble: View {
     }
 
     private func copyText() {
-        VeilClipboard.copy(item.text)
+        VeilClipboard.copy(InlineThreadReference.clipboardText(item.text, ids: item.threadRefs))
         copied = true
         Task {
             try? await Task.sleep(for: .seconds(1.5))
@@ -608,19 +608,18 @@ public struct ThreadRefChip: View {
     public init(title: String?) { self.title = title }
 
     public var body: some View {
+        let label = InlineThreadReference.title(title, fallback: nil)
         Label {
-            Text(verbatim: title ?? VeilLabels.string("timeline.thread_ref"))
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Text(verbatim: label).lineLimit(1).truncationMode(.middle)
         } icon: {
-            Image(systemName: "bubble.left.and.bubble.right")
+            Image(systemName: "bubble.left.and.text.bubble.right")
         }
-        .font(.system(size: 12))
-        .foregroundStyle(VeilTheme.primaryText)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .frame(maxWidth: 220)
+        .font(.system(size: 12.5, weight: .medium))
+        .foregroundStyle(VeilTheme.userCommand)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(VeilTheme.userCommand.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+        .help(Text(verbatim: label))
     }
 }
 

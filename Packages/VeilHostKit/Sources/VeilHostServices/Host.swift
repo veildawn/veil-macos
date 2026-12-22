@@ -419,6 +419,7 @@ public final class VeilHost: Sendable {
         public var listsUnsupportedAgents = false
         /// Injected in tests to avoid touching Keychain or system power assertions.
         public var secretVault: (any SecretVault)? = nil
+        public var skillGitHubVault: (any SecretVault)? = nil
         public var apiKeyVault: (any SecretVault)? = nil
         public var inboundMCPSecretVault: (any SecretVault)? = nil
         public var keepAwakeBackend: (any PowerAssertionBackend)? = nil
@@ -616,8 +617,7 @@ public final class VeilHost: Sendable {
         }
         let library = try AgentLibrary(store: store, environment: AgentEnvironment(
             data: URL(fileURLWithPath: configuration.dataDirectory).resolvingSymlinksInPath(), base: { environment.current }),
-            drivers: drivers,
-            apiKeys: configuration.apiKeyVault ?? KeychainSecretVault(service: HostKeychain.provider.service()))
+            drivers: drivers, configuration: configuration)
         let records = await processor.read { Array($0.instances.values) }
         await library.prepareBundledSkills(records: records)
         try await processor.submit(.environmentRevisions(await library.revisions(records)))

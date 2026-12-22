@@ -401,6 +401,8 @@ message Item {
   repeated string thread_refs = 19;
   // Read-only question/answer pairs. Never an actionable request.
   repeated HistoryAnswer history_answers = 20;
+  // Display fallback when a referenced thread is outside the active sidebar.
+  map<string, string> thread_ref_titles = 21;
 }
 
 message HistoryAnswer {

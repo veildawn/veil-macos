@@ -15,6 +15,8 @@ enum AgentLibrarySection: String, CaseIterable, Sendable {
 @MainActor @Observable
 final class AgentLibraryModel {
     var catalog = VPAgentLibrary()
+    var skillTokenConfigured = false
+    var skillTokenRevision = 0
     var loaded = false
     var saving = false
     var error: String?
@@ -112,11 +114,10 @@ final class AgentLibraryModel {
         return createdIDs
     }
 
-    func setSkillsEnabled(_ host: HostStore, ids: Set<String>, enabled: Bool) async {
-        let targets = catalog.skills.filter { ids.contains($0.id) && $0.enabled != enabled }
+    func setSkills(_ host: HostStore, ids: Set<String>, scope: SkillEditingScope, isOn: Bool) async {
+        let targets = catalog.skills.filter { ids.contains($0.id) && scope.isOn($0) != isOn }
         for target in targets {
-            var updated = target
-            updated.enabled = enabled
+            let updated = scope.setting(target, to: isOn)
             let request = VPLibraryRequest.with {
                 $0.id = updated.id
                 $0.skill = updated
@@ -125,8 +126,19 @@ final class AgentLibraryModel {
         }
     }
 
+    static func githubMessage(_ error: Error) -> String? {
+        guard let remote = error as? VPRemoteError else { return nil }
+        if remote.error.args["reason"] == "github_token" { return String(localized: "settings.github.invalid") }
+        guard remote.error.args["reason"] == "github_rate_limit" else { return nil }
+        if let timestamp = remote.error.args["reset"].flatMap(TimeInterval.init), timestamp > Date().timeIntervalSince1970 {
+            let time = Date(timeIntervalSince1970: timestamp).formatted(date: .omitted, time: .shortened)
+            return String(localized: "library.skills.github.limited \(time)")
+        }
+        return String(localized: "library.skills.github.limited")
+    }
+
     static func message(_ error: Error) -> String {
-        VeilLabels.error((error as? VPRemoteError)?.error ?? VPVeilError(code: VPErrorCode.connectionClosed))
+        githubMessage(error) ?? VeilLabels.error((error as? VPRemoteError)?.error ?? VPVeilError(code: VPErrorCode.connectionClosed))
     }
 }
 

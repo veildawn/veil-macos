@@ -31,6 +31,8 @@ Claude Code 会沿用原来的 Git 工作树。Veil 在两次回复之间标出�
 
 切回已有会话时，Veil 只补充它错过的轮次。如果历史太长，交接记录会标出哪些消息只带入了部分内容，并提示是否省略了更早的记录。支持 Veil 工具的智能体可用 `veil_thread_read` 按消息编号分段读回原文。
 
+在输入框中键入 `@` 选择另一个会话，或粘贴完整的 `@thr_…`。匹配到的会话会在光标处显示名称，发送后仍保留在原句中。智能体可以读取你引用的会话。找不到匹配时，粘贴的内容保留为普通文本。
+
 ![Codex 将筛选修复交给 Claude Code。交接记录下方，Claude Code 指出 search.ts 仍会接受负数页码。](./Docs/screenshots/handoff-zh-CN.webp)
 
 ## 跟踪任务和审阅变更
@@ -75,7 +77,13 @@ Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作
 2. **连接智能体。** Veil 会检测已安装的命令行工具，并展示安装和登录命令。使用你已有的服务商账号或 API 密钥即可。
 3. **打开项目。** 添加 Git 仓库，从首页新建线程。需要同时处理几项独立改动时，为每条线程选择单独的工作树。
 
-「技能」页内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及改进界面设计的 [Unslop](https://github.com/heydamir/unslop)。内置技能默认停用。展开技能包可单独开启技能，选中技能包可整包启停。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
+「技能」页内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及改进界面设计的 [Unslop](https://github.com/heydamir/unslop)。内置技能默认停用。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
+
+在技能列表上方的「作用范围」中选择全局默认、某个项目或智能体。用左栏的开关调整当前范围内的技能。展开技能包可逐项调整，选中技能包可批量修改。改动即时保存。打开单个技能可设置项目覆盖和智能体分配。智能体分配对所有项目生效，使用时还需在对应项目中启用该技能。
+
+在「技能 → 技能市场」浏览按安装量排序的热门技能，或输入关键词并按回车搜索。热门榜和搜索结果来自 [skills.sh](https://skills.sh)，搜索词只在提交时发送给该服务。Veil 从 GitHub 默认分支读取并核对 `SKILL.md`。可切换多栏或列表视图，按「可安装」「已安装」筛选，向下滚动时自动加载更多。点击技能可查看完整简介和来源，也可打开已安装的本地技能。市场只展示已收录且能解析的技能，不保证脚本或外部依赖可用。安装前请检查来源和提交。已安装的技能（包括停用的内置技能）不会重复提供安装按钮。
+
+如需提高 GitHub API 请求额度，在「设置 → 宿主连接 → GitHub 令牌」或技能市场的钥匙按钮中填写细粒度个人访问令牌。只需公开仓库的只读权限。Veil 验证后才将令牌存入宿主的钥匙串，仅在技能相关请求中发给 `api.github.com`。移除后恢复匿名访问。
 
 在「技能 → 从 GitHub 安装」粘贴公开仓库、技能目录或 `SKILL.md` 链接，点击「查找技能」，确认来源后选择要导入的技能。仓库链接优先使用最新正式版，没有正式版时跟踪默认分支。目录和文件链接跟踪链接中的分支或指定版本。「技能更新」按提交检查变化，并保留启用状态、智能体分配和项目设置。未发布正式版时显示技能声明的版本或短提交号。
 

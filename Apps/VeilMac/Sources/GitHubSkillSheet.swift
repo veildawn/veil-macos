@@ -5,6 +5,7 @@ import VeilUI
 struct GitHubSkillSheet: View {
     @Environment(HostStore.self) private var host
     @Environment(\.dismiss) private var dismiss
+    var marketEntry: VPSkillMarketEntry? = nil
     let installed: (String) -> Void
     @State private var address = ""
     @State private var info: VPSkillUpdateInfo?
@@ -12,38 +13,65 @@ struct GitHubSkillSheet: View {
     @State private var busy = false
     @State private var failure: String?
 
+    private var locksDismissal: Bool { busy && (marketEntry == nil || info != nil) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("library.skills.github", systemImage: "link").font(.title2.bold())
-            Text("library.skills.github.hint").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextField(verbatimPlaceholder, text: $address)
-                .textFieldStyle(.roundedBorder).disabled(busy)
-                .onChange(of: address) { info = nil; failure = nil }
+            if let marketEntry {
+                MarketSkillSummary(item: marketEntry)
+                Divider()
+            } else {
+                Label("library.skills.github", systemImage: "link").font(.title2.bold())
+                Text("library.skills.github.hint").foregroundStyle(VeilTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
+                TextField(verbatimPlaceholder, text: $address)
+                    .textFieldStyle(.roundedBorder).disabled(busy)
+                    .onChange(of: address) { info = nil; failure = nil }
+            }
             if let info {
-                Picker("library.skills", selection: $folder) {
-                    ForEach(info.githubFolders, id: \.self) { path in
-                        Text(verbatim: path.isEmpty ? "/SKILL.md" : path).tag(path)
+                if let marketEntry {
+                    if let root = URL(string: "https://github.com/\(marketEntry.source)/tree/\(info.latestVersion)") {
+                        Link("library.skills.github.commit", destination: root.appendingPathComponent(folder))
                     }
-                }.disabled(busy)
+                } else {
+                    Picker("library.skills", selection: $folder) {
+                        ForEach(info.githubFolders, id: \.self) { path in
+                            Text(verbatim: path.isEmpty ? "/SKILL.md" : path).tag(path)
+                        }
+                    }.disabled(busy)
+                }
                 Text(verbatim: [info.declaredVersion, String(info.latestVersion.prefix(10))].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.callout.monospacedDigit()).textSelection(.enabled)
-                Text("library.skills.github.trust").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("library.skills.github.trust").font(.callout).foregroundStyle(VeilTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
             if let failure { Text(verbatim: failure).foregroundStyle(VeilTheme.danger).textSelection(.enabled) }
             HStack {
+                if failure != nil { SkillTokenButton(labeled: true) }
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("action.cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                Button("action.cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(locksDismissal)
                 Button {
                     Task { await submit() }
                 } label: {
-                    Text(info == nil ? "library.skills.github.find" : "library.import")
+                    if marketEntry != nil {
+                        Text(info != nil ? "library.skills.market.install" : failure == nil ? "library.skills.market.checking" : "agents.retry")
+                    } else {
+                        Text(info == nil ? "library.skills.github.find" : "library.import")
+                    }
                 }
                 .buttonStyle(PrimaryCapsuleStyle()).keyboardShortcut(.defaultAction)
                 .disabled(busy || address.isEmpty || host.agentLibrary.saving || !host.isConnected)
             }
         }
-        .padding(22).frame(width: 500).interactiveDismissDisabled(busy)
+        .padding(22).frame(width: 500).interactiveDismissDisabled(locksDismissal)
+        .onChange(of: host.agentLibrary.skillTokenRevision) {
+            if failure != nil && info == nil && !busy { Task { await submit() } }
+        }
+        .task {
+            guard let marketEntry, address.isEmpty,
+                  let url = marketEntry.marketURL else { return }
+            address = url.absoluteString
+            await submit()
+        }
     }
 
     private var verbatimPlaceholder: String { "https://github.com/owner/repo" }
@@ -74,10 +102,17 @@ struct GitHubSkillSheet: View {
         } else {
             do {
                 let result: VPSkillUpdateInfo = try await host.request(.skillUpdateCheck, request)
-                guard let first = result.githubFolders.first else { failure = String(localized: "library.skills.github.failed"); return }
+                guard !Task.isCancelled else { return }
+                guard let first = result.githubFolders.first, marketEntry == nil || first == marketEntry?.folder else {
+                    failure = String(localized: "library.skills.github.failed")
+                    return
+                }
                 folder = first
                 info = result
-            } catch { failure = String(localized: "library.skills.github.failed") }
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = AgentLibraryModel.githubMessage(error) ?? String(localized: "library.skills.github.failed")
+            }
         }
     }
 }

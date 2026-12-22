@@ -94,6 +94,7 @@ extension HostContext {
             $0.items = page.items.map { VPMap.item($0.item, text: $0.text, truncated: $0.truncated) }
             $0.hasMoreBefore_p = page.hasMore
         }
+        await resolveThreadRefTitles(&response.items)
         // A row limit alone cannot bound protobuf metadata or streaming bodies.
         // Keep a contiguous suffix so beforeOrdinal resumes exactly where we stopped.
         let budget = ThreadSubscription.maxFrameWireBytes

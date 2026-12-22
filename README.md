@@ -31,6 +31,8 @@ Veil forwards images and files from recent user messages to the next agent, prio
 
 When you return to an existing session, Veil fills in the turns it missed. If the history is too long, the handoff marks partial messages and flags omitted history. Agents with access to Veil tools can use `veil_thread_read` to retrieve the full text in chunks by message ordinal.
 
+Type `@` to choose another thread or paste its full `@thr_…` ID. The thread title appears at the cursor and stays in place after you send. Your agent can read the referenced thread. Unmatched IDs stay as plain text.
+
 ![The handoff from Codex to Claude Code appears between the filter fix and a review finding that search.ts still accepts negative page numbers.](./Docs/screenshots/handoff-en.webp)
 
 ## Track tasks and review changes
@@ -75,7 +77,13 @@ Markdown previews render common README markup, including centered headings, coll
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
-**Skills** includes [Impeccable](https://github.com/pbakaus/impeccable), the [Matt Pocock collection](https://github.com/mattpocock/skills), [Anthropic Documents](https://github.com/anthropics/skills) for DOCX, PDF, PPTX and XLSX files, and [Unslop](https://github.com/heydamir/unslop) for refining interface design. Built-in skills start disabled. Expand a package to choose individual skills, or select the package to enable or disable all its skills. Veil keeps existing imports with the same name. Open **Skill Updates** to compare versions and update packages. Updates preserve your settings and leave new skills disabled.
+**Skills** includes [Impeccable](https://github.com/pbakaus/impeccable), the [Matt Pocock collection](https://github.com/mattpocock/skills), [Anthropic Documents](https://github.com/anthropics/skills) for DOCX, PDF, PPTX and XLSX files, and [Unslop](https://github.com/heydamir/unslop) for refining interface design. Built-in skills start disabled. Veil keeps existing imports with the same name. Open **Skill Updates** to compare versions and update packages. Updates preserve your settings and leave new skills disabled.
+
+Choose **Scope** above the skill list to view global defaults, a project, or an agent. Use the switches in the sidebar to change individual skills for that scope. Expand a package to see its switches, or select it for bulk actions. Changes save immediately. Open a skill to set project overrides or assign agents. Agent assignments apply across projects, and the skill must also be enabled in the project.
+
+Open **Skills → Skill Market** to browse popular skills by install count or press Return to search. [skills.sh](https://skills.sh) supplies the ranking and receives your query only when you submit it. Veil checks each indexed skill’s `SKILL.md` on the default GitHub branch. Switch between grid and list views, or filter by availability or installation status. More skills load automatically as you scroll. Select a skill to check its description and source, or open an existing copy in the library. A valid manifest does not guarantee that scripts or external dependencies will work. Review the source and commit before installing. Installed skills, including disabled built-ins, have no install button.
+
+To raise GitHub API limits, open **Settings → Host Connection → GitHub Token** or click the key in Skill Market. Use a fine-grained personal access token with read-only access to public repositories. Veil verifies it before saving it in the host’s Keychain and sends it only to `api.github.com` for skills. Remove it to return to anonymous access.
 
 In **Skills → Install from GitHub**, paste a public repository, skill folder, or `SKILL.md` link. Click **Find Skills**, review the source, then choose a skill to import. Repository links follow the latest stable release or the default branch when there are no releases. Folder and file links follow the specified branch or revision. **Skill Updates** checks for changes by commit and preserves toggles, agent assignments, and project settings. Without a release, Veil shows the declared skill version or a short commit ID.
 

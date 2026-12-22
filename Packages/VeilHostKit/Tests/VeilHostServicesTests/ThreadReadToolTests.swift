@@ -23,6 +23,7 @@ import VeilSurfaces
         // 1. Create a referenced thread with multiple messages.
         let refThreadRes: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
             $0.selection = .with { $0.instanceID = replayID }
+            $0.title = "Parser notes"
             $0.initialMessage = .with { $0.text = "Alpha needle token" }
         })
         let refThreadID = try #require(ThreadID(validating: refThreadRes.threadID))
@@ -47,15 +48,14 @@ import VeilSurfaces
             }
         })
         let callerThreadID = try #require(ThreadID(validating: callerRes.threadID))
-        client.close()
+        defer { client.close() }
 
         let mcp = try #require(host.context.mcp)
-        let endpoint = mcp.issue(for: callerThreadID)
-        defer { mcp.revoke(endpoint.token) }
-        let url = URL(string: endpoint.url)!
-        let port = try #require(url.port)
-
-        func callTool(_ args: [String: Any]) async throws -> JSONValue {
+        func callTool(_ args: [String: Any], as caller: ThreadID? = nil) async throws -> JSONValue {
+            let endpoint = mcp.issue(for: caller ?? callerThreadID)
+            defer { mcp.revoke(endpoint.token) }
+            let url = try #require(URL(string: endpoint.url))
+            let port = try #require(url.port)
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
@@ -79,12 +79,13 @@ import VeilSurfaces
         let ownText = own["result"]?["content"]?.array?.first?["text"]?.string ?? ""
         let ownJSON = try JSONValue.parse(Data(ownText.utf8))
         #expect(ownJSON["ok"]?.bool == true)
-        #expect(ownJSON["entries"]?.array?.isEmpty == false)
+        #expect(ownJSON["entries"]?.array?.contains { $0["thread_refs"]?.array?.first?.string == refThreadRes.threadID } == true)
 
         // Referenced thread paging + query succeeds.
-        let refPage1 = try await callTool(["thread_id": refThreadID.rawValue, "limit": 1])
+        let refPage1 = try await callTool(["thread_id": "@" + refThreadID.rawValue, "limit": 1])
         let refPage1JSON = try JSONValue.parse(Data((refPage1["result"]?["content"]?.array?.first?["text"]?.string ?? "").utf8))
         #expect(refPage1JSON["ok"]?.bool == true)
+        #expect(refPage1JSON["title"]?.string == "Parser notes")
         #expect(refPage1JSON["entries"]?.array?.count == 1)
         #expect(refPage1JSON["has_more"]?.bool == true)
         let nextBefore = try #require(refPage1JSON["next_before_ordinal"]?.int)
@@ -127,6 +128,20 @@ import VeilSurfaces
         #expect(denied["result"]?["isError"]?.bool == true)
         let deniedText = denied["result"]?["content"]?.array?.first?["text"]?.string ?? ""
         #expect(deniedText.contains("access denied"))
+
+        // The fork sees the original reference, but not a later one on its parent.
+        let fork: VPThreadCreateResponse = try await client.call(.threadFork, VPThreadForkRequest.with {
+            $0.sourceThreadID = callerRes.threadID
+        })
+        let forkID = try #require(ThreadID(validating: fork.threadID))
+        let _: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
+            $0.threadID = callerRes.threadID
+            $0.message = .with { $0.text = "Later reference"; $0.threadRefs = [otherRes.threadID] }
+        })
+        let inherited = try await callTool(["thread_id": refThreadRes.threadID], as: forkID)
+        #expect(inherited["result"]?["isError"]?.bool == false)
+        let later = try await callTool(["thread_id": otherRes.threadID], as: forkID)
+        #expect(later["result"]?["isError"]?.bool == true)
 
         await host.shutdown()
     }

@@ -43,7 +43,7 @@ enum CompletionTokenScanner {
             if char == 64 || char == 36 { // '@' or '$'
                 let atStart = index - 1 == 0
                 let previous = atStart ? nil : UnicodeScalar(string.character(at: index - 2)).map { Character($0) }
-                let boundary = previous.map { char == 64 ? TeamPlan.isMentionBoundary($0) : $0.isWhitespace } ?? false
+                let boundary = previous.map { char == 64 ? TeamPlan.isMentionBoundary($0) || !$0.isASCII : $0.isWhitespace } ?? false
                 if atStart || boundary {
                     let trigger: CompletionTrigger = char == 64 ? .at : .dollar
                     if trigger == .dollar {
@@ -63,10 +63,13 @@ enum CompletionTokenScanner {
                     }
                     let token = NSRange(location: index - 1, length: cursor - index + 1)
                     let query = string.substring(with: NSRange(location: token.location + 1, length: token.length - 1))
+                    // A complete ID resolves separately. Unknown IDs stay ordinary text.
+                    if trigger == .at, TypeID.isValid(query, prefix: "thr") { return nil }
                     return (trigger, token, query)
                 }
                 break
             }
+            if char == 0xFFFC { break }
             if let scalar = UnicodeScalar(char), CharacterSet.whitespacesAndNewlines.contains(scalar) { break }
             index -= 1
         }

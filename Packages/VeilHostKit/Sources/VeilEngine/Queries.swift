@@ -223,12 +223,18 @@ extension EngineStore {
     }
 
     /// All threads referenced by `@thread` chips in `threadID`'s timeline.
-    public func referencedThreads(in threadID: ThreadID) throws -> Set<ThreadID> {
+    public func referencedThreads(in threadID: ThreadID, includingInherited: Bool = false) throws -> Set<ThreadID> {
         try pool.read { db in
-            let rows = try Data.fetchAll(db, sql: """
-                SELECT data FROM item
-                WHERE thread_id = ? AND json_type(CAST(data AS TEXT), '$.threadRefs') = 'array'
-                """, arguments: [threadID.rawValue])
+            let segments = includingInherited ? try Self.timelineLineage(of: threadID, in: db)
+                : [TimelineLineageSegment(threadID: threadID)]
+            let branches: [SQL] = segments.map { segment in
+                """
+                SELECT data FROM item WHERE \(segment.bounds(before: nil))
+                    AND json_type(CAST(data AS TEXT), '$.threadRefs') = 'array'
+                """
+            }
+            let request: SQLRequest<Data> = "\(branches.joined(separator: " UNION ALL "))"
+            let rows = try Data.fetchAll(db, request)
             var refs: Set<ThreadID> = []
             for data in rows {
                 let item = try Self.decode(ItemRecord.self, data)

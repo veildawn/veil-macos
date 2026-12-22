@@ -417,12 +417,14 @@ struct HostToolDispatcher: Sendable {
     private func handleThreadRead(arguments: JSON, caller: ThreadID) async throws -> HostToolResult {
         let target: ThreadID
         if let raw = arguments["thread_id"]?.string, !raw.isEmpty {
-            guard let parsed = ThreadID(validating: raw) else { return errorResult("invalid thread_id") }
+            guard let parsed = ThreadID(mention: raw) else { return errorResult("invalid thread_id") }
             target = parsed
         } else {
             target = caller
         }
-        guard try canAccessThread(target, from: caller) else { return errorResult("access denied") }
+        guard try canAccessThread(target, from: caller, includingInherited: true) else {
+            return errorResult("access denied: use the exact thread_id from the reference or read this thread's thread_refs")
+        }
 
         let afterOrdinal = arguments["after_ordinal"]?.int.flatMap { $0 >= 0 ? UInt64($0) : nil }
         let beforeOrdinal = arguments["before_ordinal"]?.int.flatMap { $0 > 0 ? UInt64($0) : nil }
@@ -460,6 +462,9 @@ struct HostToolDispatcher: Sendable {
                 "text_truncated": .bool(truncated),
             ]
             if truncated { dict["next_text_offset"] = JSON(offset + chunk.count) }
+            if target == caller, let refs = entry.item.threadRefs {
+                dict["thread_refs"] = .array(refs.map { JSON($0.rawValue) })
+            }
             if let turnID = entry.item.turnID { dict["turn_id"] = JSON(turnID.rawValue) }
             if let cmd = entry.item.command {
                 dict["command"] = JSON(Handoff.neutralizeDelimiters(Handoff.clip(cmd.command, 500)))
@@ -476,13 +481,16 @@ struct HostToolDispatcher: Sendable {
             "entries": .array(entries),
             "has_more": JSON(page.hasMore),
         ]
+        if let title = try store.thread(target)?.title {
+            payload["title"] = JSON(Handoff.neutralizeDelimiters(title))
+        }
         if page.hasMore, let oldest = page.items.first?.item.ordinal {
             payload["next_before_ordinal"] = JSON(Int(clamping: oldest))
         }
         return jsonResult(.object(payload))
     }
 
-    private func canAccessThread(_ target: ThreadID, from caller: ThreadID) throws -> Bool {
+    private func canAccessThread(_ target: ThreadID, from caller: ThreadID, includingInherited: Bool = false) throws -> Bool {
         if target == caller { return true }
         guard try store.thread(target) != nil else { return false }
 
@@ -503,7 +511,7 @@ struct HostToolDispatcher: Sendable {
 
         if try ancestors(of: caller).contains(target) { return true }
         if try ancestors(of: target).contains(caller) { return true }
-        if try store.referencedThreads(in: caller).contains(target) { return true }
+        if try store.referencedThreads(in: caller, includingInherited: includingInherited).contains(target) { return true }
         return false
     }
 

@@ -248,7 +248,8 @@ struct ThreadSubscription: SnapshotSubscription {
         let mappedTurns = snapshot.turns.map { VPMap.turn($0, instances: instances) }
         // Budget probes share the mapped metadata. Only a shorter preview
         // needs its own copy of the protobuf item.
-        let mappedItems = snapshot.items.map { VPMap.item($0.item, text: $0.text, truncated: $0.truncated) }
+        var mappedItems = snapshot.items.map { VPMap.item($0.item, text: $0.text, truncated: $0.truncated) }
+        await host.resolveThreadRefTitles(&mappedItems)
         let mappedRequests = snapshot.requests.map(VPMap.request)
         let recentDecisions = snapshot.recentDecisions.compactMap(VPMap.receipt)
         let mappedBrowserSpace = await currentBrowserSpace()
@@ -436,6 +437,7 @@ struct ThreadSubscription: SnapshotSubscription {
             default: break
             }
         }
+        await host.resolveThreadRefTitles(&delta.items)
         if let thread { delta.thread = mapThread(thread, instances) }
         if browserChanged, let space = await currentBrowserSpace() {
             delta.browserSpace = space

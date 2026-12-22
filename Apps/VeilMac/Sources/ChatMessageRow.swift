@@ -73,7 +73,7 @@ struct ChatMessageRow<Content: View>: View {
         if chat.chatID != nil {
             Button("chat.action.convert_to_task") { showingConvertToTask = true }
         }
-        Button(VeilLabels.string("message.copy")) { VeilClipboard.copy(item.text) }
+        Button(VeilLabels.string("message.copy")) { VeilClipboard.copy(InlineThreadReference.clipboardText(item.text, ids: item.threadRefs)) }
         if sent, let edit { Button(VeilLabels.string("message.edit_resend")) { edit(item) } }
         ForEach(["👍", "❤️", "😂"], id: \.self) { emoji in
             Button("team.chat.insert \(emoji)") { insert(emoji) }

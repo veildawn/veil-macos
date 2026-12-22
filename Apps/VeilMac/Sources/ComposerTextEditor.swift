@@ -1,6 +1,12 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import VeilUI
+
+enum ComposerReplacement {
+    case text(String)
+    case thread(ComposerThreadRef)
+}
 
 /// The system text view, so input methods compose normally (§19.4). Return
 /// sends; Shift- or Option-Return inserts a newline; Return that confirms an
@@ -11,7 +17,12 @@ struct ComposerTextView: NSViewRepresentable {
     static let minHeight: CGFloat = 3 * 17 + 8
     static let maxHeight: CGFloat = 200
 
+    @Environment(\.colorScheme) var colorScheme
     @Binding var text: String
+    @Binding var threadRefs: [ComposerThreadRef]
+    @Binding var resolvingReferences: Bool
+    let currentThread: String?
+    let resolveReference: (String) async -> String?
     @Binding var height: CGFloat
     @Binding var focused: Bool
     @Binding var isComposing: Bool
@@ -29,7 +40,7 @@ struct ComposerTextView: NSViewRepresentable {
     /// while live, nil when it ends; keys the panel handles return true.
     var completionChanged: ((CompletionTrigger, String)?) -> Void = { _ in }
     var completionKey: (CompletionKey) -> Bool = { _ in false }
-    var completionReplacement: () -> String = { "" }
+    var completionReplacement: () -> ComposerReplacement = { .text("") }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -55,7 +66,7 @@ struct ComposerTextView: NSViewRepresentable {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
-        textView.string = text
+        context.coordinator.load(textView)
         emojiTarget.editor = textView
         context.coordinator.textView = textView
         (textView as? PastingTextView)?.paster = context.coordinator
@@ -75,8 +86,8 @@ struct ComposerTextView: NSViewRepresentable {
         if textView.isEditable != enabled {
             textView.isEditable = enabled
         }
-        if textView.string != text, !textView.hasMarkedText() {
-            textView.string = text
+        if !textView.hasMarkedText(), coordinator.needsLoad {
+            coordinator.load(textView)
             coordinator.measure()
             coordinator.updateCompletion()
         }
@@ -99,7 +110,42 @@ struct ComposerTextView: NSViewRepresentable {
         var focusRequest = -1
         var clickAcceptNonce = 0
 
-        init(_ parent: ComposerTextView) { self.parent = parent }
+        init(_ parent: ComposerTextView) {
+            self.parent = parent
+            super.init()
+            for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(self, selector: #selector(undoCompleted), name: name, object: nil)
+            }
+        }
+
+        // AppKit can restore attributed storage without a textDidChange notification.
+        @objc private func undoCompleted(_ notification: Notification) {
+            guard let view = textView, let manager = notification.object as? UndoManager,
+                  manager === view.undoManager, !view.hasMarkedText() else { return }
+            synchronize(view)
+        }
+
+        private var lastText = ""
+        private var lastRefs: [ComposerThreadRef] = []
+        private var lastScheme: ColorScheme?
+        private var lookup: Task<Void, Never>?
+        private var missing: Set<String> = []
+        private var applyingReferences = false
+
+        var needsLoad: Bool {
+            lastText != parent.text || lastRefs != parent.threadRefs || lastScheme != parent.colorScheme
+        }
+
+        func load(_ view: NSTextView) {
+            let selection = view.selectedRange()
+            if lastText != parent.text { missing.removeAll() }
+            lastText = parent.text
+            lastRefs = parent.threadRefs
+            lastScheme = parent.colorScheme
+            let value = InlineThreadReference.editorText(lastText, refs: lastRefs, dark: lastScheme == .dark)
+            view.textStorage?.setAttributedString(value)
+            view.setSelectedRange(NSRange(location: min(selection.location, value.length), length: 0))
+        }
 
         func focusChanged(_ focused: Bool) {
             Task { @MainActor [weak self] in
@@ -124,19 +170,76 @@ struct ComposerTextView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard let textView else { return }
-            parent.text = textView.string
+            guard let textView, !applyingReferences else { return }
+            synchronize(textView)
+            resolveMentions(in: textView)
+        }
+
+        private func synchronize(_ textView: NSTextView) {
+            guard let storage = textView.textStorage else { return }
+            let contents = InlineThreadReference.contents(storage)
+            lastText = contents.text
+            lastRefs = contents.refs
+            if parent.text != lastText { parent.text = lastText }
+            if parent.threadRefs != lastRefs { parent.threadRefs = lastRefs }
             measure()
             updateCompletion()
+        }
+
+        private func resolveMentions(in view: NSTextView) {
+            lookup?.cancel()
+            let text = view.string
+            let candidates = InlineThreadReference.candidates(in: text)
+            missing.formIntersection(candidates.map(\.id))
+            let matches = candidates.filter { $0.id != parent.currentThread && !missing.contains($0.id) }
+            guard !matches.isEmpty, !view.hasMarkedText(), view.undoManager?.isUndoing != true else {
+                if parent.resolvingReferences { parent.resolvingReferences = false }
+                return
+            }
+            parent.resolvingReferences = true
+            let thread = parent.currentThread
+            lookup = Task { @MainActor [weak self, weak view] in
+                guard let self else { return }
+                defer { if !Task.isCancelled { parent.resolvingReferences = false } }
+                var found: [String: String] = [:]
+                for id in Set(matches.map(\.id)) {
+                    guard !Task.isCancelled else { return }
+                    found[id] = await parent.resolveReference(id)
+                }
+                guard !Task.isCancelled, let view, parent.currentThread == thread,
+                      !view.hasMarkedText(), view.string == text else { return }
+                missing.formUnion(matches.map(\.id).filter { found[$0] == nil })
+                guard !found.isEmpty else { return }
+                applyingReferences = true
+                for match in matches.reversed() {
+                    guard let title = found[match.id] else { continue }
+                    insert(.init(id: match.id, title: title), at: match.range, in: view)
+                }
+                applyingReferences = false
+                synchronize(view)
+            }
+        }
+
+        private func insert(_ ref: ComposerThreadRef, at range: NSRange, in view: NSTextView) {
+            let value = InlineThreadReference.attachment(ref, dark: parent.colorScheme == .dark)
+            let selection = view.selectedRange()
+            guard view.shouldChangeText(in: range, replacementString: value.string) else { return }
+            view.textStorage?.replaceCharacters(in: range, with: value)
+            func shifted(_ position: Int) -> Int {
+                if position <= range.location { return position }
+                return max(range.location + 1, position - range.length + 1)
+            }
+            let start = shifted(selection.location)
+            view.setSelectedRange(NSRange(location: start, length: shifted(NSMaxRange(selection)) - start))
+            view.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor]
+            view.didChangeText()
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             updateCompletion()
         }
 
-        /// The live `@` token's range in the text view, if any. A token starts
-        /// at `@` at the very start or after whitespace and runs to the cursor
-        /// without whitespace; anything else is ordinary text (§19.4, THR-04).
+        /// The active completion range uses NSTextView's UTF-16 coordinates.
         private var completionToken: NSRange?
 
         func updateCompletion() {
@@ -193,14 +296,18 @@ struct ComposerTextView: NSViewRepresentable {
             return true
         }
 
-        /// The panel accepted a row: `@` removes the token (turned into a chip),
-        /// while `/` replaces it with the chosen command. Insertion keeps undo intact.
-        private func acceptCompletion(in textView: NSTextView, replacement: String) {
+        /// Replace only the active token and preserve text after the caret.
+        private func acceptCompletion(in textView: NSTextView, replacement: ComposerReplacement) {
             guard let token = completionToken, token.location + token.length <= (textView.string as NSString).length else { return }
-            if replacement.hasPrefix("/"), replacement.last?.isWhitespace != true {
-                lastCompletion = (.slash, String(replacement.dropFirst()))
+            switch replacement {
+            case let .thread(ref):
+                insert(ref, at: token, in: textView)
+            case let .text(replacement):
+                if replacement.hasPrefix("/"), replacement.last?.isWhitespace != true {
+                    lastCompletion = (.slash, String(replacement.dropFirst()))
+                }
+                textView.insertText(replacement, replacementRange: token)
             }
-            textView.insertText(replacement, replacementRange: token)
         }
 
         func acceptSelectedFromPanel() {
@@ -216,11 +323,12 @@ struct ComposerTextView: NSViewRepresentable {
         func measure() {
             guard let textView else { return }
             let width = max(textView.bounds.width, 100)
-            let font = textView.font ?? .systemFont(ofSize: 14)
-            var string = textView.string.isEmpty ? " " : textView.string
-            if string.hasSuffix("\n") { string += " " }
-            let bounds = (string as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
-                                                           options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+            let value = NSMutableAttributedString(attributedString: textView.attributedString())
+            if value.length == 0 || value.string.hasSuffix("\n") {
+                value.append(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: 14)]))
+            }
+            let bounds = value.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                                            options: [.usesLineFragmentOrigin, .usesFontLeading])
             let natural = ceil(bounds.height) + textView.textContainerInset.height * 2
             let next = min(max(natural, ComposerTextView.minHeight), ComposerTextView.maxHeight)
             textView.enclosingScrollView?.hasVerticalScroller = natural > ComposerTextView.maxHeight
@@ -330,6 +438,15 @@ final class PastingTextView: NSTextView {
     // AppKit validates Paste against this list before dispatching ⌘V to a plain-text view.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
         super.readablePasteboardTypes + [.fileURL] + Self.videoTypes + Self.imageTypes
+    }
+
+    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if type == .string, let selected = textStorage?.attributedSubstring(from: selectedRange()),
+           selected.string.contains("\u{fffc}") {
+            let contents = InlineThreadReference.contents(selected)
+            return board.setString(InlineThreadReference.clipboardText(contents.text, ids: contents.refs.map(\.id)), forType: type)
+        }
+        return super.writeSelection(to: board, type: type)
     }
 
     override func paste(_ sender: Any?) {

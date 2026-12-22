@@ -61,17 +61,23 @@ actor AgentLibrary {
     private let store: EngineStore
     private let drivers: DriverRegistry
     private let secrets: any MCPSecretStore
+    let skillAccess: SkillGitHubAccess
+    var changingSkillToken = false
+    var skillMarket: SkillMarket
     private let apiKeys: any SecretVault
     private var state: State
     private var catalog: VPAgentLibrary
 
     init(store: EngineStore, environment: AgentEnvironment, drivers: DriverRegistry = DriverRegistry([]),
          secrets: any MCPSecretStore = KeychainMCPSecrets(),
+         skillAccess: SkillGitHubAccess = SkillGitHubAccess(vault: InMemorySecretVault()),
          apiKeys: any SecretVault = KeychainSecretVault(service: HostKeychain.provider.service())) throws {
         self.environment = environment
         self.store = store
         self.drivers = drivers
         self.secrets = secrets
+        self.skillAccess = skillAccess
+        self.skillMarket = SkillMarket(access: skillAccess)
         self.apiKeys = apiKeys
         packages = SkillPackages(root: environment.data.appendingPathComponent(DataDirectory.skills))
         let state = try store.setting(Self.key, as: State.self) ?? State()
@@ -635,14 +641,14 @@ actor AgentLibrary {
     func checkSkillUpdate(id: String) async throws -> VPSkillUpdateInfo {
         guard let skill = catalog.skills.first(where: { $0.id == id }) else { throw DomainError(VPErrorCode.invalidSkill) }
         if !skill.githubURL.isEmpty {
-            let snapshot = try await GitHubSkillSource(skill.githubURL).snapshot()
+            let snapshot = try await GitHubSkillSource(skill.githubURL, access: skillAccess).snapshot()
             return .with {
                 $0.latestVersion = snapshot.revision
                 $0.declaredVersion = snapshot.version
             }
         }
         guard !skill.builtinVersion.isEmpty else { throw DomainError(VPErrorCode.invalidSkill) }
-        let version = try await BuiltinSkillPackage.latestVersion(for: skill.source)
+        let version = try await BuiltinSkillPackage.latestVersion(for: skill.source, access: skillAccess)
         return .with { $0.latestVersion = version }
     }
 
@@ -656,7 +662,7 @@ actor AgentLibrary {
                   (request.id.isEmpty && !request.refreshFromSource && !request.githubURL.isEmpty) ||
                   (existing?.githubURL.isEmpty == false && request.refreshFromSource && request.githubURL.isEmpty)
             else { throw DomainError(VPErrorCode.invalidSkill) }
-            let source = try GitHubSkillSource(existing?.githubURL ?? request.githubURL)
+            let source = try GitHubSkillSource(existing?.githubURL ?? request.githubURL, access: skillAccess)
             let snapshot = try await source.snapshot()
             guard snapshot.revision == request.expectedVersion else { throw DomainError(VPErrorCode.libraryConflict) }
             if existing?.githubRevision == snapshot.revision { return list(records) }

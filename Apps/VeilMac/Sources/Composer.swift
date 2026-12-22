@@ -126,8 +126,10 @@ struct ComposerCard<Accessory: View>: View {
         return provider
     }
 
+    @State private var resolvingReferences = false
+
     private var canSend: Bool {
-        isEnabled && enabled && submissionEnabled && attachments.allSatisfy(\.isReady)
+        isEnabled && enabled && submissionEnabled && !resolvingReferences && attachments.allSatisfy(\.isReady)
             && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || !reviewComments.isEmpty || !browserPageRefs.isEmpty || !browserAnnotations.isEmpty)
     }
 
@@ -169,16 +171,11 @@ struct ComposerCard<Accessory: View>: View {
                 .padding(.vertical, 6)
                 .background(VeilTheme.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             }
-            if !attachments.isEmpty || !threadRefs.isEmpty || !roleID.isEmpty || route != nil || !reviewComments.isEmpty || !browserPageRefs.isEmpty || !browserAnnotations.isEmpty {
+            if !attachments.isEmpty || !roleID.isEmpty || route != nil || !reviewComments.isEmpty || !browserPageRefs.isEmpty || !browserAnnotations.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(attachments) { item in
                             attachmentView(item)
-                        }
-                        ForEach(threadRefs) { ref in
-                            RefChip(text: ref.title, icon: "bubble.left.and.bubble.right") {
-                                threadRefs.removeAll { $0.id == ref.id }
-                            }
                         }
                         if !roleID.isEmpty {
                             RefChip(text: roles.first(where: { $0.id == roleID && !$0.name.isEmpty })?.name ?? roleID, icon: "person.2") {
@@ -322,7 +319,12 @@ struct ComposerCard<Accessory: View>: View {
     }
 
     private var editor: some View {
-        ComposerTextView(text: $draft, height: $height, focused: $editorFocused, isComposing: $isComposing,
+        ComposerTextView(text: $draft, threadRefs: $threadRefs, resolvingReferences: $resolvingReferences,
+                         currentThread: fileThreadID, resolveReference: { id in
+                             if let thread = host.shell.threads[id] { return VeilLabels.title(thread) }
+                             let response: VPThreadSearchResponse? = try? await host.request(.threadSearch, .with { $0.query = id })
+                             return response?.matches.first(where: { $0.thread.id == id }).map { VeilLabels.title($0.thread) }
+                         }, height: $height, focused: $editorFocused, isComposing: $isComposing,
                          enabled: isEnabled && (inThread || enabled),
                          emojiTarget: emojiTarget, focusRequest: isSecondarySplitPane ? 0 : focusRequest, clickAcceptNonce: clickAcceptNonce, submit: { if canSend { send() } },
                          submitBackground: sendBackground.map { bg in { if canSend { bg() } } },
@@ -338,7 +340,7 @@ struct ComposerCard<Accessory: View>: View {
                          completionReplacement: { acceptReplacementText() })
             .frame(height: height)
             .overlay(alignment: .topLeading) {
-                if draft.isEmpty && !isComposing {
+                if draft.isEmpty && threadRefs.isEmpty && !isComposing {
                     Text(verbatim: placeholder)
                         .font(.system(size: 14))
                         .lineLimit(1)
@@ -604,7 +606,7 @@ struct ComposerCard<Accessory: View>: View {
         let current = fileThreadID
         completion.threads = host.shell.threads.values
             .filter { $0.id != current && !$0.title.isEmpty }
-            .filter { lowered.isEmpty || $0.title.lowercased().contains(lowered) }
+            .filter { lowered.isEmpty || $0.title.lowercased().contains(lowered) || $0.id.hasPrefix(lowered) }
             .sorted { $0.updatedAtMs > $1.updatedAtMs }
             .prefix(5)
             .map { .thread(id: $0.id, title: $0.title, driver: $0.driver) }
@@ -632,6 +634,7 @@ struct ComposerCard<Accessory: View>: View {
             async let pagesTask = host.browserPages(for: threadID)
             let (response, pages) = await (filesTask, pagesTask)
             guard !Task.isCancelled, completion.trigger == .at, completion.query == query else { return }
+            let selected = completion.selectedItem
             if let response {
                 completion.files = response.paths
             }
@@ -648,6 +651,7 @@ struct ComposerCard<Accessory: View>: View {
                 }
                 return .browserPage(surfaceID: page.surfaceID, label: label, title: title, url: url)
             }
+            if let selected { _ = completion.select(selected) }
             completion.clamp()
         }
     }
@@ -669,17 +673,18 @@ struct ComposerCard<Accessory: View>: View {
         completion.clamp()
     }
 
-    private func acceptReplacementText() -> String {
-        guard completion.isOpen, let item = completion.selectedItem else { return "" }
+    private func acceptReplacementText() -> ComposerReplacement {
+        guard completion.isOpen, let item = completion.selectedItem else { return .text("") }
+        if case let .thread(id, title, _) = item { return .thread(.init(id: id, title: title)) }
         // In creation inputs, picking a member via `@` assigns the executor without keeping `@Name` in text (MAC-16).
         if case let .member(member) = item {
-            return assignMember != nil ? "" : "@\(member.name) "
+            return .text(assignMember != nil ? "" : "@\(member.name) ")
         }
-        guard case let .command(name, _, _, appendSpace, _) = item else { return "" }
+        guard case let .command(name, _, _, appendSpace, _) = item else { return .text("") }
         if completion.trigger == .dollar {
-            return "$\(name) "
+            return .text("$\(name) ")
         }
-        return "/\(name)" + (appendSpace ? " " : "")
+        return .text("/\(name)" + (appendSpace ? " " : ""))
     }
 
     private func acceptCompletion() -> Bool {
@@ -689,8 +694,8 @@ struct ComposerCard<Accessory: View>: View {
         case let .file(path):
             guard let workspace else { return false }
             add([URL(fileURLWithPath: (workspace as NSString).appendingPathComponent(path))])
-        case let .thread(id, title, _):
-            if !threadRefs.contains(where: { $0.id == id }) { threadRefs.append(ComposerThreadRef(id: id, title: title)) }
+        case .thread:
+            break // The editor inserts a single, undoable attachment at the caret.
         case let .browserPage(surfaceID, label, title, url):
             if !browserPageRefs.contains(where: { $0.surfaceID == surfaceID }) {
                 browserPageRefs.append(DraftBrowserPageRef(surfaceID: surfaceID, label: label, title: title, url: url))

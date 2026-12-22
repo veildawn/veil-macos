@@ -6,6 +6,7 @@ import VeilProtocol
 /// A tree or blob URL follows its explicit ref. Only the selected skill is copied.
 struct GitHubSkillSource: Sendable {
     let repo: String
+    private let access: SkillGitHubAccess?
     private(set) var ref: String?
     private(set) var folder: String
     private(set) var tag: String?
@@ -16,7 +17,8 @@ struct GitHubSkillSource: Sendable {
         return URL(string: root)!.appendingPathComponent("tree/\(ref)/\(folder)").absoluteString
     }
 
-    init(_ address: String) throws {
+    init(_ address: String, access: SkillGitHubAccess? = nil) throws {
+        self.access = access
         guard address.utf8.count <= 2048,
               let url = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               url.scheme == "https", url.host?.lowercased() == "github.com",
@@ -80,27 +82,26 @@ struct GitHubSkillSource: Sendable {
         var release = tag
         if ref == nil && release == nil {
             do {
-                let data = try await Self.fetch(api + "/releases/latest", limit: 1 << 20)
+                let data = try await Self.fetch(api + "/releases/latest", limit: 1 << 20, access: access)
                 release = try JSONDecoder().decode(Release.self, from: data).tag_name
             } catch FetchError.missing { /* A repository without releases follows HEAD. */ }
         }
         let revision = ref ?? release ?? "HEAD"
         guard Self.validRef(revision) else { throw Self.invalid }
-        let data = try await Self.fetch(api + "/commits/" + revision, limit: 128, sha: true)
+        let data = try await Self.fetch(api + "/commits/" + revision, limit: 128, sha: true, access: access)
         let commit = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard commit.wholeMatch(of: /[a-f0-9]{40}/) != nil else { throw Self.invalid }
         return Snapshot(revision: commit, version: release ?? "")
     }
 
     private func entries(_ snapshot: Snapshot) async throws -> [Tree.Entry] {
-        let data = try await Self.fetch(api + "/git/trees/" + snapshot.revision + "?recursive=1", limit: 12 << 20)
+        let data = try await Self.fetch(api + "/git/trees/" + snapshot.revision + "?recursive=1", limit: 12 << 20, access: access)
         let tree = try JSONDecoder().decode(Tree.self, from: data)
         guard !tree.truncated else { throw Self.invalid }
         return tree.tree
     }
 
-    func discover() async throws -> VPSkillUpdateInfo {
-        let snapshot = try await snapshot()
+    func skillFolders(at snapshot: Snapshot) async throws -> [String] {
         let entries = try await entries(snapshot)
         var folders = entries.compactMap { entry -> String? in
             guard entry.mode == "100644" || entry.mode == "100755" else { return nil }
@@ -120,6 +121,12 @@ struct GitHubSkillSource: Sendable {
             func rank(_ path: String) -> Int { path == folder ? 0 : path == primary ? 1 : 2 }
             return (rank(a), a) < (rank(b), b)
         }
+        return folders
+    }
+
+    func discover() async throws -> VPSkillUpdateInfo {
+        let snapshot = try await snapshot()
+        let folders = try await skillFolders(at: snapshot)
         guard (1...512).contains(folders.count) else { throw Self.invalid }
         return .with {
             $0.latestVersion = snapshot.revision
@@ -171,7 +178,7 @@ struct GitHubSkillSource: Sendable {
         }
     }
 
-    private enum FetchError: Error { case missing }
+    enum FetchError: Error { case missing }
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
@@ -179,20 +186,75 @@ struct GitHubSkillSource: Sendable {
         }
     }
     private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
-    private static func fetch(_ address: String, limit: Int, sha: Bool = false) async throws -> Data {
+    static func fetch(_ address: String, limit: Int, sha: Bool = false, timeout: TimeInterval = 30,
+                      access: SkillGitHubAccess? = nil) async throws -> Data {
         guard let url = URL(string: address) else { throw invalid }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.setValue("Veil", forHTTPHeaderField: "User-Agent")
         if sha { request.setValue("application/vnd.github.sha", forHTTPHeaderField: "Accept") }
+        try access?.authorize(&request)
         let (bytes, response) = try await session.bytes(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode
-        if status == 404 { throw FetchError.missing }
-        guard status == 200 else { throw invalid }
+        guard let http = response as? HTTPURLResponse else { throw invalid }
+        try validateResponse(http)
         var data = Data()
         for try await byte in bytes {
             guard data.count < limit else { throw invalid }
             data.append(byte)
         }
         return data
+    }
+
+    static func validateResponse(_ http: HTTPURLResponse) throws {
+        if http.url?.host == "api.github.com", http.statusCode == 401 {
+            throw DomainError(VPErrorCode.invalidSkill, ["reason": "github_token"])
+        }
+        if http.statusCode == 404 { throw FetchError.missing }
+        if http.url?.host == "api.github.com",
+           http.statusCode == 429 || (http.statusCode == 403 && http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0") {
+            var args = ["reason": "github_rate_limit"]
+            if let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(Int.init) {
+                args["reset"] = String(reset)
+            }
+            throw DomainError(VPErrorCode.invalidSkill, args)
+        }
+        guard http.statusCode == 200 else { throw invalid }
+    }
+}
+
+/// Separate from agent credentials. Only the local host can read the actual value.
+struct SkillGitHubAccess: Sendable {
+    private static let account = "api.github.com"
+    let vault: any SecretVault
+
+    var configured: Bool {
+        get throws { try vault.listNames().contains(Self.account) }
+    }
+
+    func authorize(_ request: inout URLRequest) throws {
+        guard let url = request.url, url.scheme == "https", url.host == Self.account,
+              url.port == nil, url.user == nil, url.password == nil,
+              let token = try vault.get(Self.account) else { return }
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    }
+
+    func change(_ request: VPSkillTokenRequest,
+                verify: @Sendable (SkillGitHubAccess) async throws -> Void = { candidate in
+                    // This endpoint requires authentication. No profile data is retained.
+                    _ = try await GitHubSkillSource.fetch("https://api.github.com/user", limit: 1 << 20,
+                                                        timeout: 12, access: candidate)
+                }) async throws {
+        if request.remove {
+            guard request.token.isEmpty else { throw DomainError(VPErrorCode.invalidArgument) }
+            try vault.delete(Self.account)
+            return
+        }
+        let token = request.token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...512).contains(token.utf8.count), token.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            throw DomainError(VPErrorCode.invalidArgument, ["reason": "github_token"])
+        }
+        let candidate = SkillGitHubAccess(vault: InMemorySecretVault([Self.account: token]))
+        try await verify(candidate)
+        try Task.checkCancellation()
+        try vault.set(Self.account, value: token)
     }
 }

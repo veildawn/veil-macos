@@ -13,9 +13,21 @@ extension HostContext {
             let records = Array(await host.instanceMap().values)
             return host.withBuiltinMCP(await host.library.list(records), records: records)
         }
+        routes.on(.skillTokenStatusGet) { host, _, call in
+            guard call.peer == .macApp else { throw DomainError(VPErrorCode.secretUnavailable) }
+            let configured = try host.library.skillAccess.configured
+            return .with { $0.configured = configured }
+        }
+        routes.on(.skillTokenSet) { host, request, call in
+            guard call.peer == .macApp else { throw DomainError(VPErrorCode.secretUnavailable) }
+            return try await host.library.changeSkillToken(request)
+        }
+        routes.on(.skillMarketList) { host, request, _ in
+            try await host.library.skillMarket.list(request.query, page: request.page)
+        }
         routes.on(.skillUpdateCheck) { host, request, _ in
             if !request.githubURL.isEmpty {
-                return try await GitHubSkillSource(request.githubURL).discover()
+                return try await GitHubSkillSource(request.githubURL, access: host.library.skillAccess).discover()
             }
             return try await host.library.checkSkillUpdate(id: request.id)
         }
@@ -87,5 +99,13 @@ extension HostContext {
             $0.conflict = result.conflict
             if let data = result.data, includingDraft { $0.draft = try VPThreadDraft(serializedBytes: data) }
         }
+    }
+}
+
+extension AgentLibrary {
+    init(store: EngineStore, environment: AgentEnvironment, drivers: DriverRegistry, configuration: VeilHost.Configuration) throws {
+        try self.init(store: store, environment: environment, drivers: drivers,
+                      skillAccess: SkillGitHubAccess(vault: configuration.skillGitHubVault ?? KeychainSecretVault(service: HostKeychain.skillGitHub.service())),
+                      apiKeys: configuration.apiKeyVault ?? KeychainSecretVault(service: HostKeychain.provider.service()))
     }
 }

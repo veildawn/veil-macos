@@ -8,20 +8,48 @@ import VeilUI
 private enum SkillFilter: CaseIterable {
     case all, enabled, disabled
 
-    var title: String.LocalizationValue {
+    func title(in scope: SkillEditingScope) -> String.LocalizationValue {
         switch self {
         case .all: "library.skills.all"
-        case .enabled: "library.skills.enabled"
-        case .disabled: "library.skills.disabled"
+        case .enabled: scope.isAgent ? "library.skills.scope.assigned" : "library.skills.enabled"
+        case .disabled: scope.isAgent ? "library.skills.scope.unassigned" : "library.skills.disabled"
         }
     }
 
-    func matches(_ skill: VPSkill) -> Bool {
-        self == .all || skill.enabled == (self == .enabled)
+    func matches(_ skill: VPSkill, in scope: SkillEditingScope) -> Bool {
+        self == .all || scope.isOn(skill) == (self == .enabled)
     }
 }
 
-private struct SkillPackageGroup: Identifiable {
+extension SkillEditingScope {
+    var isAgent: Bool {
+        if case .agent = self { return true }
+        return false
+    }
+
+    var projectID: String? {
+        if case .project(let id) = self { return id }
+        return nil
+    }
+
+    var icon: String {
+        switch self {
+        case .global: "globe"
+        case .project: "folder"
+        case .agent: "person.crop.circle"
+        }
+    }
+
+    var hint: LocalizedStringKey {
+        switch self {
+        case .global: "library.enabled"
+        case .project: "library.skills.scope.project_hint"
+        case .agent: "library.skills.scope.agent_hint"
+        }
+    }
+}
+
+struct SkillPackageGroup: Identifiable {
     let id: String
     let name: String
     let repo: String
@@ -33,44 +61,63 @@ private struct SkillPackageGroup: Identifiable {
 
     var supportsUpdates: Bool { skills.contains(where: \.supportsUpdates) }
     var guide: SkillGuide? { skills.lazy.compactMap(SkillGuide.init(skill:)).first }
-    var enabledCount: Int { skills.filter(\.enabled).count }
+    func countLabel(in scope: SkillEditingScope) -> Text {
+        let count = skills.filter(scope.isOn).count
+        if scope.isAgent {
+            return Text("library.skills.scope.assigned") + Text(verbatim: " \(count) / \(skills.count)")
+        }
+        return Text("library.skills.enabled_ratio \(count) \(skills.count)")
+    }
 }
 
 struct SkillsPage: View {
     @Environment(HostStore.self) private var host
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scope = SkillEditingScope.global
+    @State private var tab = SkillTab.scope
     @State private var search = ""
     @State private var filter = SkillFilter.all
     @State private var selection: String?
     @State private var selectedPackageID: String?
     @State private var expandedPackages: Set<String> = []
+    @FocusState private var searchFocused: Bool
     @State private var removal: VPSkill?
     @State private var showDetail = false
     @State private var showUpdates = false
     @State private var showGitHub = false
+    @State private var showMarket = false
 
     private var library: AgentLibraryModel { host.agentLibrary }
 
     var body: some View {
         VStack(spacing: 0) {
             TopBar {
-                GlobalPageTitle(image: AgentLibrarySection.skills.icon, title: "library.skills")
+                if showMarket {
+                    Button { showMarket = false } label: {
+                        Label("library.skills", systemImage: "chevron.left")
+                    }.buttonStyle(.plain)
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    Text("library.skills.market").fontWeight(.medium)
+                } else {
+                    GlobalPageTitle(image: AgentLibrarySection.skills.icon, title: "library.skills")
+                }
             } trailing: {
-                ChromeButton("arrow.clockwise", help: "library.refresh") {
-                    Task { await library.load(host) }
+                if !showMarket {
+                    ChromeButton("arrow.clockwise", help: "library.refresh") {
+                        Task { await library.load(host) }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { libraryActions }
+                            .buttonStyle(SecondaryCapsuleStyle()).fixedSize()
+                        Menu { libraryActions } label: {
+                            Label("library.actions", systemImage: "ellipsis.circle")
+                                .labelStyle(.iconOnly)
+                        }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    }
+                    Button { showMarket = true } label: {
+                        Label("library.skills.market", systemImage: "storefront")
+                    }.buttonStyle(PrimaryCapsuleStyle()).disabled(!library.loaded)
                 }
-                if library.catalog.skills.contains(where: \.supportsUpdates) {
-                    Button { showUpdates = true } label: {
-                        Label("library.skills.updates", systemImage: "arrow.down.circle")
-                            .labelStyle(.titleAndIcon)
-                    }.buttonStyle(SecondaryCapsuleStyle())
-                }
-                Button { showGitHub = true } label: {
-                    Label("library.skills.github", systemImage: "link")
-                }.buttonStyle(SecondaryCapsuleStyle()).disabled(!library.loaded)
-                Button { importSkill() } label: {
-                    Label("library.import", systemImage: "plus")
-                }.buttonStyle(PrimaryCapsuleStyle()).disabled(!library.loaded)
             }
             .disabled(library.saving)
             Divider()
@@ -79,6 +126,16 @@ struct SkillsPage: View {
             }
             if !library.loaded && library.error == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if showMarket {
+                SkillMarketView { id in
+                    selectedPackageID = nil
+                    selection = id
+                    filter = .all
+                    search = ""
+                    tab = .scope
+                    showDetail = true
+                    showMarket = false
+                }
             } else if library.catalog.skills.isEmpty {
                 ContentUnavailableView {
                     Label("library.skills.empty", systemImage: "puzzlepiece.extension")
@@ -116,6 +173,20 @@ struct SkillsPage: View {
             }
             Button("setup.confirm.cancel", role: .cancel) {}
         } message: { skill in Text("library.remove.detail \(skill.name)") }
+    }
+
+    @ViewBuilder private var libraryActions: some View {
+        if library.catalog.skills.contains(where: \.supportsUpdates) {
+            Button { showUpdates = true } label: {
+                Label("library.skills.updates", systemImage: "arrow.down.circle")
+            }
+        }
+        Button { showGitHub = true } label: {
+            Label("library.skills.github", systemImage: "link")
+        }.disabled(!library.loaded)
+        Button { importSkill() } label: {
+            Label("library.import", systemImage: "plus")
+        }.disabled(!library.loaded)
     }
 
     private func buildGroups(from allSkills: [VPSkill]) -> (standalone: [VPSkill], packages: [SkillPackageGroup]) {
@@ -191,11 +262,65 @@ struct SkillsPage: View {
                 || skill.builtinVersion.localizedCaseInsensitiveContains(search)))
     }
 
+    private var providers: [VPProviderInstance] {
+        let ids = Set(library.catalog.environments.filter(\.skills).map(\.instanceID))
+        return AgentOrder.sorted(ids.compactMap { host.shell.providers[$0] })
+    }
+
+    private var scopeName: String {
+        switch scope {
+        case .global: String(localized: "library.skills.scope.global")
+        case .project(let id): host.shell.projects[id]?.displayName(in: host.shell.projects) ?? ""
+        case .agent(let id): host.shell.providers[id].map { VeilLabels.instance($0) } ?? ""
+        }
+    }
+
+    private var scopePicker: some View {
+        let lookup = host.shell.projects
+        let projects = lookup.values.sorted {
+            $0.displayName(in: lookup).localizedStandardCompare($1.displayName(in: lookup)) == .orderedAscending
+        }
+        return HStack(spacing: 8) {
+            Label("library.skills.scope", systemImage: scope.icon)
+                .font(.callout.weight(.medium)).foregroundStyle(VeilTheme.secondaryText)
+                .fixedSize()
+            Picker("library.skills.scope", selection: $scope) {
+                Text("library.skills.scope.global").tag(SkillEditingScope.global)
+                if !projects.isEmpty {
+                    Section("sidebar.projects") {
+                        ForEach(projects, id: \.id) { project in
+                            Text(verbatim: project.displayName(in: lookup)).tag(SkillEditingScope.project(project.id))
+                        }
+                    }
+                }
+                if !providers.isEmpty {
+                    Section("library.assignments") {
+                        ForEach(providers, id: \.id) { provider in
+                            Text(verbatim: VeilLabels.instance(provider)).tag(SkillEditingScope.agent(provider.id))
+                        }
+                    }
+                }
+            }
+            .labelsHidden().pickerStyle(.menu)
+        }
+        .disabled(library.saving)
+        .onChange(of: scope) {
+            tab = .scope
+            filter = .all
+        }
+        .onChange(of: Set(lookup.keys), initial: true) { _, ids in
+            if let id = scope.projectID, !ids.contains(id) { scope = .global }
+        }
+        .onChange(of: providers.map(\.id), initial: true) { _, ids in
+            if case .agent(let id) = scope, !ids.contains(id) { scope = .global }
+        }
+    }
+
     private func columns(width: CGFloat) -> some View {
         let compact = width < 780
         let allGrouped = buildGroups(from: library.catalog.skills)
         let matches = library.catalog.skills.filter(matchesSearch)
-        let visible = matches.filter(filter.matches)
+        let visible = matches.filter { filter.matches($0, in: scope) }
         let visibleIDs = Set(visible.map(\.id))
 
         let standaloneVisible = allGrouped.standalone.filter { visibleIDs.contains($0.id) }
@@ -207,68 +332,75 @@ struct SkillsPage: View {
             return map
         }()
 
-        let selectedPackage = selectedPackageID.flatMap { id in allGrouped.packages.first { $0.id == id } }
-        let selectedSkill = selectedPackage == nil && !visible.isEmpty
-            ? (visible.first { $0.id == selection } ?? visible.first)
-            : nil
-        let hasInspector = selectedPackage != nil || selectedSkill != nil
+        let visiblePackages = allGrouped.packages.filter { pkg in
+            pkg.skills.contains { visibleIDs.contains($0.id) }
+        }
+        let selectedPackage = filtering ? nil : visiblePackages.first { $0.id == selectedPackageID }
+        // Prefer the first visible standalone skill, then the first package or search result.
+        let firstPackage = visiblePackages.first
+        let fallback = standaloneVisible.first ?? firstPackage.flatMap { pkg in
+            filtering ? pkg.skills.first { visibleIDs.contains($0.id) } : nil
+        }
+        let currentSkill = selectedPackage == nil ? (visible.first { $0.id == selection } ?? fallback) : nil
+        let currentPackage = selectedPackage ?? (currentSkill == nil ? firstPackage : nil)
+        let hasInspector = currentPackage != nil || currentSkill != nil
 
         return HStack(spacing: 0) {
             if !compact || !showDetail || !hasInspector {
                 VStack(spacing: 10) {
                     VStack(spacing: 8) {
+                        scopePicker
                         searchField
-                        filterRow(matches: matches, packages: allGrouped.packages)
+                        filterRow(matches: matches)
                     }
                     .padding(.horizontal, 12)
 
-                    Divider()
-
                     if visible.isEmpty {
-                        ContentUnavailableView {
-                            Label("library.skills.no_matches", systemImage: "magnifyingglass")
-                        } actions: {
-                            Button("library.skills.reset") {
-                                filter = .all
-                                search = ""
-                            }
-                        }
+                        if compact { noMatches }
                     } else {
                         ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 2) {
+                            LazyVStack(alignment: .leading, spacing: 3) {
                                 if !standaloneVisible.isEmpty {
                                     treeSectionHeader("library.skills.standalone")
                                         .padding(.top, 4)
                                     ForEach(standaloneVisible, id: \.id) { skill in
-                                        treeSkillRow(skill, indented: false, selected: !compact && selectedSkill?.id == skill.id)
+                                        treeSkillRow(skill, compactRow: false, selected: !compact && currentSkill?.id == skill.id)
                                     }
                                 }
 
-                                let visiblePackages = allGrouped.packages.filter { pkg in
-                                    pkg.skills.contains { visibleIDs.contains($0.id) }
-                                }
                                 if !visiblePackages.isEmpty {
-                                    treeSectionHeader("library.skills.packages")
-                                        .padding(.top, standaloneVisible.isEmpty ? 4 : 12)
-                                    ForEach(visiblePackages) { pkg in
-                                        let items = pkg.skills.filter { visibleIDs.contains($0.id) }
-                                        let isExpanded = !search.isEmpty || expandedPackages.contains(pkg.id)
-                                        let isSelected = !compact && selectedPackage?.id == pkg.id
-
-                                        packageRow(pkg, isExpanded: isExpanded, isSelected: isSelected)
-
-                                        if isExpanded && !items.isEmpty {
-                                            VStack(spacing: 1) {
-                                                ForEach(items, id: \.id) { skill in
-                                                    treeSkillRow(skill, indented: true, selected: !compact && selectedSkill?.id == skill.id)
-                                                }
+                                    if filtering {
+                                        ForEach(visiblePackages) { pkg in
+                                            Text(verbatim: pkg.name)
+                                                .font(.callout.weight(.semibold))
+                                                .foregroundStyle(VeilTheme.secondaryText)
+                                                .padding(.horizontal, 18).padding(.top, 10)
+                                            ForEach(pkg.skills.filter { visibleIDs.contains($0.id) }, id: \.id) { skill in
+                                                treeSkillRow(skill, compactRow: true, selected: !compact && currentSkill?.id == skill.id)
                                             }
-                                            .overlay(alignment: .leading) {
-                                                Rectangle()
-                                                    .fill(VeilTheme.separator)
-                                                    .frame(width: 1)
-                                                    .padding(.leading, 22)
-                                                    .padding(.vertical, 4)
+                                        }
+                                    } else {
+                                        HStack {
+                                            treeSectionHeader("library.skills.packages")
+                                            Spacer()
+                                            let allExpanded = visiblePackages.allSatisfy { expandedPackages.contains($0.id) }
+                                            Button(allExpanded ? "library.skills.collapse_all" : "library.skills.expand_all") {
+                                                expandedPackages = allExpanded ? [] : Set(visiblePackages.map(\.id))
+                                            }
+                                            .buttonStyle(.plain).font(.callout)
+                                            .foregroundStyle(VeilTheme.link).padding(.trailing, 18)
+                                        }
+                                        .padding(.top, standaloneVisible.isEmpty ? 4 : 12)
+                                        ForEach(visiblePackages) { pkg in
+                                            let expanded = expandedPackages.contains(pkg.id)
+                                            let containsCurrent = currentSkill.flatMap { packageBySkillID[$0.id] }?.id == pkg.id
+                                            let selected = currentPackage?.id == pkg.id || (!expanded && containsCurrent)
+                                            packageRow(pkg, isSelected: !compact && selected, expanded: expanded)
+                                            if expanded {
+                                                ForEach(pkg.skills, id: \.id) { skill in
+                                                    treeSkillRow(skill, compactRow: true, selected: !compact && currentSkill?.id == skill.id)
+                                                        .padding(.leading, 18)
+                                                }
                                             }
                                         }
                                     }
@@ -279,10 +411,15 @@ struct SkillsPage: View {
                     }
                 }
                 .padding(.top, 12)
-                .frame(width: compact || !hasInspector ? width : 300)
+                .frame(width: compact ? width : 312)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(VeilTheme.surface.opacity(0.65))
             }
 
-            if !compact && hasInspector { Divider() }
+            if !compact {
+                Divider()
+                if !hasInspector { noMatches }
+            }
 
             if hasInspector && (!compact || showDetail) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -290,29 +427,32 @@ struct SkillsPage: View {
                         Button { showDetail = false } label: { Label("nav.back", systemImage: "chevron.left") }
                             .buttonStyle(.plain).padding([.top, .leading], 16)
                     }
-                    if let pkg = selectedPackage {
+                    if let pkg = currentPackage {
                         SkillPackageInspector(
-                            package: pkg,
+                            package: pkg, scope: scope, scopeName: scopeName,
                             update: { showUpdates = true },
                             openSkill: { id in
                                 selectedPackageID = nil
+                                expandedPackages.insert(pkg.id)
                                 selection = id
                                 showDetail = true
                             },
                             setAll: { enabled in
                                 let ids = Set(pkg.skills.map(\.id))
-                                Task { await library.setSkillsEnabled(host, ids: ids, enabled: enabled) }
+                                Task { [scope] in await library.setSkills(host, ids: ids, scope: scope, isOn: enabled) }
                             }
                         )
                         .id("pkg:\(pkg.id)")
-                    } else if let current = selectedSkill {
+                    } else if let current = currentSkill {
                         let parentPackage = packageBySkillID[current.id]
                         SkillInspector(
-                            skill: current,
+                            skill: current, scope: scope, providers: providers, tab: $tab,
                             parentPackage: parentPackage,
                             openPackage: parentPackage.map { pkg in
                                 {
                                     selection = nil
+                                    filter = .all
+                                    search = ""
                                     selectedPackageID = pkg.id
                                     showDetail = true
                                 }
@@ -330,168 +470,140 @@ struct SkillsPage: View {
                 }
             }
         }
+        .onChange(of: currentSkill?.id) { _, id in
+            if let id, let package = packageBySkillID[id], !filtering {
+                expandedPackages.insert(package.id)
+            }
+        }
         .onChange(of: hasInspector) { _, present in
             if !present { showDetail = false }
         }
         .onChange(of: compact) { _, _ in showDetail = false }
     }
 
-    private func treeSectionHeader(_ title: LocalizedStringKey) -> some View {
-        Text(title)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(VeilTheme.tertiaryText)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 2)
+    private var noMatches: some View {
+        ContentUnavailableView {
+            Label("library.skills.no_matches", systemImage: "magnifyingglass")
+        } actions: {
+            Button("library.skills.reset") {
+                filter = .all
+                search = ""
+            }
+        }
     }
 
-    private func packageRow(_ pkg: SkillPackageGroup, isExpanded: Bool, isSelected: Bool) -> some View {
-        HStack(spacing: 4) {
-            Button {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.22, extraBounce: 0)) {
-                    if expandedPackages.contains(pkg.id) {
-                        expandedPackages.remove(pkg.id)
-                    } else {
-                        expandedPackages.insert(pkg.id)
-                    }
-                }
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(VeilTheme.secondaryText)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .frame(width: 18, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(isExpanded ? "library.skills.collapse_all" : "library.skills.expand_all"))
+    private var filtering: Bool { !search.isEmpty || filter != .all }
 
+    private func treeSectionHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(VeilTheme.secondaryText)
+            .padding(.horizontal, 18)
+    }
+
+    private func packageRow(_ pkg: SkillPackageGroup, isSelected: Bool, expanded: Bool) -> some View {
+        HStack(spacing: 6) {
             Button {
                 selection = nil
                 selectedPackageID = pkg.id
+                expandedPackages.insert(pkg.id)
                 showDetail = true
             } label: {
-                HStack(spacing: 7) {
-                    SkillArtwork(name: pkg.artwork, size: 20)
-                    Text(verbatim: pkg.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(VeilTheme.primaryText)
-                        .lineLimit(1)
+                HStack(spacing: 10) {
+                    SkillArtwork(name: pkg.artwork, size: 30)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: pkg.name).fontWeight(.medium).lineLimit(1)
+                        pkg.countLabel(in: scope)
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(VeilTheme.secondaryText)
+                    }
                     Spacer(minLength: 4)
-                    Text(verbatim: "\(pkg.enabledCount)/\(pkg.skills.count)")
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(isSelected ? VeilTheme.accent : VeilTheme.secondaryText)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(isSelected ? VeilTheme.accent.opacity(0.14) : VeilTheme.surface, in: Capsule())
                 }
-                .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            Button {
+                if expanded { expandedPackages.remove(pkg.id) }
+                else { expandedPackages.insert(pkg.id) }
+            } label: {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(width: 34, height: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: pkg.name) + Text(" ") + Text(expanded ? "library.skills.collapse" : "library.skills.expand"))
+            .help(Text(expanded ? "library.skills.collapse" : "library.skills.expand"))
         }
-        .padding(.horizontal, 8)
-        .background(isSelected ? VeilTheme.accent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal, 6)
+        .modifier(SkillListRow(selected: isSelected))
     }
 
-    private func treeSkillRow(_ skill: VPSkill, indented: Bool, selected: Bool) -> some View {
+    private func treeSkillRow(_ skill: VPSkill, compactRow: Bool, selected: Bool) -> some View {
         HStack(spacing: 8) {
             Button {
                 selectedPackageID = nil
                 selection = skill.id
                 showDetail = true
             } label: {
-                HStack(spacing: 8) {
-                    SkillArtwork(name: skill.name, size: 20)
-                    Text(verbatim: skill.name)
-                        .font(.system(size: 12.5, weight: selected ? .medium : .regular))
-                        .foregroundStyle(skill.enabled ? VeilTheme.primaryText : VeilTheme.secondaryText)
-                        .lineLimit(1)
-                    if !skill.projectOverrides.isEmpty {
-                        Circle()
-                            .fill(VeilTheme.accent)
-                            .frame(width: 4.5, height: 4.5)
-                            .help(Text("library.project_overrides.badge \(skill.projectOverrides.count)"))
+                HStack(spacing: 10) {
+                    SkillArtwork(name: skill.name, size: compactRow ? 22 : 30)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: skill.name).fontWeight(.medium).lineLimit(1)
+                        if !compactRow && !skill.localizedSummary.isEmpty {
+                            Text(verbatim: skill.localizedSummary)
+                                .font(.callout).foregroundStyle(VeilTheme.secondaryText).lineLimit(1)
+                        }
                     }
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 2)
                 }
-                .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(Text(verbatim: skill.name + "\n" + skill.localizedSummary))
             .accessibilityAddTraits(selected ? .isSelected : [])
 
-            Button {
-                Resource.skill(skill).update(host, enabled: !skill.enabled)
-            } label: {
-                Circle()
-                    .fill(skill.enabled ? Color.green : VeilTheme.tertiaryText.opacity(0.45))
-                    .frame(width: 7, height: 7)
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
+            Toggle(isOn: scope.binding(for: skill, host: host)) {
+                Text(verbatim: skill.name + " · " + scopeName)
             }
-            .buttonStyle(.plain)
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .labelsHidden()
+            .fixedSize()
+            .help(Text(scope.hint))
             .disabled(library.saving)
-            .help(Text("library.enabled"))
-            .accessibilityLabel(Text(skill.enabled ? "library.skills.enabled" : "library.skills.disabled"))
         }
-        .padding(.leading, indented ? 34 : 14)
-        .padding(.trailing, 8)
-        .background(selected ? VeilTheme.accent.opacity(0.11) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-        .padding(.horizontal, 6)
+        .modifier(SkillListRow(selected: selected))
     }
 
-    private func filterRow(matches: [VPSkill], packages: [SkillPackageGroup]) -> some View {
-        HStack(spacing: 5) {
+    private func filterRow(matches: [VPSkill]) -> some View {
+        Picker("library.skills", selection: $filter) {
             ForEach(SkillFilter.allCases, id: \.self) { state in
-                let isSelected = filter == state
-                let count = matches.filter(state.matches).count
-                Button {
-                    filter = state
-                } label: {
-                    Text(verbatim: "\(String(localized: state.title)) \(count)")
-                        .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? VeilTheme.accent : VeilTheme.secondaryText)
-                        .lineLimit(1)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(isSelected ? VeilTheme.accent.opacity(0.12) : VeilTheme.surface, in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer(minLength: 2)
-            if !packages.isEmpty {
-                let anyExpanded = !expandedPackages.isEmpty
-                Button {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.22, extraBounce: 0)) {
-                        expandedPackages = anyExpanded ? [] : Set(packages.map(\.id))
-                    }
-                } label: {
-                    Image(systemName: anyExpanded ? "chevron.up.chevron.down" : "arrow.up.and.down.text.horizontal")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .frame(width: 24, height: 22)
-                        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .help(Text(anyExpanded ? "library.skills.collapse_all" : "library.skills.expand_all"))
-                .accessibilityLabel(Text(anyExpanded ? "library.skills.collapse_all" : "library.skills.expand_all"))
+                Text(verbatim: "\(String(localized: state.title(in: scope))) \(matches.filter { state.matches($0, in: scope) }.count)")
+                    .tag(state)
             }
         }
+        .labelsHidden()
+        .pickerStyle(.segmented)
     }
 
     private var searchField: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("library.search", text: $search).textFieldStyle(.plain)
+            TextField("library.search", text: $search)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
             if !search.isEmpty {
                 Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain).accessibilityLabel(Text("library.clear"))
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 10).frame(height: 32)
+        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(searchFocused ? VeilTheme.link : VeilTheme.border)
+        }
     }
 
     private func importSkill(replacing id: String = "") {
@@ -515,323 +627,15 @@ struct SkillsPage: View {
     }
 }
 
-private struct SkillPackageInspector: View {
-    @Environment(HostStore.self) private var host
-    let package: SkillPackageGroup
-    let update: () -> Void
-    let openSkill: (String) -> Void
-    let setAll: (Bool) -> Void
+private struct SkillListRow: ViewModifier {
+    let selected: Bool
+    @State private var hovering = false
 
-    private var library: AgentLibraryModel { host.agentLibrary }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 14) {
-                    SkillArtwork(name: package.artwork, size: 54)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Text(verbatim: package.name).font(.title2.bold()).textSelection(.enabled)
-                            if package.isBuiltin {
-                                Text("library.skills.builtin")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(VeilTheme.accent)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(VeilTheme.accent.opacity(0.1), in: Capsule())
-                            }
-                        }
-                        Text(verbatim: package.version.isEmpty ? package.repo : "\(package.repo) · \(package.version)")
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                    Spacer()
-                    if package.supportsUpdates {
-                        Button(action: update) {
-                            Label("library.skills.updates.check", systemImage: "arrow.triangle.2.circlepath")
-                        }.buttonStyle(SecondaryCapsuleStyle()).disabled(library.saving)
-                    }
-                }
-
-                if let summary = package.summary {
-                    Text(verbatim: summary)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 14) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("library.skills.enabled_ratio \(package.enabledCount) \(package.skills.count)")
-                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                            GeometryReader { proxy in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(VeilTheme.separator)
-                                    Capsule()
-                                        .fill(VeilTheme.accent)
-                                        .frame(width: package.skills.isEmpty ? 0 : proxy.size.width * CGFloat(package.enabledCount) / CGFloat(package.skills.count))
-                                }
-                            }
-                            .frame(maxWidth: 190, maxHeight: 5)
-                            .frame(height: 5)
-                        }
-                        Spacer(minLength: 8)
-                        Button("library.skills.enable_all") { setAll(true) }
-                            .buttonStyle(SecondaryCapsuleStyle())
-                            .disabled(library.saving || package.enabledCount == package.skills.count)
-                        Button("library.skills.disable_all") { setAll(false) }
-                            .buttonStyle(SecondaryCapsuleStyle())
-                            .disabled(library.saving || package.enabledCount == 0)
-                    }
-                    .padding(14)
-                    .background(VeilTheme.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
-
-                    if let guide = package.guide {
-                        SkillGuideButton(guide: guide)
-                    }
-                }
-
-                Divider()
-
-                Text("library.skills.package_skills").font(.headline)
-
-                LazyVGrid(columns: [
-                    GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 10),
-                ], spacing: 10) {
-                    ForEach(package.skills, id: \.id) { skill in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 9) {
-                                Button { openSkill(skill.id) } label: {
-                                    HStack(spacing: 9) {
-                                        SkillArtwork(name: skill.name, size: 28)
-                                        Text(verbatim: skill.name)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(skill.enabled ? VeilTheme.primaryText : VeilTheme.secondaryText)
-                                            .lineLimit(1)
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                Spacer(minLength: 4)
-                                Toggle("library.enabled", isOn: Binding(get: { skill.enabled }, set: { Resource.skill(skill).update(host, enabled: $0) }))
-                                    .labelsHidden()
-                                    .toggleStyle(.switch)
-                                    .controlSize(.small)
-                                    .disabled(library.saving)
-                            }
-                            Text(verbatim: skill.localizedSummary)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(VeilTheme.secondaryText)
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(11)
-                        .background(
-                            skill.enabled ? VeilTheme.surface.opacity(0.65) : VeilTheme.surface.opacity(0.3),
-                            in: RoundedRectangle(cornerRadius: 10)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(VeilTheme.separator, lineWidth: 1)
-                        )
-                    }
-                }
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-private struct SkillInspector: View {
-    @Environment(HostStore.self) private var host
-    let skill: VPSkill
-    var parentPackage: SkillPackageGroup?
-    var openPackage: (() -> Void)?
-    let replace: () -> Void
-    let remove: () -> Void
-    let update: () -> Void
-    let refreshed: (String) -> Void
-    @State private var source = false
-    @State private var markdown: String?
-    @State private var failure: String?
-    private var library: AgentLibraryModel { host.agentLibrary }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                if let parentPackage, let openPackage {
-                    Button(action: openPackage) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "chevron.left").font(.system(size: 10.5, weight: .semibold))
-                            SkillArtwork(name: parentPackage.artwork, size: 15)
-                            Text(verbatim: parentPackage.name)
-                            Text("library.skills.package_overview")
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(VeilTheme.accent)
-                    }
-                    .buttonStyle(.plain)
-                }
-                HStack(spacing: 14) {
-                    SkillArtwork(name: skill.name, size: 54)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: skill.name).font(.title2.bold()).textSelection(.enabled)
-                        HStack(spacing: 6) {
-                            Circle().fill(skill.enabled ? Color.green : Color.secondary).frame(width: 7, height: 7)
-                            Text(skill.enabled ? "library.skills.enabled" : "library.skills.disabled").foregroundStyle(.secondary)
-                        }.help(Text("library.enabled"))
-                    }
-                    Spacer()
-                    if skill.builtinVersion.isEmpty {
-                        Menu {
-                            Button("library.replace", action: replace)
-                            Button("library.remove", role: .destructive, action: remove)
-                        } label: { Image(systemName: "ellipsis.circle").font(.title2) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .accessibilityLabel(Text("library.actions")).disabled(library.saving)
-                    } else {
-                        Text("library.skills.builtin").foregroundStyle(.secondary)
-                    }
-                }
-                if !skill.builtinVersion.isEmpty {
-                    Text(verbatim: skill.localizedSummary).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                }
-                metadata
-                Divider()
-                HStack {
-                    Label { Text("library.skills.document").font(.headline) } icon: { Image(systemName: "doc.text") }
-                    Spacer()
-                    Picker("library.preview", selection: $source) {
-                        Text("inspector.files.mode.preview").tag(false)
-                        Text("inspector.files.mode.source").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                }
-                if let failure {
-                    Text(verbatim: failure).foregroundStyle(VeilTheme.danger)
-                    Button("library.refresh") { Task { await loadPreview() } }
-                } else if let markdown {
-                    if source {
-                        Text(verbatim: markdown).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                            .background(VeilTheme.codeBackground, in: RoundedRectangle(cornerRadius: 8))
-                    } else {
-                        MarkdownView(previewBody(markdown)).textSelection(.enabled)
-                    }
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .task(id: library.catalog.revision) { await loadPreview() }
-    }
-
-    private func loadPreview() async {
-        do {
-            let result: VPSkillPreview = try await host.request(.skillPreview, VPLibraryRequest.with { $0.id = skill.id })
-            guard !Task.isCancelled else { return }
-            failure = nil
-            markdown = result.markdown
-        } catch {
-            if !Task.isCancelled { failure = AgentLibraryModel.message(error) }
-        }
-    }
-
-    // Keep the YAML header intact in source mode only.
-    private func previewBody(_ text: String) -> String {
-        guard text.hasPrefix("---") else { return text }
-        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return text }
-        return lines.dropFirst(end + 1).joined(separator: "\n")
-    }
-
-    private var metadata: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            if !skill.supportsUpdates {
-                LabeledContent("library.source") { Text(verbatim: skill.source).textSelection(.enabled) }
-                if !skill.versionLabel.isEmpty { Text(verbatim: skill.versionLabel).foregroundStyle(.secondary) }
-            } else {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: skill.source).font(.callout.weight(.medium)).textSelection(.enabled)
-                        Text(verbatim: skill.versionLabel).monospacedDigit().foregroundStyle(.secondary)
-                        if !skill.githubURL.isEmpty, let link = URL(string: "https://github.com/\(skill.source)/tree/\(skill.githubRevision)") {
-                            Link(destination: link.appendingPathComponent(skill.githubFolder)) {
-                                Text(verbatim: (skill.githubFolder.isEmpty ? "/" : skill.githubFolder) + " · " + skill.githubRevision.prefix(10))
-                            }.font(.caption)
-                        }
-                    }
-                    Spacer()
-                    Button(action: update) {
-                        Label("library.skills.updates.check", systemImage: "arrow.triangle.2.circlepath")
-                    }.buttonStyle(SecondaryCapsuleStyle()).disabled(library.saving)
-                }
-                if let guide = SkillGuide(skill: skill) {
-                    SkillGuideButton(guide: guide)
-                }
-            }
-            if !skill.sourcePath.isEmpty {
-                Divider()
-                LabeledContent("library.source_path") {
-                    Text(verbatim: (skill.sourcePath as NSString).abbreviatingWithTildeInPath)
-                        .lineLimit(1).truncationMode(.middle).help(skill.sourcePath)
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(skill.sourcePath, forType: .string)
-                    } label: { Label("agents.copy_path", systemImage: "doc.on.doc") }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).help(Text("agents.copy_path"))
-                }
-            }
-            Divider()
-            DisclosureGroup {
-                assignments
-            } label: {
-                HStack {
-                    Text("library.skills.scope")
-                    Spacer()
-                    if skill.projectOverrides.isEmpty {
-                        Text("board.project.all").foregroundStyle(.secondary)
-                    } else {
-                        Text("library.project_overrides.badge \(skill.projectOverrides.count)").foregroundStyle(.secondary)
-                    }
-                }
-            }
-            if !skill.sourcePath.isEmpty {
-                Button {
-                    Task {
-                        let previous = Set(library.catalog.skills.map(\.id))
-                        if await library.save(host, .skillPut, .with {
-                            $0.id = skill.id
-                            $0.refreshFromSource = true
-                        }), let replacement = library.catalog.skills.first(where: { !previous.contains($0.id) }) {
-                            refreshed(replacement.id)
-                        }
-                    }
-                } label: { Label("library.refresh_source", systemImage: "arrow.triangle.2.circlepath") }
-                .buttonStyle(SecondaryCapsuleStyle()).disabled(library.saving)
-            }
-        }
-    }
-
-    private var assignments: some View {
-        let item = Resource.skill(skill)
-        let ids = Set(library.catalog.environments.filter(\.skills).map(\.instanceID))
-        let providers = AgentOrder.sorted(ids.compactMap { host.shell.providers[$0] })
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("library.scope").foregroundStyle(.secondary)
-            Text("library.assignments").font(.headline)
-            if providers.isEmpty { Text("library.no.compatible").foregroundStyle(.secondary) }
-            ForEach(providers, id: \.id) { provider in
-                Toggle(isOn: Binding(get: { !item.excluded.contains(provider.id) },
-                                     set: { _ in item.update(host, instance: provider.id) })) {
-                    Text(verbatim: VeilLabels.instance(provider))
-                }.toggleStyle(.checkbox).disabled(!skill.isActiveAnywhere)
-            }
-            ProjectOverridesEditor(globalEnabled: skill.enabled, overrides: skill.projectOverrides,
-                                   projects: Array(host.shell.projects.values), disabled: library.saving,
-                                   onChange: { item.update(host, projectOverrides: $0) })
-        }.padding(.vertical, 10).disabled(library.saving)
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, 10).padding(.vertical, 7)
+            .background(selected ? VeilTheme.accent.opacity(0.14) : hovering ? VeilTheme.rowHover : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .onHover { hovering = $0 }
+            .padding(.horizontal, 8)
     }
 }

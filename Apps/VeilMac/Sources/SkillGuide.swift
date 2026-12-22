@@ -88,18 +88,9 @@ struct SkillGuideButton: View {
 
     var body: some View {
         Button { presented = true } label: {
-            HStack(spacing: 10) {
-                SkillArtwork(name: "guide", size: 27)
-                Text("library.skills.guide").font(.body.weight(.medium))
-                Spacer()
-                Text(verbatim: guide.displayName).font(.callout).foregroundStyle(.secondary)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(Rectangle())
+            Label("library.skills.guide", systemImage: "book")
         }
-        .buttonStyle(.plain)
+        .help(Text("library.skills.guide"))
         .sheet(isPresented: $presented) {
             let url = guide.url
             VStack(spacing: 0) {

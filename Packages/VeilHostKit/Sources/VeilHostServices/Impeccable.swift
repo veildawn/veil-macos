@@ -75,11 +75,9 @@ enum Impeccable {
         guard key.isValidSignature(bytes(info.signature), for: Data(payload.utf8)) else { throw invalid }
     }
 
-    static func latestVersion() async throws -> String {
-        let list = try await BuiltinSkillPackage.download("https://api.github.com/repos/pbakaus/impeccable/releases?per_page=100", limit: 4 << 20)
-        defer { try? FileManager.default.removeItem(at: list) }
-        let version = try latestVersion(Data(contentsOf: list))
-        return version
+    static func latestVersion(access: SkillGitHubAccess? = nil) async throws -> String {
+        let list = try await GitHubSkillSource.fetch("https://api.github.com/repos/pbakaus/impeccable/releases?per_page=100", limit: 4 << 20, access: access)
+        return try latestVersion(list)
     }
 
     static func download(version: String) async throws -> BuiltinSkillPackage {

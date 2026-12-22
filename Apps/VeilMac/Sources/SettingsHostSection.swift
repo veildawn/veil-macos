@@ -34,6 +34,10 @@ struct SettingsHostSection: View {
             switch page {
             case .connection:
                 connectionCard
+                SettingsCard(title: "settings.github.title", subtitle: "settings.github.hint", scope: .host,
+                             requiresHost: true, hostConnected: host.isConnected) {
+                    SkillTokenSettings()
+                }
                 if host.isConnected, let settings { PowerSettings(settings: settings, save: save) }
                 manifestCard
             case .updates:

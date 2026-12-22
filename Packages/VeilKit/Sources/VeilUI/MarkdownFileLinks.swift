@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import VeilClientRuntime
 
 /// Parsed file reference from an inline Markdown code span such as
 /// `ConversationView.swift:42` or `README.md#L10-L20`.
@@ -355,14 +356,22 @@ public struct MessageFileText: View {
     @Environment(\.timelineCommands) private var commands
     private let text: String
     private let highlightsSlashCommand: Bool
+    private let threadRefs: [DraftThreadRef]
+    @Environment(\.colorScheme) private var colorScheme
 
-    public init(_ text: String, highlightsSlashCommand: Bool = false) {
+    public init(_ text: String, highlightsSlashCommand: Bool = false, threadRefs: [DraftThreadRef] = []) {
+        self.threadRefs = threadRefs
         self.text = text
         self.highlightsSlashCommand = highlightsSlashCommand
     }
 
     public var body: some View {
-        if highlightsSlashCommand, let match = TimelineCommand.match(text, in: commands) {
+        let mentions = InlineThreadReference.matches(text, refs: threadRefs)
+        if !mentions.isEmpty {
+            withMentions(mentions)
+                .interceptMarkdownFileLinks(openFile)
+                .help(Text(verbatim: threadRefs.map(\.title).joined(separator: "\n")))
+        } else if highlightsSlashCommand, let match = TimelineCommand.match(text, in: commands) {
             let value = rendered()
             if let range = value.range(of: match.token) {
                 TimelineCommandText(command: match.command, label: AttributedString(value[range]),
@@ -378,8 +387,29 @@ public struct MessageFileText: View {
         }
     }
 
-    private func rendered() -> AttributedString {
-        let source = AttributedString(text)
+    private func withMentions(_ mentions: [InlineThreadReference.Match]) -> Text {
+        func fragment(_ part: Substring) -> Text {
+            var value = rendered(String(part))
+            if part.startIndex == text.startIndex, highlightsSlashCommand,
+               let command = TimelineCommand.match(text, in: commands), let range = value.range(of: command.token) {
+                value[range].foregroundColor = VeilTheme.userCommand
+                value[range].font = .system(size: 14, weight: .semibold)
+            }
+            return MarkdownFileLinks.decoratedText(value, size: 15)
+        }
+        var result = Text(verbatim: "")
+        var start = text.startIndex
+        for mention in mentions {
+            let badge = InlineThreadReference.badge(mention.ref.title, dark: colorScheme == .dark)
+            let tag = Text(Image(nsImage: badge)).baselineOffset(-5)
+            result = Text("\(result)\(fragment(text[start..<mention.range.lowerBound]))\(tag)")
+            start = mention.range.upperBound
+        }
+        return Text("\(result)\(fragment(text[start...]))")
+    }
+
+    private func rendered(_ part: String? = nil) -> AttributedString {
+        let source = AttributedString(part ?? text)
         let value = openFile != nil && text.contains("<ref_file") ? MarkdownFileLinks.renderReferences(source) : source
         return TimelineHighlight.apply(to: value, query: query, foreground: .primary)
     }

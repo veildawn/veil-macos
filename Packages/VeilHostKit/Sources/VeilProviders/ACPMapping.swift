@@ -492,7 +492,7 @@ enum ACPMapping {
             guard fields.count == 1, let inner = fields[wrapper]?.object else { return scope }
             fields = inner
         }
-        guard let raw = fields["thread_id"]?.string, let target = ThreadID(validating: raw) else { return scope }
+        guard let raw = fields["thread_id"]?.string, let target = ThreadID(mention: raw) else { return scope }
         scope.target = target
         scope.incomplete = !Set(fields.keys).isSubset(of: ["thread_id", "after_ordinal", "before_ordinal", "limit", "query"])
         scope.queryHidden = fields["query"] != nil

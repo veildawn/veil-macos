@@ -32,6 +32,7 @@ public enum SlashCommandArtwork {
         "tailwindcss": "tailwind-css", "tailwind-design-system": "tailwind-css",
         "swiftui-expert-skill": "swiftui", "swiftui-expert": "swiftui", "vue-best-practices": "vue",
         "flutter-expert": "flutter", "figma-implement-design": "figma", "taste-skill": "design-taste-frontend",
+        "ai-image-generation": "imagegen", "ai-video-generation": "video-generation", "remotion-multimedia": "remotion",
         "remotion-best-practices": "remotion", "image-gen": "imagegen", "image-generation": "imagegen",
         "pptx": "slides", "presentations": "slides", "spreadsheets": "xlsx", "excel": "xlsx",
         "documents": "docx", "obsidian-markdown": "obsidian", "notion-knowledge-capture": "notion",

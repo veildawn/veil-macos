@@ -34,10 +34,9 @@ struct BuiltinSkillPackage: Sendable {
         let sha: String
     }
 
-    static func latestCommit(repo: String) async throws -> String {
-        let file = try await download("https://api.github.com/repos/\(repo)/commits/main", limit: 1 << 20)
-        defer { try? FileManager.default.removeItem(at: file) }
-        let commit = try JSONDecoder().decode(Commit.self, from: Data(contentsOf: file))
+    static func latestCommit(repo: String, access: SkillGitHubAccess? = nil) async throws -> String {
+        let data = try await GitHubSkillSource.fetch("https://api.github.com/repos/\(repo)/commits/main", limit: 1 << 20, access: access)
+        let commit = try JSONDecoder().decode(Commit.self, from: data)
         guard commit.sha.wholeMatch(of: /[0-9a-f]{40}/) != nil else { throw invalid }
         return commit.sha
     }
@@ -72,12 +71,12 @@ struct BuiltinSkillPackage: Sendable {
         }
     }
 
-    static func latestVersion(for source: String) async throws -> String {
+    static func latestVersion(for source: String, access: SkillGitHubAccess? = nil) async throws -> String {
         switch source {
-        case Impeccable.source: try await Impeccable.latestVersion()
-        case MattPocock.source: try await MattPocock.latestVersion()
-        case AnthropicDocuments.source: try await AnthropicDocuments.latestVersion()
-        case Unslop.source: try await Unslop.latestVersion()
+        case Impeccable.source: try await Impeccable.latestVersion(access: access)
+        case MattPocock.source: try await MattPocock.latestVersion(access: access)
+        case AnthropicDocuments.source: try await AnthropicDocuments.latestVersion(access: access)
+        case Unslop.source: try await Unslop.latestVersion(access: access)
         default: throw invalid
         }
     }
@@ -110,8 +109,8 @@ enum AnthropicDocuments {
         try await extract(BuiltinSkillPackage.archive("AnthropicDocuments"), version: bundledVersion)
     }
 
-    static func latestVersion() async throws -> String {
-        try await BuiltinSkillPackage.latestCommit(repo: source)
+    static func latestVersion(access: SkillGitHubAccess? = nil) async throws -> String {
+        try await BuiltinSkillPackage.latestCommit(repo: source, access: access)
     }
 
     static func download(version: String) async throws -> BuiltinSkillPackage {
@@ -162,8 +161,8 @@ enum Unslop {
         try await extract(BuiltinSkillPackage.archive("Unslop"), version: bundledVersion)
     }
 
-    static func latestVersion() async throws -> String {
-        try await BuiltinSkillPackage.latestCommit(repo: source)
+    static func latestVersion(access: SkillGitHubAccess? = nil) async throws -> String {
+        try await BuiltinSkillPackage.latestCommit(repo: source, access: access)
     }
 
     static func download(version: String) async throws -> BuiltinSkillPackage {
@@ -212,10 +211,9 @@ enum MattPocock {
         try await extract(BuiltinSkillPackage.archive("MattPocock"), version: bundledVersion)
     }
 
-    static func latestVersion() async throws -> String {
-        let release = try await BuiltinSkillPackage.download("https://api.github.com/repos/mattpocock/skills/releases/latest", limit: 1 << 20)
-        defer { try? FileManager.default.removeItem(at: release) }
-        let info = try JSONDecoder().decode(Release.self, from: Data(contentsOf: release))
+    static func latestVersion(access: SkillGitHubAccess? = nil) async throws -> String {
+        let release = try await GitHubSkillSource.fetch("https://api.github.com/repos/mattpocock/skills/releases/latest", limit: 1 << 20, access: access)
+        let info = try JSONDecoder().decode(Release.self, from: release)
         guard !info.draft, !info.prerelease, info.tag_name.wholeMatch(of: /v[0-9]+\.[0-9]+\.[0-9]+/) != nil else { throw invalid }
         let version = String(info.tag_name.dropFirst())
         return version

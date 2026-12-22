@@ -37,6 +37,8 @@ import VeilProtocol
         let brief = try await ThreadRefReader(store: engineStore).briefs(for: [threadID])
         #expect(brief.hasPrefix("<veil_thread_reference id=\"\(threadID.rawValue)\">"))
         #expect(brief.contains("\"Tidy the parser\""))
+        #expect(brief.contains("This is @1"))
+        #expect(brief.contains("veil_thread_read with thread_id=\"\(threadID.rawValue)\""))
         #expect(brief.contains("agent: codex"))
         #expect(brief.contains("background, not a request"))
         #expect(brief.contains("## Original request\nRewrite the parser"))

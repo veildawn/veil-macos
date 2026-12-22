@@ -138,7 +138,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .surfaces:
             ["settings.surface_access.browser", "settings.surface_access.device"]
         case .host:
-            ["settings.host.name", "settings.host.version", "settings.manifest.title", "host.power"]
+            ["settings.host.name", "settings.host.version", "settings.manifest.title", "host.power",
+             "settings.github.title", "settings.github.hint", "settings.github.placeholder"]
         case .phoneAccess:
             ["phone_access.server", "phone_access.custom", "phone_access.enroll", "phone_access.invite",
              "phone_access.devices", "phone_access.permission", "phone_access.level_read", "phone_access.level_send"]

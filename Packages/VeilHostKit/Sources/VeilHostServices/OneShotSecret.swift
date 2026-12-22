@@ -45,6 +45,7 @@ enum HostKeychain: String, CaseIterable {
     case oneShot = "oneshot-secrets"
     case provider = "provider-api-keys"
     case mcp
+    case skillGitHub = "skill-github"
     case inbound = "inbound-mcp"
     case mobile = "mobile-access"
 
