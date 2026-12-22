@@ -23,13 +23,15 @@ public final class EngineStore: Sendable {
     public static let formatVersion: Int32 = 2
 
     let pool: DatabasePool
+    private let retiredDrivers: Set<String>
 
     /// The host database. Host services that keep their own tables (work items,
     /// shares, schedules, the team) migrate them here under their own
     /// migration identifiers, so all host state is one file with one writer.
     public var database: DatabasePool { pool }
 
-    public init(path: String) throws {
+    public init(path: String, retiredDrivers: Set<String> = []) throws {
+        self.retiredDrivers = retiredDrivers
         try Self.verifyFormatCompatibility(at: path)
         var configuration = Configuration()
         configuration.prepareDatabase { db in
@@ -404,6 +406,15 @@ public final class EngineStore: Sendable {
 
     // MARK: Loading
 
+    /// Exclude retired agents from scheduling and discovery without deleting
+    /// saved accounts or rewriting historical thread selections.
+    func instances(in db: Database) throws -> [InstanceRecord] {
+        try Data.fetchAll(db, sql: "SELECT data FROM instance ORDER BY id").compactMap { data in
+            let record = try Self.decode(InstanceRecord.self, data)
+            return retiredDrivers.contains(record.driver) ? nil : record
+        }
+    }
+
     struct Loaded {
         var state: EngineState
         var outbox: [OutboxEntry]
@@ -419,8 +430,7 @@ public final class EngineStore: Sendable {
                 let record = try Self.decode(ProjectRecord.self, data)
                 state.projects[record.id] = record
             }
-            for data in try Data.fetchAll(db, sql: "SELECT data FROM instance") {
-                let record = try Self.decode(InstanceRecord.self, data)
+            for record in try instances(in: db) {
                 state.instances[record.id] = record
             }
             for data in try Data.fetchAll(db, sql: "SELECT data FROM session WHERE status != 'closed'") {

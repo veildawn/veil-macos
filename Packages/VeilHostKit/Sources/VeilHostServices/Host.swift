@@ -503,7 +503,8 @@ public final class VeilHost: Sendable {
         var serving = false
         defer { if !serving { listener?.close() } }
         let bootID = UUID().uuidString
-        let store = try EngineStore(path: data.path(DataDirectory.database))
+        let retiredKinds = DriverRegistry.retiredKinds.subtracting(configuration.drivers.map(\.kind))
+        let store = try EngineStore(path: data.path(DataDirectory.database), retiredDrivers: retiredKinds)
 
         // Clean up only processes this host recorded in an earlier run (§6.6).
         let stale = try store.takeStaleProcesses(currentBoot: bootID)
@@ -582,7 +583,6 @@ public final class VeilHost: Sendable {
                 if savedID == nil { try store.setSetting(key, id.rawValue) }
                 var capabilities = Capabilities()
                 capabilities.isSynthetic = synthetic
-                capabilities.desktopApplication = drivers[kind]?.descriptor.desktopApplication
                 initial.append(InstanceRecord(id: id, driver: kind, authMode: .vendorCLI, state: .checking,
                                               capabilities: capabilities, models: [], isDefault: true, createdAt: seededAt))
             } else {

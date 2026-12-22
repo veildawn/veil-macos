@@ -124,7 +124,7 @@ for p in swift_files(["Packages", "Apps"], exclude_generated=False):
             errors.append(f"{p.relative_to(ROOT)}:{i}: never kill processes by name; only recorded process stamps")
 
 # 4. Hardcoded driver-name branching is forbidden outside VeilProviders and VeilToolchain/Manifest.swift.
-DRIVERS = r"(?:codex|claude|gemini|antigravity|kiro|grok|kimi|dsh|zcode|pi|opencode|devin|replay)"
+DRIVERS = r"(?:codex|claude|antigravity|kiro|grok|kimi|dsh|zcode|pi|opencode|devin|replay)"
 IDENT = r"(?:driver|kind)"
 driver_patterns = [
     re.compile(rf'\b{IDENT}\s*(?:==|!=)\s*"{DRIVERS}"'),

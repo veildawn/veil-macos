@@ -272,7 +272,7 @@ struct AgentDetailSheet: View {
 
     private var live: VPProviderInstance { host.shell.providers[provider.id] ?? provider }
     private var siblingCount: Int { host.shell.providers.values.filter { $0.driver == live.driver }.count }
-    private var supportsAccounts: Bool { !live.capabilities.desktopApplication && !live.isSynthetic && live.state != .unsupported }
+    private var supportsAccounts: Bool { !live.isSynthetic && live.state != .unsupported }
     private var models: [VPModelInfo] { live.models.filter { !$0.hidden } }
 
     var body: some View {
@@ -420,7 +420,7 @@ struct AddAccountSheet: View {
     private var supportedDrivers: [VPProviderInstance] {
         var seen: Set<String> = []
         return AgentOrder.sorted(host.shell.providers.values).filter {
-            !$0.isSynthetic && !$0.capabilities.desktopApplication && $0.state != .unsupported && seen.insert($0.driver).inserted
+            !$0.isSynthetic && $0.state != .unsupported && seen.insert($0.driver).inserted
         }
     }
 

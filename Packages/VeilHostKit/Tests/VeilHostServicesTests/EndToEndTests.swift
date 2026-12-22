@@ -82,6 +82,30 @@ private func replayInstance(_ client: VPClient) async throws -> String {
 }
 
 @Suite(.serialized) struct EndToEndTests {
+    @Test func retiredDriverIsHiddenButItsThreadsKeepTheirOriginalSelection() async throws {
+        let fixture = Fixture()
+        let original = try await fixture.start(others: [ReplayDriver(kind: "gemini", isSynthetic: false)])
+        let client = try await fixture.client()
+        let providers: VPProviderListResponse = try await client.call(.providerList)
+        let oldID = try #require(providers.providers.first { $0.driver == "gemini" }?.id)
+        let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = oldID
+            $0.runtimeMode = .supervised
+            $0.title = "Example"
+        })
+        client.close()
+        await original.shutdown()
+
+        let upgraded = try await VeilHost.start(fixture.configuration())
+        defer { Task { await upgraded.shutdown() } }
+        let snapshot = try upgraded.context.store.shellSnapshot()
+        #expect(snapshot.instances.map(\.driver) == ["replay"])
+        #expect(try upgraded.context.store.instances().map(\.driver) == ["replay"])
+        #expect(await upgraded.context.processor.read { $0.instances.values.map(\.driver) } == ["replay"])
+        #expect(snapshot.threads.first { $0.id.rawValue == created.threadID }?.selection.instance.rawValue == oldID)
+    }
+
     @Test func restartWithoutReplayRetiresOnlyTheFixtureAndKeepsItsThread() async throws {
         let fixture = Fixture()
         let account = ReplayDriver(kind: "other", isSynthetic: false)

@@ -146,7 +146,7 @@ struct AgentAccountInspector: View {
                 .buttonStyle(SecondaryCapsuleStyle())
                 .help(Text("agents.account.refresh"))
             }
-            if singleAccount && !provider.capabilities.desktopApplication {
+            if singleAccount {
                 AgentAccountMenu(provider: provider, setup: setup, siblingCount: 1)
             }
         }
@@ -155,7 +155,7 @@ struct AgentAccountInspector: View {
 
     private var tabBar: some View {
         HStack(spacing: 4) {
-            ForEach(provider.capabilities.desktopApplication ? [.config, .models] : AgentInspectorTab.allCases) { tab in
+            ForEach(AgentInspectorTab.allCases) { tab in
                 let selected = activeTab == tab
                 Button {
                     activeTab = tab

@@ -42,7 +42,7 @@ struct AgentsPage: View {
         return filteredGroups.first
     }
     private var hasSupportedDriver: Bool {
-        providers.contains { !$0.isSynthetic && !$0.capabilities.desktopApplication && $0.state != .unsupported }
+        providers.contains { !$0.isSynthetic && $0.state != .unsupported }
     }
 
     /// Installs Veil may update by itself (ONB-05); deduplicate by driver so
@@ -409,7 +409,7 @@ struct AgentCard: View {
     private var next: SetupNextStep? { SetupNextStep.of(provider, running: setup.isRunning) }
     private var name: String { VeilLabels.instance(provider) }
     private var installed: Bool { !provider.executablePath.isEmpty }
-    private var supportsAccounts: Bool { !provider.capabilities.desktopApplication && !provider.isSynthetic && provider.state != .unsupported }
+    private var supportsAccounts: Bool { !provider.isSynthetic && provider.state != .unsupported }
     /// Models in the agent's default list; hidden ones are only offered on request.
     private var modelCount: Int { provider.models.filter { !$0.hidden }.count }
     /// A flow that did not work out stays on the card until the next one starts.

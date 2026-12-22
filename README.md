@@ -110,11 +110,6 @@ Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries 
 | --- | --- |
 | Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`) |
 | Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek Harness (`dsh`), OpenCode 2.x (`opencode`) |
-| macOS Accessibility | Gemini App (`gemini`) |
-
-**Gemini App** uses the current desktop login. Install Gemini in Applications on an Apple silicon Mac with macOS 15 or later. Open Gemini and sign in. In System Settings → Privacy & Security → Accessibility, grant access to Veil (or the process running veild), then refresh the agent. Leave one Gemini window open with its sidebar visible, clear any draft, and press ⌘H. Keep the Mac unlocked. The adapter recognizes the English and Simplified Chinese Gemini interfaces. Veil pauses reading while Gemini is visible or the screen is locked. Handle permission requests in Gemini and hide it again.
-
-Veil uses **Gemini Tasks** for all threads. Choose **Helium** or **Neon** in Veil. Availability depends on your account. Switching models can show Gemini briefly. Veil checks the selected model before sending and stops if the switch fails. Scratch threads do not attach a folder. For projects, first connect the exact workspace folder in Gemini, including a separate worktree if used. Veil streams the selected reply and collects background results. It does not install a CLI, isolate Google accounts, pass MCP tools or upload attachments. Try `veil thread start --scratch --agent gemini --model gemini-helium --mode supervised --follow "Hello"`.
 
 Isolated agent instances without saved permissions can use your Mac’s Git and GitHub CLI configuration, SSH agent and npm configuration by default. Saved choices are preserved. Open **Isolation & Grants** for the instance to turn off individual permissions. Changes take effect on the next turn. Reopen any existing terminals.
 
@@ -146,7 +141,7 @@ Veil bundles chat presets from [veildawn/ai-model-registry](https://github.com/v
 
 Pi and DeepSeek Harness support Off and six thinking levels. Choose **Add level** to pick an available level, then edit its display name and API value independently. For example, you can label High as “Deep thinking” in the picker and send `deep` to the endpoint. Leave the name blank to use the default label. Blank limits keep the agent’s defaults. Veil saves these settings locally without testing the endpoint. Choose only capabilities the model supports.
 
-Model options, permissions and tools vary by agent. For offline tests, start a development host with `--replay-agents 1` to enable Replay.
+Model options, permissions and tools vary by CLI. For offline tests, start a development host with `--replay-agents 1` to enable Replay.
 
 **Full access** skips Veil’s built-in command guardrails. Recursive deletion, force pushes, and hard resets may run without confirmation. Explicit global and project rules still apply, and Codex managed network requests still require approval.
 
@@ -156,7 +151,7 @@ Model options, permissions and tools vary by agent. For offline tests, start a d
 
 The [Mac app](./Apps/VeilMac) and [command line](./Apps/VeilCLI) connect to the same local service, [`veild`](./Apps/VeilHost), over a Unix socket. It stores conversation history and task state in SQLite. Veil starts the host automatically when you open the app. Enable **Start at Login** to keep agents running after you quit the app.
 
-Veil launches provider CLIs directly and sends Gemini App requests through macOS Accessibility. Those tools can send prompts, code and tool output to their providers under your account settings. Each thread’s [browser](https://github.com/veildawn/veil-browser) has its own session, separate from your everyday browser.
+Veil launches provider CLIs directly. Those tools can send prompts, code and tool output to their providers under your account settings. Each thread’s [browser](https://github.com/veildawn/veil-browser) has its own session, separate from your everyday browser.
 
 Veil downloads its signed Chromium component from GitHub on first use. You can install it ahead of time in **Settings → Browser** or with `veil browser install`. Use `veil browser status` to check the download and `veil browser remove` to remove the component while keeping your profiles.
 

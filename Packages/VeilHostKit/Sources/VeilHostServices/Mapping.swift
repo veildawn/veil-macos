@@ -772,7 +772,6 @@ enum VPMap {
                 $0.fork = capabilities.fork
                 $0.planMode = capabilities.planMode
                 $0.modelSwitchInSession = capabilities.modelSwitchInSession
-                $0.desktopApplication = capabilities.desktopApplication == true
                 $0.appAccountModelExamples = capabilities.appAccountModelExamples
                 $0.accountLoginTargets = capabilities.accountLoginTargets
                 $0.nativeHistoryInjection = capabilities.nativeHistoryInjection
