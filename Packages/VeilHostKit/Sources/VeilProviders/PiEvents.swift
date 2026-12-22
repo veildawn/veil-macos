@@ -31,6 +31,14 @@ extension PiSession {
             handleMessageUpdate(frame["assistantMessageEvent"], frameUsage: frame["usage"])
 
         case "message_end":
+            if frame["message"]?["role"] == "user", let timestamp = frame["message"]?["timestamp"]?.int {
+                let turn = state.withLock { state -> String? in
+                    guard !state.capturedRollbackBoundary, !state.compactingTurn else { return nil }
+                    state.capturedRollbackBoundary = true
+                    return state.turn
+                }
+                if let turn { emit(.turnStarted(nativeTurnID: "pi-user:\(timestamp)"), turn: turn) }
+            }
             handleMessageEnd(frame["message"])
 
         case "tool_execution_start":

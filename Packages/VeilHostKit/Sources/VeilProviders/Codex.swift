@@ -597,9 +597,24 @@ final class CodexSession: ProviderSession {
         }
     }
 
-    func rollback(turns: Int) async throws {
+    func rollback(_ target: ProviderRollback) async throws -> String? {
+        guard let id = target.nativeTurnID, !id.isEmpty, target.turns > 0 else {
+            throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": "codex"])
+        }
         do {
-            _ = try await server.rpc.request("thread/rollback", ["threadId": .string(nativeThreadID), "numTurns": .int(Int64(max(1, turns)))])
+            do {
+                _ = try await server.rpc.request("thread/revert", [
+                    "threadId": .string(nativeThreadID), "beforeTurnId": .string(id),
+                ])
+            } catch let error as JSONRPCConnection.RemoteError where error.code == -32601 ||
+                (error.code == -32600 && error.message.contains("unknown variant `thread/revert`")) {
+                // A transport failure or a missing target must never trigger a
+                // second destructive request. Only older servers lack revert.
+                _ = try await server.rpc.request("thread/rollback", [
+                    "threadId": .string(nativeThreadID), "numTurns": .int(Int64(target.turns)),
+                ])
+            }
+            return nil
         } catch let error as JSONRPCConnection.RemoteError {
             throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": "codex", "message": error.message])
         } catch {

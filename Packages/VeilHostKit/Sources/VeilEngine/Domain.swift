@@ -373,6 +373,7 @@ public struct Capabilities: Codable, Sendable, Equatable {
     public var steer = false
     public var resume = false
     public var rollback = false
+    public var rollbackStopsAtCompaction: Bool?
     public var fork = false
     public var planMode = false
     public var modelSwitchInSession = false
@@ -514,6 +515,11 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     /// Queued messages, steering and rollbacks wait for it (§5.2).
     public var settlingTurnID: TurnID?
     public var activeSessionID: SessionID?
+    /// Derived from the selected session. Nil on records predating this check.
+    public var rollbackSessionReady: Bool?
+    public var rollbackBlockedThrough: UInt32?
+    var clearedForkThroughTurn: UInt32?
+
     /// The last ordinary turn's selection, even if a one-off route has
     /// since replaced lastTurnID and the earlier turn has left the hot set.
     public var lastUnroutedSelection: ModelSelection?
@@ -613,6 +619,25 @@ public struct TurnRecord: Codable, Sendable, Equatable {
     public var inputItemIDs: [ItemID]
     public var sessionID: SessionID?
     public var nativeTurnID: String?
+    /// Some providers acknowledge a turn without assigning a native ID.
+    public var providerAccepted: Bool?
+    public var rolledBack: Bool?
+    /// A fork made before this notice retains its own copy of the prefix.
+    var rolledBackAtOrdinal: UInt64?
+
+    public var retryWithoutRollback: Bool {
+        status == .failed && !compaction && rolledBack != true
+            && (providerAccepted == false || (startedAt == nil && providerAccepted == nil && nativeTurnID == nil))
+    }
+
+    /// Scheduling and opening a session both precede acceptance. Older records
+    /// only have the native ID and outcome as evidence of acceptance.
+    public var rollbackSessionID: SessionID? {
+        guard status.isTerminal, !compaction, rolledBack != true, startedAt != nil,
+              providerAccepted ?? (nativeTurnID?.isEmpty == false || status == .completed) else { return nil }
+        return sessionID
+    }
+
     public var queuedAt: Date
     public var startedAt: Date?
     public var completedAt: Date?

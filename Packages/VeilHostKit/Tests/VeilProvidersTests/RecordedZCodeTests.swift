@@ -280,16 +280,20 @@ private extension JSONValue {
         #expect(calls.contains { $0["method"] == "session/send" } == !wrongProvider)
     }
 
-    @Test func resumedSessionCanReceiveMissingHistoryBeforeTheCurrentMessage() async throws {
+    @Test(arguments: [false, true])
+    func sessionCanReceiveMissingHistoryBeforeTheCurrentMessage(resume: Bool) async throws {
         let peer = ScriptedZCodeServer(answers: [
-            "session/resume": ["session": ["sessionId": "s"]],
+            resume ? "session/resume" : "session/create": [
+                "session": ["sessionId": "s"],
+                "settings": ["model": ["current": ["providerId": "p", "modelId": "example"]]],
+            ],
             "session/subscribe": [:], "session/send": [:], "session/close": ["closed": true],
         ])
         let server = ZCodeAppServer(rpc: JSONRPCConnection(input: peer.toClient, writer: { peer.receive($0) }), process: nil, observer: nil)
         let selection = ModelSelection(instance: InstanceID("pin_x"))
         let session = try await server.openSession(SessionRequest(threadID: ThreadID("thr_x"), sessionID: SessionID("ses_x"),
                                                                  instanceID: selection.instance, workspacePath: "/w", selection: selection,
-                                                                 runtimeMode: .supervised, resumeNativeSessionID: "s", environment: [:]))
+                                                                 runtimeMode: .supervised, resumeNativeSessionID: resume ? "s" : nil, environment: [:]))
         let background = TurnInput(itemID: ItemID("itm_context"), text: "<veil_handoff>Earlier decision</veil_handoff>", handoffFrom: "kiro")
         let user = TurnInput(itemID: ItemID("itm_current"), text: "Continue")
         try await session.startTurn(TurnStart(turnID: TurnID("trn_x"), input: [background, user], selection: selection, runtimeMode: .supervised))

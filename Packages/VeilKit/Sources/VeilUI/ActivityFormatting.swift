@@ -324,18 +324,60 @@ public struct AssistantRetryActions {
     }
 }
 
+public struct TurnRetryOptions: Equatable, Sendable {
+    public let canRetrySame: Bool
+    public let sameRoute: VPModelSelection?
+    public let alternatives: [RetryProviderGroup]
+    public let usesRollback: Bool
+
+    public func supports(_ route: VPModelSelection?) -> Bool {
+        guard let route else { return canRetrySame }
+        return alternatives.contains { $0.choices.contains { $0.selection == route } }
+    }
+
+    public init?(thread: VPThreadSummary, turn: VPTurn, input: VPItem,
+                 providers: [String: VPProviderInstance], canRollback: Bool, canRestoreDraft: Bool) {
+        let text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !thread.id.isEmpty, thread.id == turn.threadID, !thread.settling, !thread.status.isActive,
+              thread.pendingRequests == 0, thread.pipelineTemplate.isEmpty, !thread.isQuestion,
+              !turn.id.isEmpty, !turn.rolledBack, [.completed, .failed, .interrupted, .limited].contains(turn.status),
+              !turn.inputItemID.isEmpty, input.id == turn.inputItemID, input.turnID == turn.id,
+              input.threadID == thread.id, input.kind == .userMessage, input.status == .completed,
+              input.textTruncated || !input.attachments.isEmpty || (!text.isEmpty && text != "/compact"),
+              !turn.selection.instanceID.isEmpty else { return nil }
+        let routable = thread.chatKind == .unspecified && thread.roleID.isEmpty && turn.roleID.isEmpty && turn.memberID.isEmpty
+        let provider = providers[turn.selection.instanceID]
+        let available = provider?.isReady == true && (turn.selection.model.isEmpty || provider?.models.isEmpty == true
+            || ModelCatalog.model(of: turn.selection, in: provider) != nil)
+        let preflight = turn.status == .failed && canRestoreDraft
+            && (turn.retryWithoutRollback || TurnRollbackPolicy.isWorkspacePreflightFailure(turn))
+        usesRollback = canRollback && thread.chatKind == .unspecified
+        canRetrySame = available && (usesRollback || preflight)
+        sameRoute = routable && thread.selection != turn.selection ? turn.selection : nil
+        alternatives = routable ? RetryModelCatalog.groups(
+            providers: Array(providers.values), currentSelection: turn.selection
+        ).compactMap { group in
+            let choices = group.choices.filter { !$0.isCurrent }
+            guard !choices.isEmpty else { return nil }
+            return RetryProviderGroup(id: group.id, title: group.title, driver: group.driver, choices: choices)
+        } : []
+        guard canRetrySame || !alternatives.isEmpty else { return nil }
+    }
+}
+
 public enum RetryModelCatalog {
     public static func groups(providers: [VPProviderInstance], currentSelection: VPModelSelection) -> [RetryProviderGroup] {
         let ready = ModelCatalog.ordered(providers).filter(\.isReady)
         let preferred = ready.filter { !$0.isSynthetic }
         let pool = preferred.isEmpty ? ready : preferred
-        return pool.map { provider in
+        return pool.compactMap { provider in
             let title = VeilLabels.instance(provider)
             let visible = provider.models.filter { !$0.hidden }
             let choices: [RetryModelChoice]
             if visible.isEmpty {
+                guard provider.models.isEmpty else { return nil }
                 let selection = ModelCatalog.choose(nil, of: provider, from: currentSelection)
-                let isCurrent = currentSelection.instanceID == provider.id && currentSelection.model.isEmpty
+                let isCurrent = currentSelection.instanceID == provider.id
                 choices = [RetryModelChoice(
                     id: "\(provider.id):",
                     title: title,

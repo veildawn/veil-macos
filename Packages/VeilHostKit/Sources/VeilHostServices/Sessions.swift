@@ -530,13 +530,16 @@ actor SessionManager {
 
     func rollback(sessionID: SessionID, threadID: ThreadID, instanceID: InstanceID, driver: String,
                   workspacePath: String, selection: ModelSelection, runtimeMode: RuntimeMode,
-                  resumeNativeSessionID: String?, turns: Int) async throws {
+                  resumeNativeSessionID: String?, target: ProviderRollback) async throws -> String? {
         let effect = StartTurnEffect(threadID: threadID, turnID: TurnID("trn_rollback"), sessionID: sessionID,
                                      instanceID: instanceID, driver: driver, selection: selection,
                                      runtimeMode: runtimeMode, workspacePath: workspacePath,
                                      resumeNativeSessionID: resumeNativeSessionID, input: [])
         let entry = try await ensure(effect, toolScope: live[sessionID]?.toolScope ?? .init(.ordinary))
-        try await entry.session.rollback(turns: turns)
+        guard entry.session.capabilities.rollback else {
+            throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": driver])
+        }
+        return try await entry.session.rollback(target)
     }
 
     func close(sessionID: SessionID) async -> Command {

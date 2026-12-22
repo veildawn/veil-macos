@@ -21,7 +21,10 @@ private final class RollbackRecordingSession: ProviderSession, @unchecked Sendab
         self.onRollback = onRollback
     }
 
-    func startTurn(_ turn: TurnStart) async throws { try await inner.startTurn(turn) }
+    func startTurn(_ turn: TurnStart) async throws {
+        if turn.input.contains(where: { $0.text.contains("Reject before acceptance") }) { throw ProviderFailure(VPErrorCode.turnStartFailed) }
+        try await inner.startTurn(turn)
+    }
     func steer(_ input: TurnInput) async throws { try await inner.steer(input) }
     func interrupt() async throws { try await inner.interrupt() }
     func respond(nativeRequestID: String, kind: RequestKind, decision: RequestDecision) async throws {
@@ -130,6 +133,26 @@ private final class RollbackRecordingDriver: ProviderDriver, @unchecked Sendable
         }
         #expect(try String(contentsOfFile: "\(repo)/app.txt", encoding: .utf8) == "keep-this-edit\n")
 
+        let last = try #require(sourceModel.thread?.forkThroughOrdinal)
+        #expect(last > 0)
+        let empty: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection = .with { $0.instanceID = replayID }
+        })
+        for (id, ordinal, expected) in [(sourceID, last + 1, VPErrorCode.invalidArgument),
+                                        (sourceID, UInt64.max, VPErrorCode.invalidArgument),
+                                        (empty.threadID, 0, VPErrorCode.threadCannotRun)] {
+            do {
+                let _: VPThreadCreateResponse = try await client.call(.threadFork, VPThreadForkRequest.with {
+                    $0.sourceThreadID = id
+                    $0.upToOrdinal = ordinal
+                })
+                Issue.record("invalid fork accepted")
+            } catch let error as VPRemoteError {
+                #expect(error.error.code == expected)
+            }
+        }
+
         // Fork the source thread and send a first message on the fork.
         let forkRes: VPThreadCreateResponse = try await client.call(.threadFork, VPThreadForkRequest.with {
             $0.sourceThreadID = sourceID
@@ -154,6 +177,68 @@ private final class RollbackRecordingDriver: ProviderDriver, @unchecked Sendable
         let body: VPItemBodyResponse = try await client.call(.itemBody, VPItemBodyRequest.with { $0.itemID = switchItem.id })
         #expect(body.text.contains("Original seed task"))
 
+        client.close()
+        await host.shutdown()
+    }
+
+    @Test func rejectedStartCannotPopPreviousTurnOrInflateRollbackCount() async throws {
+        let fixture = Fixture()
+        defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
+        let driver = RollbackRecordingDriver()
+        let host = try await VeilHost.start(fixture.configuration(others: [driver]))
+        try await host.probeProviders()
+        let client = try await fixture.client()
+        let providers: VPProviderListResponse = try await client.call(.providerList)
+        let instanceID = try #require(providers.providers.first { $0.driver == driver.kind }).id
+        let first: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.runtimeMode = .fullAccess
+            $0.selection = .with { $0.instanceID = instanceID }
+            $0.initialMessage = .with { $0.text = "First" }
+        })
+        let sub = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = first.threadID })
+        var model = try await follow(sub.items, into: ThreadModel(), timeout: .seconds(10), apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { $0.turns[first.turnID]?.status == .completed && $0.thread?.settling == false })
+        let accepted = try #require(model.turns[first.turnID])
+        #expect(!accepted.rollbackSessionID.isEmpty)
+        #expect(!accepted.retryWithoutRollback)
+        #expect(accepted.rollbackSessionID == model.thread?.rollbackSessionID)
+        let failed: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
+            $0.threadID = first.threadID
+            $0.message = .with { $0.text = "Reject before acceptance" }
+        })
+        model = try await follow(sub.items, into: model, timeout: .seconds(10), apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { $0.turns[failed.turnID]?.status == .failed && $0.thread?.settling == false })
+        let rejected = try #require(model.turns[failed.turnID])
+        #expect(rejected.startedAtMs > 0)
+        #expect(rejected.retryWithoutRollback)
+        #expect(rejected.rollbackSessionID.isEmpty)
+        #expect(model.items[rejected.inputItemID]?.kind == .userMessage)
+
+        func rollback(_ id: String) async throws -> VPThreadRollbackResponse {
+            try await client.call(.threadRollback, VPThreadRollbackRequest.with {
+                $0.threadID = first.threadID; $0.targetTurnID = id
+            })
+        }
+        do {
+            _ = try await rollback(failed.turnID)
+            Issue.record("rejected turn should not rewind the provider")
+        } catch let error as VPRemoteError {
+            #expect(error.error.code == VPErrorCode.turnRollbackUnsupported)
+        }
+        #expect(driver.rollbackCalls.withLock { $0.isEmpty })
+        let response = try await rollback(first.turnID)
+        #expect(response.rolledBackTurns == 1)
+        do {
+            _ = try await rollback(first.turnID)
+            Issue.record("the same turn cannot be rolled back twice")
+        } catch let error as VPRemoteError {
+            #expect(error.error.code == VPErrorCode.turnRollbackUnsupported)
+        }
+        #expect(driver.rollbackCalls.withLock { $0 } == [1])
+        client.cancel(stream: sub.sid)
         client.close()
         await host.shutdown()
     }

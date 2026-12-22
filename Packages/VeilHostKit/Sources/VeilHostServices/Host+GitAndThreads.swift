@@ -253,8 +253,42 @@ extension HostContext {
 
     func forkThread(_ request: VPThreadForkRequest, commandID: String, origin: Origin) async throws -> VPThreadCreateResponse {
         let sourceID: ThreadID = try Self.id(request.sourceThreadID, "source_thread_id")
+        guard let cmdID = CommandID(validating: commandID) else {
+            throw DomainError(VPErrorCode.protocolMissingCommandID)
+        }
+        if let existing = try store.receipt(for: cmdID) {
+            return try Self.forkResponse(from: existing.result)
+        }
         guard let source = try store.thread(sourceID) else {
             throw DomainError(VPErrorCode.threadNotFound, ["thread": sourceID.rawValue])
+        }
+        guard source.forkThroughOrdinal > 0,
+              try store.instances().contains(where: { $0.id == source.selection.instance && $0.state.isRunnable }) else {
+            throw DomainError(VPErrorCode.threadCannotRun)
+        }
+        let resolvedCutoff: UInt64
+        if request.upToOrdinal > 0 {
+            resolvedCutoff = request.upToOrdinal
+            guard resolvedCutoff <= source.forkThroughOrdinal,
+                  let item = try store.timelineItem(in: sourceID, ordinal: resolvedCutoff)?.item,
+                  item.status == .completed, item.kind == .userMessage || item.kind == .assistantMessage else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "up_to_ordinal"])
+            }
+            if let id = item.turnID {
+                guard let turn = try store.turns(ids: [id]).first, turn.rolledBack != true, turn.status != .queued else {
+                    throw DomainError(VPErrorCode.invalidArgument, ["field": "up_to_ordinal"])
+                }
+            }
+        } else if let active = source.activeTurnID {
+            // A streaming item can keep growing at the same ordinal. Pin a
+            // whole-thread fork to the committed prompt until the reply ends.
+            guard let id = try store.turns(ids: [active]).first?.inputItemIDs.first,
+                  let prompt = try store.item(id)?.item, prompt.kind == .userMessage, prompt.status == .completed else {
+                throw DomainError(VPErrorCode.threadBusy, ["thread": sourceID.rawValue])
+            }
+            resolvedCutoff = prompt.ordinal
+        } else {
+            resolvedCutoff = source.forkThroughOrdinal
         }
         let mode: WorkspaceMode = switch request.workspaceMode {
         case .worktree: .worktree
@@ -270,13 +304,6 @@ extension HostContext {
         } else {
             nil
         }
-        let resolvedCutoff: UInt64? = if request.upToOrdinal > 0 {
-            request.upToOrdinal
-        } else if source.nextItemOrdinal > 1 {
-            source.nextItemOrdinal - 1
-        } else {
-            nil
-        }
         let spec = NewThread(
             projectID: source.projectID,
             title: resolvedTitle,
@@ -289,7 +316,11 @@ extension HostContext {
             forkedUpToOrdinal: resolvedCutoff
         )
         let receipt = try await submit(.createThread(spec), commandID: commandID, origin: origin)
-        guard case let .thread(newThreadID, turnID) = receipt.result else {
+        return try Self.forkResponse(from: receipt.result)
+    }
+
+    private static func forkResponse(from result: CommandResult) throws -> VPThreadCreateResponse {
+        guard case let .thread(newThreadID, turnID) = result else {
             throw DomainError(VPErrorCode.hostInternal)
         }
         return .with {
@@ -349,19 +380,26 @@ extension HostContext {
                 }
             }
             let freshThread = await processor.read { $0.threads[threadID] } ?? thread
-            guard freshThread.activeTurnID == nil, freshThread.settlingTurnID == nil, freshThread.queuedTurnIDs.isEmpty else {
+            guard freshThread.chat == nil else { throw DomainError(VPErrorCode.notAuthorized) }
+            guard !freshThread.historyBusy, freshThread.activeSessionID == thread.activeSessionID,
+                  freshThread.selection == thread.selection else {
                 throw DomainError(VPErrorCode.threadBusy, ["thread": threadID.rawValue])
             }
             let allTurns = try store.turns(in: threadID)
             guard let targetTurn = allTurns.first(where: { $0.id == targetTurnID }) else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "target_turn_id"])
             }
-            guard let instance = snapshot.3, instance.capabilities.rollback,
-                  let session = snapshot.2, let nativeID = session.nativeSessionID, !nativeID.isEmpty else {
+            guard freshThread.rollbackSessionReady != false, let instance = snapshot.3, ProviderRollback.supported(by: instance),
+                  ProviderRollback.hasBoundary(driver: instance.driver, nativeTurnID: targetTurn.nativeTurnID),
+                  let session = snapshot.2, session.instanceID == instance.id, session.status != .closed,
+                  targetTurn.rollbackSessionID == session.id, targetTurn.ordinal > (freshThread.rollbackBlockedThrough ?? 0),
+                  let nativeID = session.nativeSessionID, !nativeID.isEmpty else {
                 throw DomainError(VPErrorCode.turnRollbackUnsupported, ["driver": thread.selection.instance.rawValue])
             }
-            let turnsToRollback = allTurns.filter { $0.ordinal >= targetTurn.ordinal && $0.sessionID == session.id && $0.startedAt != nil }
-            guard !turnsToRollback.isEmpty else {
+            // A rejected start or a previous rollback has no native turn to pop.
+            // Never rewind a suffix that also belongs to another session.
+            let turnsToRollback = allTurns.filter { $0.ordinal >= targetTurn.ordinal && $0.rollbackSessionID != nil }
+            guard turnsToRollback.allSatisfy({ $0.rollbackSessionID == session.id }) else {
                 throw DomainError(VPErrorCode.turnRollbackUnsupported, ["driver": instance.driver])
             }
 
@@ -395,8 +433,9 @@ extension HostContext {
             guard let performRollback = sessionRollback.withLock({ $0 }) else {
                 throw DomainError(VPErrorCode.turnRollbackUnsupported, ["driver": instance.driver])
             }
+            let replacementID: String?
             do {
-                try await performRollback(
+                replacementID = try await performRollback(
                     session.id,
                     threadID,
                     instance.id,
@@ -405,7 +444,7 @@ extension HostContext {
                     thread.selection,
                     instance.capabilities.effectiveMode(thread.runtimeMode),
                     nativeID,
-                    turnsToRollback.count
+                    ProviderRollback(nativeTurnID: targetTurn.nativeTurnID, turns: turnsToRollback.count)
                 )
             } catch let failure as ProviderFailure {
                 throw failure.error
@@ -423,7 +462,7 @@ extension HostContext {
                     // Provider rollback already dropped native turns; record the turn rollback so Veil state stays aligned.
                     _ = try? await submit(
                         .recordRollback(threadID: threadID, targetTurnID: targetTurnID, restoredCheckpoint: nil,
-                                        safetyCheckpoint: nil, rolledBackTurns: turnsToRollback.count),
+                                        safetyCheckpoint: nil, rolledBackTurns: turnsToRollback.count, replacementID: replacementID),
                         commandID: commandID,
                         origin: origin
                     )
@@ -433,7 +472,7 @@ extension HostContext {
 
             let receipt = try await submit(
                 .recordRollback(threadID: threadID, targetTurnID: targetTurnID, restoredCheckpoint: restoredCheckpoint,
-                                safetyCheckpoint: safetyCheckpoint, rolledBackTurns: turnsToRollback.count),
+                                safetyCheckpoint: safetyCheckpoint, rolledBackTurns: turnsToRollback.count, replacementID: replacementID),
                 commandID: commandID,
                 origin: origin
             )

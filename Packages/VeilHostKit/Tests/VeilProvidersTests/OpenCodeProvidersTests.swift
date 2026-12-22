@@ -55,7 +55,7 @@ import VeilToolchain
             }
         }
 
-        let caps = OpenCodeDriver.capabilities
+        let caps = OpenCodeDriver.httpCapabilities
         #expect(caps.loginTargetKind == .modelProvider)
         #expect(caps.modelProviders == options)
         #expect(caps.accountLoginTargets == OpenCodeProviders.accountLoginTargets)

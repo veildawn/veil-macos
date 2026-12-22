@@ -116,6 +116,7 @@ extension EngineStore {
                 WHERE t.thread_id = \(threadID.rawValue) AND t.ordinal > \(spec.afterTurnOrdinal ?? 0)
                   AND t.ordinal < (SELECT ordinal FROM turn WHERE id = \(turnID.rawValue))
                   AND json_extract(CAST(t.data AS TEXT), '$.startedAt') IS NOT NULL
+                  AND json_extract(CAST(t.data AS TEXT), '$.rolledBack') IS NOT 1
                   AND item.ordinal < \(Int64(clamping: spec.beforeOrdinal)) AND \(candidate)
                 ORDER BY t.ordinal DESC, item.ordinal DESC LIMIT \(limit + 1)
                 """

@@ -36,7 +36,10 @@ public struct OpenCodeDriver: ProviderDriver {
 
     public init() {}
 
-    public static var capabilities: Capabilities {
+    public static var capabilities: Capabilities { acp.capabilities }
+
+    // Only the legacy HTTP transport implements message-boundary forks.
+    static var httpCapabilities: Capabilities {
         var capabilities = Capabilities(permissionModes: [.supervised, .autoAcceptEdits, .fullAccess])
         capabilities.modeSupport = [
             .supervised: RuntimeModeSupport(nativeID: nil),
@@ -75,7 +78,7 @@ public struct OpenCodeDriver: ProviderDriver {
         case let .failed(result): return result
         }
         let usesACP = Self.usesACP(cli.version)
-        let capabilities = usesACP ? Self.acp.capabilities : Self.capabilities
+        let capabilities = usesACP ? Self.capabilities : Self.httpCapabilities
         let setup = DomainError.Recovery.runSetup(instance: context.instanceID, driver: kind)
         guard let list = try? await CommandRunner.run(
             cli.path,

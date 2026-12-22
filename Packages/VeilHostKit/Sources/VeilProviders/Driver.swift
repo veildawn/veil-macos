@@ -346,6 +346,33 @@ public struct SessionEvent: Sendable, Equatable {
     }
 }
 
+/// The native boundary is inclusive. Only older count-based protocols need
+/// the number of accepted, still-present turns in the suffix.
+public struct ProviderRollback: Sendable {
+    public let nativeTurnID: String?
+    public let turns: Int
+
+    public init(nativeTurnID: String?, turns: Int) {
+        self.nativeTurnID = nativeTurnID
+        self.turns = turns
+    }
+
+    public static func supported(by instance: InstanceRecord) -> Bool {
+        guard instance.state.isRunnable, instance.capabilities.rollback else { return false }
+        // Cached HTTP capabilities from OpenCode 1.x do not apply to ACP.
+        return instance.driver != "opencode"
+    }
+
+    public static func hasBoundary(driver: String, nativeTurnID: String?) -> Bool {
+        switch driver {
+        case "codex": return nativeTurnID?.isEmpty == false
+        case "kimi": return KimiSession.rollbackID(nativeTurnID) != nil
+        case "pi": return PiSession.rollbackTimestamp(nativeTurnID) != nil
+        default: return true
+        }
+    }
+}
+
 /// A live agent session attached to one Veil thread.
 public protocol ProviderSession: AnyObject, Sendable {
     var capabilities: Capabilities { get }
@@ -361,6 +388,8 @@ public protocol ProviderSession: AnyObject, Sendable {
     func deliverDecision(requestID: RequestID, nativeRequestID: String, kind: RequestKind, decision: RequestDecision) async throws -> DecisionDelivery
     func compact() async throws
     func rollback(turns: Int) async throws
+    /// Return a replacement session ID if the provider forked the conversation.
+    func rollback(_ target: ProviderRollback) async throws -> String?
     func close() async
 }
 
@@ -393,6 +422,11 @@ public extension ProviderSession {
     func setRuntimeMode(_ mode: RuntimeMode) async throws {}
     /// Compaction is opt-in (§7.3): sessions without it report unsupported.
     func compact() async throws { throw ProviderFailure(VPErrorCode.turnCompactionUnsupported) }
+    func rollback(_ target: ProviderRollback) async throws -> String? {
+        try await rollback(turns: target.turns)
+        return nil
+    }
+
     /// Rollback is opt-in (THR-07, §7.3): sessions without it reject before touching files.
     func rollback(turns: Int) async throws { throw ProviderFailure(VPErrorCode.turnRollbackUnsupported) }
 }

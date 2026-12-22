@@ -81,7 +81,7 @@ final class HostContext: Sendable {
     let historyGate = KeyedLock<String>()
     let proposalGate = KeyedLock<ItemID>()
     let instanceCloser = OSAllocatedUnfairLock<(@Sendable (InstanceID) async -> Void)?>(initialState: nil)
-    let sessionRollback = OSAllocatedUnfairLock<(@Sendable (SessionID, ThreadID, InstanceID, String, String, ModelSelection, RuntimeMode, String?, Int) async throws -> Void)?>(initialState: nil)
+    let sessionRollback = OSAllocatedUnfairLock<(@Sendable (SessionID, ThreadID, InstanceID, String, String, ModelSelection, RuntimeMode, String?, ProviderRollback) async throws -> String?)?>(initialState: nil)
     let rollbackCoordinator = RollbackCoordinator()
     let activeRollbacks = OSAllocatedUnfairLock(initialState: (threads: Set<ThreadID>(), workspaces: Set<String>()))
     private let siblingProber = OSAllocatedUnfairLock<(@Sendable (String, InstanceID) -> Void)?>(initialState: nil)
@@ -777,10 +777,10 @@ public final class VeilHost: Sendable {
                                           }
                                       })
         context.instanceCloser.withLock { $0 = { id in await sessions.closeInstance(id) } }
-        context.sessionRollback.withLock { $0 = { sessionID, threadID, instanceID, driver, path, selection, mode, nativeID, turns in
+        context.sessionRollback.withLock { $0 = { sessionID, threadID, instanceID, driver, path, selection, mode, nativeID, target in
             try await sessions.rollback(sessionID: sessionID, threadID: threadID, instanceID: instanceID, driver: driver,
                                         workspacePath: path, selection: selection, runtimeMode: mode,
-                                        resumeNativeSessionID: nativeID, turns: turns)
+                                        resumeNativeSessionID: nativeID, target: target)
         } }
         let promptSummary: @Sendable (ItemID) -> String? = { itemID in
             guard let text = try? store.itemText(itemID) else { return nil }

@@ -4,6 +4,42 @@ import VeilProtocol
 @testable import VeilEngine
 
 @Suite struct SessionAuditRegressionTests {
+    @Test func failedTurnNeedsBothAcceptanceAndAUsableSessionToRollback() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (thread, created) = try h.createThread(project: project)
+        let turn = try #require(created)
+        #expect(h.turn(turn).startedAt != nil)
+        #expect(h.turn(turn).rollbackSessionID == nil)
+        #expect(h.thread(thread).rollbackSessionReady == false)
+        try h.agent(thread, turn, .sessionReady(nativeSessionID: "session"), .turnStarted(nativeTurnID: nil))
+        #expect(h.turn(turn).rollbackSessionID == nil)
+        try h.agent(thread, turn, .turnCompleted(.failed(DomainError(VPErrorCode.providerProcessExited))))
+        #expect(h.thread(thread).rollbackSessionReady == true)
+        #expect(h.turn(turn).rollbackSessionID == h.session(of: turn))
+        try h.run(.recordRollback(threadID: thread, targetTurnID: turn, restoredCheckpoint: nil,
+                                  safetyCheckpoint: nil, rolledBackTurns: 1, replacementID: "forked"))
+        #expect(h.state.sessions[h.session(of: turn)]?.nativeSessionID == "forked")
+        #expect(h.turn(turn).rollbackSessionID == nil)
+        #expect(h.turn(turn).rolledBack == true)
+        #expect(h.thread(thread).status == .idle)
+        #expect(h.thread(thread).statusError == nil)
+    }
+
+    @Test func successfulCompactionBlocksEarlierRollbackOnlyForLimitedProviders() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (thread, created) = try h.createThread(project: project)
+        let turn = try #require(created)
+        try h.agent(thread, turn, .turnStarted(nativeTurnID: "first"), .compaction(.init(.completed)))
+        #expect(h.thread(thread).rollbackBlockedThrough == nil)
+        h.state.instances[h.codex]?.capabilities.rollbackStopsAtCompaction = true
+        try h.agent(thread, turn, .compaction(.init(.failed)))
+        #expect(h.thread(thread).rollbackBlockedThrough == nil)
+        try h.agent(thread, turn, .compaction(.init(.completed)), .turnCompleted(.completed))
+        #expect(h.thread(thread).rollbackBlockedThrough == h.turn(turn).ordinal)
+    }
+
     @Test func commandCompletionAndExitCodesSettleBeforeTurnEnds() throws {
         var h = Harness()
         let project = try h.addProject(git: false)

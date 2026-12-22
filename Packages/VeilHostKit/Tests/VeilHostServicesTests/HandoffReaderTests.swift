@@ -4,6 +4,38 @@ import Testing
 @testable import VeilHostServices
 
 @Suite struct HandoffReaderTests {
+    @Test(arguments: ["Try again", "Continue instead"])
+    func rejectedStartIsNotDuplicatedWhenResendingTheSamePrompt(next: String) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EngineStore(path: directory.appendingPathComponent("host.sqlite").path)
+        let thread = ThreadID.make(), turn = TurnID.make(), id = ItemID.make()
+        let selection = ModelSelection(instance: .make())
+        try await store.pool.write { db in
+            for index in 1...3 {
+                let text = index == 3 ? next : "Try again"
+                let turnID = index == 3 ? turn : .make()
+                let item = ItemRecord(id: index == 3 ? id : .make(), threadID: thread, turnID: turnID,
+                                      ordinal: UInt64(index), kind: .userMessage, status: .completed, textLength: text.utf8.count,
+                                      createdAt: Date(), updatedAt: Date())
+                let record = TurnRecord(id: turnID, threadID: thread, ordinal: UInt32(index),
+                                        status: index == 3 ? .starting : .failed, selection: selection, isRouted: false,
+                                        inputItemIDs: [item.id], providerAccepted: false, queuedAt: Date(), startedAt: Date())
+                try EngineStore.project(.turn(record), into: db)
+                try EngineStore.project(.item(item), into: db)
+                try EngineStore.project(.text(.init(itemID: item.id, threadID: thread, text: text, replace: false)), into: db)
+            }
+        }
+        let effect = StartTurnEffect(threadID: thread, turnID: turn, sessionID: .make(), instanceID: selection.instance,
+                                     driver: "beta", selection: selection, runtimeMode: .fullAccess, workspacePath: "/workspace",
+                                     input: [TurnInput(itemID: id, text: next)])
+        let spec = HandoffSpec(itemID: .make(), afterOrdinal: 0, beforeOrdinal: 4, fromDriver: "alpha",
+                               toDriver: "beta", resumed: false, afterTurnOrdinal: 0)
+        let material = try await HandoffReader(store: store, dataDirectory: DataDirectory(directory.path)).material(for: effect, spec)
+        #expect((material.originalRequest == nil) == (next == "Try again"))
+        #expect(Handoff.compose(material).text.contains("Try again") == (next != "Try again"))
+    }
+
     @Test func commandFloodCannotDisplaceCorrectionsOrCrossTheForkCutoff() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

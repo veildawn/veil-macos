@@ -246,6 +246,10 @@ public struct ACPProfile: Sendable {
             capabilities.modeSupport[mode] = RuntimeModeSupport()
         }
         capabilities.resume = resume
+        if kind == "kimi" {
+            capabilities.rollback = true
+            capabilities.rollbackStopsAtCompaction = true
+        }
         capabilities.imageInput = imageInput
         capabilities.videoInput = videoInput
         capabilities.mcpInlineVideoResource = mcpInlineVideoResource

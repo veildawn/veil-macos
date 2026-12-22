@@ -191,6 +191,7 @@ extension DecisionContext {
             touch(.instance(instance.id))
         case let .turnStarted(nativeTurnID):
             guard let turnID, var turn = state.turns[turnID], !turn.status.isTerminal else { return }
+            turn.providerAccepted = true
             turn.nativeTurnID = nativeTurnID ?? turn.nativeTurnID
             if turn.status == .starting { turn.status = .running }
             if turn.interruptRequested {
@@ -241,6 +242,12 @@ extension DecisionContext {
             put(turn)
             checkDelegationBudget(turn.threadID)
         case let .compaction(update):
+            if update.phase == .completed, let turnID, let turn = state.turns[turnID],
+               turn.sessionID == session.id, state.instances[session.instanceID]?.capabilities.rollbackStopsAtCompaction == true,
+               var thread = state.threads[session.threadID], thread.activeSessionID == session.id {
+                thread.rollbackBlockedThrough = max(thread.rollbackBlockedThrough ?? 0, turn.ordinal)
+                put(thread, bump: false)
+            }
             // Automatic compaction inside an ordinary turn gets the same
             // timeline row a `/compact` turn creates for itself.
             guard let turnID, let turn = state.turns[turnID], !turn.compaction else { return }
@@ -624,13 +631,16 @@ extension DecisionContext {
         // A one-shot route does not replace the composer's session. A newly
         // selected agent/model must not inherit the old window or percentage.
         thread.context = chatContext(thread, in: state)
+        thread.rollbackSessionReady = false
         if thread.chat == nil, let id = thread.activeSessionID, let session = state.sessions[id],
-           let instance = state.instances[thread.selection.instance],
-           let context = session.context, context.modelID == model(thread.selection, on: instance)?.id {
+           let instance = state.instances[thread.selection.instance] {
             var selection = thread.selection
             bindDefault(&selection, on: instance)
             if matches(session, thread: thread.id, instance: instance, binding: binding(selection, on: instance)) {
-                thread.context = context
+                thread.rollbackSessionReady = session.nativeSessionID?.isEmpty == false
+                if let context = session.context, context.modelID == model(thread.selection, on: instance)?.id {
+                    thread.context = context
+                }
             }
         }
         // MA-31/53. A forwarded approval blocks its own task as well as
@@ -668,7 +678,7 @@ extension DecisionContext {
             } else {
                 status = .queued
             }
-        } else if let last = thread.lastTurnID.flatMap({ state.turns[$0] }) {
+        } else if let last = thread.lastTurnID.flatMap({ state.turns[$0] }), last.rolledBack != true {
             switch last.status {
             case .failed:
                 status = last.error.map { cannotRunCodes.contains($0.code) } == true ? .cannotRun : .failed

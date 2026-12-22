@@ -27,6 +27,16 @@ package struct HistoryLink: Codable, Equatable, Sendable {
 }
 
 extension ThreadRecord {
+    /// A context fork is a new conversation seeded by Veil, independent of
+    /// whether a provider can clone a native session.
+    public var forkThroughOrdinal: UInt64 {
+        guard chat == nil, pipeline == nil, delegation?.question != true,
+              nextItemOrdinal > 1, queuedTurnIDs.isEmpty,
+              (forkedUpToOrdinal ?? 0) > 0 || (importedThroughOrdinal ?? 0) > 0
+                || (nextTurnOrdinal - 1 > (clearedForkThroughTurn ?? 0) && (lastTurnID != nil || activeTurnID != nil)) else { return 0 }
+        return nextItemOrdinal - 1
+    }
+
     package var historyBusy: Bool {
         activeTurnID != nil || settlingTurnID != nil || !queuedTurnIDs.isEmpty || pendingRequestCount > 0
     }

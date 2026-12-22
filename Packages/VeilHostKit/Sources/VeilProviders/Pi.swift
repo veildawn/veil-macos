@@ -41,6 +41,7 @@ public struct PiDriver: ProviderDriver {
         ]
         capabilities.steer = true
         capabilities.resume = true
+        capabilities.rollback = true
         capabilities.modelSwitchInSession = true
         capabilities.systemInstructions = true
         capabilities.imageInput = true
@@ -84,6 +85,7 @@ public struct PiDriver: ProviderDriver {
         case .ready(let verified): cli = verified
         case .failed(let result): return result
         }
+        capabilities.rollback = cli.version >= SemanticVersion("1.10.0")!
         let setup = DomainError.Recovery.runSetup(instance: context.instanceID, driver: kind)
         guard let list = try? await CommandRunner.run(cli.path, ["--list-models", "--no-approve", "--no-mcp"], environment: env, timeout: .seconds(20)) else {
             return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path, capabilities: capabilities,
@@ -339,6 +341,7 @@ final class PiSession: ProviderSession {
         var turn: String?
         var turnCount = 0
         var turnStartedEmitted = false
+        var capturedRollbackBoundary = false
         var streamingSeen = false
         var compacting = false
         var compactingTurn = false
@@ -548,6 +551,7 @@ final class PiSession: ProviderSession {
             let id = "pi-turn-\(state.turnCount)"
             state.turn = id
             state.turnStartedEmitted = true
+            state.capturedRollbackBoundary = false
             state.streamingSeen = false
             state.compactingTurn = false
             state.handledPendingCompaction = false
@@ -612,6 +616,51 @@ final class PiSession: ProviderSession {
         pending.timer?.cancel()
         guard connection.write(PiMapping.extensionUIResponse(id: nativeRequestID, method: pending.method, decision: decision))
         else { throw DecisionSendError.incompleteWrite }
+    }
+
+    static func rollbackTimestamp(_ boundary: String?) -> Int64? {
+        guard let boundary, boundary.hasPrefix("pi-user:") else { return nil }
+        return Int64(boundary.dropFirst(8))
+    }
+
+    // Pi emits the original user message timestamp on the stream but only
+    // exposes its durable entry ID through get_entries. Follow the active
+    // branch and reject ambiguous matches instead of counting steers as turns.
+    static func rollbackEntry(_ history: JSONValue, timestamp: Int64) -> String? {
+        guard let entries = history["entries"]?.array else { return nil }
+        var cursor = history["leafId"]?.string
+        var match: String?
+        for entry in entries.reversed() {
+            guard let id = cursor, entry["id"]?.string == id else { continue }
+            cursor = entry["parentId"]?.string
+            if let message = entry["message"], message["role"] == "user", message["timestamp"]?.int == timestamp {
+                guard match == nil else { return nil }
+                match = id
+            }
+        }
+        return cursor == nil ? match : nil
+    }
+
+    func rollback(_ target: ProviderRollback) async throws -> String? {
+        let unsupported = ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": "pi"])
+        guard state.withLock({ !$0.closed && !$0.compacting && $0.turn == nil }),
+              let timestamp = Self.rollbackTimestamp(target.nativeTurnID) else { throw unsupported }
+        let history = try await connection.command("get_entries")
+        guard let id = Self.rollbackEntry(history, timestamp: timestamp) else { throw unsupported }
+        let fork = try await connection.command("fork", fields: ["entryId": .string(id)])
+        guard fork["cancelled"]?.bool == false else { throw unsupported }
+        let branch = try await connection.command("get_state")
+        guard let sessionID = branch["sessionId"]?.string, !sessionID.isEmpty else { throw unsupported }
+        state.withLock {
+            $0.currentModel = PiMapping.activeModelID(from: branch)
+            $0.currentThinking = branch["thinkingLevel"]?.string
+            $0.modelOverridden = $0.currentModel != $0.baselineModel
+            $0.thinkingOverridden = $0.currentThinking != $0.baselineThinking
+        }
+        // A cold resume may still have its initial sessionReady in the host
+        // event queue. Keep subsequent events on the replacement branch.
+        emit(.sessionReady(nativeSessionID: sessionID))
+        return sessionID
     }
 
     func compact() async throws {

@@ -49,8 +49,8 @@ import VeilEngine
         }
     }
 
-    @Test func openCodeDeclaresModesAndAutoFallbackToSupervised() {
-        let capabilities = OpenCodeDriver.capabilities
+    @Test func openCodeHTTPDeclaresModesAndAutoFallbackToSupervised() {
+        let capabilities = OpenCodeDriver.httpCapabilities
         #expect(capabilities.permissionModes == [.supervised, .autoAcceptEdits, .fullAccess])
         #expect(capabilities.modeSupport[.supervised]?.nativeID == nil)
         #expect(capabilities.modeSupport[.autoAcceptEdits]?.nativeID == nil)

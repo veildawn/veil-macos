@@ -30,6 +30,27 @@ private final class CustomCompactSession: ProviderSession, @unchecked Sendable {
 }
 
 @Suite struct ProviderCompactDispatchTests {
+    @Test func rollbackCapabilitiesCoverEveryBuiltInTransport() {
+        let capabilities = [
+            "codex": CodexDriver.capabilities, "claude": ClaudeDriver.capabilities,
+            "zcode": ZCodeDriver.capabilities, "pi": PiDriver.capabilities,
+            "opencode": OpenCodeDriver.capabilities, "kimi": ACPProfile.kimi.capabilities,
+            "kiro": ACPProfile.kiro.capabilities, "antigravity": ACPProfile.antigravity.capabilities,
+            "grok": ACPProfile.grok.capabilities, "devin": ACPProfile.devin.capabilities,
+            "dsh": ACPProfile.dsh.capabilities,
+        ]
+        #expect(Set(DriverRegistry.builtInDrivers().map(\.kind)) == Set(capabilities.keys))
+        #expect(Set(capabilities.filter { $0.value.rollback }.keys) == ["codex", "pi", "kimi"])
+        #expect(!ProviderRollback.hasBoundary(driver: "pi", nativeTurnID: "pi-turn-1"))
+        #expect(!ProviderRollback.hasBoundary(driver: "kimi", nativeTurnID: "trn_legacy"))
+        #expect(!ProviderRollback.hasBoundary(driver: "codex", nativeTurnID: nil))
+        #expect(ProviderRollback.hasBoundary(driver: "kimi", nativeTurnID: "kimi:t_example"))
+        #expect(ACPProfile.kimi.capabilities.rollbackStopsAtCompaction == true)
+        let stale = InstanceRecord(id: InstanceID("pin_test"), driver: "opencode", authMode: .vendorCLI,
+                                   state: .ready, capabilities: OpenCodeDriver.httpCapabilities, models: [])
+        #expect(!ProviderRollback.supported(by: stale))
+    }
+
     @Test func compactDispatchesDynamicallyThroughProtocolExistential() async throws {
         let defaultSession: any ProviderSession = DefaultCompactSession()
         await #expect(throws: ProviderFailure(VPErrorCode.turnCompactionUnsupported)) {

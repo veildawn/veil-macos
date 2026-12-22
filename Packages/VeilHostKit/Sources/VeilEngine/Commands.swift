@@ -235,7 +235,7 @@ public enum Command: Sendable {
     /// Host-owned approval request (e.g. one-shot secret execution).
     case openHostRequest(threadID: ThreadID, nativeID: String, kind: RequestKind, command: String?, cwd: String?, reason: String?, paths: [String])
     /// Records a completed provider + optional checkpoint rollback (THR-07).
-    case recordRollback(threadID: ThreadID, targetTurnID: TurnID, restoredCheckpoint: String?, safetyCheckpoint: String?, rolledBackTurns: Int = 0)
+    case recordRollback(threadID: ThreadID, targetTurnID: TurnID, restoredCheckpoint: String?, safetyCheckpoint: String?, rolledBackTurns: Int = 0, replacementID: String? = nil)
 
     struct References {
         var turns: [TurnID] = []
@@ -264,7 +264,7 @@ public enum Command: Sendable {
                 if case let .decisionConfirmed(id) = $0.event { return id }
                 return nil
             })
-        case let .recordRollback(threadID, targetTurnID, _, _, _):
+        case let .recordRollback(threadID, targetTurnID, _, _, _, _):
             References(turns: [targetTurnID], tasksByThread: [threadID], threadTurnsFrom: [(threadID, targetTurnID)])
         case let .sendMessage(threadID, _, _, _), let .interruptTurn(threadID),
              let .setLifecycle(threadID, _, _), let .setSelection(threadID, _, _, _),

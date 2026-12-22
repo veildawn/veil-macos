@@ -1812,6 +1812,31 @@ public nonisolated struct VPThreadSummary: @unchecked Sendable {
     set {_uniqueStorage()._initialPrompt = newValue}
   }
 
+  /// Veil session eligible for rollback, never a native provider ID.
+  public var rollbackSessionID: String {
+    get {_storage._rollbackSessionID}
+    set {_uniqueStorage()._rollbackSessionID = newValue}
+  }
+
+  /// Post-turn checkpoint capture still blocks rollback.
+  public var settling: Bool {
+    get {_storage._settling}
+    set {_uniqueStorage()._settling = newValue}
+  }
+
+  /// Inclusive turn ordinal invalidated by native history compaction.
+  public var rollbackBlockedThrough: UInt32 {
+    get {_storage._rollbackBlockedThrough}
+    set {_uniqueStorage()._rollbackBlockedThrough = newValue}
+  }
+
+  /// Veil can pass a fixed prefix to a new conversation. Zero means no
+  /// forkable history. Independent of the driver's native fork support.
+  public var forkThroughOrdinal: UInt64 {
+    get {_storage._forkThroughOrdinal}
+    set {_uniqueStorage()._forkThroughOrdinal = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1986,6 +2011,29 @@ public nonisolated struct VPTurn: @unchecked Sendable {
   public var hasCause: Bool {_storage._cause != nil}
   /// Clears the value of `cause`. Subsequent reads from it will return its default value.
   public mutating func clearCause() {_uniqueStorage()._cause = nil}
+
+  /// Empty when the turn has no corresponding provider history to rewind.
+  public var rollbackSessionID: String {
+    get {_storage._rollbackSessionID}
+    set {_uniqueStorage()._rollbackSessionID = newValue}
+  }
+
+  public var rolledBack: Bool {
+    get {_storage._rolledBack}
+    set {_uniqueStorage()._rolledBack = newValue}
+  }
+
+  /// Steering messages share the turn but cannot be rewound independently.
+  public var inputItemID: String {
+    get {_storage._inputItemID}
+    set {_uniqueStorage()._inputItemID = newValue}
+  }
+
+  /// Failed before the provider accepted the input. No rewind required.
+  public var retryWithoutRollback: Bool {
+    get {_storage._retryWithoutRollback}
+    set {_uniqueStorage()._retryWithoutRollback = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3978,7 +4026,7 @@ nonisolated extension VPChangeStats: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ThreadSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}project_id\0\u{1}title\0\u{1}status\0\u{1}group\0\u{1}lifecycle\0\u{1}pinned\0\u{1}driver\0\u{1}selection\0\u{3}runtime_mode\0\u{3}work_mode\0\u{3}workspace_mode\0\u{3}pending_requests\0\u{3}change_stats\0\u{3}parent_thread_id\0\u{1}branch\0\u{3}workspace_path\0\u{3}status_error\0\u{3}created_at_ms\0\u{3}updated_at_ms\0\u{3}weak_attention\0\u{3}turn_started_at_ms\0\u{3}turn_completed_at_ms\0\u{3}context_usage\0\u{3}role_id\0\u{3}used_fallback\0\u{3}delegation_checkpoint\0\u{3}workspace_overlaps\0\u{3}overlap_scan_partial\0\u{3}pipeline_template\0\u{3}pipeline_status\0\u{3}pipeline_stage\0\u{3}restart_turn_id\0\u{3}completion_summary\0\u{3}limit_reset_at_ms\0\u{3}resume_on_reset\0\u{3}chat_kind\0\u{3}member_id\0\u{3}reset_ordinal\0\u{3}is_question\0\u{3}task_id\0\u{3}user_renamed\0\u{3}initial_prompt\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}project_id\0\u{1}title\0\u{1}status\0\u{1}group\0\u{1}lifecycle\0\u{1}pinned\0\u{1}driver\0\u{1}selection\0\u{3}runtime_mode\0\u{3}work_mode\0\u{3}workspace_mode\0\u{3}pending_requests\0\u{3}change_stats\0\u{3}parent_thread_id\0\u{1}branch\0\u{3}workspace_path\0\u{3}status_error\0\u{3}created_at_ms\0\u{3}updated_at_ms\0\u{3}weak_attention\0\u{3}turn_started_at_ms\0\u{3}turn_completed_at_ms\0\u{3}context_usage\0\u{3}role_id\0\u{3}used_fallback\0\u{3}delegation_checkpoint\0\u{3}workspace_overlaps\0\u{3}overlap_scan_partial\0\u{3}pipeline_template\0\u{3}pipeline_status\0\u{3}pipeline_stage\0\u{3}restart_turn_id\0\u{3}completion_summary\0\u{3}limit_reset_at_ms\0\u{3}resume_on_reset\0\u{3}chat_kind\0\u{3}member_id\0\u{3}reset_ordinal\0\u{3}is_question\0\u{3}task_id\0\u{3}user_renamed\0\u{3}initial_prompt\0\u{3}rollback_session_id\0\u{1}settling\0\u{3}rollback_blocked_through\0\u{3}fork_through_ordinal\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -4024,6 +4072,10 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
     var _taskID: String = String()
     var _userRenamed: Bool = false
     var _initialPrompt: String = String()
+    var _rollbackSessionID: String = String()
+    var _settling: Bool = false
+    var _rollbackBlockedThrough: UInt32 = 0
+    var _forkThroughOrdinal: UInt64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4077,6 +4129,10 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
       _taskID = source._taskID
       _userRenamed = source._userRenamed
       _initialPrompt = source._initialPrompt
+      _rollbackSessionID = source._rollbackSessionID
+      _settling = source._settling
+      _rollbackBlockedThrough = source._rollbackBlockedThrough
+      _forkThroughOrdinal = source._forkThroughOrdinal
     }
   }
 
@@ -4138,6 +4194,10 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
         case 41: try { try decoder.decodeSingularStringField(value: &_storage._taskID) }()
         case 42: try { try decoder.decodeSingularBoolField(value: &_storage._userRenamed) }()
         case 43: try { try decoder.decodeSingularStringField(value: &_storage._initialPrompt) }()
+        case 44: try { try decoder.decodeSingularStringField(value: &_storage._rollbackSessionID) }()
+        case 45: try { try decoder.decodeSingularBoolField(value: &_storage._settling) }()
+        case 46: try { try decoder.decodeSingularUInt32Field(value: &_storage._rollbackBlockedThrough) }()
+        case 47: try { try decoder.decodeSingularUInt64Field(value: &_storage._forkThroughOrdinal) }()
         default: break
         }
       }
@@ -4279,6 +4339,18 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
       if !_storage._initialPrompt.isEmpty {
         try visitor.visitSingularStringField(value: _storage._initialPrompt, fieldNumber: 43)
       }
+      if !_storage._rollbackSessionID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._rollbackSessionID, fieldNumber: 44)
+      }
+      if _storage._settling != false {
+        try visitor.visitSingularBoolField(value: _storage._settling, fieldNumber: 45)
+      }
+      if _storage._rollbackBlockedThrough != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._rollbackBlockedThrough, fieldNumber: 46)
+      }
+      if _storage._forkThroughOrdinal != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._forkThroughOrdinal, fieldNumber: 47)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4331,6 +4403,10 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
         if _storage._taskID != rhs_storage._taskID {return false}
         if _storage._userRenamed != rhs_storage._userRenamed {return false}
         if _storage._initialPrompt != rhs_storage._initialPrompt {return false}
+        if _storage._rollbackSessionID != rhs_storage._rollbackSessionID {return false}
+        if _storage._settling != rhs_storage._settling {return false}
+        if _storage._rollbackBlockedThrough != rhs_storage._rollbackBlockedThrough {return false}
+        if _storage._forkThroughOrdinal != rhs_storage._forkThroughOrdinal {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -4477,7 +4553,7 @@ nonisolated extension VPUsage: SwiftProtobuf.Message, SwiftProtobuf._MessageImpl
 
 nonisolated extension VPTurn: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Turn"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{1}ordinal\0\u{1}status\0\u{1}driver\0\u{1}selection\0\u{3}queued_at_ms\0\u{3}started_at_ms\0\u{3}completed_at_ms\0\u{1}error\0\u{3}limit_reset_at_ms\0\u{1}usage\0\u{3}change_stats\0\u{3}role_id\0\u{3}used_fallback\0\u{3}member_id\0\u{1}cause\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{1}ordinal\0\u{1}status\0\u{1}driver\0\u{1}selection\0\u{3}queued_at_ms\0\u{3}started_at_ms\0\u{3}completed_at_ms\0\u{1}error\0\u{3}limit_reset_at_ms\0\u{1}usage\0\u{3}change_stats\0\u{3}role_id\0\u{3}used_fallback\0\u{3}member_id\0\u{1}cause\0\u{3}rollback_session_id\0\u{3}rolled_back\0\u{3}input_item_id\0\u{3}retry_without_rollback\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -4497,6 +4573,10 @@ nonisolated extension VPTurn: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
     var _usedFallback: Bool = false
     var _memberID: String = String()
     var _cause: VPTurnCause? = nil
+    var _rollbackSessionID: String = String()
+    var _rolledBack: Bool = false
+    var _inputItemID: String = String()
+    var _retryWithoutRollback: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4524,6 +4604,10 @@ nonisolated extension VPTurn: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
       _usedFallback = source._usedFallback
       _memberID = source._memberID
       _cause = source._cause
+      _rollbackSessionID = source._rollbackSessionID
+      _rolledBack = source._rolledBack
+      _inputItemID = source._inputItemID
+      _retryWithoutRollback = source._retryWithoutRollback
     }
   }
 
@@ -4559,6 +4643,10 @@ nonisolated extension VPTurn: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
         case 15: try { try decoder.decodeSingularBoolField(value: &_storage._usedFallback) }()
         case 16: try { try decoder.decodeSingularStringField(value: &_storage._memberID) }()
         case 17: try { try decoder.decodeSingularMessageField(value: &_storage._cause) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._rollbackSessionID) }()
+        case 19: try { try decoder.decodeSingularBoolField(value: &_storage._rolledBack) }()
+        case 20: try { try decoder.decodeSingularStringField(value: &_storage._inputItemID) }()
+        case 21: try { try decoder.decodeSingularBoolField(value: &_storage._retryWithoutRollback) }()
         default: break
         }
       }
@@ -4622,6 +4710,18 @@ nonisolated extension VPTurn: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
       try { if let v = _storage._cause {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
       } }()
+      if !_storage._rollbackSessionID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._rollbackSessionID, fieldNumber: 18)
+      }
+      if _storage._rolledBack != false {
+        try visitor.visitSingularBoolField(value: _storage._rolledBack, fieldNumber: 19)
+      }
+      if !_storage._inputItemID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._inputItemID, fieldNumber: 20)
+      }
+      if _storage._retryWithoutRollback != false {
+        try visitor.visitSingularBoolField(value: _storage._retryWithoutRollback, fieldNumber: 21)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4648,6 +4748,10 @@ nonisolated extension VPTurn: SwiftProtobuf.Message, SwiftProtobuf._MessageImple
         if _storage._usedFallback != rhs_storage._usedFallback {return false}
         if _storage._memberID != rhs_storage._memberID {return false}
         if _storage._cause != rhs_storage._cause {return false}
+        if _storage._rollbackSessionID != rhs_storage._rollbackSessionID {return false}
+        if _storage._rolledBack != rhs_storage._rolledBack {return false}
+        if _storage._inputItemID != rhs_storage._inputItemID {return false}
+        if _storage._retryWithoutRollback != rhs_storage._retryWithoutRollback {return false}
         return true
       }
       if !storagesAreEqual {return false}

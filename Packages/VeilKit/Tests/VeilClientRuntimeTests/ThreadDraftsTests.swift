@@ -6,6 +6,44 @@ import VeilTransport
 
 @MainActor
 @Suite struct ThreadDraftsTests {
+    @Test func retryPreservesPromptRouteAndDraftAndRedeliveryReusesCommand() throws {
+        let draft = ThreadDraftModel()
+        draft.text = "Unsent"
+        let original = ComposerContents(text: "Review",
+                                        attachments: [.with { $0.fileName = "notes.txt"; $0.blobID = "blob_sample" }],
+                                        threadRefs: [DraftThreadRef(id: "thr_ref", title: "Notes")],
+                                        route: .with { $0.instanceID = "pin_a"; $0.model = "original" })
+        let retry = try #require(draft.beginSend(threadID: "thr_a", delivery: .queue, resending: original))
+        #expect(retry.request.message.text == original.text)
+        #expect(retry.request.message.threadRefs == ["thr_ref"])
+        #expect(retry.request.message.attachments.first?.blobID == "blob_sample")
+        #expect(retry.request.route == original.route)
+        #expect(draft.retry() == nil)
+        draft.finish(retry.id, accepted: false)
+        let delivery = try #require(draft.retry())
+        #expect(delivery.id == retry.id && delivery.request == retry.request)
+        draft.finish(delivery.id, accepted: true)
+        #expect(draft.retry() == nil)
+        let again = try #require(draft.beginSend(threadID: "thr_a", delivery: .queue, resending: original))
+        #expect(again.id != retry.id && again.request.message.clientMessageID != retry.request.message.clientMessageID)
+        #expect(draft.text == "Unsent")
+    }
+
+    @Test func editingFailedInputKeepsTheUnsentDraftAndDoesNotSend() {
+        let draft = ThreadDraftModel()
+        draft.text = "Unsent follow-up"
+        draft.roleID = "reviewer"
+        let unsent = draft.contents
+        let failed = ComposerContents(text: "Check the attachment",
+                                      attachments: [.with { $0.fileName = "notes.txt"; $0.blobID = "blob_sample" }],
+                                      threadRefs: [DraftThreadRef(id: "thr_ref", title: "Notes")])
+        draft.replacePreservingDraft(failed)
+        #expect(draft.contents == failed)
+        #expect(draft.pending == nil && !draft.isSending)
+        draft.restoreSaved()
+        #expect(draft.contents == unsent)
+    }
+
     @Test(arguments: [true, false], ["written offline", ""])
     func draftWriteCommitsBetweenReconnectReadAndSave(ownWrite: Bool, offlineText: String) async throws {
         let registry = ThreadDraftRegistry()

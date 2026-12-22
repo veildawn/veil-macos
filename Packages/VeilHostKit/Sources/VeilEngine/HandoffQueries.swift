@@ -63,14 +63,27 @@ extension EngineStore {
                 SELECT data, status, \(text) AS text, length(CAST(text AS BLOB)) AS bytes, ordinal, \(depth) AS depth
                 FROM item WHERE \(segment.bounds(after: after, before: before))
                 """
-            if let handoffFilter { branch += " AND \(handoffFilter)" }
+            if let handoffFilter {
+                branch += " AND \(handoffFilter)"
+                // Freeze rollback visibility at the fork boundary, including
+                // for the original prompt and any inherited prefixes.
+                if depth > 0 || turnID == nil {
+                    let upper = min(before.map { $0 - 1 } ?? .max, Int64(clamping: segment.maxOrdinal ?? .max))
+                    branch += """
+                         AND NOT EXISTS (SELECT 1 FROM turn t WHERE t.id = item.turn_id
+                            AND json_extract(CAST(t.data AS TEXT), '$.rolledBack') = 1
+                            AND COALESCE(json_extract(CAST(t.data AS TEXT), '$.rolledBackAtOrdinal'), 0) <= \(upper))
+                        """
+                }
+            }
             // A fresh handoff includes the inherited prefix, but must skip
             // queued and not-yet-started turns in the destination thread.
             if depth == 0, let turnID {
                 branch += """
                      AND (EXISTS (SELECT 1 FROM turn t WHERE t.id = item.turn_id
                          AND t.ordinal > 0 AND t.ordinal < (SELECT ordinal FROM turn WHERE id = \(turnID.rawValue))
-                         AND json_extract(CAST(t.data AS TEXT), '$.startedAt') IS NOT NULL)
+                         AND json_extract(CAST(t.data AS TEXT), '$.startedAt') IS NOT NULL
+                         AND json_extract(CAST(t.data AS TEXT), '$.rolledBack') IS NOT 1)
                     """
                 if let cutoff = segment.importedThroughOrdinal {
                     branch += " OR (item.turn_id IS NULL AND item.ordinal <= \(Int64(clamping: cutoff)))"

@@ -85,7 +85,7 @@ final class OpenCodeSession: ProviderSession, @unchecked Sendable {
         server: OpenCodeServerProcess?,
         workspace: String,
         request: SessionRequest,
-        capabilities: Capabilities = OpenCodeDriver.capabilities,
+        capabilities: Capabilities = OpenCodeDriver.httpCapabilities,
         trace: ProtocolTrace? = nil
     ) {
         self.client = client

@@ -1,4 +1,5 @@
 import Observation
+import VeilClientRuntime
 import VeilProtocol
 
 /// What a team chat leaves out of its timeline (MA-50, MA-51): the rows a
@@ -757,7 +758,20 @@ public extension TimelineRow {
     }
 }
 
-/// Evaluates whether a specific turn can be rolled back with the thread's active session.
+public enum ThreadForkPolicy {
+    public static func canFork(_ thread: VPThreadSummary, provider: VPProviderInstance?, connected: Bool,
+                               item: VPItem? = nil, turn: VPTurn? = nil) -> Bool {
+        guard connected, !thread.id.isEmpty, thread.forkThroughOrdinal > 0,
+              thread.chatKind == .unspecified, thread.pipelineTemplate.isEmpty, !thread.isQuestion,
+              !thread.selection.instanceID.isEmpty, provider?.id == thread.selection.instanceID,
+              provider?.isReady == true else { return false }
+        guard let item else { return !thread.status.isActive }
+        guard item.ordinal > 0, item.ordinal <= thread.forkThroughOrdinal, item.status == .completed,
+              item.kind == .assistantMessage || item.kind == .userMessage else { return false }
+        return item.turnID.isEmpty || (turn?.id == item.turnID && turn?.rolledBack == false && turn?.status != .queued)
+    }
+}
+
 public enum TurnRollbackPolicy {
     /// These failures happen before the agent receives the turn, so retry it directly.
     public static func isWorkspacePreflightFailure(_ turn: VPTurn) -> Bool {
@@ -766,9 +780,38 @@ public enum TurnRollbackPolicy {
                 VPErrorCode.workspaceFolderUnavailable, VPErrorCode.projectPathNotFound].contains(turn.error.code)
     }
 
+    /// Only the last unsuccessful prompt can be reused without rewinding
+    /// history. A partial reply, tool execution or a second input changes that.
+    public static func canRestoreDraft(
+        itemID: String, turnID: String, threadID: String,
+        turns: [String: VPTurn], items: some Sequence<VPItem>
+    ) -> Bool {
+        guard !turnID.isEmpty, !itemID.isEmpty, let turn = turns[turnID],
+              turn.threadID == threadID, !turn.rolledBack,
+              [.failed, .interrupted, .limited].contains(turn.status),
+              turn.changeStats.files == 0,
+              turn.inputItemID == itemID,
+              !turns.values.contains(where: { $0.threadID == threadID && $0.ordinal > turn.ordinal }) else { return false }
+        var foundInput = false
+        for item in items where item.turnID == turnID {
+            switch item.kind {
+            case .userMessage:
+                guard item.id == itemID, item.status != .interrupted else { return false }
+                foundInput = true
+            case .notice, .error, .agentSwitch: continue
+            case .assistantMessage, .reasoning:
+                if !item.text.isEmpty || item.textTruncated || !item.attachments.isEmpty { return false }
+            default: return false
+            }
+        }
+        return foundInput
+    }
+
     public static func canRollback(
         turnID: String,
         threadID: String? = nil,
+        activeSessionID: String,
+        rollbackBlockedThrough: UInt32 = 0,
         threadSelection: VPModelSelection?,
         currentProvider: VPProviderInstance?,
         providers: [String: VPProviderInstance],
@@ -781,13 +824,16 @@ public enum TurnRollbackPolicy {
               !turnID.isEmpty,
               let currentProvider,
               currentProvider.capabilities.rollback,
-              let targetTurn = turns[turnID],
-              targetTurn.startedAtMs > 0 else {
+              let targetTurn = turns[turnID], targetTurn.ordinal > rollbackBlockedThrough,
+              [.completed, .interrupted, .failed, .limited].contains(targetTurn.status),
+              targetTurn.startedAtMs > 0, !targetTurn.rolledBack,
+              !isWorkspacePreflightFailure(targetTurn) else {
             return false
         }
         if let threadID, !threadID.isEmpty, !targetTurn.threadID.isEmpty, targetTurn.threadID != threadID {
             return false
         }
+        guard !activeSessionID.isEmpty, targetTurn.rollbackSessionID == activeSessionID else { return false }
         let currentInstanceID = (threadSelection?.instanceID.isEmpty == false)
             ? threadSelection!.instanceID
             : currentProvider.id
@@ -800,6 +846,8 @@ public enum TurnRollbackPolicy {
         }
         guard matchesCurrentRollbackProvider(targetTurn) else { return false }
         for turn in turns.values where turn.threadID == targetTurn.threadID && turn.ordinal > targetTurn.ordinal && turn.startedAtMs > 0 {
+            if turn.rolledBack || turn.rollbackSessionID.isEmpty { continue }
+            if turn.rollbackSessionID != activeSessionID { return false }
             let isBoundary = sessionBoundaryTurnIDs?.contains(turn.id) ?? sessionBoundaryTurnOrdinals.contains(turn.ordinal)
             if !matchesCurrentRollbackProvider(turn) || isBoundary {
                 return false

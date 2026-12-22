@@ -906,8 +906,14 @@ final class HostStore {
 
     // MARK: Fork & Rollback (THR-07)
 
+    func canFork(_ thread: VPThreadSummary, item: VPItem? = nil, turn: VPTurn? = nil) -> Bool {
+        ThreadForkPolicy.canFork(thread, provider: shell.providers[thread.selection.instanceID],
+                                 connected: connection == .connected, item: item, turn: turn)
+    }
+
     func forkThread(sourceThreadID: String, upToOrdinal: UInt64 = 0, title: String = "",
                     workspaceMode: VPWorkspaceMode = .unspecified) async -> String? {
+        guard connection == .connected else { return nil }
         let response: VPThreadCreateResponse? = await call(.threadFork, VPThreadForkRequest.with {
             $0.sourceThreadID = sourceThreadID
             $0.upToOrdinal = upToOrdinal

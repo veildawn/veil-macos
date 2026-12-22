@@ -277,6 +277,38 @@ import VeilProtocol
         #expect(start.handoff != nil)
     }
 
+    @Test func rolledBackPromptsAndAnswersAreExcludedFromFreshHandoffs() throws {
+        var (h, thread, first) = try threadOnCodex()
+        let originalCutoff = h.thread(thread).forkThroughOrdinal
+        try h.run(.recordRollback(threadID: thread, targetTurnID: first, restoredCheckpoint: nil,
+                                  safetyCheckpoint: nil, rolledBackTurns: 1))
+        #expect(h.thread(thread).forkThroughOrdinal == 0)
+        let (second, _, _) = try send(&h, thread, "Replacement", to: h.codex)
+        try h.agent(thread, second, .turnStarted(nativeTurnID: "second"), .turnCompleted(.completed))
+        let (next, _, start) = try send(&h, thread, "Next", to: h.kiro)
+        let spec = try #require(start?.handoff)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EngineStore(path: directory.appendingPathComponent("host.sqlite").path)
+        let events = h.events
+        try store.pool.write { db in
+            for event in events { try EngineStore.project(event, into: db) }
+        }
+        let rows = try store.handoffItems(in: thread, for: next, spec: spec, limit: 400, maxTextBytes: 8192)
+        #expect(rows.items.map(\.text) == ["Replacement"])
+        #expect(try store.firstUserEntry(in: thread, localTurnsBefore: next)?.text == "Replacement")
+        var fork = spec
+        fork.sourceThreadID = thread
+        fork.beforeOrdinal = originalCutoff + 1
+        let old = try store.handoffItems(in: .make(), for: next, spec: fork, limit: 400, maxTextBytes: 8192)
+        #expect(old.items.contains { $0.text == "Planned it." })
+        #expect(!old.items.contains { $0.text == "Replacement" })
+        fork.beforeOrdinal = h.thread(thread).forkThroughOrdinal + 1
+        let new = try store.handoffItems(in: .make(), for: next, spec: fork, limit: 400, maxTextBytes: 8192)
+        #expect(!new.items.contains { $0.text == "Planned it." })
+        #expect(try store.firstUserEntry(in: thread, before: fork.beforeOrdinal)?.text == "Replacement")
+    }
+
     @Test func queuedHandoffIncludesLateOutputButNoCurrentOrFutureInput() throws {
         var h = Harness()
         let project = try h.addProject(git: false)

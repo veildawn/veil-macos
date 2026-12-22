@@ -701,6 +701,35 @@ import VeilProtocol
         }
     }
 
+    @Test(arguments: [ACPProfile.antigravity, .kiro, .grok, .devin, .dsh])
+    func forkPassesBothInputsInOrder(profile: ACPProfile) async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentCapabilities": [:]],
+            "session/new": ["sessionId": "s"], "session/prompt": ["stopReason": "end_turn"],
+            "session/set_mode": [:], "session/close": [:],
+        ])
+        defer { server.finish() }
+        let rpc = JSONRPCConnection(input: server.toClient, writer: { server.receive($0) }, includeVersion: true)
+        let selection = ModelSelection(instance: .make())
+        let mode = profile.capabilities.effectiveMode(.supervised)
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: selection.instance, workspacePath: "/w",
+                                     selection: selection, runtimeMode: mode, environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: profile, request: request)
+        let input = [TurnInput(itemID: .make(), text: "Earlier decision", handoffFrom: profile.kind),
+                     TurnInput(itemID: .make(), text: "Continue")]
+        try await session.startTurn(TurnStart(turnID: .make(), input: input, selection: selection, runtimeMode: mode))
+        for await event in session.events {
+            if case let .turnCompleted(outcome) = event.event {
+                #expect(outcome == .completed)
+                break
+            }
+        }
+        await session.close()
+        let prompts = server.requests.withLock { $0.filter { $0["method"] == "session/prompt" } }
+        #expect(prompts.count == 1)
+        #expect(prompts.first?["params"]?["prompt"]?.array?.compactMap { $0["text"]?.string } == input.map(\.text))
+    }
+
     private func promptServer() -> ScriptedACPServer {
         ScriptedACPServer(answers: [
             "initialize": ["protocolVersion": 1, "agentCapabilities": [:]], "session/new": ["sessionId": "s"]

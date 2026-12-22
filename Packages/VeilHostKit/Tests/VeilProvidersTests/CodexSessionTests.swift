@@ -91,6 +91,40 @@ final class FakeCodexServer: Sendable {
                        runtimeMode: .autoAcceptEdits, systemInstructions: "Reply in English.", environment: [:])
     }
 
+    @Test(arguments: ["current", "legacy", "missing"])
+    func rollbackUsesNativeBoundaryAndOnlyFallsBackForUnknownMethod(_ scenario: String) async throws {
+        let fake = FakeCodexServer()
+        let rpc = JSONRPCConnection(input: fake.toClient, writer: { data in
+            guard let message = try? JSONValue.parse(data.dropLast()), let id = message["id"],
+                  let method = message["method"]?.string, ["thread/revert", "thread/rollback"].contains(method)
+            else { return fake.receive(data) }
+            fake.received.withLock { $0.append(message) }
+            if method == "thread/revert", scenario != "current" {
+                let detail = scenario == "legacy" ? "unknown variant `thread/revert`" : "turn not found"
+                fake.send(["id": id, "error": ["code": -32600, "message": .string(detail)]])
+            } else {
+                fake.send(["id": id, "result": ["thread": ["id": "th-1"]]])
+            }
+            return true
+        })
+        let server = CodexAppServer(rpc: rpc, process: nil, instanceID: InstanceID("pin_x"), observer: nil)
+        let session: any ProviderSession = try await server.openThread(request())
+        do {
+            _ = try await session.rollback(.init(nativeTurnID: "turn-b", turns: 2))
+            #expect(scenario != "missing")
+        } catch is ProviderFailure {
+            #expect(scenario == "missing")
+        }
+        let sent = fake.received.withLock { $0 }
+        let revert = try #require(sent.first { $0["method"] == "thread/revert" })
+        #expect(revert["params"] == ["threadId": "th-1", "beforeTurnId": "turn-b"])
+        let legacy = sent.filter { $0["method"] == "thread/rollback" }
+        #expect(legacy.count == (scenario == "legacy" ? 1 : 0))
+        if scenario == "legacy" { #expect(legacy.first?["params"]?["numTurns"] == 2) }
+        await session.close()
+        fake.finish()
+    }
+
     @Test(arguments: [RuntimeMode.autoAcceptEdits, .fullAccess])
     func fullTurnThroughTheAdapter(mode: RuntimeMode) async throws {
         let fake = FakeCodexServer()

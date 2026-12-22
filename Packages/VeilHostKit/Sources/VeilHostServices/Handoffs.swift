@@ -42,7 +42,7 @@ struct HandoffReader: Sendable {
         var branch: String?
         if case let .ready(_, name, _) = thread?.workspace { branch = name }
         // A chat has no single request to carry over, and nothing from before "start fresh" (MA-51).
-        let original = team || spec.resumed ? nil : try store.firstUserEntry(
+        var original = team || spec.resumed ? nil : try store.firstUserEntry(
             in: sourceThread, before: spec.beforeOrdinal, localTurnsBefore: spec.sourceThreadID == nil ? effect.turnID : nil)
         // The window contains previews. Expand only message bodies, newest first,
         // up to one composition budget per speaker class. Don't reread tool logs.
@@ -61,12 +61,32 @@ struct HandoffReader: Sendable {
         if let original, !entries.contains(where: { $0.item.id == original.item.id }) {
             entries.insert(original, at: 0)
         }
+        // A rejected start remains useful context for a different follow-up.
+        // When the exact same prompt is retried, deliver it only as fresh input.
+        var local = turns.filter { $0.threadID == effect.threadID }
+        if spec.sourceThreadID == nil, local.last?.retryWithoutRollback == true,
+           effect.input.count == 1, let input = effect.input.first,
+           let current = try store.itemText(input.itemID) {
+            let prompts = Dictionary(uniqueKeysWithValues: entries.filter { $0.item.kind == .userMessage }.map { ($0.item.id, $0) })
+            var repeated: Set<TurnID> = []
+            while let previous = local.last, previous.retryWithoutRollback,
+                  previous.inputItemIDs.count == 1, let id = previous.inputItemIDs.first, let prompt = prompts[id],
+                  (prompt.item.threadRefs ?? []) == input.threadRefs, (prompt.item.attachments ?? []) == input.attachments {
+                let text = prompt.truncated ? try store.itemText(id) : prompt.text
+                guard text == current else { break }
+                repeated.insert(previous.id)
+                local.removeLast()
+            }
+            if !repeated.isEmpty {
+                entries.removeAll { $0.item.turnID.map(repeated.contains) == true }
+                if let id = original?.item.turnID, repeated.contains(id) { original = nil }
+            }
+        }
         validateAttachments(in: &entries)
         var material = Handoff.Material(spec: spec, originalRequest: original?.text, originalRequestOrdinal: original?.item.ordinal,
                                         entries: entries, turnDrivers: turnDrivers, branch: branch,
                                         changeStats: thread?.changeStats ?? ChangeStats(),
                                         hasEarlierHistory: hasMore, team: team, turnCauses: turnCauses)
-        let local = turns.filter { $0.threadID == effect.threadID }
         material.lastTurnStatus = local.last?.status
         material.answers = try store.handoffAnswers(in: effect.threadID, turns: local.map(\.id))
         return material

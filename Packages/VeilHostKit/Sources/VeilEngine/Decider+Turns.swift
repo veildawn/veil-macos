@@ -464,7 +464,7 @@ extension DecisionContext {
     }
 
     mutating func recordRollback(threadID: ThreadID, targetTurnID: TurnID, restoredCheckpoint: String?,
-                                 safetyCheckpoint: String?, rolledBackTurns: Int = 0) throws {
+                                 safetyCheckpoint: String?, rolledBackTurns: Int = 0, replacementID: String?) throws {
         var thread = try thread(threadID)
         // Each member has a session of its own; one rollback cannot rewind them all.
         try requireOrdinaryThread(thread)
@@ -478,7 +478,12 @@ extension DecisionContext {
         let affectedTurns = state.turns.values
             .filter { $0.threadID == threadID && $0.ordinal >= target.ordinal }
             .sorted { ($0.ordinal, $0.id) < ($1.ordinal, $1.id) }
+        if target.ordinal == (thread.clearedForkThroughTurn ?? 0) + 1 {
+            thread.clearedForkThroughTurn = thread.nextTurnOrdinal - 1
+        }
         for var updated in affectedTurns {
+            if updated.rolledBack != true { updated.rolledBackAtOrdinal = thread.nextItemOrdinal }
+            updated.rolledBack = true
             if !updated.status.isTerminal || updated.status == .completed {
                 updated.status = .interrupted
                 updated.completedAt = updated.completedAt ?? now
@@ -496,6 +501,13 @@ extension DecisionContext {
             .filter { $0.threadID == threadID && $0.context != nil && ($0.context?.turnOrdinal ?? 0) >= target.ordinal }
             .sorted { $0.id < $1.id }
         for var session in threadSessions {
+            session.context = nil
+            put(session)
+        }
+        // Commit the new branch and the rollback receipt together so an
+        // immediate restart resumes the retained history.
+        if let replacementID, let id = target.sessionID, var session = state.sessions[id] {
+            session.nativeSessionID = replacementID
             session.context = nil
             put(session)
         }
@@ -705,6 +717,7 @@ extension DecisionContext {
                            startFailed: Bool = false) {
         guard var turn = state.turns[turnID], !turn.status.isTerminal, var thread = state.threads[turn.threadID] else { return }
         let acknowledged = turn.status == .running || turn.status == .waitingRequest
+        if startFailed { turn.providerAccepted = false }
         let itemStatus: ItemStatus
         switch outcome {
         case .completed:
@@ -746,6 +759,10 @@ extension DecisionContext {
         if case .limited = outcome { wake(&thread) }
 
         if thread.activeTurnID == turnID { thread.activeTurnID = nil }
+        if turn.compaction, turn.status == .completed, thread.activeSessionID == turn.sessionID,
+           state.instances[turn.selection.instance]?.capabilities.rollbackStopsAtCompaction == true {
+            thread.rollbackBlockedThrough = turn.ordinal
+        }
         // An ACP agent can report the new size during /compact or afterwards.
         // A successful command alone tells us nothing about the new token count.
         if turn.compaction, turn.status == .completed, let id = turn.sessionID,

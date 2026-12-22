@@ -242,6 +242,42 @@ private final class FakePiRPCServer: Sendable {
         return session
     }
 
+    @Test func rollbackForksBeforeOriginalPromptOnActiveBranchAndReturnsResumeID() async throws {
+        let server = FakePiRPCServer()
+        let session = try await openTestSession(server: server)
+        let target = ProviderRollback(nativeTurnID: "pi-user:42", turns: 1)
+        let task = Task { try await session.rollback(target) }
+        let entries = await server.nextCommand()
+        #expect(entries["type"] == "get_entries")
+        server.respond(to: entries, data: [
+            "leafId": "steer", "entries": [
+                ["id": "abandoned", "message": ["role": "user", "timestamp": 42]],
+                ["id": "prompt", "message": ["role": "user", "timestamp": 42]],
+                ["id": "steer", "parentId": "prompt", "message": ["role": "user", "timestamp": 43]],
+            ],
+        ])
+        let fork = await server.nextCommand()
+        #expect(fork["type"] == "fork" && fork["entryId"] == "prompt")
+        server.respond(to: fork, data: ["cancelled": false])
+        let state = await server.nextCommand()
+        #expect(state["type"] == "get_state")
+        server.respond(to: state, data: ["sessionId": "forked"])
+        #expect(try await task.value == "forked")
+        await session.close()
+        server.finish()
+    }
+
+    @Test func ambiguousBoundaryCannotSelectAnOlderPrompt() {
+        let history: JSONValue = [
+            "leafId": "b", "entries": [
+                ["id": "a", "message": ["role": "user", "timestamp": 42]],
+                ["id": "b", "parentId": "a", "message": ["role": "user", "timestamp": 42]],
+            ],
+        ]
+        #expect(PiSession.rollbackEntry(history, timestamp: 42) == nil)
+        #expect(PiSession.rollbackEntry(history, timestamp: 99) == nil)
+    }
+
     @Test func fullTurnWithStreamingToolsAndStrictLFFraming() async throws {
         let server = FakePiRPCServer()
         let session = try await openTestSession(server: server)

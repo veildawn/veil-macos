@@ -835,7 +835,7 @@ struct ThreadActions: View {
                 Button("thread.action.later") { Task { await host.setLifecycle(thread: thread.id, lifecycle: .later, fallbackSummary: thread) } }
             }
         }
-        if !chat {
+        if !chat && host.canFork(thread) {
             Button("thread.action.fork") {
                 Task {
                     if let newID = await host.forkThread(sourceThreadID: thread.id), !newID.isEmpty {
@@ -843,6 +843,8 @@ struct ThreadActions: View {
                     }
                 }
             }
+        }
+        if !chat {
             Button("thread.action.schedule") {
                 window.scheduledTaskEditor = .create(
                     threadID: thread.id,

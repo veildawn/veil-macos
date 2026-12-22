@@ -149,6 +149,22 @@ actor KimiSession: ProviderSession {
         finishIfIdle()
     }
 
+    static func rollbackID(_ boundary: String?) -> String? {
+        guard let boundary, boundary.hasPrefix("kimi:"), boundary.count > 5 else { return nil }
+        return String(boundary.dropFirst(5))
+    }
+
+    func rollback(_ target: ProviderRollback) async throws -> String? {
+        guard !closed, turn == nil, !compacting, let native = Self.rollbackID(target.nativeTurnID) else {
+            throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": "kimi"])
+        }
+        let result = try await transport.call("/" + id + ":undo", ["turn_id": .string(native)])
+        guard result["removed_turn_ids"]?.array?.contains(.string(native)) == true else {
+            throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": "kimi"])
+        }
+        return nil
+    }
+
     func compact() async throws {
         guard turn == nil else { throw ProviderFailure(VPErrorCode.threadBusy) }
         turn = UUID().uuidString
@@ -200,7 +216,10 @@ actor KimiSession: ProviderSession {
                         idle = false
                         if !started {
                             started = true
-                            emit(.turnStarted(nativeTurnID: turn))
+                            // Steering can create more native turns. Anchor only
+                            // the first consumed prompt, never a later steer.
+                            let boundary = frame["turn_id"]?.string.map { "kimi:" + $0 }
+                            emit(.turnStarted(nativeTurnID: boundary))
                         }
                     }
                 }

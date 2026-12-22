@@ -7,7 +7,7 @@ import VeilProtocol
 import VeilSystem
 @testable import VeilProviders
 
-private final class MockOpenCodeServer: @unchecked Sendable {
+final class MockOpenCodeServer: @unchecked Sendable {
     struct RecordedRequest: Sendable {
         var method: String
         var path: String
@@ -129,7 +129,7 @@ private final class MockOpenCodeServer: @unchecked Sendable {
         }
         let handler = lock.withLock(\.handler)
         let (status, json) = handler?(method, path, body) ?? (200, .null)
-        let stream = path == "/v1/chat/completions"
+        let stream = ["/v1/chat/completions", "/v1/responses", "/v1/messages"].contains(path)
         let bodyData = stream ? Data((json.string ?? "").utf8) : (json == .null ? Data() : ((try? json.serialized()) ?? Data()))
         let contentType = stream ? "text/event-stream" : "application/json"
         let head = "HTTP/1.1 \(status) OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
@@ -542,7 +542,8 @@ private func makeOpenCodeSessionRequest(
         }
         defer { timeout.cancel() }
         try await session.startTurn(TurnStart(turnID: TurnID("trn_1"),
-            input: [TurnInput(itemID: ItemID("itm_1"), text: "Test the local command")],
+            input: [TurnInput(itemID: ItemID("itm_prefix"), text: "fork-history-111", handoffFrom: "opencode"),
+                    TurnInput(itemID: ItemID("itm_1"), text: "Test the local command")],
             selection: request.selection, runtimeMode: .supervised))
         var approved = false
         var text = ""
@@ -560,6 +561,11 @@ private func makeOpenCodeSessionRequest(
         }
         #expect(approved)
         #expect(text == "Local check OK")
+        #expect(server.recordedRequests.contains { request in
+            guard let data = try? request.body?.serialized() else { return false }
+            let body = String(decoding: data, as: UTF8.self)
+            return body.contains("fork-history-111") && body.contains("Test the local command")
+        })
         await session.close()
         request.resumeNativeSessionID = id
         let resumed = try await driver.openSession(request)

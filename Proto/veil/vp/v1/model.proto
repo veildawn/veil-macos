@@ -208,6 +208,15 @@ message ThreadSummary {
   bool user_renamed = 42;
   // Bounded first user prompt text for hover tooltips (THR-17).
   string initial_prompt = 43;
+  // Veil session eligible for rollback, never a native provider ID.
+  string rollback_session_id = 44;
+  // Post-turn checkpoint capture still blocks rollback.
+  bool settling = 45;
+  // Inclusive turn ordinal invalidated by native history compaction.
+  uint32 rollback_blocked_through = 46;
+  // Veil can pass a fixed prefix to a new conversation. Zero means no
+  // forkable history. Independent of the driver's native fork support.
+  uint64 fork_through_ordinal = 47;
 }
 
 message WorkspaceOverlap {
@@ -265,6 +274,13 @@ message Turn {
   string member_id = 16;
   // Why a member's turn started (MA-56).
   TurnCause cause = 17;
+  // Empty when the turn has no corresponding provider history to rewind.
+  string rollback_session_id = 18;
+  bool rolled_back = 19;
+  // Steering messages share the turn but cannot be rewound independently.
+  string input_item_id = 20;
+  // Failed before the provider accepted the input. No rewind required.
+  bool retry_without_rollback = 21;
 }
 
 // A file sent with a message (THR-04): an uploaded blob (`blob_id`), or a file

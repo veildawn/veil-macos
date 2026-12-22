@@ -21,7 +21,7 @@ struct ThreadPageContent: View, Equatable {
     var chat: ThreadChatConfig? = nil
     /// The chats page opens a task's thread beside the chat (MA-53).
     var openTask: ((String) -> Void)? = nil
-    @State private var orchestration: VPOrchestratorState?
+    @State var orchestration: VPOrchestratorState?
     @State private var missingWorkspacePath: String?
     @State var viewport = ConversationViewport()
     @State private var scrollToBottomToken = 0
@@ -44,7 +44,7 @@ struct ThreadPageContent: View, Equatable {
 
     enum PostRollbackAction {
         case edit(ComposerContents)
-        case retry(ComposerContents, memberID: String)
+        case retry(ComposerContents, memberID: String, requestedRoute: VPModelSelection?)
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -463,8 +463,7 @@ struct ThreadPageContent: View, Equatable {
             rollbackCache[turnID] = computed
             return computed
         }
-        let currentSelection = thread?.selection ?? VPModelSelection()
-        let canRetry = !canStop && canStartMessage
+        let canRetry = !preparingRollback && canPrepareResend
         let scheduleRevision = host.schedules.revision
         let prompts = chatPrompts
         let timeLeads = ThreadPageContent.timeLeads(store.timeline.rows, turns: store.turns, chat: chat) {
@@ -525,19 +524,22 @@ struct ThreadPageContent: View, Equatable {
                                 .trackTimelineRow(row.id, in: viewport.positions, isMessage: row.isUserMessage)
                         } else if !store.timeline.isRowHidden(row.id, expandedTurns: expandedTurns) {
                             let rowTurnActive = row.tracksTurnActive && !awaitingUser && !row.turnID.isEmpty && row.turnID == activeTurn
+                            let canRollback = cachedCanRollback(row.turnID)
+                            let canFork = canForkRow(row)
+                            let terminal = row.turnID != activeTurn && store.timeline.terminalAssistantItemIDs.contains(row.id)
+                            let canEdit = row.isUserMessage && canEditMessage(itemID: row.id, turnID: row.turnID, canRollback: canRollback)
                             ConversationRow(
                                 store: store,
                                 row: row,
                                 turnActive: rowTurnActive,
                                 isLiveTrailing: row.id == store.timeline.liveTrailingActivityRowID,
                                 workspaceRoot: workspaceRoot,
-                                currentSelection: currentSelection,
-                                isTerminalAssistant: row.turnID != activeTurn
-                                    && store.timeline.terminalAssistantItemIDs.contains(row.id),
+                                canFork: canFork,
+                                isTerminalAssistant: terminal,
                                 isActivityExpanded: isActivityExpanded(row.id),
                                 isGit: isGit,
-                                canRollback: cachedCanRollback(row.turnID),
-                                canRetry: canRetry,
+                                canRollback: canRollback,
+                                retryOptions: terminal && canRetry ? retryOptions(row.turnID, canRollback: canRollback) : nil,
                                 canQuote: hasComposer,
                                 chat: chatPresentation(for: row, prompts: prompts, grouping: groups[row.id] ?? .init()),
                                 scheduleRevision: row.isActivity ? scheduleRevision : 0,
@@ -554,27 +556,28 @@ struct ThreadPageContent: View, Equatable {
                                     rollbackRestoreFiles = isGit
                                     rollbackTargetTurnID = turnID
                                 },
-                                onEditResend: { requestEditResend($0) },
+                                onEditResend: canEdit ? { requestEditResend($0) } : nil,
                                 onRetryTurn: { turnID, route in requestRetryTurn(turnID, route: route) }
                             )
                             .equatable()
                             .environment(\.veilChatActivity, chat != nil)
                             .padding(.vertical, compactSteps && !row.isActivity ? 3 : 0)
                             .contextMenu {
-                                if chat == nil, let info = rowForkRollbackInfo(row) {
+                                if canFork, let ordinal = row.messageOrdinal {
                                     Button("thread.action.fork_from_here") {
                                         Task {
-                                            if let newID = await host.forkThread(sourceThreadID: store.threadID, upToOrdinal: info.ordinal),
+                                            if let newID = await host.forkThread(sourceThreadID: store.threadID, upToOrdinal: ordinal),
                                                !newID.isEmpty {
                                                 window.go(.thread(newID))
                                             }
                                         }
                                     }
-                                    if info.canRollback {
-                                        Button("thread.action.rollback_before", role: .destructive) {
-                                            rollbackRestoreFiles = thread?.isGit(project: project) == true
-                                            rollbackTargetTurnID = info.turnID
-                                        }
+                                }
+                                if chat == nil, row.isUserMessage, canRollback, store.turns[row.turnID]?.inputItemID == row.id {
+                                    Button("thread.action.rollback_before", role: .destructive) {
+                                        postRollbackAction = nil
+                                        rollbackRestoreFiles = thread?.isGit(project: project) == true
+                                        rollbackTargetTurnID = row.turnID
                                     }
                                 }
                             }
@@ -760,19 +763,16 @@ struct ThreadPageContent: View, Equatable {
                             let needsSetup = errorThread.statusError.recovery.contains(where: {
                                 if case .runSetup = $0.kind { true } else { false }
                             })
-                            let lastTurn = store.turns.values.max(by: { $0.ordinal < $1.ordinal })
-                            let failedTurnID = lastTurn?.status == .failed ? lastTurn?.id : nil
+                            let lastTurn = latestOwnTurn
+                            let failedTurnID = lastTurn?.status == .failed && lastTurn?.rolledBack == false ? lastTurn?.id : nil
                             let canRetryFailed = errorThread.status == .failed
-                                && canStartMessage
-                                && !canStop
+                                && canPrepareResend
                                 && !preparingRollback
                                 && errorThread.restartTurnID.isEmpty
                                 && !needsSetup
-                                && failedTurnID.map { id in
-                                    !id.isEmpty && store.timeline.userMessages.contains(where: { $0.turnID == id })
-                                } == true
+                                && failedTurnID.flatMap { retryOptions($0) }?.canRetrySame == true
                             let retryFailed: (() -> Void)? = if canRetryFailed, let failedTurnID {
-                                { requestRetryTurn(failedTurnID, route: nil, allowDirectResend: true) }
+                                { requestRetryTurn(failedTurnID, route: nil) }
                             } else {
                                 nil
                             }
@@ -893,7 +893,7 @@ struct ThreadPageContent: View, Equatable {
         }
     }
 
-    private var hasComposer: Bool {
+    var hasComposer: Bool {
         guard let thread, thread.pipelineTemplate.isEmpty else { return false }
         if let parent = host.shell.threads[thread.parentThreadID], !parent.pipelineTemplate.isEmpty { return false }
         return true

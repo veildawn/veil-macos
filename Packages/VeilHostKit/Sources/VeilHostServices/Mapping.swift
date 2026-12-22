@@ -274,6 +274,12 @@ enum VPMap {
             $0.createdAtMs = millis(record.createdAt)
             $0.updatedAtMs = millis(record.updatedAt)
             $0.weakAttention = record.weakAttention
+            if record.rollbackSessionReady != false {
+                $0.rollbackSessionID = record.activeSessionID?.rawValue ?? ""
+            }
+            $0.settling = record.settlingTurnID != nil
+            $0.rollbackBlockedThrough = record.rollbackBlockedThrough ?? 0
+            $0.forkThroughOrdinal = record.forkThroughOrdinal
             $0.turnStartedAtMs = millis(record.turnStartedAt)
             $0.turnCompletedAtMs = millis(record.turnCompletedAt)
             // Team chats (MA-50): which member speaks for the thread, and where "start fresh" cut the timeline.
@@ -323,6 +329,12 @@ enum VPMap {
             }
             $0.driver = instances[record.selection.instance]?.driver ?? record.driver ?? ""
             $0.selection = selection(record.selection)
+            if ProviderRollback.hasBoundary(driver: $0.driver, nativeTurnID: record.nativeTurnID) {
+                $0.rollbackSessionID = record.rollbackSessionID?.rawValue ?? ""
+            }
+            $0.rolledBack = record.rolledBack == true
+            $0.retryWithoutRollback = record.retryWithoutRollback
+            $0.inputItemID = record.inputItemIDs.first?.rawValue ?? ""
             $0.queuedAtMs = millis(record.queuedAt)
             $0.startedAtMs = millis(record.startedAt)
             $0.completedAtMs = millis(record.completedAt)
@@ -768,7 +780,7 @@ enum VPMap {
                 $0.steer = capabilities.steer
                 $0.steeringMedia = record.steeringMedia
                 $0.resume = capabilities.resume
-                $0.rollback = capabilities.rollback
+                $0.rollback = ProviderRollback.supported(by: record)
                 $0.fork = capabilities.fork
                 $0.planMode = capabilities.planMode
                 $0.modelSwitchInSession = capabilities.modelSwitchInSession

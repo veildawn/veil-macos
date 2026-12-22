@@ -591,9 +591,9 @@ struct DecisionContext {
                 put(presenter)
             }
             result = .request(record.id)
-        case let .recordRollback(threadID, targetTurnID, restoredCheckpoint, safetyCheckpoint, rolledBackTurns):
+        case let .recordRollback(threadID, targetTurnID, restoredCheckpoint, safetyCheckpoint, rolledBackTurns, replacementID):
             try recordRollback(threadID: threadID, targetTurnID: targetTurnID, restoredCheckpoint: restoredCheckpoint,
-                               safetyCheckpoint: safetyCheckpoint, rolledBackTurns: rolledBackTurns)
+                               safetyCheckpoint: safetyCheckpoint, rolledBackTurns: rolledBackTurns, replacementID: replacementID)
         case let .agentEvents(batch):
             for envelope in batch { apply(envelope) }
         }

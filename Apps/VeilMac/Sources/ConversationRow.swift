@@ -579,12 +579,12 @@ struct ConversationRow: View, Equatable {
     let turnActive: Bool
     let isLiveTrailing: Bool
     let workspaceRoot: String?
-    let currentSelection: VPModelSelection
+    let canFork: Bool
     let isTerminalAssistant: Bool
     let isActivityExpanded: Bool
     let isGit: Bool
     let canRollback: Bool
-    let canRetry: Bool
+    let retryOptions: TurnRetryOptions?
     let canQuote: Bool
     /// Who said it, in a team chat (MA-50).
     var chat: ChatPresentation? = nil
@@ -607,7 +607,9 @@ struct ConversationRow: View, Equatable {
               lhs.isTerminalAssistant == rhs.isTerminalAssistant,
               lhs.isActivityExpanded == rhs.isActivityExpanded,
               lhs.isGit == rhs.isGit,
+              lhs.canFork == rhs.canFork,
               lhs.canRollback == rhs.canRollback,
+              (lhs.onEditResend != nil) == (rhs.onEditResend != nil),
               lhs.canQuote == rhs.canQuote,
               lhs.scheduleRevision == rhs.scheduleRevision,
               lhs.chat == rhs.chat,
@@ -615,7 +617,7 @@ struct ConversationRow: View, Equatable {
             return false
         }
         if lhs.isTerminalAssistant {
-            return lhs.currentSelection == rhs.currentSelection && lhs.canRetry == rhs.canRetry
+            return lhs.retryOptions == rhs.retryOptions
         }
         return true
     }
@@ -647,7 +649,7 @@ struct ConversationRow: View, Equatable {
         let value = row.value
         VStack(alignment: .leading, spacing: 10) {
             if let chat, let item = value.messageItem {
-                ChatMessageRow(store: store, chat: chat, item: item, reply: { quote(item) }, edit: canRollback ? onEditResend : nil) {
+                ChatMessageRow(store: store, chat: chat, item: item, reply: { quote(item) }, edit: onEditResend) {
                     timelineRow(value)
                 }
             } else if case let .activity(group) = value,
@@ -688,10 +690,10 @@ struct ConversationRow: View, Equatable {
             isActivityExpanded: isActivityExpanded,
             onToggleActivityExpanded: toggleActivity,
             loadFullText: { id in Task { await store.loadFullText(itemID: id) } },
-            onFork: isTerminalAssistant ? { fork(from: $0) } : nil,
+            onFork: (isTerminalAssistant && canFork) ? { fork(from: $0) } : nil,
             onQuote: quoteItems,
-            onEditResend: canRollback ? onEditResend : nil,
-            retryActions: (isTerminalAssistant && canRetry) ? { retryActions(for: $0) } : nil,
+            onEditResend: onEditResend,
+            retryActions: (isTerminalAssistant && retryOptions != nil) ? { retryActions(for: $0) } : nil,
             watchCommandOutput: store.watchCommandOutput,
             planThreadStatus: planThreadStatus,
             onNoticeAction: handleNoticeAction
@@ -700,24 +702,13 @@ struct ConversationRow: View, Equatable {
     }
 
     private func retryActions(for item: VPItem) -> AssistantRetryActions? {
-        guard !item.turnID.isEmpty,
-              let onRetryTurn,
-              store.timeline.userMessages.contains(where: { $0.turnID == item.turnID }) else {
-            return nil
-        }
-        let groups = RetryModelCatalog.groups(
-            providers: Array(host.shell.providers.values),
-            currentSelection: currentSelection
-        )
-        let sameSupported = canRollback
-        let retryWithModelAvailable = !groups.isEmpty && (canRollback || host.connection == .connected)
-        guard sameSupported || retryWithModelAvailable else { return nil }
+        guard let options = retryOptions, let onRetryTurn else { return nil }
         return AssistantRetryActions(
-            canRetrySame: sameSupported,
-            usesRollback: canRollback,
-            modelGroups: groups,
-            onRetry: sameSupported ? { onRetryTurn(item.turnID, nil) } : nil,
-            onRetryWithModel: retryWithModelAvailable ? { selection in onRetryTurn(item.turnID, selection) } : nil
+            canRetrySame: options.canRetrySame,
+            usesRollback: options.usesRollback,
+            modelGroups: options.alternatives,
+            onRetry: options.canRetrySame ? { onRetryTurn(item.turnID, nil) } : nil,
+            onRetryWithModel: options.alternatives.isEmpty ? nil : { onRetryTurn(item.turnID, $0) }
         )
     }
 
