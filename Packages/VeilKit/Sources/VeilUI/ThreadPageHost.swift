@@ -14,12 +14,13 @@ public extension EnvironmentValues {
 /// Keep recent conversation trees mounted so streaming layout, scroll views
 /// and inspector tabs have a stable identity even while another page is frontmost.
 public struct ThreadPageHost<Content: View>: View {
-    private let selection: String
+    private let selection: String?
     private let retain: (String) -> Bool
     private let page: (String) -> Content
     @State private var recent: [String] = []
 
-    public init(selection: String, retain: @escaping (String) -> Bool,
+    /// A nil selection parks the existing pages without opening a new one.
+    public init(selection: String?, retain: @escaping (String) -> Bool,
                 @ViewBuilder page: @escaping (String) -> Content) {
         self.selection = selection
         self.retain = retain
@@ -29,13 +30,18 @@ public struct ThreadPageHost<Content: View>: View {
     public var body: some View {
         // A full Markdown document is heavier than its store. Fall back to
         // the saved reading anchor beyond the four most recent pages per pane.
-        let ids = [selection] + recent.filter { $0 != selection && retain($0) }.prefix(3)
+        let selected = selection.map { [$0] } ?? []
+        let ids = selected + recent.filter { $0 != selection && retain($0) }.prefix(4 - selected.count)
         ZStack {
-            ForEach(ids, id: \.self) { id in
+            // Switching between mounted pages changes visibility, not sibling order.
+            ForEach(ids.sorted(), id: \.self) { id in
                 let active = id == selection
                 page(id)
                     .modifier(RetainedPageWidth(active: active))
                     .environment(\.isThreadPageActive, active)
+                    // Apply opacity once to the page. Propagating it through every
+                    // message and embedded AppKit view is costly on each switch.
+                    .compositingGroup()
                     .opacity(active ? 1 : 0)
                     .allowsHitTesting(active)
                     .accessibilityHidden(!active)
@@ -43,6 +49,7 @@ public struct ThreadPageHost<Content: View>: View {
             }
         }
         .onChange(of: ids, initial: true) { recent = ids }
+        .releaseAfterInactivity(selection == nil && !ids.isEmpty) { recent.removeAll() }
     }
 }
 
@@ -57,9 +64,51 @@ private struct RetainedPageWidth: ViewModifier {
             content
                 .frame(width: active ? geometry.size.width : retainedWidth ?? geometry.size.width,
                        height: geometry.size.height)
-                .onChange(of: active) {
-                    if !active { retainedWidth = geometry.size.width }
+                // Capture while visible. The sidebar can disappear in the same
+                // update that hides this page, changing the proposed width.
+                .onChange(of: active ? geometry.size.width : nil, initial: true) { _, width in
+                    if let width { retainedWidth = width }
                 }
+        }
+    }
+}
+
+/// Keep a pane at its last visible width on short round trips. A hidden
+/// pane takes no layout space and never mounts until its first visit.
+public struct RetainedPane<Content: View>: View {
+    private let width: CGFloat?
+    private let content: () -> Content
+    @State private var lastWidth: CGFloat?
+
+    public init(width: CGFloat?, @ViewBuilder content: @escaping () -> Content) {
+        self.width = width
+        self.content = content
+    }
+
+    public var body: some View {
+        if let retainedWidth = width ?? lastWidth {
+            content()
+                .frame(width: retainedWidth)
+                .disabled(width == nil)
+                .allowsHitTesting(width != nil)
+                .accessibilityHidden(width == nil)
+                .frame(width: width ?? 0, alignment: .leading)
+                .clipped()
+                .onChange(of: width, initial: true) { _, width in
+                    if let width { lastWidth = width }
+                }
+                .releaseAfterInactivity(width == nil) { lastWidth = nil }
+        }
+    }
+}
+
+private extension View {
+    // Returning to the pane cancels the pending release.
+    func releaseAfterInactivity(_ hidden: Bool, release: @escaping @MainActor () -> Void) -> some View {
+        task(id: hidden) {
+            guard hidden else { return }
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            if !Task.isCancelled { release() }
         }
     }
 }

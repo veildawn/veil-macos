@@ -3,8 +3,9 @@ import SwiftUI
 /// Keep the material and shadow behind the text view, so changing focus
 /// never remounts the editor or animates its selection and completion panels.
 public struct ComposerSurface: View {
-    let focused: Bool
-    public init(focused: Bool) { self.focused = focused }
+    @Binding private var focused: Bool
+    public init(focused: Binding<Bool>) { _focused = focused }
+    public init(focused: Bool) { _focused = .constant(focused) }
     @Environment(\.appearsActive) private var active
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast

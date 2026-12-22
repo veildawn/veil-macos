@@ -10,10 +10,12 @@ struct TopBar<Leading: View, Trailing: View>: View {
     @Environment(\.isSecondarySplitPane) private var isSecondarySplitPane
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var showsNavigation = true
+    // A retained thread keeps its own title bar when another route hides the list.
+    var conversation = false
     @ViewBuilder let leading: Leading
     @ViewBuilder let trailing: Trailing
 
-    private var showsWindowChromeControls: Bool { showsNavigation && !isSecondarySplitPane && !window.showsSidebarList }
+    private var showsWindowChromeControls: Bool { showsNavigation && !isSecondarySplitPane && !(conversation && window.sidebarVisible) }
     private var leadingPadding: CGFloat {
         showsWindowChromeControls ? max(16, chrome.leadingInset - VeilTheme.Metrics.railWidth) : 16
     }
@@ -22,7 +24,7 @@ struct TopBar<Leading: View, Trailing: View>: View {
         HStack(spacing: 6) {
             if showsWindowChromeControls {
                 HStack(spacing: 2) {
-                    if window.route.isConversation {
+                    if conversation {
                         InspectorButton(icon: .leftPanel, help: "sidebar.toggle") {
                             withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible = true }
                         }

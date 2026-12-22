@@ -217,7 +217,6 @@ struct LaunchComposerView: View {
                     running: false,
                     enabled: canEditComposer,
                     submissionEnabled: canSubmitPrimary,
-                    focusRequest: window.focusRequest,
                     changeMode: { window.launchDraft.runtimeMode = $0 },
                     changeSelection: chooseAgentSelection,
                     send: { submit(background: false, startNow: !defaultSaveAsTodo) },

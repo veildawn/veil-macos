@@ -95,9 +95,24 @@ struct MainView: View {
             HStack(spacing: 0) {
                 LeftPane(columns: columns)
                     .zIndex(1)
-                routedPage(columns: columns, totalWidth: geometry.size.width)
-                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                    .background(VeilTheme.background)
+                ZStack {
+                    // Keep the regular pane across rail and draft navigation. Chats and
+                    // splits have their own hosts and can display the same thread.
+                    if !window.route.isChats && window.splitThreadID == nil {
+                        ThreadPages(selection: window.selectedThread) { store in
+                            ThreadPage(store: store, columns: columnsForThread(store.threadID, totalWidth: geometry.size.width))
+                        }
+                    }
+                    if window.route == .home || window.selectedThread != nil {
+                        let home = window.route == .home
+                        RetainedPane(width: home ? max(0, geometry.size.width - VeilTheme.Metrics.railWidth) : nil) {
+                            HomePage(active: home)
+                        }
+                    }
+                    routedPage(columns: columns, totalWidth: geometry.size.width)
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .background(VeilTheme.background)
             }
         }
         .ignoresSafeArea(.container, edges: .top)
@@ -110,7 +125,7 @@ struct MainView: View {
     private func routedPage(columns: WorkspaceColumns, totalWidth: CGFloat) -> some View {
         switch window.route {
         case .home:
-            HomePage()
+            EmptyView()
         case let .thread(id):
             if let splitID = window.splitThreadID, splitID != id {
                 let leftWidth = VeilTheme.Metrics.railWidth + (window.showsSidebarList ? columns.sidebarWidth : 0)
@@ -148,11 +163,6 @@ struct MainView: View {
                         .environment(\.isSecondarySplitPane, true)
                     }
                     .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                ThreadPages(selection: id) { store in
-                    let layout = store.threadID == id ? columns : columnsForThread(store.threadID, totalWidth: totalWidth)
-                    ThreadPage(store: store, columns: layout)
                 }
             }
         case let .compose(projectID, fromHome):
@@ -384,7 +394,7 @@ struct MainView: View {
         } else {
             inspector = .hidden
         }
-        let list = window.showsSidebarList
+        let list = id == nil ? window.showsSidebarList : window.sidebarVisible
         return WorkspaceColumns(width: list ? totalWidth : max(0, totalWidth - VeilTheme.Metrics.railWidth),
                                 sidebar: list ? window.sidebarWidth : nil, inspector: inspector)
     }

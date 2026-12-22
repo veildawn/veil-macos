@@ -28,7 +28,7 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var isComposing: Bool
     var enabled: Bool = true
     let emojiTarget: ComposerEmojiTarget
-    let focusRequest: Int
+    let focusRequest: Int?
     var clickAcceptNonce: Int = 0
     let submit: () -> Void
     var submitBackground: (() -> Void)? = nil
@@ -84,6 +84,9 @@ struct ComposerTextView: NSViewRepresentable {
             coordinator.measure()
         }
         if textView.isEditable != enabled {
+            if !enabled, let window = textView.window, window.firstResponder === textView {
+                window.makeFirstResponder(nil)
+            }
             textView.isEditable = enabled
         }
         if !textView.hasMarkedText(), coordinator.needsLoad {
@@ -93,9 +96,12 @@ struct ComposerTextView: NSViewRepresentable {
         }
         if coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
-            Task { @MainActor in
-                guard textView.isEditable else { return }
-                textView.window?.makeFirstResponder(textView)
+            // Reactivation changes nil back to the current request, even on Back/Forward.
+            if let focusRequest {
+                Task { @MainActor in
+                    guard coordinator.focusRequest == focusRequest, textView.isEditable else { return }
+                    textView.window?.makeFirstResponder(textView)
+                }
             }
         }
         if coordinator.clickAcceptNonce != clickAcceptNonce {
@@ -107,7 +113,7 @@ struct ComposerTextView: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate, ComposerPaster {
         var parent: ComposerTextView
         weak var textView: NSTextView?
-        var focusRequest = -1
+        var focusRequest: Int?
         var clickAcceptNonce = 0
 
         init(_ parent: ComposerTextView) {

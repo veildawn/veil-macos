@@ -11,9 +11,9 @@ struct ThreadPageContent: View, Equatable {
     @Environment(WindowModel.self) var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSecondarySplitPane) private var isSecondarySplitPane
-    @Environment(\.isThreadPageActive) private var pageActive
     let store: ThreadStore
     let columns: WorkspaceColumns
+    let toolDensity: TimelineToolDensity
     let thread: VPThreadSummary?
     let provider: VPProviderInstance?
     let project: VPProject?
@@ -41,20 +41,16 @@ struct ThreadPageContent: View, Equatable {
     @State private var focusDiffPath: String?
     @State private var focusDiffTurnID: String?
     @State private var chatTerminalTasksByMessage: [String: [VPTaskSummary]] = [:]
-    @AppStorage(TimelineToolDensity.storageKey) private var toolDensityRaw = TimelineToolDensity.standard.rawValue
 
     enum PostRollbackAction {
         case edit(ComposerContents)
         case retry(ComposerContents, memberID: String)
     }
 
-    private var toolDensity: TimelineToolDensity {
-        TimelineToolDensity(rawValue: toolDensityRaw) ?? .standard
-    }
-
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.store === rhs.store && lhs.columns == rhs.columns && lhs.thread == rhs.thread
-            && lhs.provider == rhs.provider && lhs.project == rhs.project && lhs.chat == rhs.chat
+        lhs.store === rhs.store && lhs.columns == rhs.columns && lhs.toolDensity == rhs.toolDensity
+            && lhs.thread == rhs.thread && lhs.provider == rhs.provider
+            && lhs.project == rhs.project && lhs.chat == rhs.chat
     }
 
     private var running: Bool { store.activeTurn != nil }
@@ -129,7 +125,6 @@ struct ThreadPageContent: View, Equatable {
             thread: thread, project: project, reduceMotion: reduceMotion
         )
         let isGit = thread?.isGit(project: project) == true
-        let reported = isGit ? [] : ReportedFileChange.collect(store.timeline.fileItems)
         let threadRightPane = window.rightPane(for: store.threadID)
         let showsOverview = threadRightPane == .overview && thread != nil && chat == nil
         let showsInspector = threadRightPane == .tools && thread != nil && window.splitThreadID == nil && chat == nil
@@ -138,7 +133,7 @@ struct ThreadPageContent: View, Equatable {
             if !hidesConversation {
                 VStack(spacing: 0) {
                     if chat == nil {
-                        TopBar {
+                        TopBar(conversation: true) {
                             HStack(spacing: 7) {
                                 if let thread {
                                     ThreadWorkspaceButton(thread: thread, project: project, missingPath: $missingWorkspacePath).id(thread.id)
@@ -203,7 +198,7 @@ struct ThreadPageContent: View, Equatable {
                                     .animation(nil, value: size.width)
                             }
                             bottomDock(availableHeight: size.height, inset: inset, draft: draft, dockedPlan: activePlan)
-                                .disabled(!pageActive || store.failed != nil)
+                                .modifier(ThreadDockAvailability(failed: store.failed != nil))
                                 .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockHeight = $0 }
                         }
                     } overview: {
@@ -221,7 +216,7 @@ struct ThreadPageContent: View, Equatable {
                     turns: Array(store.turns.values),
                     isGit: isGit,
                     settledEdits: settledEdits,
-                    reportedChanges: reported,
+                    reportedChanges: isGit ? [] : ReportedFileChange.collect(store.timeline.fileItems),
                     nativeChildren: store.nativeSubagents,
                     browserSpace: store.browserSpace,
                     isFullWidth: hidesConversation,
@@ -251,10 +246,12 @@ struct ThreadPageContent: View, Equatable {
             }
         }
         .environment(\.chatTerminalTasksByMessage, chatTerminalTasksByMessage)
-        .onChange(of: pageActive, initial: true) {
-            guard pageActive else { return }
-            if !isSecondarySplitPane { window.focusComposer() }
-            applyBrowserPresentation(store.browserSpace)
+        .background {
+            ActiveThreadOverlay {
+                Color.clear.onChange(of: store.browserSpace, initial: true) { _, space in
+                    applyBrowserPresentation(space)
+                }
+            }
         }
         .onDisappear {
             saveViewState(for: store.threadID)
@@ -265,9 +262,6 @@ struct ThreadPageContent: View, Equatable {
             if hidden {
                 viewport.hiddenScrollAnchor = viewport.readingAnchor
             }
-        }
-        .onChange(of: store.browserSpace) { _, space in
-            if pageActive { applyBrowserPresentation(space) }
         }
         .onChange(of: chat?.chatID) { _, _ in chatTerminalTasksByMessage = [:] }
         .task(id: chatTerminalTasksLoadKey) { await loadChatTerminalTasks() }
@@ -698,13 +692,11 @@ struct ThreadPageContent: View, Equatable {
                     restoreViewState(for: store.threadID, proxy: proxy)
                 }
             }
-            .onChange(of: window.findRequest) {
-                guard pageActive, !isSecondarySplitPane else { return }
+            .modifier(ThreadFindPresentation(onFind: {
                 attachFindObserver()
                 find.open(presentation: store.timeline, workspaceRoot: workspaceRoot)
-            }
-            .overlay(alignment: .topTrailing) {
-                if pageActive && find.isOpen {
+            }) {
+                if find.isOpen {
                     TimelineFindOverlay(
                         find: find, store: store, viewport: viewport, proxy: proxy,
                         expandedTurns: expandedTurns, focusRequest: window.findRequest,
@@ -720,7 +712,7 @@ struct ThreadPageContent: View, Equatable {
                     .padding(.trailing, 16)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-            }
+            })
             .overlay(alignment: .leading) {
                 if messages.count > 1 {
                     TurnScrubber(timeline: store.timeline, positions: viewport.positions) { id in
@@ -852,7 +844,6 @@ struct ThreadPageContent: View, Equatable {
                                  canSteer: canSteerActiveTurn && !pendingModelSwitch, pendingModelSwitch: pendingModelSwitch,
                                  activeProvider: store.activeTurn.flatMap { host.shell.providers[$0.selection.instanceID] }, canStop: canStop && host.connection == .connected,
                                  enabled: canStartMessage,
-                                 focusRequest: pageActive && !isSecondarySplitPane ? window.focusRequest : 0,
                                  changeMode: { mode in Task { await host.setSelection(thread: thread.id, runtimeMode: mode) } },
                                  changeSelection: { selection in choose(selection, for: thread) },
                                  send: send, stop: stop) {

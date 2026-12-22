@@ -7,7 +7,7 @@ import VeilUI
 /// access order. A split must never mount the same thread in both panes.
 struct ThreadPages<Content: View>: View {
     @Environment(HostStore.self) private var host
-    let selection: String
+    let selection: String?
     var excluding: String?
     @ViewBuilder let page: (ThreadStore) -> Content
 
@@ -42,6 +42,9 @@ struct ThreadPresence: ViewModifier {
 
 /// Thin wrapper binding `ThreadStore` to `ThreadPageContent` (moved here to keep `ConversationView.swift` under 1000 lines).
 struct ThreadPage: View {
+    // Persisting the navigation route also invalidates AppStorage. Compare the
+    // resolved setting before rebuilding any retained timeline.
+    @AppStorage(TimelineToolDensity.storageKey) private var toolDensity = TimelineToolDensity.standard
     @Environment(HostStore.self) private var host
     let store: ThreadStore
     let columns: WorkspaceColumns
@@ -55,6 +58,7 @@ struct ThreadPage: View {
         ThreadPageContent(
             store: store,
             columns: columns,
+            toolDensity: toolDensity,
             thread: thread,
             provider: thread.flatMap { host.shell.providers[$0.selection.instanceID] },
             project: thread.flatMap { host.shell.projects[$0.projectID] },

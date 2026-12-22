@@ -9,9 +9,50 @@ import VeilUI
 struct HomePage: View {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var stablePlan: HomePlan?
+    // This only seeds the next shell update. Publishing it as state would
+    // immediately scan all threads and build the same sections a second time.
+    private final class Ordering {
+        var visible = false
+        var previous: HomePlan?
+    }
+    @State private var ordering = Ordering()
+    let active: Bool
+
+    private var currentPlan: HomePlan {
+        if !active, let cached = ordering.previous { return cached }
+        // ShellStore.model is deliberately observation-ignored. Track the actual inputs,
+        // including provider readiness changes with identical provider IDs.
+        let shell = host.shell
+        _ = shell.hasSnapshot
+        _ = shell.providers
+        _ = shell.threads
+        _ = shell.tasks
+        _ = shell.counts
+        return HomePlan.build(shell: shell.model, team: host.team.model, previous: ordering.visible ? ordering.previous : nil)
+    }
+
+    var body: some View {
+        let plan = currentPlan
+        HomeContent(plan: plan, showsRequests: active && !plan.needsYou.isEmpty)
+            .equatable()
+            .onChange(of: active, initial: true) {
+                ordering.visible = active
+                if !active { window.homeLaunchConfirmation = nil }
+            }
+            .onDisappear { if active { window.homeLaunchConfirmation = nil } }
+            .onChange(of: plan, initial: true) { ordering.previous = plan }
+    }
+}
+
+/// Visibility alone does not change most of Home. Quick replies only live
+/// on the front page so a hidden field cannot keep focus or answer a request.
+private struct HomeContent: View, Equatable {
+    @Environment(HostStore.self) private var host
+    @Environment(WindowModel.self) private var window
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let plan: HomePlan
+    let showsRequests: Bool
     @AppStorage("guide.checklist") private var showGuide = true
     @AppStorage(MemberGuideProgress.acceptedKey) private var acceptedTask = ""
 
@@ -21,20 +62,11 @@ struct HomePage: View {
         case needsYou, awaitingReview, continueWorking, inProgress
     }
 
-    private var currentPlan: HomePlan {
-        // ShellStore.model is deliberately observation-ignored. Track the actual inputs,
-        // including provider readiness changes with identical provider IDs.
-        let shell = host.shell
-        _ = shell.hasSnapshot
-        _ = shell.providers
-        _ = shell.threads
-        _ = shell.tasks
-        _ = shell.counts
-        return HomePlan.build(shell: shell.model, team: host.team.model, previous: stablePlan)
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.showsRequests == rhs.showsRequests && lhs.plan == rhs.plan
     }
 
     var body: some View {
-        let plan = currentPlan
         let illustrated = !guiding && plan.isAllIdle && host.shell.hasSnapshot
         let recentOnly = !guiding && !plan.continueWorking.isEmpty
             && plan.needsYou.isEmpty && plan.awaitingReview.isEmpty && plan.inProgress.isEmpty
@@ -84,7 +116,7 @@ struct HomePage: View {
                                 LaunchConfirmationBar(outcome: outcome) { window.homeLaunchConfirmation = nil }
                             }
 
-                            if !plan.needsYou.isEmpty {
+                            if showsRequests {
                                 needsYouSection(plan.needsYou)
                                     .id(SectionAnchor.needsYou)
                             }
@@ -116,8 +148,6 @@ struct HomePage: View {
             }
         }
         .background(VeilTheme.background)
-        .onDisappear { window.homeLaunchConfirmation = nil }
-        .onChange(of: plan, initial: true) { stablePlan = plan }
     }
 
     // MARK: Greeting & Summary Line (MAC-23)

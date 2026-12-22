@@ -7,7 +7,7 @@ import VeilTestSupport
 @MainActor @Suite(.serialized)
 struct ThreadPageHostTests {
     @Observable final class Model {
-        var selection = "A"
+        var selection: String? = "A"
         var height: CGFloat = 1400
         var closed: Set<String> = []
         @ObservationIgnored var scrolls: [String: NSScrollView] = [:]
@@ -115,6 +115,25 @@ struct ThreadPageHostTests {
         #expect(model.metrics["A"]?.visibleMinY == 320)
     }
 
+    @Test func repeatedSwitchesKeepOnlyTheSelectedScrollViewInteractive() async throws {
+        let model = Model()
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        let root = try #require(window.contentView)
+        var scrolls: [String: NSScrollView] = [:]
+        for id in ["A", "B", "C", "A", "C", "B", "A"] {
+            model.selection = id
+            try await waitUntil { model.active == [id] && model.scrolls[id] != nil }
+            root.layoutSubtreeIfNeeded()
+            let scroll = try #require(model.scrolls[id])
+            if let original = scrolls[id] { #expect(original === scroll) }
+            scrolls[id] = scroll
+            let point = scroll.convert(NSPoint(x: 60, y: 80), to: root.superview)
+            let hit = try #require(root.hitTest(point))
+            #expect(hit === scroll || hit.isDescendant(of: scroll))
+        }
+    }
+
     @Test func eachPageKeepsItsOwnSidebar() async throws {
         let model = Model()
         let window = window(model)
@@ -150,6 +169,81 @@ struct ThreadPageHostTests {
         try await waitUntil { first.bounds.width == 300 }
         #expect(model.scrolls["A"] === first)
         #expect(model.scrolls["B"]?.bounds.width == 360)
+    }
+
+    @Test func leavingThreadsPreservesTheDocumentWithoutAnActivePage() async throws {
+        let model = Model()
+        model.selection = nil
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        #expect(model.mounted.isEmpty)
+
+        model.selection = "A"
+        try await waitUntil { model.scrolls["A"]?.bounds.width == 400 && model.active == ["A"] }
+        let original = try #require(model.scrolls["A"])
+        original.contentView.scroll(to: NSPoint(x: 0, y: 320))
+        original.reflectScrolledClipView(original.contentView)
+        try await waitUntil { model.metrics["A"]?.visibleMinY == 320 }
+
+        // The list and the selection can both disappear in a single update.
+        model.selection = nil
+        window.setContentSize(CGSize(width: 820, height: 500))
+        try await waitUntil { model.active.isEmpty }
+        #expect(model.mounted == ["A"])
+        #expect(original.bounds.width == 400)
+        model.selection = "A"
+        try await waitUntil { model.active == ["A"] && original.bounds.width == 600 }
+        #expect(model.scrolls["A"] === original)
+        #expect(model.metrics["A"]?.visibleMinY == 320)
+
+        model.selection = nil
+        model.closed.insert("A")
+        try await waitUntil { model.mounted.isEmpty }
+    }
+
+    private struct Sidebar: View {
+        let model: Model
+
+        var body: some View {
+            HStack(spacing: 0) {
+                RetainedPane(width: model.selection == nil ? nil : 220) {
+                    ScrollView {
+                        Color.clear.frame(height: 1200)
+                            .veilTimelineScroller { model.scrolls["list"] = $0 }
+                    }
+                }
+                ScrollView {
+                    Color.clear.frame(height: 1200)
+                        .veilTimelineScroller { model.scrolls["content"] = $0 }
+                }
+            }
+        }
+    }
+
+    @Test func hiddenSidebarTakesNoSpaceAndKeepsItsScrollPosition() async throws {
+        let model = Model()
+        model.selection = nil
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        window.contentView = NSHostingView(rootView: Sidebar(model: model))
+        try await waitUntil { model.scrolls["content"]?.bounds.width == 620 }
+        #expect(model.scrolls["list"] == nil)
+
+        model.selection = "A"
+        try await waitUntil { model.scrolls["list"]?.bounds.width == 220 }
+        let list = try #require(model.scrolls["list"])
+        list.contentView.scroll(to: NSPoint(x: 0, y: 175))
+        list.reflectScrolledClipView(list.contentView)
+        model.selection = nil
+        try await waitUntil { model.scrolls["content"]?.bounds.width == 620 }
+        #expect(list.bounds.width == 220)
+        #expect(list.window === window)
+
+        model.selection = "B"
+        try await waitUntil { model.scrolls["content"]?.bounds.width == 400 }
+        #expect(model.scrolls["list"] === list)
+        #expect(list.contentView.bounds.minY == 175)
     }
 
     @Test func releasesClosedAndLeastRecentlyUsedPages() async throws {

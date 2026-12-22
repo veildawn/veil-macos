@@ -304,13 +304,42 @@ final class WindowModel {
         static let lastRoute = "startup.last_route"
     }
 
+    // A defaults write invalidates AppStorage across the app. Coalesce rapid
+    // navigation across all windows, keeping the latest destination available
+    // immediately to new windows and flushing it on quit.
+    private static var pendingLastRoute: String?
+    private static var lastRouteWrite: Task<Void, Never>?
+
+    private func rememberRoute() {
+        Self.pendingLastRoute = route.persistedToken
+        Self.lastRouteWrite?.cancel()
+        Self.lastRouteWrite = Task {
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard !Task.isCancelled else { return }
+            Self.lastRouteWrite = nil
+            Self.flushLastRoute()
+        }
+    }
+
+    static func flushLastRoute() {
+        lastRouteWrite?.cancel()
+        lastRouteWrite = nil
+        guard let token = pendingLastRoute else { return }
+        pendingLastRoute = nil
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: Keys.lastRoute) != token {
+            defaults.set(token, forKey: Keys.lastRoute)
+        }
+    }
+
     init() {
         launchDraft = LaunchDraft()
         sidebarVisible = defaults.object(forKey: Keys.sidebar) as? Bool ?? true
         sidebarWidth = defaults.object(forKey: Keys.width) as? Double ?? 264
         initialReviewWidth = defaults.object(forKey: Keys.reviewWidth) as? Double ?? 560
         let pref = defaults.string(forKey: Keys.startupRoute) ?? "home"
-        if pref == "last", let saved = defaults.string(forKey: Keys.lastRoute), let restored = Route.fromPersistedToken(saved) {
+        if pref == "last", let saved = Self.pendingLastRoute ?? defaults.string(forKey: Keys.lastRoute),
+           let restored = Route.fromPersistedToken(saved) {
             navigation = WindowNavigation<Route>(route: restored)
         } else {
             navigation = WindowNavigation<Route>(route: .home)
@@ -522,7 +551,7 @@ final class WindowModel {
 
     func go(_ next: Route) {
         if navigation.go(next) {
-            defaults.set(next.persistedToken, forKey: Keys.lastRoute)
+            rememberRoute()
             if next.hasComposer || next.isChats { focusComposer() }
         }
     }
@@ -556,13 +585,11 @@ final class WindowModel {
     }
 
     func goBack() {
-        navigation.goBack()
-        defaults.set(route.persistedToken, forKey: Keys.lastRoute)
+        if navigation.goBack() { rememberRoute() }
     }
 
     func goForward() {
-        navigation.goForward()
-        defaults.set(route.persistedToken, forKey: Keys.lastRoute)
+        if navigation.goForward() { rememberRoute() }
     }
 
     /// Leaves any global page for the most recent conversation view.
@@ -572,7 +599,7 @@ final class WindowModel {
             if case .compose = route, !launchDraft.hasContent, launchDraft.effectiveIntent == .task {
                 launchDraft.prepareForLaunch(.thread)
             }
-            defaults.set(route.persistedToken, forKey: Keys.lastRoute)
+            rememberRoute()
             focusComposer()
         }
     }

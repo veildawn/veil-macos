@@ -45,6 +45,7 @@ struct ComposerCard<Accessory: View>: View {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isThreadPageActive) private var pageActive
     @Environment(\.isSecondarySplitPane) private var isSecondarySplitPane
     @Binding var draft: String
     @Binding var attachments: [ComposerAttachment]
@@ -84,7 +85,6 @@ struct ComposerCard<Accessory: View>: View {
     var canStop: Bool? = nil
     let enabled: Bool
     var submissionEnabled: Bool = true
-    let focusRequest: Int
     let changeMode: (VPRuntimeMode) -> Void
     let changeSelection: (VPModelSelection) -> Void
     let send: () -> Void
@@ -232,7 +232,7 @@ struct ComposerCard<Accessory: View>: View {
                 if embeddedFocus != nil {
                     Color.clear.contentShape(Rectangle())
                 } else {
-                    ComposerSurface(focused: editorFocused)
+                    ComposerSurface(focused: $editorFocused)
                 }
             }
             .onTapGesture { if !isSecondarySplitPane { window.focusComposer() } }
@@ -263,7 +263,6 @@ struct ComposerCard<Accessory: View>: View {
             picker.dismiss()
             completionChanged(nil)
         }
-        .onChange(of: editorFocused) { embeddedFocus?.wrappedValue = editorFocused }
         .onChange(of: host.droppedURLsByThread[fileThreadID ?? ""]) { consumeQueuedDropsIfNeeded() }
         // Keep one panel alive when ViewThatFits moves the button to another row.
         .backgroundPreferenceValue(ModelButtonBounds.self) { bounds in
@@ -324,9 +323,9 @@ struct ComposerCard<Accessory: View>: View {
                              if let thread = host.shell.threads[id] { return VeilLabels.title(thread) }
                              let response: VPThreadSearchResponse? = try? await host.request(.threadSearch, .with { $0.query = id })
                              return response?.matches.first(where: { $0.thread.id == id }).map { VeilLabels.title($0.thread) }
-                         }, height: $height, focused: $editorFocused, isComposing: $isComposing,
+                         }, height: $height, focused: embeddedFocus ?? $editorFocused, isComposing: $isComposing,
                          enabled: isEnabled && (inThread || enabled),
-                         emojiTarget: emojiTarget, focusRequest: isSecondarySplitPane ? 0 : focusRequest, clickAcceptNonce: clickAcceptNonce, submit: { if canSend { send() } },
+                         emojiTarget: emojiTarget, focusRequest: pageActive && !isSecondarySplitPane ? window.focusRequest : nil, clickAcceptNonce: clickAcceptNonce, submit: { if canSend { send() } },
                          submitBackground: sendBackground.map { bg in { if canSend { bg() } } },
                          pasteFiles: { urls in add(urls) },
                          pasteVideo: { data, type in
@@ -513,6 +512,8 @@ struct ComposerCard<Accessory: View>: View {
     // MARK: `@`, `/`, and `$` completion (THR-04, THR-10)
 
     private func completionChanged(_ match: (trigger: CompletionTrigger, query: String)?) {
+        // Losing focus and disabling the dock both dismiss completion on a page switch.
+        guard match != nil || completion.isOpen else { return }
         completion.trigger = match?.trigger
         completion.query = match?.query
         completion.selection = 0
@@ -539,9 +540,7 @@ struct ComposerCard<Accessory: View>: View {
         case .up: completion.move(-1)
         case .down: completion.move(1)
         case .cancel:
-            completionPanel.dismiss()
-            completion.trigger = nil
-            completion.query = nil
+            completionChanged(nil)
         case .accept:
             return acceptCompletion()
         }
@@ -711,9 +710,7 @@ struct ComposerCard<Accessory: View>: View {
         case .command:
             break
         }
-        completionPanel.dismiss()
-        completion.trigger = nil
-        completion.query = nil
+        completionChanged(nil)
         return true
     }
 

@@ -12,7 +12,7 @@ struct LaunchPage: View {
     var body: some View {
         let isTask = window.launchDraft.effectiveIntent == .task
         VStack(spacing: 0) {
-            TopBar {
+            TopBar(conversation: true) {
                 GlobalPageTitle(image: Image(systemName: isTask ? "checklist" : "square.and.pencil"),
                                 title: isTask ? "palette.action.new_task" : "sidebar.new_thread")
             } trailing: { EmptyView() }

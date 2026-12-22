@@ -39,9 +39,11 @@ struct LeftPane: View {
             }
 
             HStack(alignment: .top, spacing: 0) {
-                Rail(showsSeparator: showsList)
+                Rail(selection: window.route.isConversation ? .defaultConversationRoute : window.route,
+                     showsSeparator: showsList)
+                    .equatable()
                     .zIndex(1)
-                if showsList {
+                RetainedPane(width: showsList ? columns.sidebarWidth : nil) {
                     SidebarList().equatable()
                 }
             }
@@ -80,10 +82,17 @@ enum NavigationSymbol {
     static let settings = "gearshape"
 }
 
-struct Rail: View {
+struct Rail: View, Equatable {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
-    var showsSeparator = true
+    // All thread IDs share the same rail selection. Keep badge scans out of
+    // navigation within that destination.
+    let selection: Route
+    let showsSeparator: Bool
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.selection == rhs.selection && lhs.showsSeparator == rhs.showsSeparator
+    }
 
     var body: some View {
         let needsYouDot = host.shell.counts.needsYou > 0 || host.shell.threads.values.contains { $0.pendingRequests > 0 }
@@ -92,7 +101,7 @@ struct Rail: View {
             // MAC-10: Home, Threads, Chats, Members, Board, Scheduled | divider | Agents, Usage, Skills, MCP | Settings, Personal menu
             RailButton(icon: .home,
                        help: "rail.home",
-                       selected: window.route == .home,
+                       selected: selection == .home,
                        badge: needsYouDot) {
                 window.go(.home)
             }
@@ -100,7 +109,7 @@ struct Rail: View {
 
             RailButton(icon: .threads,
                        help: "rail.threads",
-                       selected: window.route.isConversation) {
+                       selected: selection.isConversation) {
                 window.showConversations()
             }
             .accessibilityIdentifier("rail.threads")
@@ -108,7 +117,7 @@ struct Rail: View {
             if host.isConnected {
                 let pendingChat = BoardColumn.activeChats(host.shell.threads.values, project: "")
                     .first { $0.pendingRequests > 0 && host.team.model.chatsByID[$0.id] != nil }
-                RailButton(icon: .chats, help: "team.chats", selected: window.route.isChats,
+                RailButton(icon: .chats, help: "team.chats", selected: selection.isChats,
                            badge: pendingChat != nil || host.team.model.chatsByID.values.contains { chat in
                                !chat.muted && host.shell.threads[chat.id].map {
                                    TeamPlan.hasUnread($0, lastSeenAtMs: TeamSeen.shared.lastSeen(chat.id))
@@ -117,7 +126,7 @@ struct Rail: View {
                     window.go(.chats(chatID: pendingChat?.id ?? window.lastChatID))
                 }
                 .accessibilityIdentifier("rail.chats")
-                RailButton(icon: .members, help: "team.section.members", selected: window.route == .members) {
+                RailButton(icon: .members, help: "team.section.members", selected: selection == .members) {
                     window.go(.members)
                 }
                 .accessibilityIdentifier("rail.members")
@@ -125,7 +134,7 @@ struct Rail: View {
 
             RailButton(icon: .board,
                        help: "rail.board",
-                       selected: window.route == .board,
+                       selected: selection == .board,
                        badge: awaitingReviewDot) {
                 window.go(.board)
             }
@@ -134,7 +143,7 @@ struct Rail: View {
             RailButton(
                 icon: .scheduled,
                 help: "rail.scheduled",
-                selected: window.route == .scheduled,
+                selected: selection == .scheduled,
                 badge: host.schedules.activeRunningCount > 0
             ) {
                 window.go(.scheduled)
@@ -145,15 +154,15 @@ struct Rail: View {
                 .frame(width: 22)
                 .padding(.vertical, 2)
 
-            RailButton(icon: .agents, help: "rail.agents", selected: window.route == .agents, badge: agentsNeedAttention) {
+            RailButton(icon: .agents, help: "rail.agents", selected: selection == .agents, badge: agentsNeedAttention) {
                 window.go(.agents)
             }
-            RailButton(icon: .usage, help: "usage.title", selected: window.route == .usage) {
+            RailButton(icon: .usage, help: "usage.title", selected: selection == .usage) {
                 window.go(.usage)
             }
             .accessibilityIdentifier("rail.usage")
             ForEach(AgentLibrarySection.allCases, id: \.self) { section in
-                RailButton(icon: .library(section), help: section.title, selected: window.route == .library(section)) {
+                RailButton(icon: .library(section), help: section.title, selected: selection == .library(section)) {
                     window.go(.library(section))
                 }
                 .accessibilityIdentifier("rail.\(section.rawValue)")
@@ -198,8 +207,12 @@ struct RailButton: View {
     var badge = false
     let action: () -> Void
 
-    @Environment(WindowModel.self) private var window
-    private var chatDestination: Bool { window.route.isChats || window.route == .members }
+    private var chatDestination: Bool {
+        switch icon {
+        case .chats, .members: true
+        default: false
+        }
+    }
 
     var body: some View {
         Button(action: action) {
@@ -321,6 +334,9 @@ struct SidebarList: View, Equatable {
                 .buttonStyle(HoverHighlightStyle())
                 .accessibilityIdentifier("sidebar.updates")
             }
+        }
+        .onChange(of: searching && !window.showsSidebarList) { _, hidden in
+            if hidden { closeSearch() }
         }
         .alert(
             "sidebar.project.delete.title",

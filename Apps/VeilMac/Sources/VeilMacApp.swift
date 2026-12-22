@@ -19,6 +19,7 @@ final class VeilAppDelegate: NSObject, NSApplicationDelegate {
         if isTerminating { return .terminateLater }
         let ownsHost = HostLauncher.beginAppTermination()
         isTerminating = true
+        WindowModel.flushLastRoute()
         Task { @MainActor in
             // Drain debounced writes before closing VP. A wedged socket must
             // not keep the app from quitting indefinitely.
