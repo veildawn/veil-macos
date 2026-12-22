@@ -341,11 +341,11 @@ final class HostStore {
     // must not start another subscription or update eviction order.
     func cachedThreadStore(for id: String) -> ThreadStore? { threads[id] }
 
-    func threadStore(for id: String) -> ThreadStore {
+    func threadStore(for id: String, fallback: VPThreadSummary? = nil) -> ThreadStore {
         accessCounter &+= 1
         lastAccessed[id] = accessCounter
         if let existing = threads[id] { return existing }
-        let store = ThreadStore(threadID: id, thread: shell.threads[id])
+        let store = ThreadStore(threadID: id, thread: shell.threads[id] ?? fallback)
         store.onChange = { [weak self] model in
             guard let self else { return }
             requestDrafts.reconcile(threadID: id, openRequests: model.openRequests, resolvedQuestions: model.resolvedQuestions)

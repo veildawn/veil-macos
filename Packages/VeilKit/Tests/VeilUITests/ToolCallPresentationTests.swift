@@ -62,6 +62,54 @@ import VeilProtocol
         #expect(ActivityGroupView.approvalHeadline(edit, workspaceRoot: nil).hasSuffix("reading.py"))
     }
 
+    @Test func nativeImageReadsUseImagePresentationAcrossAgents() {
+        let root = "/workspace"
+        let relative = "frames/dark mode.PNG"
+        let path = root + "/" + relative
+        let calls = [
+            tool("File dark mode.PNG", server: "", args: #"{"Path":"/workspace/frames/dark mode.PNG"}"#),
+            tool("File \(relative)", server: ""),
+            tool("view_file", server: "", args: #"{"Path":"frames/dark mode.PNG"}"#),
+            tool("Read", server: "", args: #"{"file_path":"frames/dark mode.PNG"}"#),
+            tool("read", server: "", args: #"{"filePath":"frames/dark mode.PNG"}"#),
+            tool("read", server: "", args: #"{"path":"frames/dark mode.PNG"}"#),
+            tool("Read File", server: "", args: #"{"path":"frames/dark mode.PNG"}"#),
+            tool("Read `\(relative)`", server: ""),
+            tool("Reading \(relative)", server: ""),
+        ]
+        for call in calls {
+            #expect(ToolCallPresentation.icon(for: call) == "photo")
+            #expect(ToolCallPresentation.label(for: call, status: .completed, workspaceRoot: root)
+                == VeilLabels.string("tool.image.view.path \(relative)"))
+            #expect(ToolCallPresentation.label(for: call, status: .inProgress, workspaceRoot: root)
+                == VeilLabels.string("tool.image.view.path.running \(relative)"))
+            let item = VPItem.with {
+                $0.kind = .toolCall
+                $0.turnID = "t1"
+                $0.status = .completed
+                $0.toolCall = call
+            }
+            #expect(ToolCallPresentation.viewedImageURL(for: item, context: .init(workspaceRoot: root))?.path == path)
+        }
+        let source = tool("File preview.png", server: "", args: #"{"Path":"preview.png.swift"}"#)
+        #expect(ToolCallPresentation.category(for: source) == .read)
+        #expect(ToolCallPresentation.category(for: tool("Read", server: "external", args: #"{"path":"a.jpg"}"#)) == .external)
+        #expect(ToolCallPresentation.category(for: tool("read", server: "", result: path)) == .read)
+    }
+
+    @Test @MainActor func imageViewsAreCountedSeparatelyFromFileReads() {
+        let frame = toolItem("a", "File frame.png", server: "")
+        let repeated = toolItem("b", "read", server: "", args: #"{"path":"frame.png"}"#)
+        let other = toolItem("c", "view_image", server: "", args: "next.jpg")
+        let source = toolItem("d", "File main.swift", server: "")
+        #expect(ActivityGroup(items: [frame]).directTool == frame)
+        let images = ActivityGroup(items: [frame, repeated, other])
+        #expect(images.summaryIcon == "photo")
+        #expect(ActivityGroupView.summary(images).lowercased() == VeilLabels.string("activity.images_viewed \(2)").lowercased())
+        let mixed = ActivityGroup(items: [frame, source])
+        #expect(mixed.viewedImageCount == 1 && mixed.readCount == 1 && mixed.otherToolCount == 0)
+    }
+
     @Test func viewedImageUsesOnlySuccessfulLocalToolArguments() {
         let context = MarkdownMediaContext(workspaceRoot: "/workspace")
         func preview(_ item: VPItem) -> String? {
@@ -87,7 +135,7 @@ import VeilProtocol
         #expect(preview(toolItem("img", "imageView", server: "", result: path)) == nil)
     }
 
-    @Test @MainActor func expandedImageViewRendersThumbnail() async throws {
+    @Test(arguments: [false, true]) @MainActor func expandedImageViewRendersThumbnail(titleOnly: Bool) async throws {
         _ = NSApplication.shared
         let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -95,7 +143,8 @@ import VeilProtocol
                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         try #require(image.representation(using: .png, properties: [:])).write(to: file)
-        let item = toolItem("img", "imageView", server: "", args: file.path)
+        let item = titleOnly ? toolItem("img", "File \(file.path)", server: "")
+            : toolItem("img", "imageView", server: "", args: file.path)
         let view = ActivityEntryView(item: item, active: false, directExpansion: true)
             .environment(\.veilMarkdownMedia, MarkdownMediaContext(workspaceRoot: nil))
             .frame(width: 500).fixedSize(horizontal: false, vertical: true)

@@ -69,6 +69,7 @@ public enum VPErrorCode {
     public static let providerNotFound = "provider.not_found"
     public static let providerNotInstalled = "provider.not_installed"
     public static let providerNotLoggedIn = "provider.not_logged_in"
+    public static let providerUsageNetwork = "provider.usage_network"
     public static let providerVersionTooLow = "provider.version_too_low"
     public static let providerInstanceNameTaken = "provider.instance_name_taken"
     public static let providerInstanceInUse = "provider.instance_in_use"

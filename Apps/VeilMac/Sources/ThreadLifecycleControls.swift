@@ -138,7 +138,12 @@ struct SidebarClosedThreadsSection: View {
                 }
                 ForEach(closedThreads, id: \.id) { thread in
                     HStack(spacing: 4) {
-                        Button { window.go(.thread(thread.id)) } label: {
+                        Button {
+                            if host.shell.threads[thread.id] == nil {
+                                _ = host.threadStore(for: thread.id, fallback: thread)
+                            }
+                            window.go(.thread(thread.id))
+                        } label: {
                             HStack(spacing: 8) {
                                 AgentLogo(thread.driver, size: 13)
                                     .frame(width: 18)

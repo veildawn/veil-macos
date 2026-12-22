@@ -45,16 +45,24 @@ enum JWTClaims {
 /// Enriches `agy usage --json` output with Google AI membership tier and account email
 /// from the verified isolated `antigravity-oauth-token` file and `loadCodeAssist`.
 enum AntigravityAccountUsage {
+    // agy prints the same sign-in prompt for a missing login and a failed OAuth
+    // refresh. Capture this invocation's diagnostics separately from JSON stdout.
+    static let command = ACPUsageCommand(
+        arguments: ["--log-file", "/dev/stderr", "usage", "--json"], map: UsageMapping.antigravity
+    )
+
     private static let loadCodeAssistURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
     private static let fallbackLoadCodeAssistURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
 
     static func fetch(
         _ context: ProbeContext,
-        cliFallback: ACPUsageCommand,
         httpFetch: UsageHTTPFetch = UsageHTTP.live
     ) async throws -> AccountInfo? {
-        var account = try await ACPDriver.runUsageCommand(cliFallback, context: context)
-            ?? AccountInfo(kind: "", layout: .poolMatrix, accent: .indigo)
+        var account = try await ACPDriver.runUsageCommand(command, context: context) { diagnostics in
+            // Unrelated requests (e.g. telemetry) can time out even when signed out.
+            diagnostics.contains("token refresh failed due to network error") ||
+                diagnostics.contains("token validation failed due to network error")
+        } ?? AccountInfo(kind: "", layout: .poolMatrix, accent: .indigo)
 
         guard let homeURL = try? IsolatedStorage.verifiedHome(in: context.environment) else {
             return account

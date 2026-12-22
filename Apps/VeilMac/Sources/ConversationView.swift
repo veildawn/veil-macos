@@ -183,7 +183,12 @@ struct ThreadPageContent: View, Equatable {
                     ConversationWithOverview(showsOverview: showsOverview) { size in
                         let inset = WorkspaceColumns.conversationInset(for: size.width)
                         let activePlan = store.failed == nil ? store.timeline.latestPlan : nil
-                        ZStack(alignment: .bottom) {
+                        let stageState: ConversationStageState =
+                            store.failed != nil ? .failed : (store.snapshotGeneration > 0 ? .ready : .loading)
+                        ConversationStage(state: stageState, dockHeight: dockHeight) {
+                            timeline(viewportSize: size, inset: inset)
+                                .animation(nil, value: size.width)
+                        } failure: {
                             if let failed = store.failed {
                                 ContentUnavailableView {
                                     Label("conversation.unavailable", systemImage: "exclamationmark.triangle")
@@ -192,11 +197,8 @@ struct ThreadPageContent: View, Equatable {
                                 } actions: {
                                     Button("host.retry") { host.retryThread(store) }.disabled(!host.isConnected)
                                 }
-                                .padding(.bottom, dockHeight)
-                            } else if store.snapshotGeneration > 0 {
-                                timeline(viewportSize: size, inset: inset)
-                                    .animation(nil, value: size.width)
                             }
+                        } dock: {
                             bottomDock(availableHeight: size.height, inset: inset, draft: draft, dockedPlan: activePlan)
                                 .modifier(ThreadDockAvailability(failed: store.failed != nil))
                                 .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockHeight = $0 }

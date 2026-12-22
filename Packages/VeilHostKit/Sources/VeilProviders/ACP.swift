@@ -149,13 +149,8 @@ public struct ACPProfile: Sendable {
                                                approvesEverything: [.fullAccess], resume: true, imageInput: true,
                                                videoInput: true, mcpInlineVideoResource: false,
                                                usageReporting: true, compaction: true,
-                                               usageCommand: .init(arguments: ["usage", "--json"], map: UsageMapping.antigravity),
-                                               usageFetcher: {
-                                                   try await AntigravityAccountUsage.fetch(
-                                                       $0,
-                                                       cliFallback: .init(arguments: ["usage", "--json"], map: UsageMapping.antigravity)
-                                                   )
-                                               },
+                                               usageCommand: AntigravityAccountUsage.command,
+                                               usageFetcher: { try await AntigravityAccountUsage.fetch($0) },
                                                probeModelOptions: true, subagentFormat: .antigravity,
                                                longRunningGoal: true,
                                                isolation: AgentIsolation("1.5.27", ".gemini/config/skills",

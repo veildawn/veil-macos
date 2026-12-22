@@ -23,7 +23,7 @@ extension DSHDriver {
           void deliver(request.params)
         }
       }
-      async function deliver({ sessionId, seq, text, caption, images }) {
+      async function deliver({ sessionId, seq, messageId, text, caption, images }) {
         let accepted = false
         try {
           const agent = ctx.agents.get(sessionId)
@@ -45,7 +45,8 @@ extension DSHDriver {
               } catch {} // Preserve the file references on a text-only route.
             }
             if (ctx.agents.get(sessionId) === agent && agent.status === "running") {
-              agent.steer({ role: "user", content, source: { kind: "user" } })
+              // DSH deduplicates pending messages by id, including an absent id.
+              agent.steer({ id: messageId, role: "user", content, source: { kind: "user" } })
               accepted = true
             }
           }

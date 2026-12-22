@@ -86,7 +86,13 @@ struct SubagentsPanel: View {
     }
 
     private func threadRow(_ child: VPThreadSummary, band: SubagentBand?) -> some View {
-        Button { window.go(.thread(child.id)) } label: {
+        // Imported or partially persisted summaries can briefly lack an ID.
+        // Do not route an empty ID into ConversationView, where it cannot
+        // resolve a thread and may terminate while loading the destination.
+        Button {
+            guard !child.id.isEmpty else { return }
+            window.go(.thread(child.id))
+        } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 9) {
                     AgentLogo(child.driver, size: 18)
@@ -106,6 +112,7 @@ struct SubagentsPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HoverHighlightStyle())
+        .disabled(child.id.isEmpty)
     }
 }
 

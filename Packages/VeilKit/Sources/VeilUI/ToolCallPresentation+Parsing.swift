@@ -2,10 +2,13 @@ import Foundation
 import VeilProtocol
 
 extension ToolCallPresentation {
-    private static let readToolNames: Set<String> = [
+    private static let fileReadToolNames: Set<String> = [
         "read", "read file", "read_file", "view_file", "readfile", "open_file", "file_read",
-        "read_file_content", "notebookread", "notebook_read", "view_file_outline", "view_code_item", "read_file_lines",
+        "read_file_content",
     ]
+    private static let readToolNames = fileReadToolNames.union([
+        "notebookread", "notebook_read", "view_file_outline", "view_code_item", "read_file_lines",
+    ])
     private static let fileSearchToolNames: Set<String> = [
         "glob", "find_by_name", "find_files", "list_dir", "ls", "list_files", "file_search",
         "list_directory", "list directory", "find files", "list files", "glob_search",
@@ -252,6 +255,13 @@ extension ToolCallPresentation {
         case "exitplanmode", "exit_plan_mode":
             return .planModeExit
         default:
+            // Some agents use the same native file tool for source and images.
+            let titlePath = titleEmbeddedReadPath(cleanTitle)
+            if fileReadToolNames.contains(bare) || titlePath != nil,
+               let path = extractPathArgument(from: tool.argumentsSummary) ?? titlePath,
+               MarkdownMedia.Kind(URL(fileURLWithPath: path, isDirectory: false)) == .image {
+                return .imageView(path: path)
+            }
             for prefix in ["listed mcp tools", "listing mcp tools"] where bare.hasPrefix(prefix) {
                 let rest = String(cleanTitle.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
                 var server: String?

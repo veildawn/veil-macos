@@ -432,7 +432,12 @@ struct SidebarList: View, Equatable {
         ForEach(plan.visible, id: \.id) { thread in
             SidebarThreadRow(threadID: thread.id, indent: 0, fallback: thread)
             if let match = currentHits[thread.id], !match.excerpt.isEmpty {
-                Button { window.go(.thread(thread.id)) } label: {
+                Button {
+                    if host.shell.threads[thread.id] == nil {
+                        _ = host.threadStore(for: thread.id, fallback: thread)
+                    }
+                    window.go(.thread(thread.id))
+                } label: {
                     Text(verbatim: HiddenControlVisuals.visualize(match.excerpt))
                         .font(.caption).lineLimit(2).multilineTextAlignment(.leading)
                         .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)

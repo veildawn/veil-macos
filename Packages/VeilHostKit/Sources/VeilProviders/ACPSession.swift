@@ -412,17 +412,16 @@ final class ACPSession: ProviderSession {
                     markQueued()
                     outcome = .failed(DomainError(VPErrorCode.providerProcessExited, ["driver": profile.kind]))
                 }
-                // agy answers the previous prompt when a steer takes over. Keep
-                // admitting steers until the newest prompt has also returned.
-                // Other agents close admission with the original reply.
-                let chained = profile.kind == "antigravity"
+                // Only agents steering via session/prompt register follow-ups.
+                // The previous prompt can return while its successor is running.
+                // Seal admission atomically when there are no more replies to await.
                 while let batch = state.withLock({ [outcome] state in
                     let pending = state.followUps ?? []
-                    state.followUps = chained && outcome == .completed && !pending.isEmpty ? [] : nil
+                    state.followUps = outcome == .completed && !pending.isEmpty ? [] : nil
                     return pending.isEmpty ? nil : pending
                 }) {
                     for reply in batch {
-                        if let result = await reply.value, chained, outcome == .completed {
+                        if let result = await reply.value, outcome == .completed {
                             outcome = promptOutcome(result, turn: native)
                         }
                     }

@@ -103,6 +103,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         var browserActionCount = 0
         var browserHosts: [String] = []
         var readCount = 0
+        var viewedImageCount = 0
         var fileSearchCount = 0
         var codeSearchCount = 0
         var webFetchCount = 0
@@ -149,6 +150,8 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         init(_ items: [VPItem]) {
             var seenHosts: Set<String> = []
             var seenReads: Set<String> = []
+            var seenImages: Set<String> = []
+            var imageViewCalls = 0
             var seenEdited: Set<String> = []
             var nonReasoningAllWebOrBrowser = true
             var nonReasoningAllRead = true
@@ -199,7 +202,15 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                         if ToolCallPresentation.webSearchQuery(for: item.toolCall) != nil { searchCount += 1 }
                     case .webFetch:
                         webFetchCount += 1
-                    case .host, .builtin, .external:
+                    case .builtin:
+                        if case let .imageView(path) = ToolCallPresentation.builtinTool(for: item.toolCall) {
+                            imageViewCalls += 1
+                            if let path, !seenImages.insert(path).inserted { continue }
+                            viewedImageCount += 1
+                        } else {
+                            otherToolCount += 1
+                        }
+                    case .host, .external:
                         otherToolCount += 1
                     }
                 case .webSearch:
@@ -217,7 +228,9 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 }
             }
 
-            if nonReasoningAllWebOrBrowser {
+            if imageViewCalls > 0 && imageViewCalls + reasoningCount == items.count {
+                summaryIcon = "photo"
+            } else if nonReasoningAllWebOrBrowser {
                 summaryIcon = "globe"
             } else if nonReasoningAllRead {
                 summaryIcon = "eye"
@@ -320,6 +333,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
     public var hasBrowserActions: Bool { digest.browserActionCount > 0 }
     public var browserHosts: [String] { digest.browserHosts }
     public var readCount: Int { digest.readCount }
+    var viewedImageCount: Int { digest.viewedImageCount }
     public var fileSearchCount: Int { digest.fileSearchCount }
     public var codeSearchCount: Int { digest.codeSearchCount }
     public var webFetchCount: Int { digest.webFetchCount }

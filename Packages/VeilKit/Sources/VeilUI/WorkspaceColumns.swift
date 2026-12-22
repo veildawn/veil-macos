@@ -109,6 +109,148 @@ public struct ConversationWithOverview<Conversation: View, Overview: View>: View
     }
 }
 
+public enum ConversationStageState: Equatable, Sendable {
+    case loading
+    case ready
+    case failed
+}
+
+/// Hosts a thread's timeline above a bottom-pinned composer dock.
+/// Keeps the dock anchored to the bottom from the first frame—including while
+/// an unopened historical thread is still fetching its initial snapshot—and
+/// dissolves a clean veil once the newly mounted timeline has settled.
+public struct ConversationStage<Timeline: View, Failure: View, Dock: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isThreadPageActive) private var active
+
+    private let state: ConversationStageState
+    private let dockHeight: CGFloat
+    private let loadingDelay: Duration
+    private let settleDelay: Duration
+    private let revealDuration: Double
+    private let timeline: () -> Timeline
+    private let failure: () -> Failure
+    private let dock: () -> Dock
+
+    @State private var revealed: Bool
+    @State private var showsLoading = false
+
+    public init(
+        state: ConversationStageState,
+        dockHeight: CGFloat,
+        loadingDelay: Duration = .milliseconds(150),
+        settleDelay: Duration = .milliseconds(16),
+        revealDuration: Double = 0.18,
+        @ViewBuilder timeline: @escaping () -> Timeline,
+        @ViewBuilder failure: @escaping () -> Failure,
+        @ViewBuilder dock: @escaping () -> Dock
+    ) {
+        self.state = state
+        self.dockHeight = dockHeight
+        self.loadingDelay = loadingDelay
+        self.settleDelay = settleDelay
+        self.revealDuration = revealDuration
+        self.timeline = timeline
+        self.failure = failure
+        self.dock = dock
+        _revealed = State(initialValue: state != .loading)
+    }
+
+    public var body: some View {
+        ZStack(alignment: .bottom) {
+            // Fill the full viewport even while loading so the bottom dock
+            // stays anchored instead of centering vertically and dropping.
+            Color.clear
+                .zIndex(0)
+
+            switch state {
+            case .failed:
+                failure()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.bottom, dockHeight)
+                    .zIndex(0)
+            case .ready:
+                timeline()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .zIndex(0)
+            case .loading:
+                EmptyView()
+            }
+
+            // Cover only the timeline area (beneath the dock) during loading and
+            // dissolve cleanly once the newly mounted timeline has settled.
+            // Animating a flat background veil instead of the ScrollView avoids
+            // propagating opacity through embedded AppKit text/media views.
+            if state != .failed && !revealed {
+                ZStack {
+                    VeilTheme.background
+                    if showsLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .padding(.bottom, dockHeight)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .accessibilityHidden(!showsLoading)
+                .transition(.opacity)
+                .zIndex(1)
+            }
+
+            dock()
+                .zIndex(2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .task(id: state) {
+            await syncPresentation()
+        }
+    }
+
+    private func syncPresentation() async {
+        switch state {
+        case .loading:
+            revealed = false
+            showsLoading = false
+            guard loadingDelay > .zero else {
+                showsLoading = true
+                return
+            }
+            do { try await Task.sleep(for: loadingDelay) } catch { return }
+            guard !Task.isCancelled else { return }
+            if reduceMotion || !active {
+                showsLoading = true
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    showsLoading = true
+                }
+            }
+        case .ready:
+            guard !revealed else {
+                if showsLoading { showsLoading = false }
+                return
+            }
+            // Let the newly mounted ScrollView apply its initial anchor behind the veil.
+            if settleDelay > .zero {
+                do { try await Task.sleep(for: settleDelay) } catch { return }
+            } else {
+                await Task.yield()
+            }
+            guard !Task.isCancelled else { return }
+            if reduceMotion || !active {
+                revealed = true
+            } else {
+                withAnimation(.easeOut(duration: revealDuration)) {
+                    revealed = true
+                }
+            }
+        case .failed:
+            revealed = true
+            showsLoading = false
+        }
+    }
+}
+
 /// Constrains a single subview's vertical budget to `maxHeight` while reporting
 /// its natural fitting height whenever the content is shorter than `maxHeight`
 /// (avoiding `.frame(maxHeight:)` expanding to `maxHeight` and centering short

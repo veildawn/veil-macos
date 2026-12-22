@@ -544,6 +544,7 @@ struct ActivityEntryView: View {
     var onToggle: (() -> Void)? = nil
     @State private var expanded = false
     @Environment(\.timelineDetails) private var details
+    @Environment(\.veilMarkdownMedia) private var media
     private var showOutput: Bool { directExpansion ?? details?.isExpanded(item.id) ?? expanded }
 
     private func toggleOutput() {
@@ -662,6 +663,7 @@ struct ActivityEntryView: View {
             }
         case .toolCall:
             let expandable = !item.toolCall.argumentsSummary.isEmpty || !item.toolCall.resultSummary.isEmpty
+                || media.flatMap { ToolCallPresentation.viewedImageURL(for: item, context: $0) } != nil
             let isBuiltIn = ToolCallPresentation.category(for: item.toolCall) != .external
             let label = HStack(spacing: 7) {
                 Image(systemName: ToolCallPresentation.icon(for: item.toolCall))

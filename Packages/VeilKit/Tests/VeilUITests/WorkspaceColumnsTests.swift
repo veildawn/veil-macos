@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 import Testing
+import VeilTestSupport
 @testable import VeilUI
 
 @Suite struct WorkspaceColumnsTests {
@@ -193,5 +194,175 @@ import Testing
             #expect(layout.conversationWidth == 0)
             #expect(layout.inspectorWidth + layout.sidebarWidth + VeilTheme.Metrics.railWidth == width)
         }
+    }
+
+    @MainActor
+    @Observable final class StageModel {
+        var state: ConversationStageState
+        var active = true
+        var showsOverview = false
+        var dockFrame: CGRect = .zero
+        var timelineMounted = false
+        var failureMounted = false
+
+        init(state: ConversationStageState) {
+            self.state = state
+        }
+    }
+
+    private struct StageHarness: View {
+        let model: StageModel
+        let loadingDelay: Duration
+        let settleDelay: Duration
+        let revealDuration: Double
+        let dockHeight: CGFloat = 134
+
+        var body: some View {
+            ConversationWithOverview(showsOverview: model.showsOverview) { _ in
+                ConversationStage(
+                    state: model.state,
+                    dockHeight: dockHeight,
+                    loadingDelay: loadingDelay,
+                    settleDelay: settleDelay,
+                    revealDuration: revealDuration
+                ) {
+                    AnyView(
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                ForEach(0..<12, id: \.self) { index in
+                                    Text(verbatim: "Message \(index)")
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(12)
+                                        .background(Color.blue.opacity(0.15))
+                                }
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, dockHeight + 8)
+                        }
+                        .onAppear { model.timelineMounted = true }
+                        .onDisappear { model.timelineMounted = false }
+                    )
+                } failure: {
+                    AnyView(
+                        Text(verbatim: "Unavailable")
+                            .onAppear { model.failureMounted = true }
+                            .onDisappear { model.failureMounted = false }
+                    )
+                } dock: {
+                    AnyView(
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(Color.gray.opacity(0.2))
+                            .frame(maxWidth: 760)
+                            .frame(height: dockHeight - 20)
+                            .padding(.bottom, 20)
+                            .frame(maxWidth: .infinity)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("stage")) } action: {
+                                model.dockFrame = $0
+                            }
+                    )
+                }
+            } overview: {
+                Color.clear
+            }
+            .environment(\.isThreadPageActive, model.active)
+            .coordinateSpace(name: "stage")
+        }
+    }
+
+    @MainActor
+    private func hasSpinner(in view: NSView) -> Bool {
+        if view is NSProgressIndicator { return true }
+        return view.subviews.contains { hasSpinner(in: $0) }
+    }
+
+    @MainActor
+    @Test func conversationStagePinsDockToBottomAcrossLoadingReadyAndFailed() async throws {
+        _ = NSApplication.shared
+        let model = StageModel(state: .loading)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 720),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: StageHarness(
+            model: model,
+            loadingDelay: .milliseconds(60),
+            settleDelay: .milliseconds(16),
+            revealDuration: 0.05
+        ))
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+
+        let root = try #require(window.contentView)
+        // Frame 0 (unopened thread loading): dock must start anchored at the bottom, never centered.
+        try await waitUntil { model.dockFrame.height > 0 }
+        let initialDock = model.dockFrame
+        #expect(abs(initialDock.maxY - 720) <= 1)
+        #expect(abs(initialDock.minY - (720 - 134)) <= 1)
+        #expect(!model.timelineMounted)
+        #expect(!hasSpinner(in: root))
+
+        // After loadingDelay, delayed progress indicator appears while dock stays pinned.
+        try await waitUntil { hasSpinner(in: root) }
+        #expect(model.dockFrame == initialDock)
+
+        // Snapshot arrives: timeline mounts and dock stays completely stationary.
+        model.state = .ready
+        try await waitUntil { model.timelineMounted }
+        #expect(model.dockFrame == initialDock)
+
+        // After settle + reveal, the loading indicator unmounts cleanly and dock has not moved.
+        try await waitUntil { !hasSpinner(in: root) }
+        #expect(model.dockFrame == initialDock)
+
+        // Failure state keeps dock pinned to the exact same bottom position.
+        model.state = .failed
+        try await waitUntil { model.failureMounted }
+        #expect(model.dockFrame == initialDock)
+    }
+
+    @MainActor
+    @Test func conversationStageSkipsLoadingSpinnerOnFastLoad() async throws {
+        _ = NSApplication.shared
+        let model = StageModel(state: .loading)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 720),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: StageHarness(
+            model: model,
+            loadingDelay: .milliseconds(300),
+            settleDelay: .milliseconds(16),
+            revealDuration: 0.05
+        ))
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+
+        let root = try #require(window.contentView)
+        try await waitUntil { model.dockFrame.height > 0 }
+        let initialDock = model.dockFrame
+        #expect(!hasSpinner(in: root))
+
+        // Fast local snapshot arrives well before loadingDelay.
+        model.state = .ready
+        try await waitUntil { model.timelineMounted }
+        #expect(!hasSpinner(in: root))
+        #expect(model.dockFrame == initialDock)
+    }
+
+    @MainActor
+    @Test func conversationStageRevealsAlreadyReadyThreadImmediately() async throws {
+        _ = NSApplication.shared
+        let model = StageModel(state: .ready)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 720),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: StageHarness(
+            model: model,
+            loadingDelay: .milliseconds(150),
+            settleDelay: .milliseconds(16),
+            revealDuration: 0.18
+        ))
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+
+        let root = try #require(window.contentView)
+        try await waitUntil { model.timelineMounted && model.dockFrame.height > 0 }
+        #expect(abs(model.dockFrame.maxY - 720) <= 1)
+        #expect(!hasSpinner(in: root))
     }
 }

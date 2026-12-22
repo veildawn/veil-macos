@@ -51,7 +51,12 @@ private struct SidebarThreadRowContent: View, Equatable {
             thread.taskID.isEmpty ? "" : String(localized: "launch.intent.task"),
             task.map { TaskStageStyle.localizedTitle(for: $0.stage) } ?? ""
         ].filter { !$0.isEmpty }.joined(separator: ", ")
-        return Button { window.go(.thread(thread.id)) } label: {
+        return Button {
+            if host.shell.threads[thread.id] == nil {
+                _ = host.threadStore(for: thread.id, fallback: thread)
+            }
+            window.go(.thread(thread.id))
+        } label: {
             HStack(spacing: 8) {
                 Group {
                     if let taskMember {

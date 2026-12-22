@@ -36,6 +36,7 @@ extension ActivityGroup {
         guard item.kind == .toolCall else { return nil }
         switch ToolCallPresentation.category(for: item.toolCall) {
         case .read, .codeSearch, .fileSearch: return item
+        case .builtin where viewedImageCount == 1: return item
         default: return nil
         }
     }

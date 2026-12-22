@@ -85,6 +85,8 @@ extension UsageFailure {
         switch self {
         case .notLoggedIn:
             VeilLabels.provider(.notLoggedIn)
+        case .network:
+            VeilLabels.error(.init(code: VPErrorCode.providerUsageNetwork))
         case .failed:
             String(localized: "usage.failed")
         }

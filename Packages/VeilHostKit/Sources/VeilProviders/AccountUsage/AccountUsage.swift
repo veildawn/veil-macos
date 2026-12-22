@@ -27,11 +27,16 @@ extension ACPDriver {
         return try await Self.runUsageCommand(command, context: context)
     }
 
-    static func runUsageCommand(_ command: ACPUsageCommand, context: ProbeContext) async throws -> AccountInfo? {
+    static func runUsageCommand(_ command: ACPUsageCommand, context: ProbeContext,
+                                isNetworkFailure: (String) -> Bool = { _ in false }) async throws -> AccountInfo? {
         guard let path = context.executablePath else { throw ProviderFailure(VPErrorCode.providerNotInstalled) }
         let output = try await CommandRunner.run(path, command.arguments, environment: context.environment,
                                                  timeout: .seconds(15), maxOutputBytes: 512 << 10)
         guard output.succeeded else {
+            if isNetworkFailure(output.stderr) {
+                throw ProviderFailure(VPErrorCode.providerUsageNetwork)
+            }
+            guard !output.timedOut else { throw UsageMapping.Failure.unavailable }
             let combined = output.stderr + "\n" + output.stdout
             if combined.localizedCaseInsensitiveContains("please sign in") ||
                 combined.localizedCaseInsensitiveContains("not authenticated") {

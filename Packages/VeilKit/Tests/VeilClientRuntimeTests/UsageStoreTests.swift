@@ -340,6 +340,28 @@ import VeilProtocol
         #expect(store.records["pin_auth"]?.response != nil)
     }
 
+    @Test func networkFailureKeepsAccountVisibleAndClearsOnRefresh() async throws {
+        let store = UsageStore()
+        defer { store.detach() }
+        let provider = makeProvider(id: "pin_refresh", driver: "antigravity")
+        let fetcher = TestFetcher()
+        fetcher.errorsByID[provider.id] = VPRemoteError(code: VPErrorCode.providerUsageNetwork)
+        store.sync(providers: [provider], fetcher: fetcher.fetch)
+        try await waitUntil { !store.isAnyLoading }
+        let record = try #require(store.record(for: provider))
+        #expect(record.failure == .network)
+        #expect(provider.isVisibleOnUsagePage(record: record))
+        let overview = AccountUsageOverview.build(providers: [provider], records: store.records)
+        #expect(overview.activeCount == 1)
+        #expect(overview.errorCount == 1)
+
+        fetcher.errorsByID.removeAll()
+        store.refresh(provider: provider)
+        try await waitUntil { !store.isAnyLoading }
+        #expect(store.record(for: provider)?.failure == nil)
+        #expect(store.record(for: provider)?.response != nil)
+    }
+
     @Test func menuBarHidesUnavailableFailedAndEmptyAccounts() {
         let provider = makeProvider(id: "p", driver: "codex")
         let record = UsageRecord(

@@ -129,14 +129,15 @@ import VeilProtocol
         await #expect(throws: ProviderFailure.self) { try await session.steer(.init(itemID: .make(), text: "second")) }
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func antigravityAcceptsAnotherSteerAfterThePreviousPromptReturns(interrupt: Bool) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [ACPProfile.antigravity, .devin], [false, true])
+    func concurrentPromptAcceptsAnotherSteerAfterThePreviousReply(profile: ACPProfile, interrupt: Bool) async throws {
         let server = ScriptedACPServer(answers: [
-            "initialize": ["protocolVersion": 1, "agentInfo": ["version": "1.6.1"]],
+            "initialize": ["protocolVersion": 1, "agentInfo": ["version": "1.6.1"],
+                           "agentCapabilities": ["_meta": ["cognition.ai/midTurnPrompts": true]]],
             "session/new": ["sessionId": "s"], "session/set_mode": [:],
         ])
         defer { server.finish() }
-        let session = try await open(.antigravity, server)
+        let session = try await open(profile, server)
         try await session.startTurn(.init(turnID: .make(), input: [.init(itemID: .make(), text: "first")],
                                           selection: request.selection, runtimeMode: .supervised))
         func prompts() -> [JSONValue] {

@@ -144,6 +144,7 @@ public struct AccountUsageOverview: Equatable, Sendable {
 /// Failure category for a `provider.usage` query, mapped to localized copy in the UI layer.
 public enum UsageFailure: Equatable, Sendable {
     case notLoggedIn
+    case network
     case failed
 }
 
@@ -334,9 +335,11 @@ public final class UsageStore {
                 guard !Task.isCancelled, let self else { return }
                 let finishedAt = self.now()
                 let stamp = finishedAt.timeIntervalSince(startedAt) >= self.refreshInterval ? finishedAt : startedAt
-                let failure: UsageFailure = (error as? VPRemoteError)?.error.code == VPErrorCode.providerNotLoggedIn
-                    ? .notLoggedIn
-                    : .failed
+                let failure: UsageFailure = switch (error as? VPRemoteError)?.code {
+                case VPErrorCode.providerNotLoggedIn: .notLoggedIn
+                case VPErrorCode.providerUsageNetwork: .network
+                default: .failed
+                }
                 self.records[instanceID] = UsageRecord(
                     authMode: authMode,
                     fetchedAt: stamp,

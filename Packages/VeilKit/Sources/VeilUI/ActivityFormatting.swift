@@ -823,6 +823,7 @@ extension ActivityGroupView {
             parts.append(VeilLabels.string("activity.edits_incomplete \(group.incompleteEditCount)"))
         }
         if group.readCount > 0 { parts.append(VeilLabels.string("activity.reads \(group.readCount)")) }
+        if group.viewedImageCount > 0 { parts.append(VeilLabels.string("activity.images_viewed \(group.viewedImageCount)")) }
         if group.fileSearchCount > 0 { parts.append(VeilLabels.string("activity.file_searches")) }
         if group.codeSearchCount > 0 { parts.append(VeilLabels.string("activity.code_searches \(group.codeSearchCount)")) }
         if group.browserActionCount > 0 {

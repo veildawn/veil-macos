@@ -39,6 +39,9 @@ import VeilEngine
                 if b'third-example' in body: pathlib.Path('resumed').touch()
                 if b'second-example' in body:
                     pathlib.Path('received').touch()
+                    if body.count(b'second-example') == body.count(b'additional-example') == 1:
+                        if body.index(b'second-example') < body.index(b'additional-example'):
+                            pathlib.Path('both').touch()
                     if b'data:image/png;base64,' in body: pathlib.Path('vision').touch()
                     # Kimi stages a video in its session media directory. The
                     # model receives a video tag and reads the clip on demand.
@@ -131,6 +134,8 @@ import VeilEngine
                 files.append(.init(blobID: "", fileName: "example.mp4", mediaType: "video/mp4", byteSize: 0, path: movie.path))
             }
             try await session.steer(.init(itemID: .make(), text: "second-example", attachments: files))
+            // DSH keeps both steers pending until the model finishes its first step.
+            if !kimi { try await session.steer(.init(itemID: .make(), text: "additional-example")) }
             try Data().write(to: root.appendingPathComponent("release"))
             let events = await throughCompletion(session)
             #expect(events.last == .turnCompleted(.completed))
@@ -138,6 +143,7 @@ import VeilEngine
             #expect(fm.fileExists(atPath: root.path + "/received"))
             if video { #expect(fm.fileExists(atPath: root.path + "/video")) }
             if !kimi {
+                #expect(fm.fileExists(atPath: root.path + "/both"))
                 #expect(fm.fileExists(atPath: root.path + (vision ? "/vision" : "/reference")))
             }
             if kimi {

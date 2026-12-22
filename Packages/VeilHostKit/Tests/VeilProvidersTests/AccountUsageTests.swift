@@ -91,6 +91,34 @@ import VeilProtocol
         #expect(CodexMapping.account(read, limits: unavailable)?.credits == .init(amount: nil, unlimited: true, hasCredits: true))
     }
 
+    @Test func antigravityDistinguishesRefreshNetworkErrorsFromMissingLogin() async throws {
+        let root = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = root.appendingPathComponent("agy")
+        let script = """
+        #!/bin/sh
+        [ "$*" = "--log-file /dev/stderr usage --json" ] || exit 2
+        echo "$DIAGNOSTIC" >&2
+        echo "Error: Please sign in to view account usage." >&2
+        echo "Failed to shutdown telemetry client: TLS handshake timeout" >&2
+        exit 1
+        """
+        try Data(script.utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        for (diagnostic, expected) in [
+            ("token refresh failed due to network error: TLS handshake timeout", VPErrorCode.providerUsageNetwork),
+            ("keyringAuth: token validation failed due to network error (token may still be valid)", VPErrorCode.providerUsageNetwork),
+            ("", VPErrorCode.providerNotLoggedIn),
+            ("token refresh failed: invalid_grant", VPErrorCode.providerNotLoggedIn),
+        ] {
+            let context = ProbeContext(instanceID: .make(), environment: ["HOME": root.path, "DIAGNOSTIC": diagnostic],
+                                       executablePath: executable.path)
+            await #expect(throws: ProviderFailure(expected)) {
+                try await ACPDriver(.antigravity).accountUsage(context)
+            }
+        }
+    }
+
     @Test func antigravityConvertsRemainingFractionsAndEnrichesTierAndEmail() async throws {
         let json: JSONValue = ["command": ["name": "usage", "data": ["groups": [
             ["name": "Gemini", "description": "Gemini 4 Neon, Carbon", "buckets": [
@@ -137,10 +165,7 @@ import VeilProtocol
             ],
             executablePath: agyBin.path
         )
-        let enriched = try #require(try await AntigravityAccountUsage.fetch(
-            context,
-            cliFallback: .init(arguments: ["usage", "--json"], map: UsageMapping.antigravity)
-        ) { request in
+        let enriched = try #require(try await AntigravityAccountUsage.fetch(context) { request in
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer agy-secret-token")
             let body: JSONValue = [
                 "currentTier": ["id": "free-tier", "name": "Antigravity"],
