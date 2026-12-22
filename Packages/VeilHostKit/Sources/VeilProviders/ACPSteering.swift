@@ -63,39 +63,38 @@ extension ACPSession {
         }
     }
 
-    /// Devin and Antigravity can hold all prompt replies until the turn ends.
-    /// Wait for the ordered write here, deliver any rejection asynchronously,
-    /// and drain responses before the original prompt closes its turn.
+    /// Wait only for the write so approvals and interrupts can still run.
+    /// Register the reply task before the turn can close admission.
     private func concurrentPrompt(_ params: JSONValue, issued: TurnInput, native: String) async throws {
-        let group = state.withLock { state -> DispatchGroup? in
-            guard state.turn == native, !state.interruptRequested, let group = state.followUps else { return nil }
-            group.enter()
-            return group
-        }
-        guard let group else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
-        await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
-            let pending = OSAllocatedUnfairLock<CheckedContinuation<Void, Never>?>(initialState: ready)
+        let accepted = await withCheckedContinuation { (ready: CheckedContinuation<Bool, Never>) in
+            let pending = OSAllocatedUnfairLock<CheckedContinuation<Bool, Never>?>(initialState: ready)
             @Sendable func written() {
                 pending.withLock { value in
                     defer { value = nil }
                     return value
-                }?.resume()
+                }?.resume(returning: true)
             }
-            Task {
-                defer { group.leave() }
-                do {
-                    _ = try await rpc.request("session/prompt", params, timeout: .seconds(86_400), orderedReply: true) {
-                        written()
-                    }
-                } catch {
-                    if let remote = error as? JSONRPCConnection.RemoteError, [-32600, -32601, -32602].contains(remote.code) {
-                        emit(.steerRejected(issued), turn: native)
-                    } else {
-                        emit(.steerUnconfirmed(issued.itemID), turn: native)
-                    }
-                    written()
+            state.withLock { state in
+                guard state.turn == native, !state.closed, !state.interruptRequested, state.followUps != nil else {
+                    ready.resume(returning: false)
+                    return
                 }
+                state.followUps?.append(Task {
+                    do {
+                        return try await rpc.request("session/prompt", params, timeout: .seconds(86_400),
+                                                     orderedReply: true, onQueued: written)
+                    } catch {
+                        if let remote = error as? JSONRPCConnection.RemoteError, [-32600, -32601, -32602].contains(remote.code) {
+                            emit(.steerRejected(issued), turn: native)
+                        } else {
+                            emit(.steerUnconfirmed(issued.itemID), turn: native)
+                        }
+                        written()
+                        return nil
+                    }
+                })
             }
         }
+        guard accepted else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
     }
 }

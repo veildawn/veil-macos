@@ -36,7 +36,8 @@ final class ACPSession: ProviderSession {
         var commandOutputSnapshots: [String: String] = [:]
         var updateStepsTracker = ACPAntigravitySupport.UpdateStepsTracker()
         var turnActive = false
-        var followUps: DispatchGroup?
+        // nil seals the turn to further prompts. Drain accepted requests in send order.
+        var followUps: [Task<JSONValue?, Never>]?
         var interruptRequested = false
         var busyWait: Task<Void, Never>?
         // While Kimi owns the session, its updates and approvals are not ours.
@@ -375,7 +376,7 @@ final class ACPSession: ProviderSession {
     /// cannot overtake it), and complete when the prompt's answer arrives.
     private func runPrompt(_ params: JSONValue) async {
         let native = state.withLock { state -> String in
-            state.followUps = DispatchGroup()
+            state.followUps = []
             state.turnCount += 1
             state.turn = "turn-\(state.turnCount)"
             state.turnActive = false
@@ -396,13 +397,11 @@ final class ACPSession: ProviderSession {
                 }?.resume()
             }
             let prompt = Task.detached { [self] in
-                let outcome: TurnOutcome
+                var outcome: TurnOutcome
                 do {
                     let result = try await requestPrompt(params, turn: native, onQueued: markQueued)
                     markQueued()
-                    let usageValue = result["usage"] ?? result["_meta"]?["usage"]
-                    if let usage = ACPMapping.usage(usageValue, driver: profile.kind) { emit(.usageUpdated(usage), turn: native) }
-                    outcome = ACPMapping.outcome(result["stopReason"]?.string, driver: profile.kind)
+                    outcome = promptOutcome(result, turn: native)
                 } catch is CancellationError {
                     markQueued()
                     outcome = .interrupted
@@ -413,14 +412,20 @@ final class ACPSession: ProviderSession {
                     markQueued()
                     outcome = .failed(DomainError(VPErrorCode.providerProcessExited, ["driver": profile.kind]))
                 }
-                // Some agents answer all concurrent prompts only at the end.
-                // Seal admission before draining them, without blocking the
-                // thread's approval and interrupt effects.
-                if let group = state.withLock({ state in
-                    defer { state.followUps = nil }
-                    return state.followUps
+                // agy answers the previous prompt when a steer takes over. Keep
+                // admitting steers until the newest prompt has also returned.
+                // Other agents close admission with the original reply.
+                let chained = profile.kind == "antigravity"
+                while let batch = state.withLock({ [outcome] state in
+                    let pending = state.followUps ?? []
+                    state.followUps = chained && outcome == .completed && !pending.isEmpty ? [] : nil
+                    return pending.isEmpty ? nil : pending
                 }) {
-                    await withCheckedContinuation { ready in group.notify(queue: .global()) { ready.resume() } }
+                    for reply in batch {
+                        if let result = await reply.value, chained, outcome == .completed {
+                            outcome = promptOutcome(result, turn: native)
+                        }
+                    }
                 }
                 settleRetry(turn: native)
                 let stalePending = state.withLock { state -> [(String, Pending)] in
@@ -453,6 +458,12 @@ final class ACPSession: ProviderSession {
                 }
             }
         }
+    }
+
+    private func promptOutcome(_ result: JSONValue, turn: String) -> TurnOutcome {
+        let usage = result["usage"] ?? result["_meta"]?["usage"]
+        if let usage = ACPMapping.usage(usage, driver: profile.kind) { emit(.usageUpdated(usage), turn: turn) }
+        return ACPMapping.outcome(result["stopReason"]?.string, driver: profile.kind)
     }
 
     /// Kimi 2.9.1 can start a task notification turn immediately after answering

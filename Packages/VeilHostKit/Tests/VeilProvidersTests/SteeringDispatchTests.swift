@@ -98,7 +98,7 @@ import VeilProtocol
             defer { server.finish() }
             let session = try await open(profile, server)
             #expect(session.capabilities.steer)
-            session.state.withLock { $0.turn = "first"; $0.followUps = DispatchGroup() }
+            session.state.withLock { $0.turn = "first"; $0.followUps = [] }
             try await session.steer(.init(itemID: .make(), text: "second"))
             let message = try #require(server.requests.withLock { $0.last })
             #expect(message["method"]?.string == method)
@@ -125,8 +125,52 @@ import VeilProtocol
         ])
         defer { server.finish() }
         let session = try await open(OpenCodeDriver.acp, server)
-        session.state.withLock { $0.turn = "first"; $0.followUps = DispatchGroup() }
+        session.state.withLock { $0.turn = "first"; $0.followUps = [] }
         await #expect(throws: ProviderFailure.self) { try await session.steer(.init(itemID: .make(), text: "second")) }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func antigravityAcceptsAnotherSteerAfterThePreviousPromptReturns(interrupt: Bool) async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentInfo": ["version": "1.6.1"]],
+            "session/new": ["sessionId": "s"], "session/set_mode": [:],
+        ])
+        defer { server.finish() }
+        let session = try await open(.antigravity, server)
+        try await session.startTurn(.init(turnID: .make(), input: [.init(itemID: .make(), text: "first")],
+                                          selection: request.selection, runtimeMode: .supervised))
+        func prompts() -> [JSONValue] {
+            server.requests.withLock { $0.filter { $0["method"] == "session/prompt" } }
+        }
+        try await session.steer(.init(itemID: .make(), text: "second"))
+        // agy 1.6.1 answers the previous prompt while the new one is still running.
+        try #require(prompts().count == 2)
+        server.reply(to: prompts()[0], result: ["stopReason": "end_turn", "usage": ["outputTokens": 1]])
+        var events = session.events.makeAsyncIterator()
+        while let event = await events.next() {
+            if case .usageUpdated = event.event { break }
+        }
+        try await session.steer(.init(itemID: .make(), text: "third"))
+        let sent = prompts()
+        #expect(sent.map { $0["params"]?["prompt"]?.array?.first?["text"]?.string } == ["first", "second", "third"])
+        try #require(sent.count == 3)
+        server.reply(to: sent[1], result: ["stopReason": "end_turn"])
+        if interrupt { try await session.interrupt() }
+        let reason: JSONValue = interrupt ? "cancelled" : "end_turn"
+        server.reply(to: sent[2], result: ["stopReason": reason, "usage": ["outputTokens": 3]])
+        var usage: Usage?
+        var completion: TurnOutcome?
+        while let event = await events.next() {
+            if case let .usageUpdated(value) = event.event { usage = value }
+            if case let .turnCompleted(outcome) = event.event {
+                completion = outcome
+                break
+            }
+        }
+        #expect(completion == (interrupt ? .interrupted : .completed))
+        #expect(usage?.outputTokens == 3)
+        await #expect(throws: ProviderFailure.self) { try await session.steer(.init(itemID: .make(), text: "too late")) }
+        #expect(prompts().count == 3)
     }
 
     @Test func lateRejectionRetainsOriginalInputBeforeCompletion() async throws {
