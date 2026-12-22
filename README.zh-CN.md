@@ -75,7 +75,7 @@ Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作
 2. **连接智能体。** Veil 会检测已安装的命令行工具，并展示安装和登录命令。使用你已有的服务商账号或 API 密钥即可。
 3. **打开项目。** 添加 Git 仓库，从首页新建线程。需要同时处理几项独立改动时，为每条线程选择单独的工作树。
 
-「技能」页内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及润色文稿的 [Unslop](https://github.com/heydamir/unslop)。内置技能默认停用。展开技能包可单独开启技能，选中技能包可整包启停。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
+「技能」页内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及改进界面设计的 [Unslop](https://github.com/heydamir/unslop)。内置技能默认停用。展开技能包可单独开启技能，选中技能包可整包启停。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
 
 在「技能 → 从 GitHub 安装」粘贴公开仓库、技能目录或 `SKILL.md` 链接，点击「查找技能」，确认来源后选择要导入的技能。仓库链接优先使用最新正式版，没有正式版时跟踪默认分支。目录和文件链接跟踪链接中的分支或指定版本。「技能更新」按提交检查变化，并保留启用状态、智能体分配和项目设置。未发布正式版时显示技能声明的版本或短提交号。
 
