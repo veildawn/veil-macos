@@ -73,8 +73,16 @@ struct ThreadPageContent: View, Equatable {
         }
         return thread?.status
     }
+    private var threadStatusLabel: String? {
+        guard let thread, thread.status.isActive || thread.status.needsAttention else { return nil }
+        if store.timeline.retryingTurnID != nil, !awaitingUser {
+            return VeilLabels.string("tool.retry.running")
+        }
+        return VeilLabels.status(thread.status)
+    }
     private var workingHeader: WorkingHeader? {
         if let activeTurn = store.activeTurn {
+            if store.timeline.retryingTurnID == activeTurn.id { return nil }
             return store.timeline.activeCompactionTurns.contains(activeTurn.id)
                 ? .compacting(startedAtMs: activeTurn.startedAtMs)
                 : (chat == nil ? .working(startedAtMs: activeTurn.startedAtMs) : nil)
@@ -146,8 +154,8 @@ struct ThreadPageContent: View, Equatable {
                                     .onTapGesture(count: 2) {
                                         if let thread { window.renamingThread = .init(thread: thread) }
                                     }
-                                if let thread, thread.status.isActive || thread.status.needsAttention {
-                                    Text(verbatim: VeilLabels.status(thread.status))
+                                if let threadStatusLabel {
+                                    Text(verbatim: threadStatusLabel)
                                         .font(.system(size: 12))
                                         .foregroundStyle(VeilTheme.secondaryText)
                                         .fixedSize()
@@ -591,7 +599,9 @@ struct ThreadPageContent: View, Equatable {
                         WorkingHeaderRowView(workingHeader)
                             .id("working-header")
                     }
-                    if let bottomLiveStatus {
+                    if let status = store.timeline.connectionStatus(offline: host.networkOffline, awaitingUser: awaitingUser) {
+                        BottomLiveStatusView(status)
+                    } else if let bottomLiveStatus {
                         if chat != nil, let activeTurn,
                            let activity = store.timeline.chatActivity(in: activeTurn) {
                             Button {

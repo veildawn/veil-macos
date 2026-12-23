@@ -18,6 +18,13 @@ public struct ChatTimelineRules: Sendable, Equatable {
     }
 }
 
+private extension VPItem {
+    // Older hosts emitted upstream retries as synthetic, serverless tool calls.
+    var isLegacyRetry: Bool {
+        kind == .toolCall && toolCall.server.isEmpty && toolCall.tool == "retry" && toolCall.argumentsSummary.isEmpty
+    }
+}
+
 /// Keep the row list and its navigation indexes stable while text streams.
 /// Independent history pages reuse the existing layout and streaming slots.
 @MainActor @Observable
@@ -123,19 +130,29 @@ public final class TimelinePresentation {
     public let workingAnchorRowID: String?
     private let trailingActivityID: String?
     public private(set) var liveTrailingActivityRowID: String?
-    public let retryingTurnID: String?
+    private let activeRetry: VPItem?
+    public var retryingTurnID: String? { activeRetry?.turnID }
     public let activeCompactionTurns: Set<String>
     public let latestPlan: VPItem?
     public let terminalAssistantItemIDs: Set<String>
     public let sessionBoundaryTurnOrdinals: Set<UInt32>
     public let sessionBoundaryTurnIDs: Set<String>
-    private let hiddenActiveCompactionRowIDs: Set<String>
+    private let hiddenLiveNoticeRowIDs: Set<String>
     private let foldTurnByHiddenRowID: [String: String]
     @ObservationIgnored private var runningCounts: [String: Int] = [:]
     @ObservationIgnored private var listIndices: [String: Int] = [:]
     @ObservationIgnored private var streams: [String: (row: Row, offset: Int?)] = [:]
     // Only unfinished chat steps, so streaming updates never scan the history.
     private var chatSteps: [String: (turn: String, row: String, ordinal: UInt64, kind: VPItemKind)] = [:]
+
+    /// Provider retries can reuse an item earlier in the turn. Show one live
+    /// status at the end even after new steps or a follow-up have arrived.
+    public func connectionStatus(offline: Bool, awaitingUser: Bool) -> BottomLiveStatus? {
+        if !awaitingUser, let activeRetry {
+            return .retrying(activeRetry.error, offline: offline)
+        }
+        return offline ? .offline : nil
+    }
 
     /// Only suppress the footer while another row actually shows progress.
     /// Chat displays its running steps in the footer itself.
@@ -251,9 +268,9 @@ public final class TimelinePresentation {
         workingAnchorRowID = suffix.workingAnchorRowID
         trailingActivityID = suffix.trailingActivityID
         liveTrailingActivityRowID = suffix.liveTrailingActivityRowID
-        retryingTurnID = suffix.retryingTurnID
+        activeRetry = suffix.activeRetry
         activeCompactionTurns = suffix.activeCompactionTurns
-        hiddenActiveCompactionRowIDs = suffix.hiddenActiveCompactionRowIDs
+        hiddenLiveNoticeRowIDs = suffix.hiddenLiveNoticeRowIDs
         runningCounts = suffix.runningCounts.merging(prefix.runningCounts, uniquingKeysWith: +)
         chatSteps = suffix.chatSteps.merging(prefix.chatSteps) { old, _ in old }
         streams = suffix.streams.merging(prefix.streams) { old, _ in old }
@@ -280,9 +297,7 @@ public final class TimelinePresentation {
             if raw.toolCall.hasSubagent { return nil }
             if let rules, ChatTimelineRules.hides(raw, resetOrdinal: rules.resetOrdinal) { return nil }
             var item = raw
-            // Older hosts emitted upstream retries as synthetic, serverless tool calls.
-            if item.kind == .toolCall, item.toolCall.server.isEmpty, item.toolCall.tool == "retry",
-               item.toolCall.argumentsSummary.isEmpty {
+            if item.isLegacyRetry {
                 item.kind = .error
                 item.error = VPVeilError(code: "provider.upstream_retrying", args: ["detail": item.toolCall.resultSummary])
                 item.clearToolCall()
@@ -344,9 +359,9 @@ public final class TimelinePresentation {
         var initialSteps: [String: (turn: String, row: String, ordinal: UInt64, kind: VPItemKind)] = [:]
         var counts: [String: Int] = [:]
         var streamingReplies = Set<String>()
-        var retryingTurn: String?
+        var retry: VPItem?
         var compactionTurns = Set<String>()
-        var hiddenCompactions = Set<String>()
+        var hiddenNotices = Set<String>()
         var positions: [String: (row: Row, offset: Int?)] = [:]
         for (rowIndex, row) in computedRows.enumerated() {
             switch row.value {
@@ -369,14 +384,15 @@ public final class TimelinePresentation {
                 }
             case let .notice(item):
                 if item.error.code == "provider.upstream_retrying", item.status == .inProgress {
-                    retryingTurn = item.turnID
+                    retry = item
+                    hiddenNotices.insert(row.id)
                     counts[item.turnID, default: 0] += 1
                 }
                 if item.notice.code == "compaction", item.status == .inProgress {
                     counts[item.turnID, default: 0] += 1
                     if item.turnID == activeTurnID {
                         compactionTurns.insert(item.turnID)
-                        hiddenCompactions.insert(row.id)
+                        hiddenNotices.insert(row.id)
                     }
                 }
             default: break
@@ -385,7 +401,7 @@ public final class TimelinePresentation {
 
         var workingAnchor: String?
         var trailing: ActivityGroup?
-        if let activeTurnID, let activeIndices = rowIndicesByTurn[activeTurnID] {
+        if retry == nil, let activeTurnID, let activeIndices = rowIndicesByTurn[activeTurnID] {
             let activeRows = activeIndices.map { computedRows[$0] }
             let lastUserOffset = activeRows.lastIndex { if case .user = $0.value { true } else { false } }
             let afterUser = lastUserOffset.map { activeRows.dropFirst($0 + 1) } ?? activeRows[...]
@@ -490,12 +506,12 @@ public final class TimelinePresentation {
         workingAnchorRowID = workingAnchor
         trailingActivityID = trailing?.id
         liveTrailingActivityRowID = trailing?.liveItem(trailing: true) == nil ? nil : trailing?.id
-        retryingTurnID = retryingTurn
+        activeRetry = retry
         activeCompactionTurns = compactionTurns
         terminalAssistantItemIDs = terminalAssistants
         sessionBoundaryTurnOrdinals = boundaryOrdinals
         sessionBoundaryTurnIDs = boundaryTurnIDs
-        hiddenActiveCompactionRowIDs = hiddenCompactions
+        hiddenLiveNoticeRowIDs = hiddenNotices
         foldTurnByHiddenRowID = hiddenToTurn
         streams = positions
         for list in [userMessages, fileItems, sources] {
@@ -544,7 +560,7 @@ public final class TimelinePresentation {
 
     func stackRows(expandedTurns: Set<String>) -> [Row] {
         // Share the original array when nothing is folded.
-        if hiddenActiveCompactionRowIDs.isEmpty && foldTurnByHiddenRowID.isEmpty { return rows }
+        if hiddenLiveNoticeRowIDs.isEmpty && foldTurnByHiddenRowID.isEmpty { return rows }
         return rows.filter { row in
             turnFoldsByAnchor[row.id] != nil || row.id == workingAnchorRowID
                 || !isRowHidden(row.id, expandedTurns: expandedTurns)
@@ -552,7 +568,7 @@ public final class TimelinePresentation {
     }
 
     public func isRowHidden(_ rowID: String, expandedTurns: Set<String>) -> Bool {
-        if hiddenActiveCompactionRowIDs.contains(rowID) { return true }
+        if hiddenLiveNoticeRowIDs.contains(rowID) { return true }
         if let turnID = foldTurnByHiddenRowID[rowID] {
             return !expandedTurns.contains(turnID)
         }
@@ -587,7 +603,7 @@ public final class TimelinePresentation {
         guard delta.turns.isEmpty else { return nil }
         var ids = Set(delta.appends.map(\.itemID))
         for item in delta.items {
-            guard !item.toolCall.hasSubagent else { return nil }
+            guard !item.toolCall.hasSubagent, !item.isLegacyRetry else { return nil }
             // What the chat leaves out cannot change a row.
             if let chatRules, ChatTimelineRules.hides(item, resetOrdinal: chatRules.resetOrdinal) { continue }
             ids.insert(item.id)

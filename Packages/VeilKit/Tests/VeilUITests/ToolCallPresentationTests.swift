@@ -184,6 +184,10 @@ import VeilProtocol
 
     @Test @MainActor func retryStatusReplacesToolAndClearsOnRecovery() throws {
         var retry = toolItem("r", "retry", server: "", status: .inProgress, result: "request timed out")
+        let previous = TimelinePresentation([toolItem("tool", "read")], activeTurnID: "t1")
+        retry.ordinal = 1
+        let delta = VPThreadDelta.with { $0.items = [retry] }
+        #expect(previous.patchRows(delta, items: ["r": retry], order: ["tool", "r"]) == nil)
         let live = TimelinePresentation([retry], activeTurnID: "t1")
         #expect(live.rows.count == 1)
         #expect(live.sources.isEmpty)
@@ -194,6 +198,8 @@ import VeilProtocol
             return
         }
         #expect(item.error.args["detail"] == "request timed out")
+        #expect(live.stackRows(expandedTurns: []).isEmpty)
+        #expect(live.connectionStatus(offline: true, awaitingUser: false) == .retrying(item.error, offline: true))
         #expect(TimelinePresentation([item]).rows.isEmpty)
         retry.status = .completed
         #expect(TimelinePresentation([retry], activeTurnID: "t1").rows.isEmpty)
@@ -202,6 +208,38 @@ import VeilProtocol
         #expect(TimelinePresentation([failed]).rows.count == 1)
         let external = toolItem("external", "retry", server: "another-server")
         #expect(TimelinePresentation([external]).sources == [external])
+    }
+
+    @Test(arguments: [false, true])
+    @MainActor func networkAndAgentRetryShareOneLiveStatus(chat: Bool) {
+        let rules: ChatTimelineRules? = chat ? .init() : nil
+        var retry = VPItem.with {
+            $0.id = "retry"; $0.turnID = "t1"; $0.ordinal = 1
+            $0.kind = .error; $0.status = .inProgress
+            $0.error = VPVeilError(code: "provider.upstream_retrying",
+                                   args: ["attempt": "2", "max": "4", "retryAtMs": "123456"])
+        }
+        var step = toolItem("step", "read")
+        step.ordinal = 2
+        let live = TimelinePresentation([retry, step], activeTurnID: "t1", chat: rules)
+        #expect(live.stackRows(expandedTurns: []).map(\.id) == ["step"])
+        #expect(live.liveTrailingActivityRowID == nil)
+        #expect(live.workingAnchorRowID == nil)
+        #expect(live.connectionStatus(offline: true, awaitingUser: false) == .retrying(retry.error, offline: true))
+        #expect(live.connectionStatus(offline: false, awaitingUser: false) == .retrying(retry.error, offline: false))
+        #expect(live.connectionStatus(offline: false, awaitingUser: true) == nil)
+
+        let history = TimelinePresentation([retry], activeTurnID: "t2", chat: rules)
+        #expect(history.connectionStatus(offline: false, awaitingUser: false) == nil)
+        retry.status = .completed
+        let recovered = TimelinePresentation([retry, step], activeTurnID: "t1", reusing: live, chat: rules)
+        #expect(recovered.connectionStatus(offline: true, awaitingUser: false) == .offline)
+        #expect(recovered.connectionStatus(offline: false, awaitingUser: false) == nil)
+        #expect(recovered.workingAnchorRowID == "step")
+        retry.status = .failed
+        let failed = TimelinePresentation([retry], chat: rules)
+        #expect(failed.connectionStatus(offline: false, awaitingUser: false) == nil)
+        #expect(failed.stackRows(expandedTurns: []).map(\.id) == ["retry"])
     }
 
     @Test @MainActor func retryCountdownRoundsUpAndStopsAtDeadline() {

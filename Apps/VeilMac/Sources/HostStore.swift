@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Network
 import Observation
 import UserNotifications
 import SwiftProtobuf
@@ -18,6 +19,10 @@ final class HostStore {
 
     private(set) var connectionError: VPVeilError?
     private(set) var connection: Connection = .connecting
+    // The local host stays reachable when the Mac loses its network path.
+    private(set) var networkOffline = false
+    @ObservationIgnored private var networkTask: Task<Void, Never>?
+
     let shell = ShellStore()
     let agentLibrary = AgentLibraryModel()
     let usage = UsageStore()
@@ -79,6 +84,14 @@ final class HostStore {
 
     func start() {
         guard loop == nil else { return }
+        networkTask = Task { [weak self] in
+            let monitor = NWPathMonitor()
+            defer { monitor.cancel() }
+            for await path in monitor {
+                guard let self, !Task.isCancelled else { break }
+                networkOffline = path.status == .unsatisfied
+            }
+        }
         let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         pressure.setEventHandler { [weak self] in
             Task { @MainActor [weak self] in
@@ -103,6 +116,9 @@ final class HostStore {
     func flushDrafts() async { await drafts.flush() }
 
     func stop() {
+        networkTask?.cancel()
+        networkTask = nil
+        networkOffline = false
         memoryPressure?.cancel()
         memoryPressure = nil
         cacheTrim?.cancel()

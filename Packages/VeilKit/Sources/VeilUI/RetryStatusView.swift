@@ -4,6 +4,7 @@ import VeilProtocol
 struct RetryStatusView: View {
     let error: VPVeilError
     let failed: Bool
+    var offline = false
     @State private var now = Date.now
 
     private var deadline: Date? {
@@ -28,16 +29,34 @@ struct RetryStatusView: View {
         }
     }
 
+    static var offlineLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "wifi.slash").accessibilityHidden(true)
+            Text("retry.offline", bundle: .module)
+        }
+        .foregroundStyle(VeilTheme.warning)
+    }
+
     var body: some View {
         HStack(spacing: 6) {
-            if failed {
+            if offline {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Self.offlineLabel
+                        Text(verbatim: "·")
+                    }
+                    Image(systemName: "wifi.slash")
+                        .foregroundStyle(VeilTheme.warning)
+                        .accessibilityLabel(Text("retry.offline", bundle: .module))
+                }
+            } else if failed {
                 Image(systemName: "exclamationmark.triangle.fill")
             } else if let deadline, deadline > now {
                 Image(systemName: "clock")
             } else {
                 ProgressView().controlSize(.mini)
             }
-            if !detail.isEmpty {
+            if failed && !detail.isEmpty {
                 Text(verbatim: detail).lineLimit(1).truncationMode(.tail)
                 Text(verbatim: "·")
             }
@@ -54,7 +73,7 @@ struct RetryStatusView: View {
         .font(.system(size: 13).monospacedDigit())
         .lineLimit(1)
         .foregroundStyle(failed ? VeilTheme.danger : VeilTheme.secondaryText)
-        .help(error.args["detail"] ?? "")
+        .help(detail)
         .accessibilityElement(children: .combine)
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: deadline) {

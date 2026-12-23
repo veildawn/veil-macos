@@ -158,6 +158,8 @@ public struct TurnFoldRowView: View, Equatable {
 }
 
 public enum BottomLiveStatus: Equatable, Sendable {
+    case offline
+    case retrying(VPVeilError, offline: Bool)
     case startingAgent(driver: String)
     case waitingSubagents(count: Int)
     case queued
@@ -225,7 +227,7 @@ public struct BottomLiveStatusView: View {
     private var showsOrb: Bool {
         switch status {
         case .runningCommands, .processing, .reviewing: true
-        case .startingAgent, .waitingSubagents, .queued: false
+        case .offline, .retrying, .startingAgent, .waitingSubagents, .queued: false
         }
     }
 
@@ -234,6 +236,10 @@ public struct BottomLiveStatusView: View {
             // Keep the animation running as the processing label changes.
             if showsOrb { ThinkingOrbView(size: 18).frame(width: 16, height: 16) }
             switch status {
+            case .offline:
+                RetryStatusView.offlineLabel
+            case let .retrying(error, offline):
+                RetryStatusView(error: error, failed: false, offline: offline)
             case let .startingAgent(driver):
                 AgentLogo(driver, size: 13)
                 Text(verbatim: VeilLabels.string("turn.starting_agent \(VeilLabels.driver(driver))"))
