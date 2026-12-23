@@ -9,6 +9,86 @@ import VeilTransport
 @testable import VeilHostServices
 
 struct ZCodeIsolatedTests {
+    @Test func loginRequiresLiveModelsFromTheSelectedAccount() async throws {
+        let fm = FileManager.default
+        let data = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: data) }
+        let driver = ZCodeDriver()
+        #expect(driver.descriptor.requiresSessionForLogin)
+        var record = InstanceRecord(id: .make(), driver: driver.kind, authMode: .vendorCLI, state: .loggingIn,
+                                    capabilities: .init(), models: [])
+        let paths = AgentEnvironment(data: data, base: { [:] })
+        let env = try paths.make(record, isolation: ZCodeDriver.isolation)
+        defer { paths.remove(record.id) }
+        let app = data.appendingPathComponent("ZCode.app")
+        func write(_ path: String, _ content: String) throws -> URL {
+            let file = app.appendingPathComponent("Contents/" + path)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try content.write(to: file, atomically: true, encoding: .utf8)
+            return file
+        }
+        _ = try write("Resources/glm/zcode.cjs", "")
+        _ = try write("Resources/config/provider/zcode-builtin.json", #"""
+        {"config":{"providerConfigRules":{"providerRules":[
+          {"providerId":"account:bigmodel-individual-coding-plan","config":{"builtinModelIds":["example"],
+           "access":{"type":"zhipu-account","accountType":"bigmodel","mode":"individual-coding-plan"}}}
+        ]}}}
+        """#)
+        // 0.18.4 exposes account models only to the standalone interactive client.
+        // A stale receipt, the other account and disabled entries cannot verify it.
+        let helper = try write("Frameworks/ZCode Helper.app/Contents/MacOS/ZCode Helper", #"""
+        #!/bin/sh
+        set -eu
+        models='[]'
+        if [ "$1" = "--import" ]; then
+            test "$4" = tui
+            test "$VEIL_ZCODE_PROVIDER" = account:bigmodel-individual-coding-plan
+            test -f "${ZCODE_PERSONAL_PROVIDER_CONFIG_FILE%/*}/client.mjs"
+            if [ -n "$EXAMPLE_FAMILY" ]; then
+                models='[{"ref":{"providerId":"account:'"$EXAMPLE_FAMILY"'-individual-coding-plan","modelId":"example"}},{"ref":{"providerId":"account:bigmodel-individual-coding-plan","modelId":"disabled"},"disabledReason":"unavailable"}]'
+            fi
+        else
+            test "$2" = app-server
+            if [ "$EXAMPLE_PERSONAL" = yes ]; then
+                models='[{"ref":{"providerId":"personal","modelId":"example"}}]'
+            fi
+        fi
+        read -r request
+        echo '{"id":1,"result":{"session":{"sessionId":"sess_example"},"settings":{"model":{"available":'"$models"'}}}}'
+        read -r request
+        echo '{"id":2,"result":{"closed":true}}'
+        """#)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let login = try driver.prepareSetupLaunch(.init(kind: .login, instanceID: record.id, executable: nil,
+            arguments: ["login", "bigmodel"], environment: env, executableOverride: app.path, versionArguments: [], isolated: true))
+        func harvest(_ family: String, personal: Bool = false) async -> HarvestResult {
+            var launch = env
+            launch["EXAMPLE_FAMILY"] = family
+            launch["EXAMPLE_PERSONAL"] = personal ? "yes" : "no"
+            return await driver.harvestCatalog(.init(instanceID: record.id, environment: launch,
+                                                       executablePath: app.path, workspacePath: data.path))
+        }
+        try login.complete(exitCode: 1)
+        #expect(await harvest("bigmodel").error?.code == VPErrorCode.providerNotLoggedIn)
+        try login.complete(exitCode: 0)
+        for missing in ["", "zai"] {
+            let result = await harvest(missing)
+            #expect(result.error?.code == VPErrorCode.providerNotLoggedIn)
+            #expect(result.models.isEmpty)
+        }
+        let signedIn = await harvest("bigmodel")
+        #expect(signedIn.error == nil)
+        record.models = signedIn.models
+        #expect(record.models.map(\.id) == ["account:bigmodel-individual-coding-plan/example"])
+        #expect(record.hasAccountPlan("bigmodel") && !record.hasAccountPlan("zai"))
+        #expect(record.models.first?.promptLoginTarget == "bigmodel")
+        #expect(record.models.first?.sessionBinding == .perModel)
+        let combined = await harvest("bigmodel", personal: true)
+        #expect(combined.models.map(\.id) == ["personal/example", "account:bigmodel-individual-coding-plan/example"])
+        let personalFile = try #require(env["ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"])
+        #expect(!fm.fileExists(atPath: personalFile))
+    }
+
     @Test func homesIgnoreAllDesktopAndShellOverrides() async throws {
         let data = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: data) }
@@ -54,7 +134,7 @@ struct ZCodeIsolatedTests {
         #expect(HostContext.applying(result, to: updated).models.isEmpty)
     }
 
-    /// Only catalog requests, never starts a model turn or a browser login.
+    /// Check discovery and an empty session, never start a model turn or browser login.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ZCODE_CATALOG_LIVE"] == "1"), .timeLimit(.minutes(3)))
     func loginIsNotInheritedByAnotherInstance() async throws {
         let id = try #require(InstanceID(validating: ProcessInfo.processInfo.environment["VEIL_ZCODE_INSTANCE"] ?? ""))
@@ -73,9 +153,18 @@ struct ZCodeIsolatedTests {
             let catalog = await driver.harvestCatalog(.init(instanceID: instance, environment: env, workspacePath: scratch.path))
             if signedIn {
                 let plans = catalog.models.filter { $0.promptLoginTarget == "bigmodel" }
-                try #require(!plans.isEmpty)
-                #expect(plans.allSatisfy { !$0.efforts.isEmpty && $0.defaultEffort == $0.efforts.last })
+                let plan = try #require(plans.first)
+                #expect(plans.allSatisfy { $0.supportsInteractiveApproval && !$0.efforts.isEmpty && $0.defaultEffort == $0.efforts.last })
                 #expect(!catalog.models.contains { $0.promptLoginTarget == "zai" })
+                var request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: instance, workspacePath: scratch.path,
+                                             selection: .init(instance: instance, model: plan.id), runtimeMode: .supervised, environment: env)
+                request.selectedModel = plan
+                let session = try await driver.openSession(request)
+                var events = session.events.makeAsyncIterator()
+                let first = await events.next()
+                await session.close()
+                await driver.closeInstance(instance)
+                guard case .sessionReady = first?.event else { Issue.record("Expected an interactive account session"); return }
             } else {
                 #expect(catalog.error?.code == VPErrorCode.providerNotLoggedIn)
                 #expect(catalog.models.isEmpty)

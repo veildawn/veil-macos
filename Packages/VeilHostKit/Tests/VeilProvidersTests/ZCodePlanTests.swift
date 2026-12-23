@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VeilEngine
 import VeilProtocol
+import VeilSystem
 @testable import VeilProviders
 
 struct ZCodePlanTests {
@@ -34,6 +35,57 @@ struct ZCodePlanTests {
                 #expect(row.defaultEffort == "max")
             }
         }
+    }
+
+    /// Run the actual client with the bundled Node runtime and a local test CLI.
+    /// An approval must be answerable while submitPrompt is still in progress.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ZCODE_CATALOG_LIVE"] == "1"))
+    func accountClientKeepsInteractiveApprovalDuringATurn() async throws {
+        let installation = try #require(ZCodeDriver.locate(override: nil))
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let client = root.appendingPathComponent("client.mjs")
+        let stub = root.appendingPathComponent("zcode.cjs")
+        try ZCodeStandalone.accountClient.write(to: client, atomically: true, encoding: .utf8)
+        try #"""
+        let emit, ask
+        const sessionId = 'sess_example'
+        const ref = { providerId: 'account:example', modelId: 'model' }
+        import('@zcode/tui').then(({ runTui }) => runTui({
+            stdin: process.stdin, stdout: process.stdout,
+            registerPermissionRequester: f => { ask = f },
+            subscribeSessionEvents: f => { emit = f },
+            listModelOptions: async () => [{ ref }, { ref, disabledReason: 'unavailable' }],
+            loadStartupOptions: async () => ({ initialModel: 'account:example/model' }),
+            getMainSessionId: () => sessionId,
+            setMode: async mode => ({ mode }),
+            submitPrompt: async ({ text }) => {
+                if (text.startsWith('/') || !text.includes('/login')) throw Error('unexpected command')
+                const event = (type, payload) => emit({ type, payload, sessionId, turnId: 'turn' })
+                event('turn_started', {})
+                const reply = await ask({ requestId: 'approve', sessionId })
+                event('turn_complete', { decision: reply.decision })
+            }
+        }))
+        """#.write(to: stub, atomically: true, encoding: .utf8)
+        let input = #"""
+        {"id":1,"method":"session/create","params":{}}
+        {"id":2,"method":"session/subscribe","params":{"sessionId":"sess_example"}}
+        {"id":3,"method":"session/send","params":{"sessionId":"sess_example","content":"/login"}}
+        {"id":"approve","result":{"decision":"deny"}}
+        {"id":4,"method":"session/close","params":{"sessionId":"sess_example"}}
+        """# + "\n"
+        let output = try await CommandRunner.run(installation.helper, ["--import", client.absoluteString, stub.path],
+            environment: ["ELECTRON_RUN_AS_NODE": "1", "HOME": root.path, "VEIL_ZCODE_PROVIDER": "account:example"],
+            directory: root.path, timeout: .seconds(5), standardInput: Data(input.utf8))
+        try #require(output.succeeded)
+        let frames = try output.stdout.split(separator: "\n").map { try JSONValue.parse(Data($0.utf8)) }
+        #expect(frames.first?["result"]?["settings"]?["model"]?["available"]?.array?.count == 1)
+        #expect(!frames.contains { $0["error"] != nil })
+        #expect(frames.contains { $0["method"] == "interaction/requestPermission" && $0["id"] == "approve" })
+        let completed = try #require(frames.first { $0["params"]?["type"] == "turn.completed" })
+        #expect(completed["params"]?["payload"]?["decision"] == "deny")
     }
 
     private var manifest: JSONValue {

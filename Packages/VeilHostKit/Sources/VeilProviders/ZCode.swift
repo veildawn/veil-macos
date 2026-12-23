@@ -11,7 +11,8 @@ import VeilSystem
 /// separate Node install is needed and the binary is exactly the vendor's own.
 ///
 /// The adapter uses the stable `session/*` surface for ordinary turns and
-/// the desktop's V4 guide command for input during an active turn.
+/// the desktop's V4 guide command for input during an active turn. For CLI
+/// accounts the interactive terminal client implements the same interface.
 public struct ZCodeDriver: ProviderDriver {
     public let kind = "zcode"
     /// Oldest CLI whose protocol surface this adapter was verified against (0.18.x, desktop 4.1.2).
@@ -25,7 +26,7 @@ public struct ZCodeDriver: ProviderDriver {
                                                  ],
                                                  staticVariables: ["ZCODE_CREDENTIALS_FILE": ""],
                                                  usesShortSocketTempDir: true)
-    public static let descriptor = DriverDescriptor(supportsPassiveLoginCheck: false,
+    public static let descriptor = DriverDescriptor(supportsPassiveLoginCheck: false, requiresSessionForLogin: true,
                                                   sharesSessionProcess: true, receivesBuiltinMCP: true,
                                                   supportsCatalogHarvest: true,
                                                   harvestsSlashCommands: true,
@@ -199,7 +200,7 @@ public struct ZCodeDriver: ProviderDriver {
     }
 }
 
-/// Workspace and MCP configuration are supplied per session on create and resume.
+/// Desktop sessions share a process. Standalone CLI sessions each own a process.
 actor ZCodeServerPool {
     private let pool = AppServerPool<ZCodeAppServer>()
 
@@ -208,13 +209,16 @@ actor ZCodeServerPool {
     }
 
     func server(for request: SessionRequest, installation: ZCodeDriver.Installation) async throws -> ZCodeAppServer {
-        let stamp = "\(AppServerPool<ZCodeAppServer>.fileStamp(of: installation.helper))|\(AppServerPool<ZCodeAppServer>.fileStamp(of: installation.cliBundle))"
-        let settings = AppServerLaunch(request)
+        var stamp = "\(AppServerPool<ZCodeAppServer>.fileStamp(of: installation.helper))|\(AppServerPool<ZCodeAppServer>.fileStamp(of: installation.cliBundle))"
+        let account = ZCodeStandalone.account(for: request)
+        // The terminal client owns one session, workspace and MCP configuration.
+        if let account { stamp += "|" + account + "|" + request.sessionID.rawValue }
+        let settings = AppServerLaunch(request, workspace: account == nil ? nil : request.workspacePath)
         return try await pool.server(instance: request.instanceID,
                                      stamp: stamp,
                                      revision: request.environmentRevision,
                                      settings: settings) {
-            try await ZCodeAppServer.launch(installation: installation, request: request, settings: settings)
+            try await ZCodeAppServer.launch(installation: installation, request: request, settings: settings, account: account)
         }
     }
 
@@ -233,39 +237,50 @@ actor ZCodeServerPool {
 }
 
 final class ZCodeAppServer: PooledServer, Sendable {
-    private static let unsupportedAutomationTools: [JSONValue] = ["CronCreate", "CronList", "CronUpdate", "CronDelete", "CronPauseSelf"]
+    static let unsupportedAutomationTools = ["CronCreate", "CronList", "CronUpdate", "CronDelete", "CronPauseSelf"]
 
     let rpc: JSONRPCConnection
     private let process: ChildProcess?
+    private let account: String?
     private let lifecycle = AppServerLifecycle<ZCodeSession>()
     private let stderrTail = StderrTailBuffer()
     private let exitReporter: ProcessExitReporter?
     private let toolDenylistRejected = OSAllocatedUnfairLock(initialState: false)
 
-    static func launch(installation: ZCodeDriver.Installation, request: SessionRequest, settings: AppServerLaunch) async throws -> ZCodeAppServer {
-        let environment = try ZCodeStandalone.launchEnvironment(settings.environment, for: request.instanceID, installation: installation)
+    static func launch(installation: ZCodeDriver.Installation, request: SessionRequest, settings: AppServerLaunch,
+                       account: String? = nil) async throws -> ZCodeAppServer {
+        let runtime = try account.map {
+            try ZCodeStandalone(installation: installation, environment: settings.environment, instance: request.instanceID,
+                                account: $0, servers: request.allMCPServers)
+        }
+        let environment = try runtime?.environment ?? ZCodeStandalone.launchEnvironment(settings.environment, for: request.instanceID, installation: installation)
+        let arguments = try runtime?.accountArguments(resume: request.resumeNativeSessionID) ?? installation.serverArguments
         let process: ChildProcess
         do {
-            process = try ChildProcess(executable: installation.helper,
-                                       arguments: [installation.cliBundle, "app-server", "--stdio", "--surface", "desktop"],
+            process = try ChildProcess(executable: installation.helper, arguments: arguments,
                                        environment: environment, directory: settings.directory)
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "zcode", "reason": "spawn"])
         }
         request.processObserver?.started(process.stamp, kind: "zcode", owner: request.instanceID.rawValue)
-        let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: "zcode", owner: request.instanceID.rawValue)
-        return ZCodeAppServer(rpc: JSONRPCConnection(process: process, trace: trace), process: process, observer: request.processObserver)
+        let trace = ProtocolTrace.open(in: runtime == nil ? request.traceDirectory : nil, diagnostics: request.diagnostics,
+                                       driver: "zcode", owner: request.instanceID.rawValue)
+        return ZCodeAppServer(rpc: JSONRPCConnection(process: process, trace: trace), process: process,
+                              observer: request.processObserver, accountRuntime: runtime)
     }
 
     init(rpc: JSONRPCConnection, process: ChildProcess?, observer: (any ProcessObserver)?,
-         exitReporter: ProcessExitReporter? = nil) {
+         exitReporter: ProcessExitReporter? = nil, accountRuntime: ZCodeStandalone? = nil) {
         self.rpc = rpc
         self.process = process
+        self.account = accountRuntime?.account
         self.exitReporter = exitReporter ?? ProcessExitReporter(observer: observer, process: process)
         if let process {
             stderrTail.drain(process.stderr)
         }
         Task.detached { [self] in
+            // The pool can retain a closed server. Remove per-session files on exit.
+            defer { withExtendedLifetime(accountRuntime) {} }
             for await message in rpc.incoming { route(message) }
             let status = await process?.wait()
             self.exitReporter?.report()
@@ -286,9 +301,11 @@ final class ZCodeAppServer: PooledServer, Sendable {
     /// Each warm server owns a separate registry. Let the CLI
     /// reload its own configuration without transferring any credentials.
     func refreshRegistry(_ models: [ModelInfo]) async {
+        guard account == nil else { return }
         let result = try? await rpc.request("provider/refreshRegistry", ["reason": "catalog-refresh"], timeout: .seconds(10))
         guard result?["refreshed"]?.bool == true else { return }
-        for session in lifecycle.allSessions { session.updateCatalog(models) }
+        let native = models.filter { $0.promptLoginTarget == nil }
+        for session in lifecycle.allSessions { session.updateCatalog(native) }
     }
 
     /// Opens one zcode session for a Veil thread: `session/create` or
@@ -315,10 +332,12 @@ final class ZCodeAppServer: PooledServer, Sendable {
                 }
             }
             // The host MCP server over HTTP (§7.2): the token travels on stdin, never on a command line.
-            let servers = request.acpMCPServers(http: true)
-            if !servers.isEmpty { params["mcpServers"] = .array(servers) }
-            if !toolDenylistRejected.withLock({ $0 }) {
-                params["toolDenylist"] = .array(Self.unsupportedAutomationTools)
+            if account == nil {
+                let servers = request.acpMCPServers(http: true)
+                if !servers.isEmpty { params["mcpServers"] = .array(servers) }
+                if !toolDenylistRejected.withLock({ $0 }) {
+                    params["toolDenylist"] = .array(Self.unsupportedAutomationTools.map(JSONValue.string))
+                }
             }
             let result: JSONValue
             let method: String
@@ -360,14 +379,18 @@ final class ZCodeAppServer: PooledServer, Sendable {
                                                   recovery: [.runSetup(instance: request.instanceID, driver: "zcode")]))
             }
             let currentID = ZCodeMapping.currentModelID(result)
-            let models = catalog.compactMap { ZCodeMapping.model($0, currentID: currentID) }
+            let models = catalog.compactMap { ZCodeMapping.model($0, currentID: currentID, account: account) }
+            if account != nil, !models.contains(where: { $0.id == request.selection.model }) {
+                throw ZCodePlanCatalog.unavailable
+            }
             let slashCommands = ZCodeMapping.slashCommands(result["slashCommands"])
             let currentMode = ZCodeMapping.currentMode(result) ?? ZCodeMapping.mode(request.runtimeMode)
             let session = ZCodeSession(server: self, nativeSessionID: sessionID, workspace: request.workspacePath, instanceID: request.instanceID,
                                        currentMode: currentMode, catalog: models,
                                        slashCommands: slashCommands,
                                        currentModel: currentID, currentEffort: ZCodeMapping.currentEffort(result),
-                                       systemInstructions: resuming ? nil : request.systemInstructions)
+                                       systemInstructions: resuming ? nil : request.systemInstructions,
+                                       partialCatalog: ZCodeStandalone.loginTarget(in: request.environment) != nil)
             try lifecycle.insert(session, for: sessionID)
             // The subscription carries events from now on; history is already in Veil's own timeline.
             do {
@@ -386,13 +409,14 @@ final class ZCodeAppServer: PooledServer, Sendable {
         }
     }
 
-    func detach(_ sessionID: String) {
+    func detach(_ sessionID: String) async {
         lifecycle.remove(sessionID)
+        if account != nil { return await shutdownNow() }
         scheduleIdleShutdownIfEmpty()
     }
 
     func scheduleIdleShutdownIfEmpty() {
-        lifecycle.scheduleIdleShutdownIfEmpty(process: process)
+        lifecycle.scheduleIdleShutdownIfEmpty(process: process, delay: account == nil ? .seconds(30) : .zero)
     }
 
     private func route(_ message: JSONRPCConnection.Incoming) {
@@ -478,7 +502,8 @@ final class ZCodeSession: ProviderSession {
     private let state = OSAllocatedUnfairLock(initialState: State(serverMode: "build"))
 
     init(server: ZCodeAppServer, nativeSessionID: String, workspace: String = "", instanceID: InstanceID, currentMode: String,
-         catalog: [ModelInfo], slashCommands: [SlashCommandInfo] = [], currentModel: String?, currentEffort: String?, systemInstructions: String?) {
+         catalog: [ModelInfo], slashCommands: [SlashCommandInfo] = [], currentModel: String?, currentEffort: String?, systemInstructions: String?,
+         partialCatalog: Bool = false) {
         self.server = server
         self.workspace = workspace
         self.nativeSessionID = nativeSessionID
@@ -496,7 +521,9 @@ final class ZCodeSession: ProviderSession {
             $0.instructionsPending = systemInstructions
         }
         continuation.yield(SessionEvent(.sessionReady(nativeSessionID: nativeSessionID)))
-        if !catalog.isEmpty { continuation.yield(SessionEvent(.modelsPublished(catalog))) }
+        if !catalog.isEmpty {
+            continuation.yield(SessionEvent(partialCatalog ? .modelOptionsObserved(catalog) : .modelsPublished(catalog)))
+        }
         if !slashCommands.isEmpty { continuation.yield(SessionEvent(.slashCommandsPublished(slashCommands))) }
     }
 
@@ -659,7 +686,7 @@ final class ZCodeSession: ProviderSession {
         }
         guard wasOpen else { return }
         _ = try? await server.rpc.request("session/close", ["sessionId": .string(nativeSessionID)], timeout: .seconds(5))
-        server.detach(nativeSessionID)
+        await server.detach(nativeSessionID)
         continuation.finish()
     }
 
@@ -776,12 +803,40 @@ extension ZCodeDriver {
         guard let environment = try? ZCodeStandalone.launchEnvironment(context.environment, for: context.instanceID, installation: installation) else {
             return HarvestResult(models: [], error: DomainError(VPErrorCode.isolationFailed))
         }
-        let result: HarvestResult
+        // The desktop and standalone registries are independent. A login receipt
+        // only selects the CLI to ask. Never synthesize models from the receipt.
+        let target = ZCodeStandalone.loginTarget(in: context.environment)
+        var result = await readCatalog(context, installation: installation, environment: environment, account: nil)
+        if let target, !Task.isCancelled,
+           result.error == nil || result.error?.code == VPErrorCode.providerNotLoggedIn,
+           !result.models.contains(where: { $0.providerID == ZCodePlanCatalog.providerID(for: target) }) {
+            let plans = await readCatalog(context, installation: installation, environment: environment, account: target)
+            if result.models.isEmpty {
+                result.models = plans.models
+                result.error = plans.error
+            } else if !plans.models.isEmpty {
+                let hasDefault = result.models.contains(where: \.isDefault)
+                for var model in plans.models {
+                    if hasDefault { model.isDefault = false }
+                    result.models.append(model)
+                }
+            }
+        }
+        if !result.models.isEmpty { await pool.refresh(result.models, for: context.instanceID) }
+        return result
+    }
+
+    private func readCatalog(_ context: HarvestContext, installation: Installation,
+                             environment: [String: String], account: String?) async -> HarvestResult {
         do {
-            result = try await withManagedProcess(
+            let runtime = try account.map {
+                try ZCodeStandalone(installation: installation, environment: context.environment, instance: context.instanceID, account: $0)
+            }
+            defer { withExtendedLifetime(runtime) {} }
+            return try await withManagedProcess(
                 executable: installation.helper,
-                arguments: [installation.cliBundle, "app-server", "--stdio", "--surface", "desktop"],
-                environment: environment,
+                arguments: try runtime?.accountArguments() ?? installation.serverArguments,
+                environment: runtime?.environment ?? environment,
                 directory: context.workspacePath,
                 driver: kind,
                 owner: context.instanceID.rawValue,
@@ -792,32 +847,27 @@ extension ZCodeDriver {
                 // the same ProcessExitReporter so the observer never sees duplicate exits.
                 let server = ZCodeAppServer(rpc: JSONRPCConnection(process: process), process: process,
                                             observer: context.processObserver, exitReporter: exitReporter)
-                do {
-                    let result = try await Self.harvestResult(rpc: server.rpc, workspace: context.workspacePath, instance: context.instanceID)
-                    return HarvestResult(models: result.models, slashCommands: result.slashCommands)
-                } catch let failure as ProviderFailure {
-                    return HarvestResult(models: [], error: failure.error)
-                } catch {
-                    return HarvestResult(models: [], error: DomainError(VPErrorCode.providerProcessExited, ["driver": kind]))
-                }
+                return try await Self.harvestResult(rpc: server.rpc, workspace: context.workspacePath,
+                                                    instance: context.instanceID, account: account)
             }
         } catch let failure as ProviderFailure {
-            result = HarvestResult(models: [], error: failure.error)
+            return HarvestResult(models: [], error: failure.error)
         } catch {
-            result = HarvestResult(models: [], error: DomainError(VPErrorCode.providerProcessExited, ["driver": kind]))
+            return HarvestResult(models: [], error: DomainError(VPErrorCode.providerProcessExited, ["driver": kind]))
         }
-        if !result.models.isEmpty { await pool.refresh(result.models, for: context.instanceID) }
-        return result
     }
 
     /// The wire dance, isolated from process management so tests can drive it
     /// over a scripted connection: one scratch `session/create`, the catalog it
     /// publishes, then a best-effort close. No turn is ever sent.
     static func harvest(rpc: JSONRPCConnection, workspace: String, instance: InstanceID) async throws -> [ModelInfo] {
-        try await harvestResult(rpc: rpc, workspace: workspace, instance: instance).models
+        let result = try await harvestResult(rpc: rpc, workspace: workspace, instance: instance)
+        if let error = result.error { throw ProviderFailure(error) }
+        return result.models
     }
 
-    static func harvestResult(rpc: JSONRPCConnection, workspace: String, instance: InstanceID) async throws -> (models: [ModelInfo], slashCommands: [SlashCommandInfo]) {
+    static func harvestResult(rpc: JSONRPCConnection, workspace: String, instance: InstanceID,
+                              account: String? = nil) async throws -> HarvestResult {
         let result: JSONValue
         do {
             result = try await rpc.request("session/create", .object([
@@ -838,12 +888,13 @@ extension ZCodeDriver {
         // Signed out, the catalog is empty and no current model exists (0.18.x) —
         // the login state a passive probe cannot see.
         let catalog = result["settings"]?["model"]?["available"]?.array ?? []
-        if catalog.isEmpty, result["settings"]?["model"]?["current"]?.isNull != false {
-            throw ProviderFailure(DomainError(VPErrorCode.providerNotLoggedIn, ["driver": "zcode"],
-                                              recovery: [.runSetup(instance: instance, driver: "zcode")]))
-        }
         let currentID = ZCodeMapping.currentModelID(result)
-        return (catalog.compactMap { ZCodeMapping.model($0, currentID: currentID) },
-                ZCodeMapping.slashCommands(result["slashCommands"]))
+        let models = catalog.compactMap { ZCodeMapping.model($0, currentID: currentID, account: account) }
+        var harvest = HarvestResult(models: models, slashCommands: ZCodeMapping.slashCommands(result["slashCommands"]))
+        if models.isEmpty, account != nil || currentID == nil {
+            harvest.error = DomainError(VPErrorCode.providerNotLoggedIn, ["driver": "zcode"],
+                                        recovery: [.runSetup(instance: instance, driver: "zcode")])
+        }
+        return harvest
     }
 }

@@ -389,18 +389,25 @@ enum ZCodeMapping {
 
     /// One catalog entry from `settings.model.available`: the id is the
     /// provider-qualified ref the CLI itself uses (`providerId/modelId`).
-    static func model(_ value: JSONValue, currentID: String?) -> ModelInfo? {
+    static func model(_ value: JSONValue, currentID: String?, account: String? = nil) -> ModelInfo? {
         guard let provider = value["ref"]?["providerId"]?.string, !provider.isEmpty,
-              let model = value["ref"]?["modelId"]?.string, !model.isEmpty else { return nil }
+              let model = value["ref"]?["modelId"]?.string, !model.isEmpty,
+              value["disabledReason"]?.string?.isEmpty != false else { return nil }
         let id = "\(provider)/\(model)"
         let efforts = (value["reasoning"]?["levels"]?.array ?? []).compactMap { $0["value"]?.string }
         let label = value["label"]?.string ?? model
         let providerLabel = value["providerLabel"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = providerLabel.flatMap { $0.isEmpty ? nil : $0 } ?? provider
-        return ModelInfo(id: id, displayName: "\(label) · \(name)",
-                         isDefault: id == currentID, efforts: efforts,
-                         defaultEffort: value["reasoning"]?["defaultLevel"]?.string,
-                         providerID: provider, providerName: name)
+        var info = ModelInfo(id: id, displayName: "\(label) · \(name)",
+                             isDefault: id == currentID, efforts: efforts,
+                             defaultEffort: value["reasoning"]?["defaultLevel"]?.string,
+                             providerID: provider, providerName: name)
+        if let account {
+            guard provider == ZCodePlanCatalog.providerID(for: account) else { return nil }
+            info.promptLoginTarget = account
+            info.sessionBinding = .perModel
+        }
+        return info
     }
 
     /// Parse a catalog id back into ZCode's `{providerId, modelId, options}`.

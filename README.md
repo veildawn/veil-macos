@@ -119,9 +119,11 @@ Follow-up messages use **Steer** by default on Mac, paired phones and the CLI. I
 
 Update older installations before starting a conversation. Veil requires Kimi Code 2.10.1, Antigravity 1.5.31, Kiro 3.13.0, Grok Build 1.0.116, Devin 3000.17.20, OpenCode 2.6.6 and ZCode CLI 0.18.4 or later.
 
-Kimi Code uses a private local server for conversations and ACP for model discovery. DeepSeek Harness receives guidance through a temporary plugin in its ACP process. Each agent decides when to consume input during generation or tool use. ZCode uses its interactive app-server for every conversation. Only models available there can be used. If a previous account model is missing, refresh the catalog and choose an available model.
+Kimi Code uses a private local server for conversations and ACP for model discovery. DeepSeek Harness receives guidance through a temporary plugin in its ACP process. Each agent decides when to consume input during generation or tool use.
 
-Codex and ZCode share a process across workspaces within each instance when launch settings match. Antigravity 1.6.1 and later can also share a process when the agent supports closing and resuming sessions and needs no dedicated relay. With external stdio MCP enabled, Antigravity shares a process only within the same working directory so tools start in the right location.
+If ZCode still shows you as signed out after authorizing BigModel or Z.AI, go to **Agents → ZCode** and click **Check Again**. Veil checks the models available in that instance. Account models available only through ZCode’s interactive CLI have a separate session per model.
+
+Codex and ZCode’s desktop app-server share a process across workspaces within each instance when launch settings match. Antigravity 1.6.1 and later can also share a process when the agent supports closing and resuming sessions and needs no dedicated relay. With external stdio MCP enabled, Antigravity shares a process only within the same working directory so tools start in the right location.
 
 Veil periodically releases idle, resumable sessions and reopens them on your next message. For sessions using dedicated agents or stdio MCP, the default idle budget is two sessions per instance and six across all instances. A single session can start several tool processes.
 

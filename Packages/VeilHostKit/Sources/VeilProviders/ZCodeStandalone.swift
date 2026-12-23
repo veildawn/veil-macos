@@ -56,6 +56,10 @@ struct ZCodePlanCatalog: Sendable {
         return names
     }
 
+    static func providerID(for target: String) -> String {
+        "account:" + target + "-individual-coding-plan"
+    }
+
     /// Login must not override the interactive server's model or reasoning level.
     static func loginConfiguration() throws -> Data {
         let config: JSONValue = [
@@ -72,7 +76,7 @@ extension InstanceRecord {
     public func hasAccountPlan(_ target: String) -> Bool {
         models.contains { model in
             if driver == "zcode" {
-                return model.supportsInteractiveApproval && model.providerID == "account:" + target + "-individual-coding-plan"
+                return model.supportsInteractiveApproval && model.providerID == ZCodePlanCatalog.providerID(for: target)
             }
             return model.promptLoginTarget == target
         }
@@ -143,6 +147,8 @@ private struct ZCodeEffortRules {
 }
 
 extension ZCodeDriver.Installation {
+    var serverArguments: [String] { [cliBundle, "app-server", "--stdio", "--surface", "desktop"] }
+
     var standaloneCatalog: ZCodePlanCatalog? {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: providerConfig)),
               let manifest = try? JSONValue.parse(data) else { return nil }
@@ -158,6 +164,7 @@ extension ZCodeDriver.Installation {
 public final class ZCodeStandalone: Sendable {
     public let cli: String
     public let environment: [String: String]
+    let account: String?
     private let root: URL
 
     /// Validate the original instance environment before any vendor process
@@ -194,6 +201,14 @@ public final class ZCodeStandalone: Sendable {
         return target
     }
 
+    static func account(for request: SessionRequest) -> String? {
+        // A native entry takes precedence when a future app-server advertises it.
+        if let model = request.selectedModel { return model.promptLoginTarget }
+        guard let target = loginTarget(in: request.environment),
+              request.selection.model?.hasPrefix(ZCodePlanCatalog.providerID(for: target) + "/") == true else { return nil }
+        return target
+    }
+
     public func recordSuccessfulLogin(target: String) throws {
         guard let url = Self.receipt(environment), ["bigmodel", "zai"].contains(target) else {
             throw DomainError(VPErrorCode.isolationFailed)
@@ -219,23 +234,41 @@ public final class ZCodeStandalone: Sendable {
         return env
     }
 
-    /// Setup only. Conversations always use the interactive app-server.
-    public init(installation: ZCodeDriver.Installation, environment: [String: String], instance: InstanceID) throws {
+    public convenience init(installation: ZCodeDriver.Installation, environment: [String: String], instance: InstanceID) throws {
+        try self.init(installation: installation, environment: environment, instance: instance, account: nil)
+    }
+
+    /// The CLI writes a default model on login and on interactive model switches.
+    /// Keep those writes private to this invocation, including during discovery.
+    init(installation: ZCodeDriver.Installation, environment: [String: String], instance: InstanceID,
+         account: String?, servers: [SessionMCPServer] = []) throws {
         let fm = FileManager.default
-        guard let temp = environment["TMPDIR"], temp.hasPrefix("/") else {
+        guard let temp = environment["TMPDIR"], temp.hasPrefix("/"),
+              Self.isIsolated(environment, for: instance) else {
             throw ProviderFailure(VPErrorCode.isolationFailed)
         }
-        guard installation.standaloneCatalog != nil else { throw ZCodePlanCatalog.unavailable }
+        guard let catalog = installation.standaloneCatalog else { throw ZCodePlanCatalog.unavailable }
         let config = try ZCodePlanCatalog.loginConfiguration()
-        var env = try Self.launchEnvironment(environment, for: instance, installation: installation, setup: true)
+        var env = try Self.launchEnvironment(environment, for: instance, installation: installation, setup: account == nil)
         let root = URL(fileURLWithPath: temp).appendingPathComponent("veil-zcode-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        self.account = account
         self.root = root
         do {
             cli = installation.cliBundle
             let file = root.appendingPathComponent("provider_config.json")
             try config.write(to: file, options: .atomic)
             env["ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"] = file.path
+            if let account {
+                let provider = ZCodePlanCatalog.providerID(for: account)
+                guard account == Self.loginTarget(in: environment),
+                      catalog.models.contains(where: { $0.promptLoginTarget == account && $0.providerID == provider }) else {
+                    throw ZCodePlanCatalog.unavailable
+                }
+                env["VEIL_ZCODE_PROVIDER"] = provider
+                try Self.accountClient.write(to: root.appendingPathComponent("client.mjs"), atomically: true, encoding: .utf8)
+                if !servers.isEmpty { try Self.configureMCP(servers, in: root, environment: &env) }
+            }
             self.environment = env
         } catch {
             try? fm.removeItem(at: root)
@@ -244,6 +277,39 @@ public final class ZCodeStandalone: Sendable {
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }
+
+    func accountArguments(resume: String? = nil) throws -> [String] {
+        var arguments = ["--import", root.appendingPathComponent("client.mjs").absoluteString, cli, "tui",
+                         "--mode", "build", "--agent-always-background", "off",
+                         "--disallowed-tools", ZCodeAppServer.unsupportedAutomationTools.joined(separator: ",")]
+        if let resume {
+            guard resume.wholeMatch(of: /sess_[A-Za-z0-9_-]{1,120}/) != nil else {
+                throw ProviderFailure(VPErrorCode.providerSessionLost)
+            }
+            arguments += ["--resume", resume]
+        }
+        return arguments
+    }
+
+    /// Standalone sessions read MCP servers from the user config fallback.
+    /// A per-process home prevents another thread from inheriting the MCP bearer.
+    private static func configureMCP(_ servers: [SessionMCPServer], in root: URL, environment: inout [String: String]) throws {
+        guard let storage = environment["ZCODE_STORAGE_DIR"] else { throw ProviderFailure(VPErrorCode.isolationFailed) }
+        let agents = root.appendingPathComponent(".agents")
+        try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.createSymbolicLink(atPath: root.appendingPathComponent(".zcode").path, withDestinationPath: storage)
+        var entries: [String: JSONValue] = [:]
+        for server in servers {
+            var config = server.config(format: .standard).object ?? [:]
+            if server.hostEndpoint != nil { config["timeoutMs"] = 180_000 }
+            entries[server.name] = .object(config)
+        }
+        let document: JSONValue = ["mcpServers": .object(entries)]
+        guard FileManager.default.createFile(atPath: agents.appendingPathComponent("mcp.json").path,
+                                             contents: try document.serialized(), attributes: [.posixPermissions: 0o600])
+        else { throw ProviderFailure(VPErrorCode.isolationFailed) }
+        environment["HOME"] = root.path
+    }
 
     /// Create the wrapping key only during explicit setup. Never
     /// rotate or repair it during a probe, a retry or a model invocation.
