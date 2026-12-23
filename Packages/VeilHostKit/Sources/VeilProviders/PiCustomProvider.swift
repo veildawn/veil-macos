@@ -145,7 +145,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             let found = unique(rows.compactMap { row -> String? in
                 guard let model = row["id"]?.string, validModelID(model),
                       model != key, key.utf8.count < 8 || !model.contains(key),
-                      row["type"]?.string.map({ $0 == "chat" }) ?? true else { return nil }
+                      row["type"]?.string.map({ $0 == "chat" || $0 == "model" }) ?? true else { return nil }
                 return model
             })
             guard !found.isEmpty else { throw unavailable("empty", driver: driver) }
