@@ -10,7 +10,8 @@ extension OpenCodeDriver {
 
     // The executable can be upgraded in place between a probe and a new session.
     func usesACP(_ path: String, environment: [String: String], instance: InstanceID) async throws -> Bool {
-        let context = ProbeContext(instanceID: instance, environment: environment, executablePath: path)
+        var context = ProbeContext(instanceID: instance, environment: environment, executablePath: path)
+        context.environment[PiCustomProvider.catalogVariable] = nil
         switch await probeStandardCLI(context, capabilities: Self.capabilities) {
         case let .ready(cli): return Self.usesACP(cli.version)
         case let .failed(result):
@@ -60,11 +61,24 @@ extension OpenCodeDriver {
         return profile
     }()
 
-    static func acpEnvironment(_ environment: [String: String]) throws -> [String: String] {
-        var env = environment
-        let input = environment["OPENCODE_CONFIG_CONTENT"] ?? "{}"
+    static func configureACP(_ env: inout [String: String], forSession: Bool = false) throws -> ACPProfile {
+        var profile = acp
+        let custom = try PiCustomProvider.take(from: &env)
+        profile.modelProviders += custom.map(\.option)
+        let input = env["OPENCODE_CONFIG_CONTENT"] ?? "{}"
         guard var config = try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any] else {
             throw ProviderFailure(VPErrorCode.isolationFailed, ["driver": "opencode"])
+        }
+        let active = custom.filter { env[$0.variable]?.isEmpty == false }
+        if !active.isEmpty {
+            if forSession {
+                profile.providerRelays = try ProviderRelay.start(for: active, environment: &env)
+            }
+            var providers = config["providers"] as? [String: Any] ?? [:]
+            for provider in active {
+                providers[provider.id] = try OpenCodeProviders.entry(provider, relay: profile.providerRelays[provider.id])
+            }
+            config["providers"] = providers
         }
         var rules: [[String: String]] = []
         rules.append(["action": "*", "resource": "*", "effect": "ask"])
@@ -78,6 +92,6 @@ extension OpenCodeDriver {
         let denials = (config["permissions"] as? [[String: String]] ?? []).filter { $0["effect"] == "deny" }
         config["permissions"] = rules + denials
         env["OPENCODE_CONFIG_CONTENT"] = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
-        return env
+        return profile
     }
 }

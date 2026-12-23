@@ -162,7 +162,7 @@ import VeilTransport
         let store = try EngineStore(path: root.appendingPathComponent("host.sqlite").path)
         let vault = InMemorySecretVault()
         let environment = AgentEnvironment(data: root, base: { ["PATH": "/usr/bin:/bin"] })
-        let drivers = DriverRegistry([PiDriver(), DSHDriver()])
+        let drivers = DriverRegistry([PiDriver(), DSHDriver(), OpenCodeDriver()])
         func open() throws -> AgentLibrary {
             try AgentLibrary(store: store, environment: environment, drivers: drivers, apiKeys: vault)
         }
@@ -172,7 +172,8 @@ import VeilTransport
                            capabilities: .init(), models: [], version: AgentIsolation.profiles[driver]?.version)
         }
         let pi = instance("pi"), dsh = instance("dsh"), other = instance("pi")
-        let records = [pi, dsh, other]
+        let openCode = instance("opencode")
+        let records = [pi, dsh, openCode, other]
         func change(_ request: VPSharedProviderChangeRequest) async throws {
             let command = UUID().uuidString
             let proposal = try #require(try await library.prepareSharedChange(request, command: command))
@@ -196,8 +197,9 @@ import VeilTransport
         }
         await #expect(throws: DomainError.self) { try await change(stale) }
         try await change(await action(.link, dsh))
+        try await change(await action(.link, openCode))
         let reload = try open()
-        for record in [pi, dsh] {
+        for record in [pi, dsh, openCode] {
             let env = try await reload.variables(record)
             #expect(env[variable] == "fixture-token")
             #expect(env["VEIL_PI_CUSTOM_CATALOG"]?.contains("demo") == true)
@@ -222,9 +224,11 @@ import VeilTransport
         #expect(try await library.variables(pi)[variable] == "fixture-token")
         try await change(edit)
         #expect(try vault.listNames().count == 1)
-        for record in [pi, dsh] {
+        for record in [pi, dsh, openCode] {
             #expect(try await library.variables(record)[variable] == "fixture-new")
         }
+        try await change(await action(.unlink, openCode))
+        #expect(try await library.variables(openCode)[variable] == nil)
         try await change(await action(.unlink, dsh))
         #expect(try await library.variables(dsh)[variable] == nil)
         #expect(try await library.variables(pi)[variable] == "fixture-new")
@@ -241,6 +245,73 @@ import VeilTransport
         #expect(try vault.get(other.id.rawValue + "/" + variable) == nil)
         #expect(try await library.variables(other)[variable] == "fixture-local")
         #expect(await library.list(records).sharedProviders.first?.modelIds == ["local"])
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_OPENCODE"] == "1"))
+    func openCodeLinksEditsAndUnlinksThroughRPC() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
+                                            worktreesRoot: root.appendingPathComponent("worktrees").path,
+                                            scratchRoot: root.appendingPathComponent("scratch").path, drivers: [OpenCodeDriver()],
+                                            resolveLoginShell: false, appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = InMemorySecretVault()
+        config.secretVault = InMemorySecretVault()
+        config.inboundMCPSecretVault = InMemorySecretVault()
+        let host = try await VeilHost.start(config)
+        do {
+            try await host.probeProviders()
+            let (server, app) = InMemoryTransport.pair()
+            host.serve(server)
+            let client = VPClient(transport: app)
+            _ = try await client.handshake(kind: .macApp, appVersion: "test")
+            defer { client.close() }
+            let list = try await client.call(.providerList)
+            let instance = try #require(list.providers.first { $0.driver == "opencode" })
+            #expect(instance.capabilities.supportsCustomModelProviders)
+            var library = try await client.call(.environmentList, VPLibraryRequest())
+            var request = createRequest()
+            request.revision = library.revision
+            library = try await client.call(.sharedProviderChange, request)
+            request = .with {
+                $0.action = .link
+                $0.id = target
+                $0.instanceID = instance.id
+                $0.revision = library.revision
+            }
+            library = try await client.call(.sharedProviderChange, request)
+            #expect(library.sharedProviders.first?.instanceIds == [instance.id])
+            let linked = try await client.call(.providerList)
+            #expect(linked.providers.first?.models.contains { $0.id == target + "/demo" } == true)
+            var edit = createRequest()
+            edit.action = .edit
+            edit.revision = library.revision
+            edit.apiKey = ""
+            edit.custom.api = "openai-responses"
+            edit.custom.manualModelIds = ["team/reasoner"]
+            edit.custom.models = [.with { $0.id = "team/reasoner"; $0.efforts = ["off", "high"] }]
+            library = try await client.call(.sharedProviderChange, edit)
+            let updated = try await client.call(.providerList)
+            let record = try #require(updated.providers.first { $0.id == instance.id })
+            let models = record.models.filter { $0.providerID == target }
+            #expect(models.map(\.id) == [target + "/team/reasoner"])
+            #expect(models.first?.efforts.contains("high") == true)
+            #expect(record.capabilities.modelProviders.first { $0.id == target }?.custom.api == "openai-responses")
+            request.action = .unlink
+            request.revision = library.revision
+            library = try await client.call(.sharedProviderChange, request)
+            #expect(library.sharedProviders.first?.instanceIds.isEmpty == true)
+            let after = try await client.call(.providerList)
+            let unlinked = try #require(after.providers.first { $0.id == instance.id })
+            #expect(!unlinked.models.contains { $0.providerID == target })
+            #expect(!unlinked.capabilities.modelProviders.contains { $0.id == target })
+            #expect(unlinked.capabilities.modelProviders.contains { $0.id == "openai" })
+        } catch {
+            await host.shutdown()
+            throw error
+        }
+        await host.shutdown()
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_PI"] == "1"

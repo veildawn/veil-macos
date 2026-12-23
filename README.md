@@ -131,7 +131,7 @@ Veil uses a private ACP process for OpenCode 2.x. You can switch models, resume 
 
 DeepSeek Harness requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
 
-Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi and DeepSeek Harness instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
+Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi, DeepSeek Harness and OpenCode instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
 
 In **Settings → Model settings**, select a shared provider and expand a model to edit its context window, maximum output, image input and reasoning levels. Saving changes affects every linked instance.
 
@@ -145,7 +145,7 @@ Choose **Parameters** beside a model to edit its thinking levels, image input, c
 
 Veil bundles chat presets from [veildawn/ai-model-registry](https://github.com/veildawn/ai-model-registry). These include Claude, OpenAI, Gemini, Grok, DeepSeek, GLM, MiniMax, Kimi, Qwen, MiMo, Step and Doubao. An explicit channel in the ID can select its own limits. Otherwise Veil prefers the original provider’s entry. It checks exact IDs and aliases before trying the nearest older version of the same variant. The editor shows the matched preset. Matching runs offline and preserves the endpoint’s original model ID.
 
-Pi and DeepSeek Harness support Off and six thinking levels. Choose **Add level** to pick an available level, then edit its display name and API value independently. For example, you can label High as “Deep thinking” in the picker and send `deep` to the endpoint. Leave the name blank to use the default label. Blank limits keep the agent’s defaults. Veil saves these settings locally without testing the endpoint. Choose only capabilities the model supports.
+Pi, DeepSeek Harness and OpenCode support Off and six thinking levels. Choose **Add level** to pick an available level, then edit its display name and API value independently. For example, you can label High as “Deep thinking” in the picker and send `deep` to the endpoint. Leave the name blank to use the default label. Blank limits keep the agent’s defaults. Veil saves these settings locally without testing the endpoint. Choose only capabilities the model supports.
 
 Model options, permissions and tools vary by CLI. For offline tests, start a development host with `--replay-agents 1` to enable Replay.
 

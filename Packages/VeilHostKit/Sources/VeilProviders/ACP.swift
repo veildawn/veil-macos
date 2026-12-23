@@ -262,7 +262,7 @@ public struct ACPProfile: Sendable {
         capabilities.loginTargetKind = loginTargetKind
         if loginTargetKind == .modelProvider {
             capabilities.modelProviders = modelProviders
-            capabilities.supportsCustomModelProviders = kind == "dsh"
+            capabilities.supportsCustomModelProviders = kind == "dsh" || kind == "opencode"
         } else {
             capabilities.apiKeyEnvVar = apiKeySupport?.environmentVariableLabel
         }

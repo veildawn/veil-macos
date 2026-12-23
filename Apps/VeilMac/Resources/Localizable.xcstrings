@@ -69607,31 +69607,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage providers and models for Pi and DeepSeek Harness."
+            "value" : "Manage providers and models for Pi, DeepSeek Harness and OpenCode."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi と DeepSeek Harness のプロバイダーとモデルを管理します。"
+            "value" : "Pi、DeepSeek Harness、OpenCode のプロバイダーとモデルを管理します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi와 DeepSeek Harness의 제공업체와 모델을 관리합니다."
+            "value" : "Pi, DeepSeek Harness, OpenCode의 제공업체와 모델을 관리합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理 Pi 和 DeepSeek Harness 使用的提供商和模型。"
+            "value" : "管理 Pi、DeepSeek Harness 和 OpenCode 使用的提供商和模型。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理 Pi 和 DeepSeek Harness 使用的供應商和模型。"
+            "value" : "管理 Pi、DeepSeek Harness 和 OpenCode 使用的供應商和模型。"
           }
         }
       }
@@ -69712,31 +69712,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect a provider once and link Pi or DeepSeek Harness instances. Linked instances share the connection and each model’s settings."
+            "value" : "Connect a provider once and link Pi, DeepSeek Harness or OpenCode instances. Linked instances share the connection and each model’s settings."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi と DeepSeek Harness のインスタンスを接続すると、接続情報とモデルごとの設定が共有されます。"
+            "value" : "Pi、DeepSeek Harness、OpenCode のインスタンスを接続すると、接続情報とモデルごとの設定が共有されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi 또는 DeepSeek Harness 인스턴스를 연결하면 연결 정보와 각 모델의 설정을 공유합니다."
+            "value" : "Pi, DeepSeek Harness 또는 OpenCode 인스턴스를 연결하면 연결 정보와 각 모델의 설정을 공유합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关联 Pi 或 DeepSeek Harness 实例后，共用连接信息和各模型的参数。"
+            "value" : "关联 Pi、DeepSeek Harness 或 OpenCode 实例后，共用连接信息和各模型的参数。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關聯 Pi 或 DeepSeek Harness 實例後，共用連線資訊和各模型的參數。"
+            "value" : "關聯 Pi、DeepSeek Harness 或 OpenCode 實例後，共用連線資訊和各模型的參數。"
           }
         }
       }

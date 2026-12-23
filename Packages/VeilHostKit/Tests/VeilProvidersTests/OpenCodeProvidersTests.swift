@@ -72,6 +72,8 @@ import VeilToolchain
         let descriptor = OpenCodeDriver.descriptor
         #expect(!descriptor.supportsPassiveLoginCheck)
         #expect(descriptor.additiveLogin)
+        #expect(descriptor.supportsCustomModelProviders)
+        #expect(OpenCodeDriver.capabilities.supportsCustomModelProviders == true)
         #expect(descriptor.receivesBuiltinMCP)
         #expect(descriptor.supportsCatalogHarvest)
         #expect(descriptor.harvestsSlashCommands)
@@ -79,5 +81,50 @@ import VeilToolchain
             environmentVariables: OpenCodeProviders.environmentVariables,
             logoutArguments: OpenCodeProviders.logoutArguments
         ))
+    }
+
+    @Test func customRoutesPreserveExistingConfigAndUseOnlyKeyReferences() async throws {
+        let config = CustomModelProvider(baseURL: "https://gateway.example.com", api: "openai-responses",
+            manualModelIDs: ["team/demo"], models: [
+                .init(id: "team/demo", efforts: ["off", "high"], effortValues: ["high": "deep"],
+                      imageInput: true, contextWindow: 32000, maxOutputTokens: 8192),
+            ])
+        let remote = try await PiCustomProvider.prepare(id: "veil-gateway", config: config, key: "fixture-key", manualOnly: true)
+        let local = try await PiCustomProvider.prepare(id: "veil-local", config: .init(
+            baseURL: "http://127.0.0.1:12345", api: "openai-completions", manualModelIDs: ["demo"]),
+            key: "", manualOnly: true)
+        var env = [
+            "VEIL_AGENT_INSTANCE": "ins_fixture", remote.variable: "fixture-key",
+            "OPENCODE_CONFIG_CONTENT": #"{"providers":{"existing":{"name":"Existing"}},"permissions":[{"action":"shell","resource":"*","effect":"deny"}]}"#,
+        ]
+        try PiCustomProvider.inject([remote, local], into: &env, driver: "opencode")
+        let profile = try OpenCodeDriver.configureACP(&env)
+        #expect(profile.modelProviders == OpenCodeProviders.options + [remote.option, local.option])
+        #expect(env[PiCustomProvider.catalogVariable] == nil)
+        #expect(env[local.variable] == "local")
+        let content = try #require(env["OPENCODE_CONFIG_CONTENT"])
+        #expect(!content.contains("fixture-key"))
+        let json = try JSONValue.parse(Data(content.utf8))
+        #expect(json["permissions"]?.array?.last?["effect"] == "deny")
+        let providers = try #require(json["providers"])
+        #expect(providers["existing"]?["name"] == "Existing")
+        #expect(providers[local.id]?["package"] == "@opencode/ai/providers/openai-compatible")
+        let entry = try #require(providers[remote.id])
+        #expect(entry["env"]?.array?.first?.string == remote.variable)
+        #expect(entry["package"] == "@opencode/ai/providers/openai")
+        #expect(entry["settings"]?["baseURL"] == "https://gateway.example.com/v1")
+        let model = try #require(entry["models"]?["team/demo"])
+        #expect(model["limit"] == ["context": 32000, "output": 8192])
+        #expect(model["capabilities"]?["input"] == ["text", "image"])
+        #expect(model["variants"] == [["id": "off"], ["id": "high", "body": ["reasoning": ["effort": "deep"]]]])
+    }
+
+    @Test func catalogIDsCannotExpandOpenCodeVariables() async throws {
+        let provider = try await PiCustomProvider.prepare(id: "veil-gateway", config: .init(
+            baseURL: "https://gateway.example.com", api: "openai-completions", manualModelIDs: ["{env:EXAMPLE_KEY}"]),
+            key: "fixture", manualOnly: true)
+        var env = ["VEIL_AGENT_INSTANCE": "ins_fixture", provider.variable: "fixture"]
+        try PiCustomProvider.inject([provider], into: &env, driver: "opencode")
+        #expect(throws: ProviderFailure.self) { try OpenCodeDriver.configureACP(&env) }
     }
 }

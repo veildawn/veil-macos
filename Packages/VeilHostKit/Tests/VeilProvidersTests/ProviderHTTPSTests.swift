@@ -98,6 +98,11 @@ import VeilProtocol
         try await chat(using: DSHDriver(), model: #"["veil-demo","demo"]"#)
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_OPENCODE"] == "1"))
+    func openCodeChat() async throws {
+        try await chat(using: OpenCodeDriver(), model: "veil-demo/demo")
+    }
+
     private func chat(using driver: any ProviderDriver, model: String) async throws {
         try await withEndpoint { root, base in
             let config = CustomModelProvider(baseURL: base, api: "openai-completions", manualModelIDs: [], skipCertificateVerification: true)

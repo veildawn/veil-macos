@@ -1,5 +1,6 @@
 import Foundation
 import VeilEngine
+import VeilProtocol
 
 /// Upstream model providers supported by OpenCode (`opencode auth login` / env API keys / `opencode auth logout`)
 /// in a single isolated instance.
@@ -60,5 +61,50 @@ public enum OpenCodeProviders {
             }
         }
         return result
+    }
+}
+
+extension OpenCodeProviders {
+    /// OpenCode 2 reads the key from the named variable. Keep credentials out
+    /// of the inline config, including when using a session-local relay.
+    static func entry(_ provider: PiCustomProvider, relay: ProviderRelay?) throws -> [String: Any] {
+        let responses = provider.config.api == "openai-responses"
+        let settings = provider.settings
+        var models: [String: Any] = [:]
+        for id in provider.modelIDs {
+            let model = settings[id]
+            // OpenCode expands {env:...} and {file:...} before parsing JSON,
+            // including in keys supplied by an untrusted model catalog.
+            guard !id.contains("{"), model?.effortValues.values.contains(where: { $0.contains("{") }) != true else {
+                throw ProviderFailure(VPErrorCode.providerModelUnavailable, ["driver": "opencode", "reason": "catalog"])
+            }
+            var row: [String: Any] = ["name": id]
+            if let model {
+                var limit: [String: Int] = [:]
+                limit["context"] = model.contextWindow
+                limit["output"] = model.maxOutputTokens
+                if !limit.isEmpty { row["limit"] = limit }
+                row["capabilities"] = [
+                    "input": model.imageInput ? ["text", "image"] : ["text"],
+                    "reasoning": ["supported": !model.efforts.isEmpty],
+                ] as [String: Any]
+                if !model.efforts.isEmpty {
+                    row["variants"] = model.efforts.map { level -> [String: Any] in
+                        var variant: [String: Any] = ["id": level]
+                        if let value = model.effortValues[level] ?? (level == "off" ? nil : level) {
+                            if responses { variant["body"] = ["reasoning": ["effort": value]] }
+                            else { variant["body"] = ["reasoning_effort": value] }
+                        }
+                        return variant
+                    }
+                }
+            }
+            models[id] = row
+        }
+        return [
+            "name": provider.id, "env": [provider.variable],
+            "package": responses ? "@opencode/ai/providers/openai" : "@opencode/ai/providers/openai-compatible",
+            "settings": ["baseURL": relay?.baseURL ?? provider.config.baseURL], "models": models,
+        ]
     }
 }

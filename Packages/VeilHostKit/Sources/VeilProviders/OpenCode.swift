@@ -30,6 +30,7 @@ public struct OpenCodeDriver: ProviderDriver {
             environmentVariables: OpenCodeProviders.environmentVariables,
             logoutArguments: OpenCodeProviders.logoutArguments
         ),
+        supportsCustomModelProviders: true,
         additiveLogin: true
     )
     public var descriptor: DriverDescriptor { Self.descriptor }
@@ -72,18 +73,26 @@ public struct OpenCodeDriver: ProviderDriver {
     }
 
     public func probe(_ context: ProbeContext) async -> ProbeResult {
+        var env = context.environment
+        let profile: ACPProfile
+        do {
+            profile = try Self.configureACP(&env)
+        } catch {
+            let reason = (error as? ProviderFailure)?.error ?? DomainError(VPErrorCode.isolationFailed)
+            return ProbeResult(state: .error, capabilities: Self.capabilities, error: reason)
+        }
         let cli: VerifiedCLI
-        switch await probeStandardCLI(context, capabilities: Self.capabilities) {
+        switch await probeStandardCLI(context, capabilities: profile.capabilities, environment: env) {
         case let .ready(verified): cli = verified
         case let .failed(result): return result
         }
         let usesACP = Self.usesACP(cli.version)
-        let capabilities = usesACP ? Self.capabilities : Self.httpCapabilities
+        let capabilities = usesACP ? profile.capabilities : Self.httpCapabilities
         let setup = DomainError.Recovery.runSetup(instance: context.instanceID, driver: kind)
         guard let list = try? await CommandRunner.run(
             cli.path,
             usesACP ? ["models", "--standalone"] : ["models"],
-            environment: context.environment,
+            environment: env,
             timeout: .seconds(20)
         ) else {
             return ProbeResult(
@@ -144,8 +153,8 @@ public struct OpenCodeDriver: ProviderDriver {
             if try await usesACP(path, environment: context.environment, instance: context.instanceID) {
                 var isolated = context
                 isolated.executablePath = path
-                isolated.environment = try Self.acpEnvironment(context.environment)
-                let result = await ACPDriver(Self.acp).harvestCatalog(isolated)
+                let profile = try Self.configureACP(&isolated.environment)
+                let result = await ACPDriver(profile).harvestCatalog(isolated)
                 guard result.models.isEmpty, result.error == nil else { return result }
                 return HarvestResult(models: [], error: DomainError(VPErrorCode.providerNotLoggedIn,
                     ["driver": kind, "need": "model_provider"], recovery: [.runSetup(instance: context.instanceID, driver: kind)]))
@@ -188,8 +197,8 @@ public struct OpenCodeDriver: ProviderDriver {
             var isolated = request
             isolated.workspacePath = workspace
             isolated.executablePath = path
-            isolated.environment = try Self.acpEnvironment(request.environment)
-            return try await ACPDriver(Self.acp).openSession(isolated)
+            let profile = try Self.configureACP(&isolated.environment, forSession: true)
+            return try await ACPDriver(profile).openSession(isolated)
         }
         let server = try await OpenCodeServerProcess.start(
             executable: path,

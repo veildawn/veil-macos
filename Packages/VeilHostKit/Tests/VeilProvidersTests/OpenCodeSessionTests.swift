@@ -491,7 +491,7 @@ private func makeOpenCodeSessionRequest(
         guard OpenCodeDriver.usesACP(version) else { return }
         #expect(probeResult.capabilities.resume)
         #expect(!probeResult.capabilities.rollback)
-        #expect(probeResult.capabilities.supportsCustomModelProviders != true)
+        #expect(probeResult.capabilities.supportsCustomModelProviders == true)
         #expect(harvestResult.slashCommands.contains { $0.name == "compact" })
         // Exercise the actual CLI and its permission bridge without a hosted model.
         let server = try MockOpenCodeServer { _, path, body in
@@ -516,19 +516,19 @@ private func makeOpenCodeSessionRequest(
             return (200, .string(frame(delta, finish: .null) + end + "data: [DONE]\n\n"))
         }
         defer { server.stop() }
-        let modelConfig: JSONValue = ["providers": ["acme": [
-            "name": "Acme", "env": ["ACME_API_KEY"], "package": "@opencode/ai/providers/openai-compatible",
-            "settings": ["baseURL": .string(server.baseURL.absoluteString + "/v1")], "models": ["demo": ["name": "Demo"]],
-        ]]]
+        let custom = try await PiCustomProvider.prepare(id: "veil-acme", config: .init(
+            baseURL: server.baseURL.absoluteString + "/v1", api: "openai-completions", manualModelIDs: ["demo"],
+            models: [.init(id: "demo", efforts: ["off", "high"], effortValues: ["high": "deep"])]),
+            key: "fixture", manualOnly: true, driver: driver.kind)
         var request = makeOpenCodeSessionRequest()
         request.environment = env
-        request.environment["ACME_API_KEY"] = "fixture"
-        request.environment["OPENCODE_CONFIG_CONTENT"] = String(decoding: try modelConfig.serialized(), as: UTF8.self)
+        try PiCustomProvider.inject([custom], into: &request.environment, driver: driver.kind)
+        request.environment[custom.variable] = "fixture"
         request.executablePath = executable
         request.workspacePath = work.path
         request.mcp = nil
-        request.defaultModelID = "acme/demo"
-        request.selection = ModelSelection(instance: request.instanceID, model: "acme/demo")
+        request.defaultModelID = "veil-acme/demo"
+        request.selection = ModelSelection(instance: request.instanceID, model: "veil-acme/demo", options: ["effort": "high"])
         let session = try await driver.openSession(request)
         defer { Task { await session.close() } }
         var events = session.events.makeAsyncIterator()
@@ -565,6 +565,7 @@ private func makeOpenCodeSessionRequest(
             guard let data = try? request.body?.serialized() else { return false }
             let body = String(decoding: data, as: UTF8.self)
             return body.contains("fork-history-111") && body.contains("Test the local command")
+                && request.body?["model"] == "demo" && request.body?["reasoning_effort"] == "deep"
         })
         await session.close()
         request.resumeNativeSessionID = id
