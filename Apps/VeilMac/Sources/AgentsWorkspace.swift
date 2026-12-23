@@ -30,11 +30,12 @@ enum AgentInspectorTab: String, CaseIterable, Identifiable {
 extension HostStore {
     func engineSetup(_ group: AgentEngineGroup) -> SetupStore {
         let stores = group.accounts.map { setupStore(for: $0.id) }
-        return stores.first { $0.loginProgress?.active == true }
-            ?? stores.first { $0.isRunning && $0.setupStage != nil }
-            ?? stores.first { $0.isRunning && $0.instanceID == group.primary.id }
-            ?? stores.filter { $0.setupStage != nil }.max { ($0.flow?.startedAtMs ?? 0) < ($1.flow?.startedAtMs ?? 0) }
-            ?? setupStore(for: group.primary.id)
+        if let active = stores.first(where: { $0.loginProgress?.active == true }) { return active }
+        if let running = stores.first(where: { $0.isRunning && $0.setupStage != nil }) { return running }
+        if let primary = stores.first(where: { $0.isRunning && $0.instanceID == group.primary.id }) { return primary }
+        let staging = stores.filter { $0.setupStage != nil }
+        if let latest = staging.max(by: { ($0.flow?.startedAtMs ?? 0) < ($1.flow?.startedAtMs ?? 0) }) { return latest }
+        return setupStore(for: group.primary.id)
     }
 }
 
