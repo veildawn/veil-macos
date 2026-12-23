@@ -101,7 +101,7 @@ struct BrowserViewportEmulationPopover: View {
         self.onApply = onApply
         _widthText = State(initialValue: page.viewportOverrideWidth > 0 ? "\(page.viewportOverrideWidth)" : "")
         _heightText = State(initialValue: page.viewportOverrideHeight > 0 ? "\(page.viewportOverrideHeight)" : "")
-        _scaleValue = State(initialValue: 2.0)
+        _scaleValue = State(initialValue: page.viewportOverrideScale > 0 ? page.viewportOverrideScale : 2.0)
         _zoomLevel = State(initialValue: 0)
         _colorScheme = State(initialValue: "system")
         _touchEmulation = State(initialValue: false)

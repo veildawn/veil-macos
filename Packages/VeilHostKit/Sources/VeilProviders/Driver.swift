@@ -42,8 +42,11 @@ public struct DriverDescriptor: Sendable, Equatable {
     public var supportsPassiveLoginCheck: Bool
     /// The executable probe only checks installation. A session must confirm authentication.
     public var requiresSessionForLogin: Bool
+    public var sharesSessionProcess: Bool
     public var receivesBuiltinMCP: Bool
     public var supportsCatalogHarvest: Bool
+    /// A background snapshot cannot satisfy a manual sync for these drivers.
+    public var refreshesCatalogSources: Bool
     public var harvestsSlashCommands: Bool
     public var executable: String?
     public var defaultDirectories: [String]
@@ -60,8 +63,9 @@ public struct DriverDescriptor: Sendable, Equatable {
 
     public init(isSynthetic: Bool = false, isPlaceholder: Bool = false,
                 supportsPassiveLoginCheck: Bool = true, requiresSessionForLogin: Bool = false,
-                receivesBuiltinMCP: Bool = false,
-                supportsCatalogHarvest: Bool = false, harvestsSlashCommands: Bool = false, executable: String? = nil,
+                sharesSessionProcess: Bool = false, receivesBuiltinMCP: Bool = false,
+                supportsCatalogHarvest: Bool = false, refreshesCatalogSources: Bool = false,
+                harvestsSlashCommands: Bool = false, executable: String? = nil,
                 defaultDirectories: [String] = [], minimumVersion: SemanticVersion? = nil,
                 versionArguments: [String] = ["--version"],
                 isolation: AgentIsolation? = nil,
@@ -73,8 +77,10 @@ public struct DriverDescriptor: Sendable, Equatable {
         self.isPlaceholder = isPlaceholder
         self.supportsPassiveLoginCheck = supportsPassiveLoginCheck
         self.requiresSessionForLogin = requiresSessionForLogin
+        self.sharesSessionProcess = sharesSessionProcess
         self.receivesBuiltinMCP = receivesBuiltinMCP
         self.supportsCatalogHarvest = supportsCatalogHarvest
+        self.refreshesCatalogSources = refreshesCatalogSources
         self.harvestsSlashCommands = harvestsSlashCommands
         self.executable = executable
         self.defaultDirectories = defaultDirectories
@@ -272,6 +278,7 @@ public struct SessionRequest: Sendable {
     public var mcp: McpEndpoint?
     public var externalMCP: [SessionMCPServer] = []
     public var environmentRevision: UInt64 = 0
+    package var installedVersion: SemanticVersion?
     public var compactWindow: UInt32?
     /// Metadata for the selected model when known at session-open time.
     public var selectedModel: ModelInfo?
@@ -467,6 +474,8 @@ public final class DriverRegistry: Sendable {
 /// scratch directory, never one of the user's (§6.1).
 public struct HarvestContext: Sendable {
     public var instanceID: InstanceID
+    /// Only an explicit user refresh may ask a CLI to update its local catalogs.
+    public var refreshSources: Bool
     public var environment: [String: String]
     public var executablePath: String?
     public var workspacePath: String
@@ -475,8 +484,10 @@ public struct HarvestContext: Sendable {
 
     public init(instanceID: InstanceID, environment: [String: String], executablePath: String? = nil,
                 workspacePath: String, processObserver: (any ProcessObserver)? = nil,
+                refreshSources: Bool = false,
                 onPreliminary: (@Sendable (HarvestResult) async -> Void)? = nil) {
         self.instanceID = instanceID
+        self.refreshSources = refreshSources
         self.environment = environment
         self.executablePath = executablePath
         self.workspacePath = workspacePath

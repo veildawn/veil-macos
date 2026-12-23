@@ -30,6 +30,16 @@ message HostInfo {
   ProtocolVersion protocol_version = 4;
   int64 started_at_ms = 5;
   HostPower power = 6;
+  // Local CLI snapshot. Includes shared servers only once, even while warm.
+  repeated InstanceResources instance_resources = 7;
+}
+
+message InstanceResources {
+  string instance_id = 1;
+  uint32 live_sessions = 2;
+  uint32 processes = 3;
+  // Physical footprint of tracked provider roots. Absent if sampling failed.
+  optional uint64 footprint_bytes = 4;
 }
 
 enum SleepPolicy {

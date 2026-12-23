@@ -69,17 +69,23 @@ extension HostToolDispatcher {
     }
 
     func reviewGroupDelivery(_ args: JSON, chatID: ThreadID, session: SessionID?) async throws -> HostToolResult {
-        guard let team, let session, let reviewWorkspace,
-              let fields = args.object, Set(fields.keys) == ["task_id", "delivery_id", "verdict", "comment"],
+        guard let team, let session, let reviewWorkspace else { throw DomainError(VPErrorCode.notAuthorized) }
+        let schema = HostToolCatalog.taskReview.schema
+        func invalidReview() -> HostToolResult {
+            HostToolResult(json: ["ok": false, "error": "invalid_review", "inputSchema": schema,
+                                  "hint": "Use the tsk_ and tdl_ IDs assigned in this review turn. Supply a nonblank comment. A checkpoint is not a delivery ID."],
+                           isError: true)
+        }
+        guard let fields = args.object, let properties = schema["properties"]?.object, fields.keys == properties.keys,
               let taskID = args["task_id"]?.string.flatMap(TaskID.init(validating:)),
               let deliveryID = args["delivery_id"]?.string.flatMap(TaskDeliveryID.init(validating:)),
               let comment = args["comment"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !comment.isEmpty, comment.count <= 4096 else { return errorResult("invalid_review") }
+              !comment.isEmpty, comment.count <= 4096 else { return invalidReview() }
         let verdict: TaskReviewVerdict
         switch args["verdict"]?.string {
         case "accepted": verdict = .accepted
         case "changes_requested": verdict = .changesRequested
-        default: return errorResult("invalid_review")
+        default: return invalidReview()
         }
         let (reviewer, delivery, thread) = try await processor.read { state -> (String, TaskDeliveryRecord, ThreadRecord) in
             guard let group = state.threads[chatID], group.chat?.kind == .group,

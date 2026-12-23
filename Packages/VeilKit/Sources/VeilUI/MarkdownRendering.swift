@@ -13,10 +13,9 @@ final class MarkdownRenderingCache {
     }
 
     private struct StreamState {
-        var guardPrefix: String
         var guardPrefixUTF8Count: Int
         var reparseUTF8Offset: Int
-        var stableBlocks: [MarkdownBlock]
+        var stableCount: Int
         var lastSource: String
         var lastSourceUTF8Count: Int
         var lastBlocks: [MarkdownBlock]
@@ -24,26 +23,49 @@ final class MarkdownRenderingCache {
 
     @MainActor static let shared = MarkdownRenderingCache()
     private static let streamStateLimit = 16
+    private let streamCostLimit: Int
     private let blocks = NSCache<NSString, Blocks>()
     private let inline = NSCache<NSString, Attributed>()
     private let highlights = NSCache<NSString, Attributed>()
     private var streamStates: [StreamState] = []
 
-    init() {
+    init(streamCostLimit: Int = 4 << 20) {
+        self.streamCostLimit = streamCostLimit
         blocks.countLimit = 1024
-        blocks.totalCostLimit = 16 * 1024 * 1024
+        blocks.totalCostLimit = 8 * 1024 * 1024
         inline.countLimit = 8192
-        inline.totalCostLimit = 32 * 1024 * 1024
+        inline.totalCostLimit = 16 * 1024 * 1024
         highlights.countLimit = 512
-        highlights.totalCostLimit = 16 * 1024 * 1024
+        highlights.totalCostLimit = 8 * 1024 * 1024
     }
 
-    fileprivate static func utf8StartsWith(_ source: String, sourceCount: Int, prefix: String, prefixCount: Int) -> Bool {
+    var streamCost: Int {
+        streamStates.reduce(0) { $0 + $1.lastSourceUTF8Count + $1.lastBlocks.count * 128 }
+    }
+
+    private func remember(_ state: StreamState) {
+        guard state.lastSourceUTF8Count + state.lastBlocks.count * 128 <= streamCostLimit else { return }
+        streamStates.insert(state, at: 0)
+        while streamStates.count > Self.streamStateLimit || streamCost > streamCostLimit {
+            streamStates.removeLast()
+        }
+    }
+
+    func clear() {
+        streamStates.removeAll()
+        blocks.removeAllObjects()
+        inline.removeAllObjects()
+        highlights.removeAllObjects()
+    }
+
+    // A stream only needs the first prefixCount bytes of its previous
+    // source. Avoid allocating a second copy of that prefix on every append.
+    static func utf8StartsWith(_ source: String, sourceCount: Int, prefix: String, prefixCount: Int) -> Bool {
         guard sourceCount >= prefixCount else { return false }
         guard prefixCount > 0 else { return true }
         if let matched = source.utf8.withContiguousStorageIfAvailable({ srcBuf -> Bool? in
             prefix.utf8.withContiguousStorageIfAvailable { preBuf in
-                guard srcBuf.count >= prefixCount, preBuf.count == prefixCount else { return false }
+                guard srcBuf.count >= prefixCount, preBuf.count >= prefixCount else { return false }
                 return memcmp(srcBuf.baseAddress!, preBuf.baseAddress!, prefixCount) == 0
             }
         }), let result = matched {
@@ -55,7 +77,7 @@ final class MarkdownRenderingCache {
         contiguousPrefix.makeContiguousUTF8()
         return contiguousSource.utf8.withContiguousStorageIfAvailable { srcBuf in
             contiguousPrefix.utf8.withContiguousStorageIfAvailable { preBuf in
-                guard srcBuf.count >= prefixCount, preBuf.count == prefixCount else { return false }
+                guard srcBuf.count >= prefixCount, preBuf.count >= prefixCount else { return false }
                 return memcmp(srcBuf.baseAddress!, preBuf.baseAddress!, prefixCount) == 0
             } ?? false
         } ?? false
@@ -104,7 +126,7 @@ final class MarkdownRenderingCache {
         for (index, state) in streamStates.enumerated() {
             let prefixCount = state.guardPrefixUTF8Count
             if prefixCount > bestPrefixBytes,
-               Self.utf8StartsWith(source, sourceCount: sourceCount, prefix: state.guardPrefix, prefixCount: prefixCount) {
+               Self.utf8StartsWith(source, sourceCount: sourceCount, prefix: state.lastSource, prefixCount: prefixCount) {
                 bestIndex = index
                 bestPrefixBytes = prefixCount
             }
@@ -114,23 +136,20 @@ final class MarkdownRenderingCache {
             var state = streamStates.remove(at: bestIndex)
             let tailSource = Self.sliceUTF8(source, from: state.reparseUTF8Offset)
             let tail = MarkdownParser.parseTopLevel(tailSource)
-            let combined = state.stableBlocks + tail.blocks
+            let combined = Array(state.lastBlocks.prefix(state.stableCount)) + tail.blocks
             if tail.blocks.count >= 3 {
                 let keepCount = tail.blocks.count - 2
-                state.stableBlocks.append(contentsOf: tail.blocks[..<keepCount])
+                state.stableCount += keepCount
                 let rebaseDelta = tailSource.utf8.distance(from: tailSource.utf8.startIndex, to: tail.startIndices[keepCount])
                 let guardDelta = tailSource.utf8.distance(from: tailSource.utf8.startIndex, to: tail.startIndices[tail.blocks.count - 1])
                 let newGuardCount = state.reparseUTF8Offset + guardDelta
                 state.reparseUTF8Offset += rebaseDelta
-                var newGuard = Self.sliceUTF8(source, from: 0, to: newGuardCount)
-                newGuard.makeContiguousUTF8()
-                state.guardPrefix = newGuard
                 state.guardPrefixUTF8Count = newGuardCount
             }
             state.lastSource = source
             state.lastSourceUTF8Count = sourceCount
             state.lastBlocks = combined
-            streamStates.insert(state, at: 0)
+            remember(state)
             return combined
         }
 
@@ -143,21 +162,15 @@ final class MarkdownRenderingCache {
             let count = parsed.blocks.count
             let reparseOffset = source.utf8.distance(from: source.utf8.startIndex, to: parsed.startIndices[count - 2])
             let guardCount = source.utf8.distance(from: source.utf8.startIndex, to: parsed.startIndices[count - 1])
-            var guardPrefix = Self.sliceUTF8(source, from: 0, to: guardCount)
-            guardPrefix.makeContiguousUTF8()
             let entry = StreamState(
-                guardPrefix: guardPrefix,
                 guardPrefixUTF8Count: guardCount,
                 reparseUTF8Offset: reparseOffset,
-                stableBlocks: Array(parsed.blocks[..<(count - 2)]),
+                stableCount: count - 2,
                 lastSource: source,
                 lastSourceUTF8Count: sourceCount,
                 lastBlocks: parsed.blocks
             )
-            streamStates.insert(entry, at: 0)
-            if streamStates.count > Self.streamStateLimit {
-                streamStates.removeLast(streamStates.count - Self.streamStateLimit)
-            }
+            remember(entry)
         }
         return parsed.blocks
     }
@@ -192,6 +205,8 @@ final class MarkdownRenderingCache {
 actor MarkdownRenderWorker {
     static let shared = MarkdownRenderWorker()
     private let cache = MarkdownRenderingCache()
+
+    func clear() { cache.clear() }
 
     @MainActor static func renderBlocks(_ text: String) async -> [MarkdownBlock] {
         let value = await shared.blocks(text)
@@ -338,12 +353,12 @@ public struct MarkdownView: View, Equatable {
     }
 
     private func rendered(_ blocks: [MarkdownBlock]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        MarkdownStack(count: blocks.count, spacing: 10) {
             if let prose = continuousProse(blocks) {
                 InlineText(prose, size: effectiveFontSize, muted: muted).equatable()
             } else {
-                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                    MarkdownBlockView(block: block, fontSize: effectiveFontSize, muted: muted)
+                ForEach(blocks.indices, id: \.self) { index in
+                    MarkdownBlockView(block: blocks[index], fontSize: effectiveFontSize, muted: muted)
                         .equatable()
                 }
             }
@@ -364,6 +379,22 @@ public struct MarkdownView: View, Equatable {
     }
 }
 
+/// A single assistant row can contain hundreds of native text views. Keep
+/// small groups fully measured and give large groups one lazy child per index.
+struct MarkdownStack<Content: View>: View {
+    let count: Int
+    let spacing: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if count >= 48 {
+            LazyVStack(alignment: .leading, spacing: spacing, content: content)
+        } else {
+            VStack(alignment: .leading, spacing: spacing, content: content)
+        }
+    }
+}
+
 public struct MarkdownBlockView: View, Equatable {
     public init(block: MarkdownBlock, fontSize: CGFloat, muted: Bool, isChecklist: Bool = false) {
         self.isChecklist = isChecklist
@@ -378,7 +409,7 @@ public struct MarkdownBlockView: View, Equatable {
     @Environment(\.veilDocumentOpenURL) private var documentOpenURL
 
     public nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.block == rhs.block && lhs.fontSize == rhs.fontSize && lhs.muted == rhs.muted
+        lhs.isChecklist == rhs.isChecklist && lhs.block == rhs.block && lhs.fontSize == rhs.fontSize && lhs.muted == rhs.muted
     }
 
     public var body: some View {
@@ -403,8 +434,9 @@ public struct MarkdownBlockView: View, Equatable {
                 CodeBlockView(language: language, code: code)
             }
         case let .list(items):
-            VStack(alignment: .leading, spacing: isChecklist ? 7 : 9) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            MarkdownStack(count: items.count, spacing: isChecklist ? 7 : 9) {
+                ForEach(items.indices, id: \.self) { index in
+                    let item = items[index]
                     let step = isChecklist ? MarkdownStep(item) : nil
                     let size = step == nil ? fontSize : fontSize - 1
                     HStack(alignment: .top, spacing: 8) {
@@ -430,9 +462,9 @@ public struct MarkdownBlockView: View, Equatable {
             } else {
                 HStack(alignment: .top, spacing: 10) {
                     RoundedRectangle(cornerRadius: 1.5).fill(VeilTheme.tick).frame(width: 3)
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(blocks.enumerated()), id: \.offset) { _, inner in
-                            MarkdownBlockView(block: inner, fontSize: fontSize, muted: muted)
+                    MarkdownStack(count: blocks.count, spacing: 8) {
+                        ForEach(blocks.indices, id: \.self) { index in
+                            MarkdownBlockView(block: blocks[index], fontSize: fontSize, muted: muted)
                                 .equatable()
                         }
                     }
@@ -771,7 +803,12 @@ struct TableBlockView: View {
                     }
                     .controlSize(.small).padding(.horizontal, 12).padding(.vertical, 6).fixedSize(horizontal: false, vertical: true)
                 }
-                table.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
+                table
+                    .foregroundStyle(muted ? VeilTheme.secondaryText : VeilTheme.primaryText)
+                    .tint(VeilTheme.link)
+                    .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
+                    .textSelection(.enabled)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             }
         }
         .overlay(alignment: .bottom) {
@@ -789,31 +826,78 @@ struct TableBlockView: View {
         .padding(.horizontal, 7).padding(.vertical, 8)
     }
 
-    private var table: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                Color.clear.frame(width: 1, height: 1).id(EdgeID.start)
-                MarkdownTableLayout(columns: header.count, viewport: max(0, viewportWidth - 2), fontSize: fontSize - 1) {
-                    Rectangle().fill(Color.clear)
+    // Measuring every cell twice on every new row stalls the timeline.
+    // For a long table, sample a stable prefix and wrap later cells to those tracks.
+    private var sampledWidths: [CGFloat] {
+        let font = NSFont.systemFont(ofSize: fontSize - 1)
+        let samples = [header] + rows.prefix(8)
+        let ideal = header.indices.map { column in
+            samples.reduce(CGFloat(56)) { width, row in
+                guard row.indices.contains(column), width < 344 else { return width }
+                let sample = String(row[column].prefix(64)) as NSString
+                return max(width, min(344, ceil(sample.size(withAttributes: [.font: font]).width) + 18))
+            }
+        }
+        return MarkdownTableLayout.widths(ideal: ideal, viewport: max(0, viewportWidth - 2), fontSize: fontSize - 1)
+    }
+
+    private func longTable(widths: [CGFloat]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(header.indices, id: \.self) { column in
+                    tableCell(header[column], weight: .semibold).frame(width: widths[column], alignment: .leading)
+                }
+            }
+            ForEach(rows.indices, id: \.self) { index in
+                let row = rows[index]
+                HStack(alignment: .top, spacing: 0) {
                     ForEach(header.indices, id: \.self) { column in
-                        tableCell(header[column], weight: .semibold)
-                    }
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        Rectangle().fill(VeilTheme.separator)
-                        ForEach(header.indices, id: \.self) { column in
-                            tableCell(row.indices.contains(column) ? row[column] : "", weight: .regular)
-                                .monospacedDigit()
-                        }
+                        tableCell(row.indices.contains(column) ? row[column] : "", weight: .regular)
+                            .monospacedDigit()
+                            .frame(width: widths[column], alignment: .leading)
                     }
                 }
-                .foregroundStyle(muted ? VeilTheme.secondaryText : VeilTheme.primaryText)
-                .tint(VeilTheme.link)
-                .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
-                .textSelection(.enabled)
-                Color.clear.frame(width: 1, height: 1).id(EdgeID.end)
+                .overlay(alignment: .top) { Rectangle().fill(VeilTheme.separator).frame(height: 1) }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
         }
-        .scrollIndicators(.visible, axes: .horizontal)
+        .frame(width: widths.reduce(0, +))
+    }
+
+    private var measuredTable: some View {
+        MarkdownTableLayout(columns: header.count, viewport: max(0, viewportWidth - 2), fontSize: fontSize - 1) {
+            Rectangle().fill(Color.clear)
+            ForEach(header.indices, id: \.self) { column in
+                tableCell(header[column], weight: .semibold)
+            }
+            ForEach(rows.indices, id: \.self) { index in
+                let row = rows[index]
+                Rectangle().fill(VeilTheme.separator)
+                ForEach(header.indices, id: \.self) { column in
+                    tableCell(row.indices.contains(column) ? row[column] : "", weight: .regular)
+                        .monospacedDigit()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var table: some View {
+        // A nested horizontal scroll view hides the timeline's vertical
+        // viewport from LazyVStack. Only introduce it for overflowing tables.
+        let widths = rows.count >= 64 ? sampledWidths : []
+        if !widths.isEmpty, viewportWidth == 0 || widths.reduce(0, +) <= viewportWidth {
+            longTable(widths: widths)
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .onAppear { contentWidth = 0 }
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: 1, height: 1).id(EdgeID.start)
+                    measuredTable
+                    Color.clear.frame(width: 1, height: 1).id(EdgeID.end)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
+            }
+            .scrollIndicators(.visible, axes: .horizontal)
+        }
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import CoreVideo
 import SwiftUI
 import Testing
 import VeilTestSupport
@@ -35,13 +36,13 @@ import VeilTransport
             }
         }
 
-        func update(agent: Bool, override: Bool = false) throws {
+        func update(agent: Bool, override: (width: UInt32, height: UInt32, scale: Double)? = nil) throws {
             let data = try VPSurfaceWatchUpdate.with {
                 $0.page.surfaceID = "page"
-                if override {
-                    $0.page.viewportOverrideWidth = 1000
-                    $0.page.viewportOverrideHeight = 800
-                    $0.page.viewportOverrideScale = 2
+                if let override {
+                    $0.page.viewportOverrideWidth = override.width
+                    $0.page.viewportOverrideHeight = override.height
+                    $0.page.viewportOverrideScale = override.scale
                 }
                 $0.space.controller = agent ? .agent : .none
                 $0.space.epoch = 1
@@ -99,19 +100,45 @@ import VeilTransport
         let session = viewer.session
         session.start()
         try await waitUntil { viewer.sid != 0 }
-        try viewer.update(agent: false, override: true)
+        try viewer.update(agent: false, override: (1000, 800, 2))
         try await waitUntil { session.page.viewportOverrideWidth == 1000 }
         session.containerChanged(CGSize(width: 800, height: 700), scale: 2)
         try viewer.layer(width: 1000, height: 800)
-        try await waitUntil { session.displayRect.width == 800 }
-        session.containerChanged(CGSize(width: 500, height: 700), scale: 2)
-        #expect(session.displayRect.size == CGSize(width: 500, height: 400))
-        #expect(session.normalized(CGPoint(x: 250, y: 200)) == CGPoint(x: 0.5, y: 0.5))
+        try await waitUntil { session.videoSize.width == 2000 }
+        #expect(session.displayRect.midX == 400 && session.displayRect.midY == 350)
+        session.containerChanged(CGSize(width: 528, height: 700), scale: 2)
+        #expect(session.displayRect == CGRect(x: 14, y: 150, width: 500, height: 400))
+        #expect(session.layer.frame == session.displayRect)
+        #expect(session.layer.sublayers?.first?.affineTransform().a == 0.5)
+        #expect(session.normalized(CGPoint(x: 264, y: 350)) == CGPoint(x: 0.5, y: 0.5))
         session.containerChanged(CGSize(width: 900, height: 760), scale: 2)
-        #expect(session.displayRect.size == CGSize(width: 900, height: 720))
+        #expect(session.displayRect.midX == 450 && session.displayRect.midY == 380)
         #expect(viewer.requests.isEmpty)
         try viewer.update(agent: false)
         try await waitUntil { viewer.requests.last?.width == 900 && viewer.requests.last?.height == 760 }
+        #expect(session.displayRect == CGRect(x: 0, y: 0, width: 1000, height: 800))
+    }
+
+    @Test func phonePreviewCentersVideoAndInputWithoutUpscaling() async throws {
+        let viewer = Viewer()
+        defer { viewer.close() }
+        let session = viewer.session
+        session.start()
+        try await waitUntil { viewer.sid != 0 }
+        try viewer.update(agent: true, override: (390, 844, 3))
+        try await waitUntil { session.hasFixedViewport }
+        session.containerChanged(CGSize(width: 760, height: 900), scale: 2)
+        var buffer: CVPixelBuffer?
+        try #require(CVPixelBufferCreate(nil, 1170, 2532, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
+        session.show(try #require(buffer))
+        #expect(session.displayRect == CGRect(x: 185, y: 28, width: 390, height: 844))
+        #expect(session.layer.frame == session.displayRect)
+        #expect(session.normalized(CGPoint(x: 50, y: 450)) == nil)
+        #expect(session.normalized(CGPoint(x: 380, y: 450)) == CGPoint(x: 0.5, y: 0.5))
+        session.containerChanged(CGSize(width: 600, height: 450), scale: 2)
+        #expect(session.displayRect == CGRect(x: 202.5, y: 14, width: 195, height: 422))
+        #expect(session.clampedNormalized(CGPoint(x: 599, y: 225)) == CGPoint(x: 1, y: 0.5))
+        #expect(viewer.requests.isEmpty)
     }
 
     @Test func agentViewerFollowsPanelAndWindowWithoutWaitingForHandback() async throws {

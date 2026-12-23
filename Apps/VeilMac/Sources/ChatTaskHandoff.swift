@@ -251,7 +251,7 @@ struct ChatTimelineTaskCard: View {
                     }
                     .buttonStyle(.plain)
                 }
-                let cardShowsDetailsAction = summary.stage == .awaitingReview
+                let cardShowsDetailsAction = summary.canReviewDelivery
                     || (summary.stage == .todo && (!summary.hasAssignee || summary.substate == .unassigned))
                 HandoffWrapLayout(horizontalSpacing: 10, verticalSpacing: 4) {
                     if !cardShowsDetailsAction {

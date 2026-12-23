@@ -18,6 +18,7 @@ public struct PiDriver: ProviderDriver {
     public static let descriptor = DriverDescriptor(supportsPassiveLoginCheck: false,
                                                   receivesBuiltinMCP: true,
                                                   supportsCatalogHarvest: true,
+                                                  refreshesCatalogSources: true,
                                                   harvestsSlashCommands: true,
                                                   executable: "pi",
                                                   defaultDirectories: defaultDirectories,
@@ -189,6 +190,20 @@ extension PiDriver {
         let arguments = ["--mode", "rpc", "--no-session", "--no-mcp", "--no-approve"]
         do {
             let providers = try PiCustomProvider.take(from: &env)
+            if context.refreshSources {
+                // RPC returns a snapshot. Refresh the persistent instance before
+                // creating the temporary overlay for Veil's custom providers.
+                var online = env
+                online["PI_OFFLINE"] = nil
+                let output = try await CommandRunner.run(path, ["update", "--models"], environment: online,
+                    directory: workspace, timeout: .seconds(25),
+                    onStart: { context.processObserver?.started($0, kind: kind, owner: context.instanceID.rawValue) },
+                    onExit: { context.processObserver?.exited($0) })
+                guard output.succeeded else {
+                    throw ProviderFailure(VPErrorCode.providerModelUnavailable, ["driver": kind])
+                }
+                try Task.checkCancellation()
+            }
             let overlay = try PiOverlay.prepare(&env, providers: providers)
             defer { overlay?.cleanup() }
             return try await withManagedProcess(

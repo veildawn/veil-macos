@@ -91,7 +91,7 @@ actor CatalogHarvester {
     private let retryInterval: TimeInterval
     private let emptyRetryInterval: TimeInterval
     private var attempts: [InstanceID: (date: Date, hard: Bool)] = [:]
-    private var inFlight: [InstanceID: Task<DomainError?, Never>] = [:]
+    private var inFlight: [InstanceID: (task: Task<DomainError?, Never>, refreshSources: Bool)] = [:]
     private var afterSetupTasks: [InstanceID: Task<InstanceRecord, Never>] = [:]
     private var stopped = false
     private let log = Logger(subsystem: "com.veildawn.veil.veild", category: "catalog-harvest")
@@ -124,7 +124,7 @@ actor CatalogHarvester {
             // An old session cannot supply a new account's catalog. Wait for
             // it to close before reusing this instance's scratch directory.
             guard versionChanged || accountRouteChanged else { return }
-            _ = await pending.value
+            _ = await pending.task.value
             guard let current = await hooks.instance(updated.id), current.state.isRunnable,
                   current.matchesCatalogSource(updated), !stopped, inFlight[updated.id] == nil else { return }
         }
@@ -137,8 +137,8 @@ actor CatalogHarvester {
         _ = start(updated.id, driver: driver, reuseOptions: !versionChanged && !accountRouteChanged && !becameRunnable)
     }
 
-    /// An explicit refresh waits for the committed catalog, sharing any
-    /// existing harvest. Passive probes never force a fresh scratch session.
+    /// Concurrent refreshes share a task. A lifecycle harvest may only read
+    /// cached models, so let it finish before refreshing those caches.
     func refresh(_ id: InstanceID) async throws {
         guard !stopped else { throw DomainError(VPErrorCode.hostShuttingDown) }
         guard let record = await hooks.instance(id) else { throw DomainError(VPErrorCode.providerNotFound) }
@@ -146,13 +146,20 @@ actor CatalogHarvester {
         guard let driver = drivers[record.driver], driver.descriptor.supportsCatalogHarvest else {
             throw DomainError(VPErrorCode.providerUnsupported, ["driver": record.driver])
         }
-        attempts[id] = nil
-        if let error = await start(id, driver: driver).value { throw error }
+        while driver.descriptor.refreshesCatalogSources, let pending = inFlight[id], !pending.refreshSources {
+            _ = await pending.task.value
+            guard let current = await hooks.instance(id), current.matchesCatalogSource(record) else {
+                throw DomainError("provider.probe_failed", ["driver": record.driver])
+            }
+            try current.requireCatalogReady()
+        }
+        guard !stopped else { throw DomainError(VPErrorCode.hostShuttingDown) }
+        if let error = await start(id, driver: driver, refreshSources: true).value { throw error }
     }
 
     func forget(_ id: InstanceID) async {
         attempts[id] = nil
-        if let task = inFlight.removeValue(forKey: id) {
+        if let task = inFlight.removeValue(forKey: id)?.task {
             task.cancel()
             _ = await task.value
         }
@@ -166,7 +173,7 @@ actor CatalogHarvester {
 
     func stop() async {
         stopped = true
-        let running = Array(inFlight.values)
+        let running = inFlight.values.map(\.task)
         let after = Array(afterSetupTasks.values)
         for task in running { task.cancel() }
         for task in after { task.cancel() }
@@ -176,11 +183,12 @@ actor CatalogHarvester {
         afterSetupTasks.removeAll()
     }
 
-    private func start(_ id: InstanceID, driver: any ProviderDriver, reuseOptions: Bool = true) -> Task<DomainError?, Never> {
-        if let task = inFlight[id] { return task }
+    private func start(_ id: InstanceID, driver: any ProviderDriver, reuseOptions: Bool = true,
+                       refreshSources: Bool = false) -> Task<DomainError?, Never> {
+        if let task = inFlight[id]?.task { return task }
         attempts[id] = (Date(), hard: true)
-        let task = Task { await run(id, driver: driver, reuseOptions: reuseOptions) }
-        inFlight[id] = task
+        let task = Task { await run(id, driver: driver, reuseOptions: reuseOptions, refreshSources: refreshSources) }
+        inFlight[id] = (task, refreshSources)
         return task
     }
 
@@ -190,7 +198,7 @@ actor CatalogHarvester {
     func afterSetup(_ record: InstanceRecord, previewEnvironment: [String: String]? = nil) async -> InstanceRecord {
         guard !stopped, record.state.isRunnable, let driver = drivers[record.driver], driver.descriptor.supportsCatalogHarvest else { return record }
         attempts[record.id] = nil
-        if let task = inFlight[record.id] { _ = await task.value }
+        if let task = inFlight[record.id]?.task { _ = await task.value }
         guard !stopped else { return record }
         afterSetupTasks[record.id]?.cancel()
         let task = Task<InstanceRecord, Never> {
@@ -213,6 +221,7 @@ actor CatalogHarvester {
     }
 
     private func collect(_ record: InstanceRecord, driver: any ProviderDriver,
+                         refreshSources: Bool = false,
                          previewEnvironment: [String: String]? = nil,
                          onPreliminary: (@Sendable (HarvestResult) async -> Void)? = nil) async -> HarvestResult {
         let workspace = (scratchRoot as NSString).appendingPathComponent("catalog-harvest/" + record.id.rawValue)
@@ -223,7 +232,7 @@ actor CatalogHarvester {
             else { env = try await hooks.environment(record) }
             let context = HarvestContext(instanceID: record.id, environment: env, executablePath: record.executablePath,
                                          workspacePath: workspace, processObserver: hooks.observer,
-                                         onPreliminary: onPreliminary)
+                                         refreshSources: refreshSources, onPreliminary: onPreliminary)
             return await driver.harvestCatalog(context)
         } catch let error as DomainError { return HarvestResult(models: [], error: error) }
         catch { return HarvestResult(models: [], error: DomainError(VPErrorCode.isolationFailed)) }
@@ -256,10 +265,10 @@ actor CatalogHarvester {
         log.info("harvest \(record.id.rawValue, privacy: .public) preliminary: \(result.models.count, privacy: .public) models, \(result.slashCommands.count, privacy: .public) commands")
     }
 
-    private func run(_ id: InstanceID, driver: any ProviderDriver, reuseOptions: Bool) async -> DomainError? {
+    private func run(_ id: InstanceID, driver: any ProviderDriver, reuseOptions: Bool, refreshSources: Bool) async -> DomainError? {
         defer { inFlight[id] = nil }
         guard let record = await hooks.instance(id), record.state.isRunnable else { return DomainError(VPErrorCode.providerNotFound) }
-        let result = await collect(record, driver: driver, onPreliminary: { [weak self] preliminary in
+        let result = await collect(record, driver: driver, refreshSources: refreshSources, onPreliminary: { [weak self] preliminary in
             await self?.commitPreliminary(preliminary, matching: record, reuseOptions: reuseOptions)
         })
         guard !stopped, !Task.isCancelled else { return nil }

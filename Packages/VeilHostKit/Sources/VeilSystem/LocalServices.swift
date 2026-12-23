@@ -9,7 +9,7 @@ public enum LocalServices {
         public let ipv6: Bool
     }
 
-    public static func listeners(roots: Set<ProcessStamp>) async -> [Listener] {
+    public static func listeners(roots: Set<ProcessStamp>, ipv4LoopbackOnly: Bool = false) async -> [Listener] {
         let processes = tree(roots: roots)
         guard !processes.isEmpty else { return [] }
         let selection = processes.keys.sorted().map(String.init).joined(separator: ",")
@@ -19,10 +19,10 @@ public enum LocalServices {
         ) else { return [] }
         let current = tree(roots: roots)
         let stillOwned = Set(processes.compactMap { current[$0.key] == $0.value ? $0.key : nil })
-        return parse(result.stdout, owned: stillOwned)
+        return parse(result.stdout, owned: stillOwned, ipv4LoopbackOnly: ipv4LoopbackOnly)
     }
 
-    static func parse(_ output: String, owned: Set<Int32>) -> [Listener] {
+    static func parse(_ output: String, owned: Set<Int32>, ipv4LoopbackOnly: Bool = false) -> [Listener] {
         var accepted = false
         var ipv6 = false
         var found = Set<Listener>()
@@ -36,6 +36,7 @@ public enum LocalServices {
                 guard let colon = field.lastIndex(of: ":"), let port = UInt16(field[field.index(after: colon)...]), port > 0 else { continue }
                 let address = String(field[field.index(after: field.startIndex)..<colon])
                 guard ["127.0.0.1", "0.0.0.0", "*", "[::1]", "[::]"].contains(address) else { continue }
+                if ipv4LoopbackOnly && address != "127.0.0.1" { continue }
                 found.insert(Listener(port: port, ipv6: address == "*" ? ipv6 : address.hasPrefix("[")))
             default: break
             }

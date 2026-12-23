@@ -15,20 +15,27 @@ final class MCPCompatFigma: Sendable {
     private let apiToken: String
     private let baseURL: URL
     private let allowInsecureImageURLs: Bool
+    // REST credentials live on each request. Share sockets and delegate queues,
+    // without sharing responses, cookies or authentication state.
+    private static let remote = makeSession(loopback: false)
+    private static let local = makeSession(loopback: true)
     private let session: URLSession
+
+    private static func makeSession(loopback: Bool) -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        if loopback { config.connectionProxyDictionary = [:] }
+        return URLSession(configuration: config, delegate: RejectMCPRedirects(), delegateQueue: nil)
+    }
 
     init(apiToken: String, baseURL: URL = URL(string: MCPCompatCatalog.defaultFigmaAPIBaseURL)!,
          allowInsecureImageURLs: Bool = false) {
         self.apiToken = apiToken
         self.baseURL = baseURL
         self.allowInsecureImageURLs = allowInsecureImageURLs
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil
-        config.urlCredentialStorage = nil
-        if MCPCompatCatalog.isLoopbackHost(baseURL.host) {
-            config.connectionProxyDictionary = [:]
-        }
-        self.session = URLSession(configuration: config, delegate: RejectMCPRedirects(), delegateQueue: nil)
+        session = MCPCompatCatalog.isLoopbackHost(baseURL.host) ? Self.local : Self.remote
     }
 
     func handle(message: JSON, thread: ThreadID?, workspacePath: String?) async -> JSON? {
@@ -143,9 +150,24 @@ final class MCPCompatFigma: Sendable {
         guard let url = URL(string: "v1/me", relativeTo: baseURL) else { return false }
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue(apiToken, forHTTPHeaderField: "X-Figma-Token")
-        guard let (_, response) = try? await session.data(for: request),
+        guard let (bytes, response) = try? await session.bytes(for: request),
               let http = response as? HTTPURLResponse else { return false }
+        bytes.task.cancel()
         return (200..<300).contains(http.statusCode)
+    }
+
+    // Enforce the limit during transfer, including chunked and compressed
+    // responses whose decoded length cannot be known from the headers.
+    private func read(_ bytes: URLSession.AsyncBytes, response: URLResponse, failure: String) async throws -> Data {
+        let expected = response.expectedContentLength
+        guard expected <= Self.maxResponseBytes else { throw ToolFailure(failure) }
+        var data = Data()
+        if expected > 0 { data.reserveCapacity(min(Int(expected), 256 << 10)) }
+        for try await byte in bytes {
+            guard data.count < Self.maxResponseBytes else { throw ToolFailure(failure) }
+            data.append(byte)
+        }
+        return data
     }
 
     private func fetchFigmaJSON(path: String, queryItems: [URLQueryItem] = [], timeout: TimeInterval = 30) async throws -> JSON {
@@ -158,13 +180,16 @@ final class MCPCompatFigma: Sendable {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue(apiToken, forHTTPHeaderField: "X-Figma-Token")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
+        let (bytes, response) = try await session.bytes(for: request)
+        defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { throw ToolFailure("Figma API did not return an HTTP response") }
         guard (200..<300).contains(http.statusCode) else {
-            let bodySnippet = String(decoding: data.prefix(240), as: UTF8.self)
+            var snippet = Data()
+            for try await byte in bytes.prefix(240) { snippet.append(byte) }
+            let bodySnippet = String(decoding: snippet, as: UTF8.self)
             throw ToolFailure("Figma API HTTP \(http.statusCode): \(bodySnippet)")
         }
-        guard data.count <= Self.maxResponseBytes else { throw ToolFailure("Figma API response exceeded size limit") }
+        let data = try await read(bytes, response: response, failure: "Figma API response exceeded size limit")
         return try JSON.parse(data)
     }
 
@@ -173,12 +198,12 @@ final class MCPCompatFigma: Sendable {
               scheme == "https" || (allowInsecureImageURLs && scheme == "http" && MCPCompatCatalog.isLoopbackHost(url.host)) else {
             throw ToolFailure("Rejected unsafe asset URL")
         }
-        let (data, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 30))
+        let (bytes, response) = try await session.bytes(for: URLRequest(url: url, timeoutInterval: 30))
+        defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw ToolFailure("Failed to download rendered Figma asset")
         }
-        guard data.count <= Self.maxResponseBytes else { throw ToolFailure("Rendered Figma asset exceeded size limit") }
-        return data
+        return try await read(bytes, response: response, failure: "Rendered Figma asset exceeded size limit")
     }
 
     static func parseTarget(arguments: JSON) throws -> (fileKey: String, nodeId: String?) {

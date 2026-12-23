@@ -63,6 +63,9 @@ final class HostStore {
     }
 
     @ObservationIgnored private var threads: [String: ThreadStore] = [:]
+    @ObservationIgnored private var cacheTrim: Task<Void, Never>?
+    @ObservationIgnored private var memoryPressure: DispatchSourceMemoryPressure?
+    @ObservationIgnored private var trimUntil = ContinuousClock.now
     @ObservationIgnored private var accessCounter: UInt64 = 0
     @ObservationIgnored private var lastAccessed: [String: UInt64] = [:]
     @ObservationIgnored private let drafts = ThreadDraftRegistry()
@@ -76,6 +79,18 @@ final class HostStore {
 
     func start() {
         guard loop == nil else { return }
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.memoryPressure != nil else { return }
+                // Hidden SwiftUI pages unmount on the following layout pass.
+                self.trimUntil = .now + .seconds(10)
+                self.trimThreadCache()
+                await ConversationMemory.releaseCaches()
+            }
+        }
+        memoryPressure = pressure
+        pressure.activate()
         HostLauncher.startup.prepareOnLaunch()
         notifier.host = self
         notifier.refreshAuthorization()
@@ -88,6 +103,10 @@ final class HostStore {
     func flushDrafts() async { await drafts.flush() }
 
     func stop() {
+        memoryPressure?.cancel()
+        memoryPressure = nil
+        cacheTrim?.cancel()
+        cacheTrim = nil
         drafts.attach(nil)
         loop?.cancel()
         loop = nil
@@ -136,6 +155,7 @@ final class HostStore {
                 lastAccessed[id] = nil
                 store.detach()
             }
+            scheduleCacheTrim()
             drafts.pruneEmpty(except: Set(mountedThreads.keys))
         }
     }
@@ -289,12 +309,18 @@ final class HostStore {
                         setups.removeValue(forKey: id)?.detach()
                     }
                     notifier.shellChanged(from: before, to: shell.model, live: before.hasSnapshot)
+                    if delta.threads.contains(where: { thread in
+                        guard threads[thread.id] != nil, mountedThreads[thread.id] == nil else { return false }
+                        let prior = before.threads[thread.id]
+                        return prior?.status != thread.status || prior?.pendingRequests != thread.pendingRequests
+                    }) { scheduleCacheTrim() }
                 } else {
                     providersChanged = true
                     boardReceipts.retainThreads(Set(shell.threads.keys))
                     notifier.shellChanged(from: shell.model, to: shell.model, live: false)
                 }
                 for id in Array(threads.keys) where shell.threads[id] == nil && mountedThreads[id] == nil {
+                    lastAccessed[id] = nil
                     threads.removeValue(forKey: id)?.detach()
                 }
                 let justConnected = connection != .connected
@@ -354,31 +380,36 @@ final class HostStore {
                 boardReceipts.update(threadID: id, recent: model.recentDecisions)
             }
             notifier.threadChanged(model)
+            if mountedThreads[id] == nil { scheduleCacheTrim() }
         }
         store.onError = { [weak self] in self?.presentedError = $0 }
         store.onDeactivate = { id in WindowRegistry.closeThreads([id]) }
         threads[id] = store
         if let client, let shellHost, connection == .connected { store.attach(client, hostStartedAtMs: shellHost.startedAtMs) }
-        evictIdleThreadStores(preserving: id)
+        scheduleCacheTrim()
         return store
     }
 
-    private func evictIdleThreadStores(preserving currentID: String) {
-        while threads.count > 16 {
-            let victim = threads.compactMap { key, store -> (String, UInt64)? in
-                guard key != currentID,
-                      mountedThreads[key] == nil,
-                      (shell.threads[key]?.pendingRequests ?? 0) == 0,
-                      !store.recentDecisions.contains(where: { $0.delivery == .pending }),
-                      store.model.requests.isEmpty,
-                      store.model.activeTurn == nil else {
-                    return nil
-                }
-                return (key, lastAccessed[key] ?? 0)
-            }.min(by: { $0.1 < $1.1 })?.0
-            guard let victim else { break }
-            lastAccessed[victim] = nil
-            threads.removeValue(forKey: victim)?.detach()
+    // Mount callbacks follow body evaluation. Coalesce switches and snapshot
+    // bursts so we never detach the store being attached to a new window.
+    private func scheduleCacheTrim() {
+        guard cacheTrim == nil else { return }
+        cacheTrim = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            guard let self else { return }
+            self.cacheTrim = nil
+            self.trimThreadCache()
+        }
+    }
+
+    private func trimThreadCache() {
+        var budget = ContinuousClock.now < trimUntil ? IdleThreadCacheBudget(slots: 0) : IdleThreadCacheBudget()
+        let idle = threads.keys.filter { mountedThreads[$0] == nil && visibleThreads[$0] == nil }
+            .sorted { lastAccessed[$0, default: 0] > lastAccessed[$1, default: 0] }
+        for id in idle {
+            guard let store = threads[id], !budget.keep(store.model, summary: shell.threads[id]) else { continue }
+            lastAccessed[id] = nil
+            threads.removeValue(forKey: id)?.detach()
         }
     }
 

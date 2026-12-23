@@ -77,6 +77,11 @@ struct MediaThumbnail: Sendable {
 
     private static let cache = Cache()
 
+    static func clearCache() {
+        cache.images.removeAllObjects()
+        cache.ratios.removeAllObjects()
+    }
+
     // Reserve the previous extent while the worker rechecks access and file
     // identity. Never display previously decoded pixels before those checks.
     static func cachedAspectRatio(_ url: URL) -> CGFloat? {

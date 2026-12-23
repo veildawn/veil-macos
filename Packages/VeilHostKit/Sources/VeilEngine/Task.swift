@@ -337,6 +337,11 @@ public struct TaskRecord: Codable, Sendable, Equatable {
     }
     public var leadReview: LeadReview?
 
+    /// Both the local reviewer and the assigned lead act on the same frozen delivery.
+    public var canReviewDelivery: Bool {
+        stage == .awaitingReview || (stage == .inProgress && substate == .leadReview && leadReview != nil)
+    }
+
     func reviewGroup(in state: EngineState) -> ThreadID? {
         guard case .member = assignee else { return nil }
         let group: ThreadID?

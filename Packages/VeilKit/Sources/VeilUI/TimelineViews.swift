@@ -480,10 +480,18 @@ public struct UserMessageBubble: View {
         self.onEditResend = onEditResend
     }
 
-    private var hasText: Bool { !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var hasText: Bool { item.text.contains { !$0.isWhitespace } }
     private var isLong: Bool {
         if !query.isEmpty, item.text.localizedCaseInsensitiveContains(query) { return false }
-        return item.text.count > 600 || item.text.split(separator: "\n", omittingEmptySubsequences: false).count > 10
+        var breaks = 0
+        for (index, character) in item.text.enumerated() {
+            if index >= 600 { return true }
+            if character == "\n" {
+                breaks += 1
+                if breaks == 10 { return true }
+            }
+        }
+        return false
     }
 
     public var body: some View {
@@ -497,6 +505,7 @@ public struct UserMessageBubble: View {
                     DraftThreadRef(id: id, title: InlineThreadReference.title(threadTitle(id), fallback: item.threadRefTitles[id]))
                 }
                 if !item.text.isEmpty || !refs.isEmpty {
+                    let isLong = self.isLong
                     let parts = !item.turnID.isEmpty && item.historyAnswers.isEmpty && item.text.hasPrefix("> ")
                         ? TeamPlan.replyParts(item.text) : (quote: nil, body: item.text)
                     VStack(alignment: .leading, spacing: 6) {
@@ -769,7 +778,7 @@ public struct AssistantMessageView: View {
         // Progress updates have only copy/quote. Keep these next to the text
         // so finishing a sentence never inserts an invisible footer row.
         let inline = !item.turnID.isEmpty && meta == nil && onFork == nil && retryActions == nil && onRollbackTurn == nil
-        let hasActions = item.status != .inProgress && !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasActions = item.status != .inProgress && item.text.contains { !$0.isWhitespace }
         return VStack(alignment: .leading, spacing: 6) {
             // Preserve the Markdown subtree when a streamed reply gains its
             // final actions. Hidden controls must not narrow the live text.

@@ -424,9 +424,11 @@ public final class VeilHost: Sendable {
         public var inboundMCPSecretVault: (any SecretVault)? = nil
         public var keepAwakeBackend: (any PowerAssertionBackend)? = nil
         public var waitArmingWindow: Duration = .seconds(8)
-        public var sessionIdleTimeout: Duration = .seconds(900)
-        public var parkedSessionIdleTimeout: Duration = .seconds(300)
-        public var sessionReapInterval: Duration = .seconds(60)
+        public var sessionIdleTimeout: Duration = .seconds(180)
+        public var parkedSessionIdleTimeout: Duration = .seconds(60)
+        public var sessionReapInterval: Duration = .seconds(30)
+        public var idleProcessLimitPerInstance: Int = 2
+        public var globalIdleProcessLimit: Int = 6
         public var liveChangeStatsDebounce: Duration = .milliseconds(400)
         public var liveChangeStatsMinInterval: Duration = .seconds(1)
         public var liveChangeStatsPollInterval: Duration = .seconds(3)
@@ -692,10 +694,6 @@ public final class VeilHost: Sendable {
             BrowserComponent(release: $0, dataDirectory: configuration.dataDirectory)
         } : nil
         let kernel = Self.browserConfiguration(configuration, component: component)
-        let browser = BrowserService(configuration: kernel, processor: processor,
-                                     environment: { environment.current },
-                                     processStarted: { stamp in ledger.started(stamp, kind: "browser", owner: "host") },
-                                     accessStore: SurfaceAccessStore(store: store))
         let mcpPortBox = OSAllocatedUnfairLock<UInt16>(initialState: 0)
         let mobiles = MobileDevices { MobileTools(environment: environment.current, observer: ledger) }
         var hostTools = HostToolDispatcher(
@@ -715,6 +713,15 @@ public final class VeilHost: Sendable {
         hostTools.team = team
         hostTools.reviewWorkspace = { WorkspaceService(git: GitClient(environment: environment.current)) }
         hostTools.answerWait = configuration.memberAnswerWait
+        let devServers = DevServerAccess(authorize: { [hostTools] thread, command, directory in
+            try await hostTools.authorizeShellCommand(command, thread: thread, requestTag: "dev-server", workingDirectory: directory).env
+        }, observe: { thread, stamp, started in
+            if started { ledger.started(stamp, kind: "dev-server", owner: thread.rawValue) } else { ledger.exited(stamp) }
+        })
+        let browser = BrowserService(configuration: kernel, processor: processor,
+                                     environment: { environment.current },
+                                     processStarted: { stamp in ledger.started(stamp, kind: "browser", owner: "host") },
+                                     accessStore: SurfaceAccessStore(store: store), devServerAccess: devServers)
         let executable = HostExecutable.currentExecutablePath().map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
         let bridgePath = configuration.mcpBridgeExecutable ?? (executable?.lastPathComponent == "veild" ? executable?.path : nil)
         let inboundMCP = InboundMCPService(
@@ -889,25 +896,8 @@ public final class VeilHost: Sendable {
             }
         }
         host.backgroundTasks.withLock { $0.append(mobileReaper) }
-        let reapInterval = configuration.sessionReapInterval
-        let activeTimeout = Double(configuration.sessionIdleTimeout.components.seconds)
-            + Double(configuration.sessionIdleTimeout.components.attoseconds) / 1e18
-        let parkedTimeout = Double(configuration.parkedSessionIdleTimeout.components.seconds)
-            + Double(configuration.parkedSessionIdleTimeout.components.attoseconds) / 1e18
-        let reapTask = Task.detached {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: reapInterval)
-                if Task.isCancelled { break }
-                let now = Date()
-                _ = try? await context.processor.submit(
-                    .reapIdleSessions(activeCutoff: now.addingTimeInterval(-activeTimeout),
-                                      parkedCutoff: now.addingTimeInterval(-parkedTimeout)),
-                    origin: .system
-                )
-                _ = try? await context.processor.submit(.evaluateIdleCompactions(idleThreshold: 300), origin: .system)
-            }
-        }
-        host.backgroundTasks.withLock { $0.append(reapTask) }
+        let maintenance = context.startResourceMaintenance(configuration, sessions: sessions)
+        host.backgroundTasks.withLock { $0.append(contentsOf: maintenance) }
         if configuration.probeOnStart {
             let probeTask = Task.detached { _ = try? await context.probe(startup: true) }
             host.backgroundTasks.withLock { $0.append(probeTask) }

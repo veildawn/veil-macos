@@ -551,6 +551,89 @@ import VeilProtocol
         #expect(h.thread(chatID).activeTurnID == nil)
     }
 
+    @Test func groupReviewsSurviveInterruptionAndHumanTakeoverWithoutReplayingOtherDeliveries() throws {
+        var h = Harness()
+        let project = try h.addProject()
+        let member = TaskMemberAssignee(memberID: "worker", memberName: "Bee", memberRevision: 1,
+                                        selection: .init(instance: h.codex), ceiling: .autoAcceptEdits,
+                                        canDelegate: false, usedFallback: false, fallbackFrom: nil, driver: "codex", model: nil)
+        var lead = try #require(member.asRoleAssignment())
+        lead.member = MemberRef(id: "lead", name: "Fox", revision: 1, canDelegate: true)
+        var chat = startSpec(h, project: project, role: lead)
+        chat.chat = ChatBinding(kind: .group)
+        guard case let .thread(group, opening?) = try h.run(.createThread(chat)).result else {
+            Issue.record("Missing group")
+            return
+        }
+        func deliver(_ h: inout Harness) throws -> (TaskID, TaskDeliveryID) {
+            let spec = taskSpec(project: project, assignee: .member(member), source: .chatComposer(chatID: group))
+            let start = startSpec(h, project: project, role: member.asRoleAssignment())
+            let created = try h.run(.task(.create(spec, start: start)))
+            guard case let .task(id, thread?, _) = created.result else { throw DomainError(VPErrorCode.taskNotFound) }
+            let turn = try #require(h.thread(thread).activeTurnID)
+            try settleTurn(&h, thread: thread, turn: turn)
+            return (id, try #require(h.state.tasks[id]?.currentDelivery?.id))
+        }
+        let (first, a) = try deliver(&h)
+        let (second, b) = try deliver(&h)
+        let (third, c) = try deliver(&h)
+        let route = Command.task(.routeLeadReview(taskID: first, deliveryID: a, lead: lead))
+        let accept = Command.task(.review(taskID: first, deliveryID: a, verdict: .accepted, comment: nil, followUp: nil))
+
+        // The outbox entry that would start the review is discarded at restart.
+        var restarted = h
+        try restarted.run(.recoverAfterRestart, origin: .system)
+        try restarted.run(route, origin: .system)
+        #expect(restarted.state.tasks[first]?.stage == .awaitingReview)
+        #expect(restarted.state.tasks[first]?.leadReview == nil)
+        try restarted.run(accept)
+        #expect(restarted.state.tasks[first]?.substate == .accepted)
+
+        try h.run(route, origin: .system)
+        try h.run(.task(.routeLeadReview(taskID: second, deliveryID: b, lead: lead)), origin: .system)
+        let shared = try #require(h.state.tasks[first]?.leadReview?.turnID)
+        #expect(h.state.tasks[second]?.leadReview?.turnID == shared)
+        #expect(h.turn(shared).pendingInput.count == 2)
+
+        // A limit while other deliveries are queued must not start another review on the same instance.
+        var limited = h
+        try limited.agent(group, opening, .turnCompleted(.limited(resetAt: nil)))
+        try limited.run(.task(.routeLeadReview(taskID: third, deliveryID: c, lead: lead)), origin: .system)
+        #expect(limited.thread(group).queuedTurnIDs.isEmpty)
+        for id in [first, second, third] {
+            #expect(limited.state.tasks[id]?.stage == .awaitingReview)
+            #expect(limited.state.tasks[id]?.leadReview == nil)
+        }
+        try limited.run(accept)
+
+        var blocked = h
+        blocked.state.instances[blocked.codex]?.state = .notLoggedIn
+        try settleTurn(&blocked, thread: group, turn: opening, withChange: false)
+        #expect(blocked.thread(group).queuedTurnIDs.isEmpty)
+        #expect(blocked.state.tasks[first]?.stage == .awaitingReview)
+        #expect(blocked.state.tasks[second]?.stage == .awaitingReview)
+
+        var partial = h
+        try partial.run(accept)
+        #expect(partial.turn(shared).pendingInput.count == 1)
+        #expect(partial.turn(shared).pendingInput.first?.text.contains(b.rawValue) == true)
+        try settleTurn(&partial, thread: group, turn: opening, withChange: false)
+        try partial.agent(group, shared, .turnCompleted(.interrupted))
+        #expect(partial.state.tasks[first]?.stage == .done)
+        #expect(partial.state.tasks[second]?.stage == .awaitingReview)
+
+        try settleTurn(&h, thread: group, turn: opening, withChange: false)
+        let session = try #require(h.turn(shared).sessionID)
+        try h.run(accept)
+        let late = Command.task(.leadReview(taskID: first, deliveryID: a, session: session,
+                                            verdict: .changesRequested, comment: "Late change"))
+        #expect(throws: DomainError.self) { try h.run(late, origin: .agent(group)) }
+        #expect(h.state.tasks[first]?.substate == .accepted)
+        try h.run(.task(.leadReview(taskID: second, deliveryID: b, session: session,
+                                    verdict: .accepted, comment: "Checked")), origin: .agent(group))
+        #expect(h.state.tasks[second]?.substate == .accepted)
+    }
+
     @Test func delegatedSubtaskEmptyDiffWithDistinctCheckpointSHAsAutoCompletesWhileUnaccountedWritesReachGroupLead() throws {
         var h = Harness()
         let project = try h.addProject()

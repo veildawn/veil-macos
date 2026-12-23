@@ -284,4 +284,52 @@ import Testing
         }
         #expect(textView(in: host)?.string == String(text.characters))
     }
+
+    // Isolate synchronous main-thread work from the async Markdown parser.
+    // Include the active row and actual scrolling viewport, not just NSTextStorage.
+    @Test(.enabled(if: enabled)) @MainActor
+    func longReplyLayout() {
+        VeilScrollbars.install()
+        _ = NSApplication.shared
+        let sentence = "项目文件里有 **几处修改**，需要运行 `make test` 确认结果。"
+        let samples = [
+            ("600 paragraphs", (0..<600).map { "\($0) " + sentence }.joined(separator: "\n\n")),
+            ("600 list items", (0..<600).map { "- \($0) " + sentence }.joined(separator: "\n")),
+            ("2400 code lines", "```swift\n" + String(repeating: "let name = \"Hello world!\"\n", count: 2400)),
+        ]
+        func reply(_ source: String) -> some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    AssistantMessageView(.with {
+                        $0.id = "sample"
+                        $0.turnID = "turn"
+                        $0.kind = .assistantMessage
+                        $0.status = .inProgress
+                        $0.text = source
+                    })
+                    Color.clear.frame(height: 70)
+                }.frame(width: 620)
+            }.defaultScrollAnchor(.bottom)
+        }
+        for (label, source) in samples {
+            let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 640, height: 760),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            defer { window.orderOut(nil) }
+            let revisions = (0...65).map { source + String(repeating: "x", count: $0) }
+            let parser = MarkdownRenderingCache()
+            for text in revisions {
+                MarkdownRenderingCache.shared.storeBlocks(parser.blocks(for: text), source: text)
+            }
+            let start = ContinuousClock.now
+            let host = NSHostingView(rootView: reply(source))
+            window.contentView = host
+            window.orderBack(nil)
+            host.layoutSubtreeIfNeeded()
+            print(String(format: "BASELINE %@ initial=%.3fms", label, Self.millis(start.duration(to: .now))))
+            sample(label + " append") { index in
+                host.rootView = reply(revisions[index + 1])
+                host.layoutSubtreeIfNeeded()
+            }
+        }
+    }
 }

@@ -6,6 +6,72 @@ import VeilEngine
 import VeilSystem
 
 @Suite(.serialized) struct PageDriverAndPolicyTests {
+    @Test func backgroundFreezePreservesDocumentAndWakesBeforeNextCommand() async throws {
+        guard let app = Kernel.appPath else { return }
+        let fixture = try Fixture()
+        let harness = try await Harness(app: app)
+        defer { Task { await harness.shutdown() } }
+        let id = try await harness.service.openForPerson(thread: nil, url: fixture.base + "/index.html")
+        let page = try #require(harness.service.live(id))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while (!page.driver.canFreeze || !page.driver.hasReachedLoadState("load")) && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(page.driver.canFreeze)
+        let script = """
+        window.freezeCount = 0;
+        document.addEventListener('freeze', () => { window.freezeCount += 1; });
+        document.querySelector('input').value = 'draft@example.com';
+        """
+        _ = try await page.driver.call("Runtime.evaluate", ["expression": JSON(script)])
+        harness.service.reconcileViewers(page)
+        let now = ContinuousClock.now
+        page.state.withLock { $0.hiddenSince = now - .seconds(301) }
+        await page.trimIfIdle(underPressure: false, now: now)
+        try #require(page.driver.channel.isFrozen)
+        let result = try await page.driver.call("Runtime.evaluate", [
+            "expression": "window.freezeCount + ':' + document.querySelector('input').value", "returnByValue": true
+        ])
+        #expect(!page.driver.channel.isFrozen)
+        #expect(result["result"]?["value"]?.string == "1:draft@example.com")
+        page.state.withLock { $0.hiddenSince = now }
+        await page.trimIfIdle(underPressure: true, now: now + .seconds(29))
+        #expect(!page.driver.channel.isFrozen)
+        await page.trimIfIdle(underPressure: true, now: now + .seconds(30))
+        #expect(page.driver.channel.isFrozen)
+        harness.service.setInputStream(id, token: UUID(), open: true)
+        #expect(!page.driver.channel.isFrozen)
+        await harness.shutdown()
+    }
+
+    @Test func hiddenPageTrimsOnceWithoutNavigatingOrInterruptingActiveReads() async throws {
+        let channelBox = OSAllocatedUnfairLock<DevToolsChannel?>(initialState: nil)
+        let calls = OSAllocatedUnfairLock(initialState: [String]())
+        let channel = DevToolsChannel(page: 1) { data in
+            guard let request = try? JSON.parse(data), let id = request["id"], let method = request["method"]?.string else { return }
+            calls.withLock { $0.append(method) }
+            let reply: JSON = ["id": id, "result": [:]]
+            channelBox.withLock { $0 }?.receive(reply.data())
+        }
+        channelBox.withLock { $0 = channel }
+        defer { channelBox.withLock { $0 = nil } }
+        let page = LivePage(surface: .make(), kernelPage: 1, driver: PageDriver(page: 1, channel: channel))
+        let now = ContinuousClock.now
+        await page.trimIfIdle(underPressure: true, now: now)
+        page.state.withLock { $0.visible = false; $0.hiddenSince = now }
+        await page.trimIfIdle(underPressure: false, now: now)
+        page.state.withLock { $0.activeReads = 1 }
+        await page.trimIfIdle(underPressure: true, now: now)
+        #expect(calls.withLock { $0.isEmpty })
+        page.state.withLock { $0.activeReads = 0 }
+        await page.trimIfIdle(underPressure: false, now: now + .seconds(181))
+        await page.trimIfIdle(underPressure: false, now: now + .seconds(240))
+        #expect(calls.withLock { $0 } == ["HeapProfiler.collectGarbage"])
+        await page.trimIfIdle(underPressure: true, now: now + .seconds(250))
+        await page.trimIfIdle(underPressure: true, now: now + .seconds(251))
+        #expect(calls.withLock { $0 } == ["HeapProfiler.collectGarbage", "HeapProfiler.collectGarbage"])
+    }
+
     @Test func pageDriverIgnoresExtensionNoiseAndResolvesNetworkIdleAcrossSPANavigation() async throws {
         let channelBox = OSAllocatedUnfairLock<DevToolsChannel?>(initialState: nil)
         let channel = DevToolsChannel(page: 1) { outbound in

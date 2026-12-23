@@ -246,7 +246,35 @@ public enum ToolCallPresentation {
     private static func browserLabel(_ name: String, argumentsSummary: String, resultSummary: String,
                                      running: Bool, failed: Bool) -> String {
         let args = jsonObject(from: argumentsSummary)
+        if failed, name == "veil_browser_open" || name == "veil_browser_navigate" {
+            let result = jsonObject(from: resultSummary)
+            let text = (result?["content"] as? [[String: Any]])?.first?["text"] as? String
+            let payload = text.flatMap { jsonObject(from: $0) } ?? result
+            let error = payload?["error"] as? [String: Any]
+            guard let raw = args?["url"] as? String ?? error?["url"] as? String,
+                  let url = URL(string: raw), let host = url.host, !host.isEmpty else {
+                return VeilLabels.string("tool.browser.act.failed")
+            }
+            let address = host + (url.port.map { ":\($0)" } ?? "")
+            if error?["code"] as? String == "navigation_failed",
+               error?["reason"] as? String == "net::ERR_CONNECTION_REFUSED" {
+                return VeilLabels.string("tool.browser.connection.refused \(address)")
+            }
+            return VeilLabels.string("tool.browser.open.failed \(address)")
+        }
         switch name {
+        case "veil_browser_dev_server":
+            let framework: String
+            switch args?["framework"] as? String {
+            case "vite": framework = "Vite"
+            case "next": framework = "Next.js"
+            default: return VeilLabels.string(failed ? "tool.browser.preview.failed" : (running ? "tool.browser.preview.running" : "tool.browser.preview"))
+            }
+            if failed { return VeilLabels.string("tool.browser.devServer.failed \(framework)") }
+            return running ? VeilLabels.string("tool.browser.devServer.running \(framework)") : VeilLabels.string("tool.browser.devServer \(framework)")
+        case "veil_browser_preview":
+            if failed { return VeilLabels.string("tool.browser.preview.failed") }
+            return VeilLabels.string(running ? "tool.browser.preview.running" : "tool.browser.preview")
         case "veil_browser_open":
             if let host = extractHost(args?["url"] as? String) {
                 return running

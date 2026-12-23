@@ -505,6 +505,38 @@ public final class PageDriver: Sendable {
 
     public func latestDownload(id: Int) -> DownloadRecord? { state.withLock { $0.downloads[id] } }
 
+    var canFreeze: Bool {
+        state.withLock { state in
+            !state.loading && !state.humanControlled && state.dialog == nil && state.mainFrame != nil
+                && state.inflight.isEmpty && ContinuousClock.now - state.lastNetworkActivity >= .seconds(2)
+                && state.downloads.values.allSatisfy { $0.state == "complete" || $0.state == "cancelled" }
+        }
+    }
+
+    /// Buffered playback may continue after the network has gone quiet. Use
+    /// the isolated world so this check cannot run page-defined getters.
+    func hasIdleMedia() async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(1)
+        let documents = frames
+        guard !documents.isEmpty else { return false }
+        let expression = """
+        !document.pictureInPictureElement &&
+        Array.from(document.querySelectorAll("audio,video")).every(e => e.paused || e.ended)
+        """
+        for frame in documents {
+            guard !Task.isCancelled, ContinuousClock.now < deadline,
+                  let world = try? await call("Page.createIsolatedWorld", [
+                      "frameId": JSON(frame.id), "worldName": JSON(Self.worldName)
+                  ], frame: frame.id, timeout: .milliseconds(500)),
+                  let context = world["executionContextId"]?.int,
+                  let result = try? await call("Runtime.evaluate", [
+                      "expression": JSON(expression), "contextId": JSON(context), "returnByValue": true
+                  ], frame: frame.id, timeout: .milliseconds(500)),
+                  result["result"]?["value"]?.bool == true else { return false }
+        }
+        return true
+    }
+
     /// Requests in flight and how long the network has been quiet.
     public var network: (inflight: Int, quietFor: Duration) {
         state.withLock { ($0.inflight.count, ContinuousClock.now - $0.lastNetworkActivity) }

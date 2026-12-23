@@ -60,6 +60,8 @@ struct ChatExchangeRow: View {
                     Divider()
                     if let thread, thread.isQuestion {
                         ExchangeTranscript(store: host.threadStore(for: task.threadID), asker: asker, recipient: recipient)
+                            .onAppear { host.threadMounted(task.threadID) }
+                            .onDisappear { host.threadUnmounted(task.threadID) }
                     } else {
                         Text("team.exchange.unavailable").foregroundStyle(VeilTheme.chatInk).padding()
                     }

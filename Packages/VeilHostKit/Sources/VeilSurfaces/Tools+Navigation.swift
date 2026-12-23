@@ -22,18 +22,27 @@ extension BrowserService {
                 throw StepFailure("invalid_argument", ["field": JSON(field), "expected": "a boolean"])
             }
         }
-        let ephemeral = lifecycle == "ephemeral"
-        let mark = PageLifecycleMark(rawValue: lifecycle)
-        let incognito = arguments["incognito"]?.bool ?? false
-        let showPanel = arguments["show"]?.bool ?? true
+        if arguments["path"] != nil || arguments["preview"] != nil {
+            throw StepFailure("invalid_argument", ["field": "url", "expected": "use veil_browser_preview(path=...) for workspace HTML"])
+        }
         let raw = arguments["url"]?.string ?? ""
         let url = raw.isEmpty ? "about:blank" : (Self.normalizedURL(raw) ?? raw)
         try await checkSite(url, thread: thread)
-        // Wait out implicit human input before selecting a tab. Charge the
-        // page budget only if we actually need another one.
-        var space = try await acquire(thread, deadline: deadline)
+        let space = try await acquire(thread, deadline: deadline)
+        return try await openPage(thread, url: url, space: space, deadline: deadline, lifecycle: lifecycle,
+                                  incognito: arguments["incognito"]?.bool ?? false, newTab: arguments["newTab"]?.bool ?? false,
+                                  showPanel: arguments["show"]?.bool ?? true)
+    }
+
+    enum PageLoad { case regular, staticPreview, devServer }
+
+    func openPage(_ thread: ThreadID, url: String, space initial: BrowserSpaceRecord, deadline: ContinuousClock.Instant,
+                  lifecycle: String, incognito: Bool, newTab: Bool, showPanel: Bool, loadMode: PageLoad = .regular) async throws -> BrowserToolResult {
+        var space = initial
+        let ephemeral = lifecycle == "ephemeral"
+        let mark = PageLifecycleMark(rawValue: lifecycle)
         let pages = await spacePages(thread)
-        let existing = !incognito && mark == nil && arguments["newTab"]?.bool != true
+        let existing = !incognito && mark == nil && !newTab
             ? reusablePage(in: pages, active: space.activeLabel, url: url, ephemeral: ephemeral) : nil
         let surface = existing?.id ?? SurfaceID.make()
         if let existing {
@@ -69,7 +78,7 @@ extension BrowserService {
         beginPageActivity(thread, on: live, space: space)
         defer { endPageActivity(thread, on: live) }
         var receipt: [String: JSON] = [:]
-        if existing != nil, live.driver.localCertificateFailure() == nil, let current = live.driver.mainFrame?.url, Self.sameAddress(current, url) {
+        if loadMode == .regular, existing != nil, live.driver.localCertificateFailure() == nil, let current = live.driver.mainFrame?.url, Self.sameAddress(current, url) {
             // Keep unsaved form values, JS state, history and scroll position intact.
             receipt = ["url": JSON(current), "committed": false, "unchanged": true]
         } else if existing?.lifecycleMark != nil {
@@ -79,7 +88,13 @@ extension BrowserService {
         } else if url != "about:blank" {
             let isCancelled: @Sendable () -> Bool = { [weak self] in self?.state.withLock { $0.cancelled.contains(thread) } ?? true }
             do {
-                receipt = try await load(live, url: url, waitUntil: "load", isCancelled: isCancelled)
+                receipt = try await load(live, url: url, waitUntil: "load", limit: loadMode == .devServer ? .seconds(45) : .seconds(15), isCancelled: isCancelled)
+                // A fragment navigation can keep the old document even after a file edit.
+                if loadMode != .regular, receipt["committed"] == false, let current = live.driver.mainFrame?.url, Self.sameAddress(current, url) {
+                    try await assertAgentMayReturn(thread, requireAgent: true)
+                    try await reload(live, waitUntil: "load", isCancelled: isCancelled)
+                    receipt["committed"] = true
+                }
             } catch is ActionCancelled {
                 throw await refuse(thread, "browser.control_taken", await processor.read { $0.browserSpaces[thread] })
             } catch let failure as StepFailure {
@@ -94,6 +109,7 @@ extension BrowserService {
         guard let record = await processor.read({ $0.browserPages[live.surface] }), record.status == .open else {
             throw StepFailure("page_closed")
         }
+        if loadMode == .devServer { try await waitForPreviewContent(thread, live: live) }
         return try await navigationResult(thread, record: record, live: live, space: space, receipt: receipt, reused: existing != nil)
     }
 
@@ -197,6 +213,13 @@ extension BrowserService {
         }
     }
 
+    private func reload(_ live: LivePage, waitUntil: String, isCancelled: @Sendable () -> Bool) async throws {
+        if isCancelled() { throw ActionCancelled() }
+        let baseline = live.driver.navigationBaseline()
+        _ = try await live.driver.call("Page.reload", timeout: .seconds(15))
+        try await waitForLoad(live, waitUntil: waitUntil, expectation: .newDocument, after: baseline, limit: .seconds(15), isCancelled: isCancelled)
+    }
+
     func navigate(_ thread: ThreadID, _ arguments: JSON) async throws -> BrowserToolResult {
         let deadline = ContinuousClock.now + .seconds(60)
         let action: String?
@@ -240,9 +263,7 @@ extension BrowserService {
         do {
             switch action {
             case "reload":
-                let baseline = live.driver.navigationBaseline()
-                _ = try await live.driver.call("Page.reload", timeout: .seconds(15))
-                try await waitForLoad(live, waitUntil: waitUntil, expectation: .newDocument, after: baseline, limit: .seconds(15), isCancelled: isCancelled)
+                try await reload(live, waitUntil: waitUntil, isCancelled: isCancelled)
                 receipt = ["url": JSON(live.driver.mainFrame?.url ?? live.driver.url)]
             case "back", "forward":
                 let history = try await live.driver.call("Page.getNavigationHistory", timeout: .seconds(5))

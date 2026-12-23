@@ -14,7 +14,7 @@ public struct CodexDriver: ProviderDriver {
     public static let isolation = AgentIsolation("0.175.0", ".agents/skills",
                                                  homeDirectories: [".codex"],
                                                  homePathVariables: ["CODEX_HOME": ".codex"])
-    public static let descriptor = DriverDescriptor(receivesBuiltinMCP: true,
+    public static let descriptor = DriverDescriptor(sharesSessionProcess: true, receivesBuiltinMCP: true,
                                                   executable: "codex",
                                                   defaultDirectories: defaultDirectories,
                                                   minimumVersion: minimumVersion,
@@ -204,13 +204,14 @@ actor CodexServerPool {
     func server(for request: SessionRequest) async throws -> CodexAppServer {
         guard let path = CodexDriver.descriptor.locateExecutable(override: request.executablePath, environment: request.environment)
         else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": "codex"]) }
+        let settings = AppServerLaunch(request)
         return try await pool.server(instance: request.instanceID,
                                      stamp: AppServerPool<CodexAppServer>.fileStamp(of: path),
                                      revision: request.environmentRevision,
-                                     workspace: request.workspacePath) {
+                                     settings: settings) {
             let process: ChildProcess
             do {
-                process = try ChildProcess(executable: path, arguments: ["app-server"], environment: request.environment, directory: request.workspacePath)
+                process = try ChildProcess(executable: path, arguments: ["app-server"], environment: settings.environment, directory: settings.directory)
             } catch {
                 throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "codex", "reason": "spawn"])
             }
@@ -260,7 +261,7 @@ final class CodexAppServer: PooledServer, Sendable {
             await stderrTail.settle()
             let error = ProcessDiagnostics.attach(stderrTail, to: DomainError(
                 VPErrorCode.providerProcessExited, ["driver": "codex", "status": status.map(String.init) ?? "closed"]))
-            for session in lifecycle.allSessions { session.exited(error) }
+            for session in lifecycle.drainSessions() { session.exited(error) }
         }
     }
 
@@ -341,14 +342,15 @@ final class CodexAppServer: PooledServer, Sendable {
                                        workspacePath: request.workspacePath, defaultModel: result["model"]?.string,
                                        runtimeMode: request.runtimeMode,
                                        catalog: catalog.withLock { $0 }, skills: skills)
-            lifecycle.insert(session, for: threadID)
+            try lifecycle.insert(session, for: threadID)
             return session
         }
     }
 
-    func detach(_ threadID: String) {
+    func detach(_ threadID: String) async {
         lifecycle.remove(threadID)
-        rpc.notify("thread/unsubscribe", ["threadId": .string(threadID)])
+        // The app-server ignores unsubscribe notifications without a request ID.
+        _ = try? await rpc.request("thread/unsubscribe", ["threadId": .string(threadID)], timeout: .seconds(3))
         scheduleIdleShutdownIfEmpty()
     }
 
@@ -628,7 +630,7 @@ final class CodexSession: ProviderSession {
             return !state.closed
         }
         guard wasOpen else { return }
-        server.detach(nativeThreadID)
+        await server.detach(nativeThreadID)
         continuation.finish()
     }
 

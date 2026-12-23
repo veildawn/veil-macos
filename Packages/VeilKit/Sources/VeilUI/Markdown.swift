@@ -260,7 +260,7 @@ public enum MarkdownParser {
 
         func closes(_ line: String) -> Bool {
             let rest = line.trimmingCharacters(in: .whitespaces)
-            return rest.count >= length && rest.allSatisfy { $0 == marker }
+            return rest.first == marker && rest.count >= length && rest.allSatisfy { $0 == marker }
         }
 
         /// Removes the fence's own indentation (fences nested in list items).
@@ -296,9 +296,13 @@ public enum MarkdownParser {
     }
 
     static func isRule(_ trimmed: String) -> Bool {
-        let compact = trimmed.filter { $0 != " " }
-        guard compact.count >= 3, let first = compact.first, "-*_".contains(first) else { return false }
-        return compact.allSatisfy { $0 == first }
+        guard let first = trimmed.first, "-*_".contains(first) else { return false }
+        var count = 0
+        for character in trimmed where character != " " {
+            guard character == first else { return false }
+            count += 1
+        }
+        return count >= 3
     }
 
     static func listItem(_ line: String) -> MarkdownListItem? {

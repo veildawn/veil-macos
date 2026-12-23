@@ -25,7 +25,7 @@ struct TaskDetailView: View {
     @State private var revisionComment = ""
     @State private var showFullReply = false
     @State private var submitting = false
-    @State private var staleDeliveryNotice = false
+    @State private var staleDeliveryID: String?
     @State private var verifying = false
     @State private var pendingVerifyTrust: PendingVerifyTrust?
     @State private var editingTitle = false
@@ -529,7 +529,7 @@ struct TaskDetailView: View {
     @ViewBuilder
     private func footer(_ summary: VPTaskSummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if staleDeliveryNotice {
+            if summary.canReviewDelivery, staleDeliveryID == summary.currentDelivery.id {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VeilTheme.warning)
                     Text("task.delivery.stale_notice")
@@ -537,7 +537,7 @@ struct TaskDetailView: View {
                         .foregroundStyle(VeilTheme.primaryText)
                     Spacer()
                     Button("task.action.refresh") {
-                        staleDeliveryNotice = false
+                        staleDeliveryID = nil
                         detailStore?.refresh()
                     }
                     .buttonStyle(SecondaryCapsuleStyle())
@@ -570,7 +570,7 @@ struct TaskDetailView: View {
                     .disabled(submitting || host.connection != .connected || unassigned)
                 }
 
-            case .inProgress:
+            case .inProgress where !summary.canReviewDelivery:
                 HStack {
                     if summary.substate == .paused {
                         Button("task.action.deliver_current") { deliverCurrent(summary) }
@@ -600,7 +600,7 @@ struct TaskDetailView: View {
                     }
                 }
 
-            case .awaitingReview:
+            case .awaitingReview, .inProgress:
                 VStack(alignment: .leading, spacing: 8) {
                     if !threadReviewComments.isEmpty {
                         HStack(spacing: 6) {
@@ -753,7 +753,7 @@ struct TaskDetailView: View {
     private func attachStore() {
         detailStore?.detach()
         detailStore = host.makeTaskDetailStore(for: taskID)
-        staleDeliveryNotice = false
+        staleDeliveryID = nil
     }
 
     private func commitRename() {
@@ -785,7 +785,7 @@ struct TaskDetailView: View {
 
     private func deliverCurrent(_ summary: VPTaskSummary) {
         submitting = true
-        staleDeliveryNotice = false
+        staleDeliveryID = nil
         Task {
             defer { submitting = false }
             if let updated = await host.deliverTask(id: summary.id) {
@@ -801,7 +801,7 @@ struct TaskDetailView: View {
         let key = "\(summary.id)|\(deliveryID)|\(verdict.rawValue)|\(comment)"
         let cmdID = reviewAttempt.command(for: key)
         submitting = true
-        staleDeliveryNotice = false
+        staleDeliveryID = nil
         Task {
             defer { submitting = false }
             do {
@@ -822,7 +822,7 @@ struct TaskDetailView: View {
                 }
             } catch let remote as VPRemoteError {
                 if remote.error.code == VPErrorCode.taskDeliveryStale {
-                    staleDeliveryNotice = true
+                    staleDeliveryID = deliveryID
                 } else {
                     host.presentedError = remote.error
                 }

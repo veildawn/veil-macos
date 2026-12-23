@@ -204,7 +204,7 @@ import VeilSystem
         request.instanceID = agent.id
         let refreshed: VPProviderListResponse = try await client.call(.providerRefresh, request)
         #expect(refreshed.providers.first { $0.id == agent.id }?.models.map(\.providerName) == ["Second"])
-        #expect(driver.harvests.withLock { $0.count } == 1)
+        #expect(driver.harvests.withLock { $0.map(\.refreshSources) } == [true])
     }
 
     @Test func harvestFiresForRunnableInstancesWithoutACatalog() async throws {
@@ -215,6 +215,8 @@ import VeilSystem
         harvester.consider(updated: record, previous: nil)
         #expect(await fixture.harvestCount() == 1)
         #expect(await fixture.committed()?.models.map(\.id) == ["m1"])
+        let driver = try #require(fixture.driver as? FakeHarvestingDriver)
+        #expect(driver.harvests.withLock { $0.map(\.refreshSources) } == [false])
         // A stable runnable instance keeps its catalog: no second harvest.
         harvester.consider(updated: await fixture.committed() ?? record, previous: record)
         #expect(await fixture.stillHarvests(1))
@@ -314,6 +316,25 @@ import VeilSystem
         let current = try #require(fixture.instances.withLock { $0[record.id] })
         #expect(current.models == record.models)
         #expect(current.slashCommands == commands)
+    }
+
+    @Test func manualSyncWaitsForAnInFlightSnapshotThenRefreshesSources() async throws {
+        let driver = GatedHarvestingDriver(preliminary: HarvestResult(models: []),
+                                           final: HarvestResult(models: [ModelInfo(id: "sample")]))
+        let record = InstanceRecord(id: .make(), driver: driver.kind, authMode: .vendorCLI, state: .ready,
+                                    capabilities: Capabilities(), models: [])
+        let harvester = CatalogHarvester(hooks: .init(
+            instance: { _ in record }, commit: { _ in }, environment: { _ in [:] }, observer: NullCatalogObserver()
+        ), drivers: DriverRegistry([driver]), scratchRoot: NSTemporaryDirectory())
+        harvester.consider(updated: record, previous: nil)
+        try #require(await driver.waitUntilEntered(1))
+        let refresh = Task { try await harvester.refresh(record.id) }
+        driver.release()
+        #expect(await driver.waitUntilEntered(2))
+        driver.release()
+        try await refresh.value
+        #expect(driver.refreshRequests == [false, true])
+        await harvester.stop()
     }
 
     @Test func routeChangeDuringHarvestDiscardsTheOldResultAndReloads() async throws {
@@ -654,15 +675,18 @@ final class NullCatalogObserver: ProcessObserver {
 
 final class GatedHarvestingDriver: ProviderDriver, @unchecked Sendable {
     let kind = "gated"
-    var descriptor: DriverDescriptor { DriverDescriptor(supportsCatalogHarvest: true, harvestsSlashCommands: true) }
+    var descriptor: DriverDescriptor {
+        DriverDescriptor(supportsCatalogHarvest: true, refreshesCatalogSources: true, harvestsSlashCommands: true)
+    }
     private let preliminary: HarvestResult
     private let final: HarvestResult
     private struct GateState {
-        var entered = 0
+        var refreshRequests: [Bool] = []
         var waiter: CheckedContinuation<Void, Never>?
         var released = false
     }
     private let gate = OSAllocatedUnfairLock(initialState: GateState())
+    var refreshRequests: [Bool] { gate.withLock { $0.refreshRequests } }
 
     init(preliminary: HarvestResult, final: HarvestResult) {
         self.preliminary = preliminary
@@ -681,7 +705,7 @@ final class GatedHarvestingDriver: ProviderDriver, @unchecked Sendable {
         await context.onPreliminary?(preliminary)
         await withCheckedContinuation { continuation in
             let immediate = gate.withLock { state -> Bool in
-                state.entered += 1
+                state.refreshRequests.append(context.refreshSources)
                 if state.released {
                     state.released = false
                     return true
@@ -696,7 +720,7 @@ final class GatedHarvestingDriver: ProviderDriver, @unchecked Sendable {
 
     func waitUntilEntered(_ count: Int) async -> Bool {
         for _ in 0..<200 {
-            if gate.withLock({ $0.entered >= count }) { return true }
+            if refreshRequests.count >= count { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
         return false

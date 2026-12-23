@@ -149,7 +149,12 @@ enum PageScript {
       rect: { x: b.x, y: b.y, width: b.width, height: b.height } };
   }
   function quiet() { return { mutationIdleMs: performance.now() - mutation.at, readyState: document.readyState, hidden: document.hidden }; }
-  globalThis.__veil = { queryAll, byText, state, hit, scrollPoint, prepareFill, valueOf, selectOptions, settledRect, quiet, editable };
+  function previewContent() {
+    const body = document.body;
+    return !!body && body.checkVisibility({visibilityProperty: true, opacityProperty: true}) &&
+      (body.innerText.trim().length > 0 || !!body.querySelector('canvas, svg, img, video, iframe, input'));
+  }
+  globalThis.__veil = { previewContent, queryAll, byText, state, hit, scrollPoint, prepareFill, valueOf, selectOptions, settledRect, quiet, editable };
   return true;
 })()
 """#

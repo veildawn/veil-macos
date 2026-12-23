@@ -125,8 +125,8 @@ public final class LoopbackHTTPServer: Sendable {
             Self.serve(box, buffer: Data(), queue: queue, requestDeadline: nil, requestReadTimeout: requestReadTimeout, handler: handler)
         }
         listener.start(queue: queue)
-        _ = ready.wait(timeout: .now() + 5)
-        guard !failed.withLock({ $0 }), let bound = listener.port?.rawValue else {
+        guard ready.wait(timeout: .now() + 5) == .success,
+              !failed.withLock({ $0 }), let bound = listener.port?.rawValue else {
             listener.cancel()
             throw NWError.posix(.EADDRNOTAVAIL)
         }

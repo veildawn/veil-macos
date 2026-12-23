@@ -10,6 +10,7 @@ final class ACPSession: ProviderSession {
     let continuation: AsyncStream<SessionEvent>.Continuation
     let rpc: JSONRPCConnection
     private let process: ChildProcess?
+    private let sharedServer: AntigravityServer?
     let profile: ACPProfile
     let instanceID: InstanceID
     private let workspace: String
@@ -131,10 +132,12 @@ final class ACPSession: ProviderSession {
 
     let state = OSAllocatedUnfairLock(initialState: State())
 
-    private init(rpc: JSONRPCConnection, process: ChildProcess?, profile: ACPProfile, features: ACPFeatures,
-                 request: SessionRequest, stderrTail: StderrTailBuffer?, reportExit: @escaping @Sendable () -> Void) {
+    init(rpc: JSONRPCConnection, process: ChildProcess?, profile: ACPProfile, features: ACPFeatures,
+                 request: SessionRequest, stderrTail: StderrTailBuffer?, reportExit: @escaping @Sendable () -> Void,
+                 sharedServer: AntigravityServer? = nil) {
         self.rpc = rpc
         self.process = process
+        self.sharedServer = sharedServer
         self.profile = profile
         self.features = features
         let endpoint = request.mcp
@@ -149,6 +152,7 @@ final class ACPSession: ProviderSession {
         capabilities = negotiated
         (events, continuation) = AsyncStream<SessionEvent>.makeStream()
         state.withLock { $0.runtimeMode = request.runtimeMode }
+        guard sharedServer == nil else { return }
         Task.detached { [self] in
             for await message in rpc.incoming { handle(message) }
             steeringReplies.closeAll()
@@ -167,54 +171,12 @@ final class ACPSession: ProviderSession {
     static func open(rpc: JSONRPCConnection, process: ChildProcess?, profile: ACPProfile, request: SessionRequest,
                      stderrTail: StderrTailBuffer? = nil,
                      reportExit: @escaping @Sendable () -> Void = {}) async throws -> ACPSession {
-        var clientCapabilities: [String: JSONValue] = [
-            "fs": ["readTextFile": false, "writeTextFile": false],
-            "terminal": false,
-        ]
-        if profile.kind == "kiro" {
-            clientCapabilities["_meta"] = ["kiro": ["hooks": ["enabled": true, "v2": true]]]
-        }
-        let initialize: JSONValue
-        do {
-            initialize = try await rpc.request("initialize", [
-                "protocolVersion": 1, "clientInfo": ["name": "veil", "version": "0.1.0"],
-                // Veil offers no file system or terminal of its own; agents use their tools under their own approvals.
-                "clientCapabilities": .object(clientCapabilities),
-            ], timeout: .seconds(30))
-        } catch {
-            // A CLI that dies before speaking the protocol explains itself on stderr.
-            await stderrTail?.settle(within: .milliseconds(150))
-            throw ProviderFailure(ProcessDiagnostics.attach(stderrTail, to: DomainError(
-                VPErrorCode.providerProtocolError, ["driver": profile.kind, "step": "initialize"])))
-        }
+        let initialize = try await handshake(rpc: rpc, profile: profile, stderrTail: stderrTail)
         let session = ACPSession(rpc: rpc, process: process, profile: profile,
                                  features: ACPMapping.features(initialize), request: request,
                                  stderrTail: stderrTail, reportExit: reportExit)
         try await session.begin(request: request, initialize: initialize)
         return session
-    }
-
-    private func authenticateIfNeeded(initialize: JSONValue, environment: [String: String], onAuthError: Bool) async -> Bool {
-        let methods = (initialize["authMethods"]?.array ?? []).compactMap { $0["id"]?.string }
-        guard !methods.isEmpty else { return false }
-        let hasGeminiKey = environment["GEMINI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        var chosen: String?
-        if profile.kind == "antigravity", hasGeminiKey, methods.contains("gemini-api-key") {
-            chosen = "gemini-api-key"
-        } else if onAuthError {
-            if methods.contains("cached_token") {
-                chosen = "cached_token"
-            } else if hasGeminiKey, methods.contains("gemini-api-key") {
-                chosen = "gemini-api-key"
-            }
-        }
-        guard let methodID = chosen else { return false }
-        do {
-            _ = try await rpc.request("authenticate", ["methodId": .string(methodID)], timeout: .seconds(15))
-            return true
-        } catch {
-            return false
-        }
     }
 
     private func openSessionRequest(params: JSONValue, resumeNativeSessionID: String?) async throws -> JSONValue {
@@ -235,17 +197,19 @@ final class ACPSession: ProviderSession {
         return try await rpc.request("session/new", params, timeout: .seconds(120))
     }
 
-    private func begin(request: SessionRequest, initialize: JSONValue) async throws {
+    func begin(request: SessionRequest, initialize: JSONValue) async throws {
         var params: [String: JSONValue] = ["cwd": .string(workspace), "mcpServers": .array(request.acpMCPServers(http: features.httpMCP))]
         if let instructions = request.systemInstructions, features.systemPrompt {
             params["systemPrompt"] = ["mode": "append", "content": [["type": "text", "text": .string(instructions)]]]
         }
-        _ = await authenticateIfNeeded(initialize: initialize, environment: request.environment, onAuthError: false)
+        if sharedServer == nil {
+            _ = await Self.authenticateIfNeeded(rpc: rpc, profile: profile, initialize: initialize, environment: request.environment, onAuthError: false)
+        }
         let result: JSONValue
         do {
             result = try await openSessionRequest(params: .object(params), resumeNativeSessionID: request.resumeNativeSessionID)
         } catch let error as JSONRPCConnection.RemoteError {
-            if error.code == -32000, await authenticateIfNeeded(initialize: initialize, environment: request.environment, onAuthError: true) {
+            if sharedServer == nil, error.code == -32000, await Self.authenticateIfNeeded(rpc: rpc, profile: profile, initialize: initialize, environment: request.environment, onAuthError: true) {
                 do {
                     result = try await openSessionRequest(params: .object(params), resumeNativeSessionID: request.resumeNativeSessionID)
                 } catch let retryError as JSONRPCConnection.RemoteError {
@@ -256,6 +220,10 @@ final class ACPSession: ProviderSession {
                 throw ProviderFailure(ACPMapping.setupFailure(error, driver: profile.kind, instance: instanceID,
                                                               attemptedResume: request.resumeNativeSessionID != nil))
             }
+        }
+        if sharedServer != nil, let expected = request.resumeNativeSessionID,
+           let actual = result["sessionId"]?.string, actual != expected {
+            throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": profile.kind, "step": "resume"])
         }
         guard let id = request.resumeNativeSessionID ?? result["sessionId"]?.string else {
             throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": profile.kind, "step": "session"])
@@ -440,8 +408,9 @@ final class ACPSession: ProviderSession {
                     state.updateStepsTracker.reset()
                     state.turnActive = false
                     state.children.endPrompt()
-                    state.prompts[native] = nil
-                    state.finishedPrompts.insert(native)
+                    if state.prompts.removeValue(forKey: native) == nil {
+                        state.finishedPrompts.insert(native)
+                    }
                     defer { state.pending = [:] }
                     return Array(state.pending)
                 }
@@ -552,15 +521,23 @@ final class ACPSession: ProviderSession {
         }
         guard wasOpen else { return }
         state.withLock { $0.busyWait }?.cancel()
+        if sharedServer != nil {
+            // A sibling can keep the process alive long after this session closes.
+            if state.withLock({ $0.turn != nil || !$0.pending.isEmpty }) { try? await interrupt() }
+            let (prompts, followUps) = state.withLock { (Array($0.prompts.values), $0.followUps ?? []) }
+            for task in followUps { task.cancel() }
+            for task in prompts { task.cancel() }
+        }
         if features.close, !sid.isEmpty {
             _ = try? await rpc.request("session/close", ["sessionId": .string(sid)], timeout: .seconds(1))
         }
+        sharedServer?.detach(sid)
         continuation.finish()
         await process?.terminate(grace: .seconds(2))
         for relay in profile.providerRelays.values { relay.stop() }
     }
 
-    private func exited(_ error: DomainError) {
+    func exited(_ error: DomainError) {
         let wasOpen = state.withLock { state -> Bool in
             defer { state.closed = true }
             return !state.closed
@@ -573,7 +550,7 @@ final class ACPSession: ProviderSession {
 
     // MARK: Inbound
 
-    private func handle(_ message: JSONRPCConnection.Incoming) {
+    func handle(_ message: JSONRPCConnection.Incoming) {
         switch message {
         case let .orderedReply(resolve): resolve()
         case let .notification(method, params):

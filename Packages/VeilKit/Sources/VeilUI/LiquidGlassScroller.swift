@@ -429,6 +429,9 @@ private struct NativeScrollerAnchor: NSViewRepresentable {
             observe(scroll)
             // Give discrete wheels a longer step without scaling precise trackpad deltas.
             scroll.verticalLineScroll = 32
+            // A lazy history can revise its height during rubber-banding, repeatedly
+            // snapping the last message back while the gesture is still in progress.
+            scroll.verticalScrollElasticity = .none
             onAttach?(scroll)
             guard active else { return }
             if let current = scroll.verticalScroller as? LiquidGlassScroller {

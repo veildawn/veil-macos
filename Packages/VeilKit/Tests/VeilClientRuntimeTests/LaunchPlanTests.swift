@@ -305,6 +305,20 @@ import VeilProtocol
         #expect(ThreadDismissal.didDeactivate(previousLifecycle: .done, update: archiveUpdate, currentLifecycle: .archived))
     }
 
+    @Test @MainActor func olderTaskFetchCannotOverwriteAcceptedDelivery() async {
+        let store = TaskDetailStore(taskID: "tsk_1")
+        defer { store.detach() }
+        await withCheckedContinuation { finished in
+            store.attach { id in
+                store.apply(.with { $0.summary = .with { $0.id = id; $0.stage = .done; $0.substate = .accepted } })
+                finished.resume()
+                return .with { $0.summary = .with { $0.id = id; $0.stage = .awaitingReview } }
+            }
+        }
+        #expect(store.detail?.summary.substate == .accepted)
+        #expect(!store.loading)
+    }
+
     @Test @MainActor func taskDetailStoreRefreshesOnSummaryChange() async throws {
         var calls = 0
         let store = TaskDetailStore(taskID: "tsk_1")

@@ -121,18 +121,22 @@ public enum AttentionRules {
 
     private static let failureSubstates: Set<VPTaskSubstate> = [.failed, .cannotRun, .limited, .interrupted]
 
+    /// Seed only the human review queue. A lead review may still fall back to the user.
+    public static func seedTaskAlerts(from snapshot: ShellModel, notifiedDeliveryIDs: inout Set<String>) {
+        for task in snapshot.tasks.values where task.stage == .awaitingReview && task.hasCurrentDelivery && !task.currentDelivery.id.isEmpty {
+            notifiedDeliveryIDs.insert(task.currentDelivery.id)
+        }
+    }
+
     /// Computes newly delivered or newly failed tasks between two shell states.
     /// Deduplicates deliveries strictly by `deliveryID` so each delivery triggers at most one notification.
-    /// On the first snapshot (`!old.hasSnapshot`), existing deliveries are recorded without alerting.
     public static func taskAlerts(
         from old: ShellModel,
         to new: ShellModel,
         notifiedDeliveryIDs: inout Set<String>
     ) -> [TaskAlert] {
         if !old.hasSnapshot {
-            for task in new.tasks.values where task.hasCurrentDelivery && !task.currentDelivery.id.isEmpty {
-                notifiedDeliveryIDs.insert(task.currentDelivery.id)
-            }
+            seedTaskAlerts(from: new, notifiedDeliveryIDs: &notifiedDeliveryIDs)
             return []
         }
 

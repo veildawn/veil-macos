@@ -369,7 +369,13 @@ public enum HiddenControlVisuals {
     ]
 
     public static func visualize(_ text: String) -> String {
-        guard text.contains(where: { replacements[$0] != nil }) else { return text }
+        // All escaped controls start with E2 or EF in UTF-8. Avoid hashing
+        // every Character in ordinary ASCII code on each streaming update.
+        let possible = text.utf8.withContiguousStorageIfAvailable { bytes in
+            guard let start = bytes.baseAddress else { return false }
+            return memchr(start, 0xE2, bytes.count) != nil || memchr(start, 0xEF, bytes.count) != nil
+        }
+        guard possible != false, text.contains(where: { replacements[$0] != nil }) else { return text }
         var output = ""
         output.reserveCapacity(text.count)
         for character in text {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 import VeilEngine
@@ -60,20 +61,40 @@ extension ProviderDriver {
     }
 }
 
-/// Long-lived app-server process managed per `(instance, binary stamp, environment revision, workspace)`.
+/// Process-wide launch settings must be independent of the first thread.
+/// Different trace policies must never share a writer with a credentialed session.
+struct AppServerLaunch: Sendable {
+    let environment: [String: String]
+    let traceDirectory: String?
+    let workspace: String?
+
+    init(_ request: SessionRequest, workspace: String? = nil) {
+        self.workspace = workspace
+        var environment = request.environment
+        for key in ["VEIL_THREAD_ID", "VEIL_MODEL", "PWD", "OLDPWD"] { environment[key] = nil }
+        self.environment = environment
+        traceDirectory = request.traceDirectory
+    }
+
+    var directory: String { workspace ?? environment["HOME"] ?? NSTemporaryDirectory() }
+}
+
 protocol PooledServer: AnyObject, Sendable {
     var isClosed: Bool { get }
     func scheduleIdleShutdownIfEmpty()
     func shutdownNow() async
 }
 
-/// Shared pool for app-server style providers (`codex`, `zcode`).
+/// Shared pool for providers that multiplex sessions over a single connection.
 actor AppServerPool<Server: PooledServer> {
     private struct Key: Hashable {
         var instance: InstanceID
         var stamp: String
         var revision: UInt64
-        var workspace: String
+        // Do not retain credentials from the launch environment in the pool.
+        var workspace: String?
+        var environmentDigest: SHA256.Digest
+        var traceDirectory: String?
     }
 
     private struct InFlightEntry {
@@ -98,9 +119,11 @@ actor AppServerPool<Server: PooledServer> {
         server.scheduleIdleShutdownIfEmpty()
     }
 
-    func server(instance: InstanceID, stamp: String, revision: UInt64, workspace: String,
+    func server(instance: InstanceID, stamp: String, revision: UInt64, settings: AppServerLaunch,
                 launch: @Sendable @escaping () async throws -> Server) async throws -> Server {
-        let key = Key(instance: instance, stamp: stamp, revision: revision, workspace: workspace)
+        let bytes = try JSONSerialization.data(withJSONObject: settings.environment, options: [.sortedKeys])
+        let key = Key(instance: instance, stamp: stamp, revision: revision, workspace: settings.workspace,
+                      environmentDigest: SHA256.hash(data: bytes), traceDirectory: settings.traceDirectory)
         servers = servers.filter { !$0.value.isClosed }
         let epoch = closeEpochs[instance, default: 0]
         if let existing = servers[key], !existing.isClosed { return existing }
@@ -312,8 +335,13 @@ final class AppServerLifecycle<Session: AnyObject & Sendable>: Sendable {
         return try await body()
     }
 
-    func insert(_ session: Session, for id: String) {
-        state.withLock { $0.sessions[id] = session }
+    func insert(_ session: Session, for id: String) throws {
+        try state.withLock { state in
+            guard !state.shuttingDown else { throw ProviderFailure(VPErrorCode.providerProcessExited) }
+            // A duplicate native ID must never redirect an existing session's events.
+            guard state.sessions[id] == nil else { throw ProviderFailure(VPErrorCode.providerProtocolError) }
+            state.sessions[id] = session
+        }
     }
 
     func remove(_ id: String) {
@@ -328,6 +356,16 @@ final class AppServerLifecycle<Session: AnyObject & Sendable>: Sendable {
         state.withLock { Array($0.sessions.values) }
     }
 
+    /// Sessions retain the server. Break that cycle on unexpected EOF as well
+    /// as on a normal detach.
+    func drainSessions() -> [Session] {
+        beginShutdown()
+        return state.withLock { state in
+            defer { state.sessions.removeAll() }
+            return Array(state.sessions.values)
+        }
+    }
+
     func cancelIdleShutdown() {
         let idle = state.withLock { state -> Task<Void, Never>? in
             state.detachGeneration &+= 1
@@ -337,7 +375,7 @@ final class AppServerLifecycle<Session: AnyObject & Sendable>: Sendable {
         idle?.cancel()
     }
 
-    func scheduleIdleShutdownIfEmpty(process: ChildProcess?, delay: Duration = .seconds(60)) {
+    func scheduleIdleShutdownIfEmpty(process: ChildProcess?, delay: Duration = .seconds(30)) {
         guard let process else { return }
         let generation = state.withLock { state -> UInt64? in
             guard !state.shuttingDown, state.sessions.isEmpty, state.openingCount == 0 else { return nil }

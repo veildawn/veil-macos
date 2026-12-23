@@ -206,7 +206,7 @@ struct TaskCardView: View {
         case .needsYou:
             needsYouAction
 
-        case .awaitingReview:
+        case _ where task.canReviewDelivery:
             HStack {
                 Spacer()
                 Button("task.action.review_delivery") {

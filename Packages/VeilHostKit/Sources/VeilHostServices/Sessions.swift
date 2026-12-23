@@ -121,6 +121,7 @@ actor SessionManager {
         let revision: UInt64
         let compactWindow: UInt32?
         let mcpTokens: [String]
+        let usesStdioMCP: Bool
         let toolScope: SessionToolScope
         let tracker: TurnTracker
         let reader: Task<Void, Never>
@@ -255,6 +256,7 @@ actor SessionManager {
         request.diagnostics = diagnostics
         request.externalMCP = launch.servers
         request.environmentRevision = launch.revision
+        request.installedVersion = record.version.flatMap { SemanticVersion($0) }
         if record.capabilities.nativeCompactWindow == true { request.compactWindow = record.preferences.compactWindow }
         request.selectedModel = selected
         request.defaultModelID = record.models.first(where: \.isDefault)?.id
@@ -369,9 +371,17 @@ actor SessionManager {
             await self?.ended(sessionID, tracker: tracker, error: exitError)
         }
         let entry = Live(session: session, threadID: threadID, instanceID: effect.instanceID, driver: effect.driver, revision: launch.revision,
-                         compactWindow: record.preferences.compactWindow, mcpTokens: issuedTokens, toolScope: toolScope, tracker: tracker, reader: reader)
+                         compactWindow: record.preferences.compactWindow, mcpTokens: issuedTokens,
+                         usesStdioMCP: request.hasStdioMCP || (session.capabilities.mcp == .stdio && !issuedTokens.isEmpty),
+                         toolScope: toolScope, tracker: tracker, reader: reader)
         live[effect.sessionID] = entry
         return entry
+    }
+
+    /// A shared agent can still keep a separate MCP process for every
+    /// subscribed thread. Count these sessions against the idle budget.
+    var stdioMCPSessions: Set<SessionID> {
+        Set(live.compactMap { $0.value.usesStdioMCP ? $0.key : nil })
     }
 
     private func revokeTokens(_ tokens: [String]) {

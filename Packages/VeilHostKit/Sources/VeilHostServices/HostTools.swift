@@ -34,6 +34,13 @@ public enum HostToolCatalog {
         ["type": "object", "properties": .object(properties), "required": .array(required.map { JSON.string($0) }), "additionalProperties": false]
     }
 
+    static let taskReview = Tool(name: "veil_task_review",
+        description: "Group lead only. Record a verdict on a delivery assigned to this turn. Use the exact task_id and delivery_id from the review request. Give actionable feedback for changes. Never applies or merges files.",
+        schema: obj(["task_id": ["type": "string"], "delivery_id": ["type": "string", "description": "Delivery ID (tdl_...), distinct from the Git checkpoint."],
+                          "verdict": ["type": "string", "enum": ["accepted", "changes_requested"]],
+                          "comment": ["type": "string", "minLength": 1, "maxLength": 4096]],
+                         required: ["task_id", "delivery_id", "verdict", "comment"]), readOnly: false)
+
     public static let tools: [Tool] = [
         Tool(name: "veil_device_mac_capture_status", description: "Diagnose Mac screenshot failures. Check active displays and the Veil host's Screen Recording permission independently. No capture, permission prompt or shared mobile device required.",
              schema: obj([:]), readOnly: true),
@@ -60,13 +67,8 @@ public enum HostToolCatalog {
                           "findings": ["type": "array", "maxItems": 16, "items": ["type": "string", "maxLength": 512]]],
                          required: ["verdict", "summary"]), readOnly: false),
         delegation(inChat: false),
-        Tool(name: "veil_task_review",
-             description: "Group lead only. Record a verdict on a delivery assigned to this turn. Give actionable feedback for changes. Never applies or merges files.",
-             schema: obj(["task_id": ["type": "string"], "delivery_id": ["type": "string"],
-                          "verdict": ["type": "string", "enum": ["accepted", "changes_requested"]],
-                          "comment": ["type": "string", "minLength": 1, "maxLength": 4096]],
-                         required: ["task_id", "delivery_id", "verdict", "comment"]), readOnly: false),
-        Tool(name: "veil_task_status", description: "Read status of this thread's delegated children.",
+        taskReview,
+        Tool(name: "veil_task_status", description: "Read delegated children. status describes execution only. Check task_stage, task_substate and delivery_id for review. Only review deliveries assigned to this turn.",
              schema: obj(["thread_id": ["type": "string"]]), readOnly: true),
         Tool(name: "veil_member_ask",
              description: "Team chat only: ask another member a question and wait for their answer. That member only answers; it cannot act. At most 3 questions per turn. An answer that takes long comes back later as a new message (the result then says pending): carry on and do not ask again.",
@@ -716,7 +718,7 @@ struct HostToolDispatcher: Sendable {
         ])
     }
 
-    private func validateShellGuardrails(_ command: String, thread: ThreadID) async throws -> (cwd: String?, mode: RuntimeMode) {
+    private func validateShellGuardrails(_ command: String, thread: ThreadID, workingDirectory: String? = nil) async throws -> (cwd: String?, mode: RuntimeMode) {
         let snapshot = await processor.read { state -> (ThreadRecord?, GuardrailPolicy?, GuardrailPolicy?, RuntimeMode?) in
             let record = state.threads[thread]
             let project = record?.projectID.flatMap { state.projects[$0] }
@@ -728,7 +730,7 @@ struct HostToolDispatcher: Sendable {
             return (record, state.config.globalGuardrails, project?.guardrails, effectiveMode)
         }
         guard let record = snapshot.0 else { throw DomainError(VPErrorCode.threadNotFound, ["thread": thread.rawValue]) }
-        let cwd = record.workspace.path
+        let cwd = workingDirectory ?? record.workspace.path
         if BranchGuard.blocksGroupSwitch(command, in: record) {
             throw HostToolFailure("branch_guard_blocked: \(BranchGuard.groupFeedback)")
         }
@@ -740,12 +742,12 @@ struct HostToolDispatcher: Sendable {
         return (cwd, mode)
     }
 
-    private func authorizeShellCommand(_ command: String, thread: ThreadID, requestTag: String,
-                                       approvalTimeout: Duration = .seconds(300)) async throws -> (cwd: String?, env: [String: String]) {
+    func authorizeShellCommand(_ command: String, thread: ThreadID, requestTag: String, workingDirectory: String? = nil,
+                               approvalTimeout: Duration = .seconds(300)) async throws -> (cwd: String?, env: [String: String]) {
         guard !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw HostToolFailure("missing command")
         }
-        let context = try await validateShellGuardrails(command, thread: thread)
+        let context = try await validateShellGuardrails(command, thread: thread, workingDirectory: workingDirectory)
         if context.mode != .fullAccess {
             let sub = processor.bus.subscribe()
             defer { processor.bus.unsubscribe(sub.id) }

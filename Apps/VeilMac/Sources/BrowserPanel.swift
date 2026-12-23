@@ -406,7 +406,7 @@ struct BrowserPanel: View {
                     annotating.toggle()
                 }
                 RoundToolbarButton(icon: "slider.horizontal.3", help: "browser.emulation.title",
-                                   filled: true, selected: showEmulationPopover) {
+                                   filled: true, selected: showEmulationPopover || overridePage != nil) {
                     showEmulationPopover.toggle()
                 }
                 .popover(isPresented: $showEmulationPopover, arrowEdge: .bottom) {
@@ -583,11 +583,14 @@ struct BrowserPanel: View {
         }
     }
 
+    private var overridePage: VPBrowserPage? {
+        current.flatMap { $0.viewportOverrideWidth > 0 && $0.viewportOverrideHeight > 0 ? $0 : nil }
+    }
+
     /// Who controls the space and what a person can do about it (§5.5).
     @ViewBuilder private var controlBar: some View {
         let space = browser.space
-        let overridePage = current.flatMap { $0.viewportOverrideWidth > 0 && $0.viewportOverrideHeight > 0 ? $0 : nil }
-        if !space.threadID.isEmpty, showsEndedBanner || (!space.ended && showsControlBanner) || overridePage != nil {
+        if overridePage != nil || (!space.threadID.isEmpty && (showsEndedBanner || (!space.ended && showsControlBanner))) {
             HStack(spacing: 8) {
                 if showsEndedBanner {
                     Text("browser.task_ended")

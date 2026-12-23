@@ -85,6 +85,17 @@ struct DriverSupportTests {
         #expect(secondStamp?.isAlive == false)
     }
 
+    @Test func duplicateNativeIDsCannotReplaceSessionsAndEOFReleasesTheMap() throws {
+        let lifecycle = AppServerLifecycle<DummySession>()
+        let original = DummySession()
+        try lifecycle.insert(original, for: "one")
+        #expect(throws: ProviderFailure.self) { try lifecycle.insert(DummySession(), for: "one") }
+        #expect(lifecycle.session(for: "one") === original)
+        #expect(lifecycle.drainSessions().count == 1)
+        #expect(lifecycle.allSessions.isEmpty)
+        #expect(throws: ProviderFailure.self) { try lifecycle.insert(DummySession(), for: "two") }
+    }
+
     @Test func appServerLifecycleDefersIdleShutdownWhileOpeningAndCancelsCleanly() async throws {
         let process = try ChildProcess(executable: "/bin/cat", arguments: [], environment: [:], directory: nil)
         let lifecycle = AppServerLifecycle<DummySession>()

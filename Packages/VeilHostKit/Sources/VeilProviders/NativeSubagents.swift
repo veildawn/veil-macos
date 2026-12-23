@@ -127,6 +127,8 @@ public enum ACPSubagentFormat: Sendable {
 }
 
 struct ACPChildren: Sendable {
+    func owns(_ id: String) -> Bool { sessions[id] != nil }
+
     private var launches: [String: NativeChild] = [:]
     private var launchByTask: [String: String] = [:]
     private var sessions: [String: (child: NativeChild, turn: String)] = [:]

@@ -100,6 +100,8 @@ private func request(_ kind: VPRequestKind, risk: VPRisk = .low, options: [VPDec
                         $0.id = "tsk_run"
                         $0.title = "Build feature"
                         $0.stage = .inProgress
+                        $0.substate = .leadReview
+                        $0.currentDelivery = .with { $0.id = "del_r1" }
                     },
                 ]
             }
@@ -109,7 +111,8 @@ private func request(_ kind: VPRequestKind, risk: VPRisk = .low, options: [VPDec
         #expect(AttentionRules.taskAlerts(from: empty, to: boot, notifiedDeliveryIDs: &notified).isEmpty)
         #expect(notified.contains("del_old"))
 
-        // Round 1 delivery arrives -> exactly one delivered alert.
+        // The same delivery falls back from lead review to the human queue.
+        #expect(!notified.contains("del_r1"))
         var delivered1 = boot
         delivered1.apply(.with {
             $0.delta = .with {

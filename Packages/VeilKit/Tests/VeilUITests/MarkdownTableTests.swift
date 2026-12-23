@@ -49,6 +49,38 @@ import VeilProtocol
         #expect(abs(scroll.documentVisibleRect.maxX - document.frame.width) <= 1)
     }
 
+    @Test func longTableReflowsWhenTheViewportNarrowsAndWidens() async throws {
+        VeilScrollbars.install()
+        _ = NSApplication.shared
+        let rows = (0..<120).map { ["Row \($0)", "A long cell with several words", "Another long cell with several words"] }
+        func table(width: CGFloat) -> some View {
+            ScrollView {
+                TableBlockView(header: ["Name", "Expected", "Actual"], rows: rows, fontSize: 14, muted: false)
+                    .frame(width: width)
+            }.frame(width: 720, height: 540)
+        }
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: 0, width: 720, height: 540),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: table(width: 680))
+        window.contentView = host
+        window.orderBack(nil)
+        for width: CGFloat in [680, 320, 680] {
+            host.rootView = table(width: width)
+            for _ in 0..<4 { host.layoutSubtreeIfNeeded(); await Task.yield() }
+            let outer = try #require(scrollView(in: host))
+            let document = try #require(outer.documentView)
+            #expect(document.frame.height > 3500)
+            let inner = scrollView(in: document)
+            if width == 320 {
+                let horizontal = try #require(inner)
+                #expect((horizontal.documentView?.frame.width ?? 0) > horizontal.contentSize.width)
+            } else {
+                #expect(inner == nil)
+            }
+        }
+    }
+
     @Test(arguments: [CGSize(width: 896, height: 583), CGSize(width: 1024, height: 664)], [false, true])
     func wrappedRowsSurviveStreamingScrollingAndReopening(size: CGSize, inChat: Bool) async throws {
         _ = NSApplication.shared

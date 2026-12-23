@@ -1,5 +1,16 @@
 import SwiftUI
 
+@MainActor public enum ConversationMemory {
+    static let releaseHiddenPages = Notification.Name("Veil.releaseHiddenThreadPages")
+
+    public static func releaseCaches() async {
+        NotificationCenter.default.post(name: releaseHiddenPages, object: nil)
+        MarkdownRenderingCache.shared.clear()
+        MediaThumbnail.clearCache()
+        await MarkdownRenderWorker.shared.clear()
+    }
+}
+
 private struct ThreadPageActiveKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -49,7 +60,16 @@ public struct ThreadPageHost<Content: View>: View {
             }
         }
         .onChange(of: ids, initial: true) { recent = ids }
-        .releaseAfterInactivity(selection == nil && !ids.isEmpty) { recent.removeAll() }
+        .onReceive(NotificationCenter.default.publisher(for: ConversationMemory.releaseHiddenPages)) { _ in
+            recent = selected
+        }
+        .task(id: selection) {
+            guard ids.count > selected.count else { return }
+            // Preserve short round trips. Drop older view trees even if the
+            // user stays in a single conversation for the rest of the day.
+            do { try await Task.sleep(for: .seconds(selection == nil ? 30 : 90)) } catch { return }
+            if !Task.isCancelled { recent = selected }
+        }
     }
 }
 

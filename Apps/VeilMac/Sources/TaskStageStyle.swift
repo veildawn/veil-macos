@@ -3,6 +3,13 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+extension VPTaskSummary {
+    var canReviewDelivery: Bool {
+        hasCurrentDelivery && !currentDelivery.superseded && !currentDelivery.id.isEmpty
+            && (stage == .awaitingReview || (stage == .inProgress && substate == .leadReview))
+    }
+}
+
 /// Localized presentation metadata for engineering task stages, substates, evidence tiers, and integration states.
 enum TaskStageStyle {
     static func title(for stage: VPTaskStage) -> LocalizedStringKey {

@@ -140,6 +140,7 @@ extension BrowserService {
             state.busID = nil
             return (state.kernel, launching, busID, timers, waiters, cursorWaiters, presentWatchers, pages)
         }
+        for thread in state.withLock({ Array($0.previews.keys) }) { await stopPreviews(thread) }
         if let busID { processor.bus.unsubscribe(busID) }
         launching?.cancel()
         for timer in timers { timer.cancel() }
@@ -458,9 +459,6 @@ extension BrowserService {
 
     private func video(_ frame: KernelVideoFrame, kernelStamp: ProcessStamp) {
         guard let page = state.withLock({ $0.byKernel[State.KernelPageKey(stamp: kernelStamp, page: frame.page)] }) else { return }
-        page.state.withLock { state in
-            if frame.isConfig { state.lastConfig = frame } else if frame.isKeyframe { state.lastKeyframe = frame }
-        }
         page.broadcastVideo(frame)
     }
 

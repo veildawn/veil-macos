@@ -158,7 +158,7 @@ extension DecisionContext {
         // interrupted parent. Leave messages queued by the user alone.
         for id in state.threads[parent]?.queuedTurnIDs ?? [] {
             guard let item = state.turns[id]?.inputItemIDs.first,
-                  ["role.returned", "member.answered"].contains(state.items[item]?.notice?.code) else { continue }
+                  ["role.returned", "member.answered", "task.delivered"].contains(state.items[item]?.notice?.code) else { continue }
             try? cancelQueuedTurn(parent, turnID: id, steer: false)
         }
         var pending = [parent]

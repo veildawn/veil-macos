@@ -354,6 +354,10 @@ final class ProcessLedger: ProcessObserver, Sendable {
         try? store.removeProcess(.init(pid: stamp.pid, startSeconds: stamp.startSeconds, startMicros: stamp.startMicros))
     }
 
+    /// Copy only process identities and owner IDs. Sampling happens outside
+    /// both the ledger lock and the engine actor.
+    var activeOwners: [ProcessStamp: String] { active.withLock { $0 } }
+
     func roots(ownedBy owners: Set<String>) -> Set<ProcessStamp> {
         active.withLock { entries in Set(entries.compactMap { owners.contains($0.value) ? $0.key : nil }) }
     }

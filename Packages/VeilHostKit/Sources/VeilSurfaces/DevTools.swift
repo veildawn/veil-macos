@@ -44,6 +44,42 @@ public final class DevToolsChannel: Sendable {
         self.transmit = transmit
     }
 
+    // Serialize lifecycle writes with wakeups. A normal CDP request registers
+    // as pending before waking, so another sweep cannot freeze it mid-call.
+    private let frozen = OSAllocatedUnfairLock(initialState: false)
+    var isFrozen: Bool { frozen.withLock { $0 } }
+
+    func freezeIfIdle() {
+        frozen.withLock { frozen in
+            guard !frozen, let id = state.withLock({ state -> Int? in
+                guard !state.closed, !state.blocked, state.pending.isEmpty else { return nil }
+                defer { state.nextID += 1 }
+                return state.nextID
+            }) else { return }
+            frozen = true
+            sendLifecycle("frozen", id: id)
+        }
+    }
+
+    func wake() {
+        frozen.withLock { frozen in
+            guard frozen else { return }
+            frozen = false
+            let id = state.withLock { state in
+                defer { state.nextID += 1 }
+                return state.nextID
+            }
+            sendLifecycle("active", id: id)
+        }
+    }
+
+    /// Like visibility changes, these commands only enqueue ordered kernel
+    /// writes. No waiter is retained for an occluded or crashed renderer.
+    private func sendLifecycle(_ value: String, id: Int) {
+        let message: JSON = ["id": JSON(id), "method": "Page.setWebLifecycleState", "params": ["state": JSON(value)]]
+        transmit(message.data())
+    }
+
     /// Methods answered by the browser process itself, so a dialog does not block them.
     static func worksWhileBlocked(_ method: String) -> Bool {
         method.hasPrefix("Target.") || method.hasPrefix("Browser.") || method == "Page.getNavigationHistory"
@@ -85,7 +121,7 @@ public final class DevToolsChannel: Sendable {
                 case .blocked: return continuation.resume(throwing: CDPError.dialogOpen)
                 }
                 let data = JSON.object(message).data()
-                if !admit({ transmit(data) }) { fail(id, .closed) }
+                if !admit({ wake(); transmit(data) }) { fail(id, .closed) }
             }
         } onCancel: {
             self.fail(id, CDPError.closed)

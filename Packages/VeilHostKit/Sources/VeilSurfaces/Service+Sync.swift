@@ -103,6 +103,25 @@ extension BrowserService {
         live(surface)?.state.withLock { $0.viewportOverride }
     }
 
+    func applyViewportOverride(on live: LivePage, size: LivePage.Viewport) async {
+        let (width, height, scale) = size
+        let kernel = kernel(for: live)
+        live.state.withLock {
+            if $0.viewportOverride == nil {
+                $0.preOverrideSize = $0.viewport
+            }
+            $0.viewportOverride = size
+            $0.resize(to: size, page: live.kernelPage, kernel: kernel)
+        }
+        _ = try? await live.driver.call("Emulation.setDeviceMetricsOverride", [
+            "width": JSON(width),
+            "height": JSON(height),
+            "deviceScaleFactor": JSON(scale),
+            "mobile": JSON(width <= 520),
+        ], timeout: .seconds(5))
+        live.broadcast(.page(live.liveState()))
+    }
+
     @discardableResult
     func clearViewportOverride(on page: LivePage) async -> (width: Int, height: Int, scale: Double) {
         let fallback = resolvedInitialViewport(for: page.threadID) ?? (1280, 800, 2.0)

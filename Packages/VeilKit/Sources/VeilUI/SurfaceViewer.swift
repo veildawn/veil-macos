@@ -13,11 +13,8 @@ import VideoToolbox
 /// On this Mac the page arrives directly as Chromium GPU process's Core Animation
 /// context (`RemoteLayer` / `CALayerHost`, architecture §10.4): zero copies, zero
 /// encoding/decoding, and a resize is on screen as soon as Chromium commits.
-/// Otherwise screencast frames are decoded here. Either way the page is shown
-/// 1:1, pinned to the top-left, together with its own size in one transaction.
-/// Resizing therefore never stretches, letterboxes or blanks the picture: the
-/// last frame stays until the next one, and uncovered space takes the page's
-/// edge color.
+/// 自动适配时画面保持原尺寸并对齐左上角。固定视口时，页面与覆盖层一起等比缩小并居中。
+/// 窗口调整时保留上一帧。自动适配用页面边缘色补齐空白，预览模式使用独立底色。
 private final class SessionCleanup: Sendable {
     private struct State {
         var task: Task<Void, Never>?
@@ -81,7 +78,7 @@ public final class SurfaceSession {
 
     @ObservationIgnored public let layer = CALayer()
     @ObservationIgnored public private(set) var edgeColor: CGColor?
-    @ObservationIgnored var onEdgeColor: ((CGColor?) -> Void)?
+    @ObservationIgnored var onBackdropChange: (() -> Void)?
     @ObservationIgnored private let client: VPClient
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var activeRunID: UUID?
@@ -187,7 +184,9 @@ public final class SurfaceSession {
         wantedFit = nil
         pending = []
         // A cached tab must learn the current controller again on reactivation.
+        let wasFixed = hasFixedViewport
         page = VPBrowserPage()
+        if wasFixed { onBackdropChange?() }
         overlay = VPSurfaceOverlay()
         removeHostLayer()
         decoder.output = nil
@@ -209,7 +208,7 @@ public final class SurfaceSession {
         CATransaction.commit()
         if let color = FrameDecoder.edgeColor(buffer), color != edgeColor {
             edgeColor = color
-            onEdgeColor?(color)
+            onBackdropChange?()
         }
         if DebugFrameMirror.enabled {
             // Snapshots render layers without their IOSurface contents correctly; show the image instead.
@@ -242,7 +241,7 @@ public final class SurfaceSession {
         }
         if edgeColor != nil {
             edgeColor = nil
-            onEdgeColor?(nil)
+            onBackdropChange?()
         }
         guard info.width > 0, info.height > 0 else { return }
         layerScale = info.scale >= 1 ? info.scale : pixelScale
@@ -276,9 +275,8 @@ public final class SurfaceSession {
     private func reposition() {
         guard videoSize.width > 0, videoSize.height > 0 else { return }
         let size = nativeSize
-        let ratio = page.viewportOverrideWidth > 0 && container.width > 0 && container.height > 0
-            ? min(1, container.width / size.width, container.height / size.height) : 1
-        let rect = CGRect(x: 0, y: 0, width: size.width * ratio, height: size.height * ratio)
+        let rect = hasFixedViewport ? SurfaceViewer.fit(size, in: container) : CGRect(origin: .zero, size: size)
+        let ratio = rect.width / size.width
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.frame = rect
@@ -289,11 +287,13 @@ public final class SurfaceSession {
 
     private func apply(_ update: VPSurfaceWatchUpdate) {
         let wasAutomatic = mayFit
+        let wasFixed = hasFixedViewport
         let oldScale = page.viewportOverrideScale
         page = update.page
         space = update.space
         cursor = update.cursor
-        if wasAutomatic != mayFit || oldScale != page.viewportOverrideScale {
+        if wasFixed != hasFixedViewport { onBackdropChange?() }
+        if wasAutomatic != mayFit || wasFixed != hasFixedViewport || oldScale != page.viewportOverrideScale {
             reposition()
         }
         if wasAutomatic != mayFit {
@@ -354,7 +354,7 @@ public final class SurfaceSession {
         let nextScale = max(1, scale)
         guard size != container || nextScale != pixelScale else { return }
         let jump = abs(size.width - container.width) >= 120 || abs(size.height - container.height) >= 120
-        let needsPlacement = page.viewportOverrideWidth > 0 || nextScale != pixelScale
+        let needsPlacement = hasFixedViewport || nextScale != pixelScale
         container = size
         pixelScale = nextScale
         if needsPlacement { reposition() }
@@ -441,7 +441,8 @@ public final class SurfaceSession {
         }
     }
 
-    private var mayFit: Bool { page.viewportOverrideWidth == 0 && !page.surfaceID.isEmpty }
+    var hasFixedViewport: Bool { page.viewportOverrideWidth > 0 && page.viewportOverrideHeight > 0 }
+    private var mayFit: Bool { !hasFixedViewport && !page.surfaceID.isEmpty }
 
     /// Whether a person's input takes effect now (§5.5): not while an agent holds the space.
     public var personMayAct: Bool {
@@ -541,10 +542,16 @@ public struct SurfaceViewer: View {
             .overlay(alignment: .topLeading) {
                 if active {
                     GeometryReader { _ in
+                        let rect = session.displayRect
                         ZStack(alignment: .topLeading) {
                             if let mirrored = session.mirroredFrame {
                                 Image(decorative: mirrored, scale: 1).resizable()
-                                    .frame(width: session.displayRect.width, height: session.displayRect.height)
+                            }
+                            if session.hasFixedViewport && !rect.isEmpty {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .inset(by: -2)
+                                    .stroke(VeilTheme.primaryText.opacity(0.72), lineWidth: 4)
+                                    .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
                             }
                             SurfaceOverlayView(
                                 session: session,
@@ -553,9 +560,9 @@ public struct SurfaceViewer: View {
                                 showEdgeGlow: showEdgeGlow,
                                 showAgentCursor: showAgentCursor
                             )
-                                .frame(width: session.displayRect.width, height: session.displayRect.height)
-                                .offset(x: session.displayRect.minX, y: session.displayRect.minY)
                         }
+                        .frame(width: rect.width, height: rect.height)
+                        .offset(x: rect.minX, y: rect.minY)
                     }
                     .allowsHitTesting(false)
                 }
@@ -588,8 +595,12 @@ public struct SurfaceViewer: View {
     }
 
     static func fit(_ size: CGSize, in container: CGSize) -> CGRect {
-        guard size.width > 0, size.height > 0, container.width > 0, container.height > 0 else { return CGRect(origin: .zero, size: container) }
-        let scale = min(container.width / size.width, container.height / size.height)
+        guard size.width > 0, size.height > 0, container.width > 0, container.height > 0 else {
+            return CGRect(origin: .zero, size: size)
+        }
+        // 只给预览外框留白，不改变网页实际收到的视口尺寸。
+        let inset = min(14, container.width / 10, container.height / 10)
+        let scale = min(1, (container.width - 2 * inset) / size.width, (container.height - 2 * inset) / size.height)
         let fitted = CGSize(width: size.width * scale, height: size.height * scale)
         return CGRect(x: (container.width - fitted.width) / 2, y: (container.height - fitted.height) / 2, width: fitted.width, height: fitted.height)
     }

@@ -43,15 +43,30 @@ extension HostToolDispatcher {
         let (parent, turn, instances) = context
         if name == "veil_task_status" {
             let target = args["thread_id"]?.string
-            let rows = await processor.read { state in
+            let children = await processor.read { state in
                 state.threads.values.filter { $0.parentThreadID == id && (target == nil || $0.id.rawValue == target) }
-                    .sorted { $0.createdAt > $1.createdAt }.prefix(50).map { child -> JSON in
-                        ["thread_id": JSON(child.id.rawValue), "task_id": child.taskID.map { JSON($0.rawValue) } ?? .null,
-                         "role": JSON(child.delegation?.role.id ?? ""),
-                         "status": JSON(child.status.rawValue), "instance_id": JSON(child.selection.instance.rawValue),
-                         "model": JSON(child.selection.model ?? ""), "fallback": JSON(child.delegation?.role.fallback ?? false),
-                         "checkpoint": JSON(child.lastCheckpoint ?? ""), "files": JSON(child.changeStats.files)]
+                    .sorted { $0.createdAt > $1.createdAt }.prefix(50).map { child in
+                        (child, child.taskID.flatMap { state.tasks[$0] })
                     }
+            }
+            let rows = try children.map { child, resident -> JSON in
+                var row: [String: JSON] = [
+                    "thread_id": JSON(child.id.rawValue), "task_id": child.taskID.map { JSON($0.rawValue) } ?? .null,
+                    "role": JSON(child.delegation?.role.id ?? ""),
+                    "status": JSON(child.status.rawValue), "instance_id": JSON(child.selection.instance.rawValue),
+                    "model": JSON(child.selection.model ?? ""), "fallback": JSON(child.delegation?.role.fallback ?? false),
+                    "checkpoint": JSON(child.lastCheckpoint ?? ""), "files": JSON(child.changeStats.files),
+                ]
+                // Terminal tasks leave the resident projection. Keep their verdict visible after eviction.
+                if let taskID = child.taskID, let task = try resident ?? store.task(taskID) {
+                    row["task_stage"] = JSON(task.stage.rawValue)
+                    row["task_substate"] = JSON(task.substate.rawValue)
+                    row["review_assigned_to_this_turn"] = JSON(task.leadReview?.chatID == id && task.leadReview?.turnID == turn.id)
+                    if let delivery = task.currentDelivery, !delivery.superseded {
+                        row["delivery_id"] = JSON(delivery.id.rawValue)
+                    }
+                }
+                return .object(row)
             }
             return jsonResult(["ok": true, "children": .array(rows)])
         }

@@ -19,16 +19,83 @@ import VeilTestSupport
 @Suite(.serialized) struct BrowserEndToEndTests {
     static var kernel: String? { BrowserTestEnvironment.appPath }
 
-    @Test func agentUsesTheBrowserThroughMCP() async throws {
+    @Test(arguments: [false, true])
+    func devServerRunsOnlyAfterCommandApproval(accept: Bool) async throws {
         guard let app = Self.kernel else { return }
+        if accept, ExecutableLocator.find("node", path: ProcessInfo.processInfo.environment["PATH"]) == nil { return }
+        let env = Fixture()
+        let project = try await env.repository()
+        let web = URL(fileURLWithPath: project + "/web")
+        let bin = web.appendingPathComponent("node_modules/vite/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: web.appendingPathComponent("package.json"))
+        let script = """
+        const port = Number(process.argv[process.argv.indexOf('--port')+1]);
+        require('node:fs').writeFileSync('started', String(port));
+        require('node:http').createServer((req,res) => {
+          res.writeHead(200, {'Content-Type':'text/html'}); res.end('<h1>Preview ready</h1>');
+        }).listen(port,'127.0.0.1');
+        """
+        try Data(script.utf8).write(to: bin.appendingPathComponent("vite.js"))
+        let started = web.appendingPathComponent("started")
+        var configuration = env.configuration(script: ReplayScript(turns: [[
+            .tool(id: "preview", name: "veil_browser_dev_server", arguments: #"{"framework":"vite","directory":"web","show":false}"#),
+            .message(id: "done", text: "Done."),
+        ]]))
+        configuration.browserApp = app
+        let host = try await VeilHost.start(configuration)
+        defer { Task { await host.shutdown() } }
+        try await host.probeProviders()
+        let client = try await env.client()
+        defer { client.close() }
+        var settings: VPHostSettings = try await client.call(.settingsGet)
+        settings.browserAccess = .allow
+        let _: VPHostSettings = try await client.call(.settingsPut, VPSettingsPutRequest.with { $0.settings = settings })
+        let instance = try #require(await host.context.processor.read { $0.instances.values.first?.id })
+        let id = try await addProjectAt(client, path: project)
+        let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.projectID = id
+            $0.workspaceMode = .main
+            $0.runtimeMode = .supervised
+            $0.selection = .with { $0.instanceID = instance.rawValue }
+            $0.initialMessage = .with { $0.text = "Preview" }
+        })
+        let thread = ThreadID(created.threadID)
+        try await waitUntil("command approval", timeout: .seconds(10)) {
+            await host.context.processor.read { $0.requests.values.contains { $0.kind == .commandApproval && $0.status == .open } }
+        }
+        let approval = try #require(await host.context.processor.read { $0.requests.values.first { $0.kind == .commandApproval } })
+        #expect(approval.cwd?.hasSuffix("/web") == true)
+        #expect(approval.command?.contains("--host 127.0.0.1 --port") == true)
+        #expect(!FileManager.default.fileExists(atPath: started.path))
+        let _: VPEmpty = try await client.call(.requestRespond, VPRequestRespondRequest.with {
+            $0.requestID = approval.id.rawValue
+            $0.decision = .with { $0.kind = accept ? .accept : .decline }
+        })
+        try await waitUntil("turn completed", timeout: .seconds(15)) {
+            await host.context.processor.read { $0.threads[thread]?.activeTurnID == nil }
+        }
+        let items = try host.context.store.items(in: thread, before: nil, limit: 20, maxTextBytes: 10000).items
+        let output = try #require(items.first { $0.item.kind == .toolCall }?.item.toolCall?.resultSummary)
+        #expect(output.contains(accept ? "Preview ready" : "dev_server_denied"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: started.path) == accept)
+        let ledger = try #require(host.context.observer as? ProcessLedger)
+        try await waitUntil("turn releases dev server") { ledger.roots(ownedBy: [thread.rawValue]).isEmpty }
+    }
+
+    @Test(arguments: [false, true])
+    func agentUsesTheBrowserThroughMCP(managedPreview: Bool) async throws {
+        guard let app = Self.kernel else { return }
+        let html = "<!doctype html><title>Shop</title><button onclick=\"document.title='Bought'\">Buy now</button>"
         let site = try LoopbackHTTPServer { request in
-            request.path == "/" ? .text(200, "<!doctype html><title>Shop</title><button onclick=\"document.title='Bought'\">Buy now</button>", type: "text/html")
+            request.path == "/" ? .text(200, html, type: "text/html")
                 : .text(404, "missing")
         }
         defer { site.stop() }
         let base = "http://127.0.0.1:\(site.port)/"
         let script = ReplayScript(turns: [[
-            .tool(id: "t1", name: "veil_browser_open", arguments: "{\"url\": \"\(base)\"}"),
+            .tool(id: "t1", name: managedPreview ? "veil_browser_preview" : "veil_browser_open",
+                  arguments: managedPreview ? #"{"path":"shop.html"}"# : "{\"url\": \"\(base)\"}"),
             .tool(id: "t2", name: "veil_browser_act", arguments: "{\"epoch\": 1, \"steps\": [{\"click\": {\"target\": \"role=button[name=\\\"Buy now\\\"]\", \"label\": \"Buy it\"}}]}"),
             .tool(id: "t3", name: "veil_browser_finish", arguments: "{\"keep\": [\"p1\"]}"),
             .message(id: "m", text: "Done."),
@@ -44,7 +111,9 @@ import VeilTestSupport
         allowed.browserAccess = .allow
         let _: VPHostSettings = try await client.call(.settingsPut, VPSettingsPutRequest.with { $0.settings = allowed })
         let instances = await host.context.processor.read { Array($0.instances.values) }
-        let project = try await addProjectAt(client, path: try await env.repository())
+        let directory = try await env.repository()
+        if managedPreview { try Data(html.utf8).write(to: URL(fileURLWithPath: directory + "/shop.html")) }
+        let project = try await addProjectAt(client, path: directory)
         let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
             $0.projectID = project
             $0.workspaceMode = .main
@@ -66,6 +135,7 @@ import VeilTestSupport
         #expect(tools.last?.toolCall?.resultSummary?.contains("\"kept\":[\"p1\"]") == true)
         let page = await host.context.processor.read { state in state.browserPages.values.first { $0.threadID == thread } }
         #expect(page?.title == "Bought")
+        #expect(page?.ephemeral == managedPreview)
         let space = await host.context.processor.read { $0.browserSpaces[thread] }
         #expect(space?.lifecycle == .ended)
         #expect(space?.controller == BrowserController.none)

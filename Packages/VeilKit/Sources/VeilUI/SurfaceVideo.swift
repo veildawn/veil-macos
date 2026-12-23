@@ -60,7 +60,7 @@ final class SurfaceInputView: NSView, @preconcurrency NSTextInputClient {
 
     func attach(_ next: SurfaceSession) {
         guard session !== next else { return }
-        session.onEdgeColor = nil
+        session.onBackdropChange = nil
         session.layer.removeFromSuperlayer()
         session = next
         wire(next)
@@ -71,18 +71,18 @@ final class SurfaceInputView: NSView, @preconcurrency NSTextInputClient {
         layer?.addSublayer(target.layer)
         updateBackdropColor()
         // Space a growing viewer uncovers takes the page's edge color (or theme backdrop in layer mode) until the next frame.
-        target.onEdgeColor = { [weak self] _ in
+        target.onBackdropChange = { [weak self] in
             self?.updateBackdropColor()
         }
     }
 
     private func resolvedBackdropColor() -> CGColor {
-        if let edge = session.edgeColor {
+        if !session.hasFixedViewport, let edge = session.edgeColor {
             return edge
         }
         var resolved = CGColor(gray: 1, alpha: 1)
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            resolved = VeilTheme.backgroundColor.cgColor
+            resolved = session.hasFixedViewport ? NSColor(VeilTheme.sidebar).cgColor : VeilTheme.backgroundColor.cgColor
         }
         return resolved
     }

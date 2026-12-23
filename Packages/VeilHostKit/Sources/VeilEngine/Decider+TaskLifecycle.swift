@@ -20,6 +20,7 @@ extension DecisionContext {
         // Sending directly while awaiting review == requesting changes (ENG-07).
         if record.stage == .awaitingReview || record.leadReview != nil, var del = record.currentDelivery, !del.superseded {
             let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            endLeadReview(&record)
             del.superseded = true
             recordHistory(del)
             let review = TaskReviewRecord(id: mint.next(), taskID: taskID, deliveryID: del.id,
@@ -54,6 +55,12 @@ extension DecisionContext {
     }
 
     mutating func startNextRound(_ record: inout TaskRecord, trigger: TaskRoundTrigger, turnID: TurnID, itemID: ItemID) {
+        // A human revision after lead fallback uses the same return path and budgets.
+        if trigger == .changesRequested, record.reviewGroup(in: state) != nil,
+           let id = record.threadID, var row = state.threads[id], row.delegation?.returned == true {
+            row.delegation?.returned = false
+            put(row)
+        }
         let turn = state.turns[turnID]
         let selection = turn?.selection ?? record.assignee?.selection ?? state.threads[record.threadID!]?.selection ?? ModelSelection(instance: InstanceID(""))
         let driver = turn?.driver ?? state.instances[selection.instance]?.driver ?? record.assignee?.driver ?? ""
@@ -194,8 +201,12 @@ extension DecisionContext {
                 taskIDs.insert(parentTaskID)
             }
         }
+        let recovering: Bool
         if case .recoverAfterRestart = envelope.command {
+            recovering = true
             taskIDs.formUnion(state.tasks.keys)
+        } else {
+            recovering = false
         }
         if dirty.contains(where: {
             switch $0 {
@@ -217,11 +228,13 @@ extension DecisionContext {
         for id in taskIDs.sorted() {
             guard var record = state.tasks[id] else { continue }
             let before = record
-            if let pending = record.leadReview,
-               record.cancelled || record.currentDelivery?.superseded != false
-                || record.reviewGroup(in: state) != pending.chatID
-                || pending.turnID.map({ state.turns[$0]?.status.isTerminal != false }) == true {
-                record.leadReview = nil
+            if let pending = record.leadReview {
+                if record.cancelled || record.currentDelivery?.superseded != false || record.reviewGroup(in: state) != pending.chatID {
+                    endLeadReview(&record)
+                } else if pending.turnID.map({ state.turns[$0]?.status.isTerminal != false }) ?? recovering {
+                    // taskDelivered is process-bound. A restart before routing leaves no turn to finish.
+                    handReviewToUser(&record)
+                }
             }
 
             if let threadID = record.threadID, let row = state.threads[threadID] {

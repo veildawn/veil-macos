@@ -141,6 +141,11 @@ private final class StubSession: ProviderSession, @unchecked Sendable {
         // Keep the session active while establishing the positive control.
         // Once idle, the reaper can legitimately win a race with the HTTP call.
         #expect(try await postToolsList() == 200)
+        let liveInfo: VPHostInfo = try await client.call(.hostInfo)
+        let stats = try #require(liveInfo.instanceResources.first { $0.instanceID == inst })
+        #expect(stats.liveSessions == 1)
+        #expect(stats.processes == 0) // The stub runs in the host.
+        #expect(stats.hasFootprintBytes && stats.footprintBytes == 0)
         let events = try #require(turnEvents.withLock { $0 })
         events.yield(SessionEvent(.turnCompleted(.completed)))
         _ = try await follow(sub.items, into: active, apply: apply, until: { model in
@@ -154,6 +159,8 @@ private final class StubSession: ProviderSession, @unchecked Sendable {
         }
         #expect(captured.withLock { $0.closes } >= 1)
         #expect(try await postToolsList() == 401)
+        let idleInfo: VPHostInfo = try await client.call(.hostInfo)
+        #expect(idleInfo.instanceResources.first { $0.instanceID == inst }?.liveSessions == 0)
     }
 
     @Test func mcpStdioBridgeRecoversFromServerErrorAndExitsCleanlyOn401() async throws {

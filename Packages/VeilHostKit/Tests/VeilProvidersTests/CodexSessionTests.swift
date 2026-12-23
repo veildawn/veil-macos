@@ -76,6 +76,8 @@ final class FakeCodexServer: Sendable {
             notify("turn/completed", ["threadId": "th-1", "turn": ["id": "tu-1", "status": "completed", "items": []]])
         case "model/list" where catalog != nil:
             send(["id": id, "result": ["data": catalog ?? .null, "nextCursor": .null]])
+        case "thread/unsubscribe":
+            send(["id": id, "result": ["status": "unsubscribed"]])
         case "turn/interrupt", "turn/steer":
             send(["id": id, "result": .object([:])])
         default:
@@ -89,6 +91,29 @@ final class FakeCodexServer: Sendable {
         SessionRequest(threadID: ThreadID("thr_x"), sessionID: SessionID("ses_x"), instanceID: InstanceID("pin_x"), workspacePath: "/w",
                        selection: ModelSelection(instance: InstanceID("pin_x"), model: "gpt-5", options: ["effort": "high"]),
                        runtimeMode: .autoAcceptEdits, systemInstructions: "Reply in English.", environment: [:])
+    }
+
+    @Test func closingOneWorkspaceUnsubscribesOnlyItsNativeThreadOnce() async throws {
+        let fake = FakeCodexServer()
+        defer { fake.finish() }
+        let rpc = JSONRPCConnection(input: fake.toClient, writer: { fake.receive($0) })
+        let server = CodexAppServer(rpc: rpc, process: nil, instanceID: request().instanceID, observer: nil)
+        let first = try await server.openThread(request())
+        var other = request()
+        other.workspacePath = "/other"
+        other.resumeNativeSessionID = "th-2"
+        let second = try await server.openThread(other)
+        await first.close()
+        await first.close()
+        let messages = fake.received.withLock { $0 }
+        #expect(messages.first { $0["method"] == "thread/start" }?["params"]?["cwd"] == "/w")
+        #expect(messages.first { $0["method"] == "thread/resume" }?["params"]?["cwd"] == "/other")
+        let unsubscribes = messages.filter { $0["method"] == "thread/unsubscribe" }
+        #expect(unsubscribes.count == 1)
+        #expect(unsubscribes.first?["id"]?.int != nil)
+        #expect(unsubscribes.first?["params"]?["threadId"] == "th-1")
+        #expect(!server.isClosed)
+        await second.close()
     }
 
     @Test(arguments: ["current", "legacy", "missing"])

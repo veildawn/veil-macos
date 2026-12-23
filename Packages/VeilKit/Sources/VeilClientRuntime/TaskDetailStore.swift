@@ -45,6 +45,11 @@ public final class TaskDetailStore {
     /// Applies a fresh detail returned directly from a mutation (`task.review`, `task.deliver`, etc.).
     public func apply(_ updated: VPTaskDetail) {
         guard updated.summary.id == taskID else { return }
+        // A task.get started before the verdict can still return the old delivery.
+        activeFetch?.cancel()
+        activeFetch = nil
+        generation &+= 1
+        loading = false
         detail = updated
         lastSummarySignature = updated.summary
         error = nil

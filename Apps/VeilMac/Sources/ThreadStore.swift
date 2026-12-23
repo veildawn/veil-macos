@@ -351,6 +351,7 @@ final class ThreadStore {
                 $0.threadID = threadID
                 $0.window = UInt32(min(500, max(40, model.order.count)))
             }, resume: resume)
+            defer { client.cancel(stream: stream.sid) }
             do {
                 for try await item in stream.items {
                     guard !Task.isCancelled else { break }

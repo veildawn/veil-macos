@@ -140,7 +140,8 @@ import Testing
         await harness.shutdown()
     }
 
-    @Test func takeoverCancelsInFlightWaitWithoutLeakingPageContent() async throws {
+    @Test(arguments: [JSON(10_000), ["for": "css=#never-appears", "timeoutMs": 10_000]])
+    func takeoverCancelsInFlightWaitWithoutLeakingPageContent(wait: JSON) async throws {
         guard let app = Kernel.appPath else { return }
         let fixture = try Fixture()
         defer { fixture.server.stop() }
@@ -154,7 +155,7 @@ import Testing
         let acting = Task {
             await harness.call("veil_browser_act", [
                 "epoch": JSON(epoch),
-                "steps": [["wait": ["for": "css=#never-appears", "timeoutMs": 10_000]]],
+                "steps": [["wait": wait]],
             ])
         }
         try await Task.sleep(for: .milliseconds(200))

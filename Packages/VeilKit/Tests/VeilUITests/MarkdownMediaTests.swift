@@ -7,14 +7,14 @@ import Testing
 
     @Test func agentMediaExamplesRenderInOrder() {
         let source = """
-        ![Screenshot](/workspace/screenshot.png)
-        ![Audio](/workspace/audio.mp3)
-        ![Video](/workspace/video.mp4)
+        ![Screenshot](previews/screenshot.png)
+        ![Audio](previews/audio.mp3)
+        ![Video](previews/video.mp4)
         """
         #expect(MarkdownMedia.parts(source, context: context) == [
-            .local(URL(fileURLWithPath: "/workspace/screenshot.png"), .image, "Screenshot"),
-            .local(URL(fileURLWithPath: "/workspace/audio.mp3"), .audio, "Audio"),
-            .local(URL(fileURLWithPath: "/workspace/video.mp4"), .video, "Video")
+            .local(URL(fileURLWithPath: "/workspace/previews/screenshot.png"), .image, "Screenshot"),
+            .local(URL(fileURLWithPath: "/workspace/previews/audio.mp3"), .audio, "Audio"),
+            .local(URL(fileURLWithPath: "/workspace/previews/video.mp4"), .video, "Video")
         ])
     }
 

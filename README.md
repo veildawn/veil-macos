@@ -43,7 +43,7 @@ Track either conversation as a task on the **Board**. Its history and workspace 
 
 Home and the Board show project verification results. If you see only turn commands or an agent’s report, open Task Details to check the latest delivery. The details also show when verification has expired. You can rerun project verification there before accepting the task.
 
-When a member delivers work assigned in a group chat for that project, the group lead can accept it or send it back for changes. If the lead is unavailable or ends the review without a verdict, the delivery appears in your review queue. If you ask the lead to merge, the lead runs Git in the shared checkout and checks the result. Acceptance alone leaves the changes in the task workspace.
+When a member delivers work assigned in a group chat for that project, the group lead can accept it or send it back for changes. You can accept the delivery or request changes from the task details even while the lead is reviewing it. If the lead is unavailable, runs out of quota, or stops without a verdict, the delivery appears in your review queue. The first verdict for the current delivery takes effect. If you ask the lead to merge, the lead runs Git in the shared checkout and checks the result. Acceptance alone leaves the changes in the task workspace.
 
 In a project thread, you can ask the agent to create or switch local branches under the usual command permissions. A switch affects all threads using the same directory. Veil warns when it sees a switch request while another thread is active there. Use separate worktrees to work on different branches in parallel.
 
@@ -121,6 +121,16 @@ Update older installations before starting a conversation. Veil requires Kimi Co
 
 Kimi Code uses a private local server for conversations and ACP for model discovery. DeepSeek Harness receives guidance through a temporary plugin in its ACP process. Each agent decides when to consume input during generation or tool use. ZCode uses its interactive app-server for every conversation. Only models available there can be used. If a previous account model is missing, refresh the catalog and choose an available model.
 
+Codex and ZCode share a process across workspaces within each instance when launch settings match. Antigravity 1.6.1 and later can also share a process when the agent supports closing and resuming sessions and needs no dedicated relay. With external stdio MCP enabled, Antigravity shares a process only within the same working directory so tools start in the right location.
+
+Veil periodically releases idle, resumable sessions and reopens them on your next message. For sessions using dedicated agents or stdio MCP, the default idle budget is two sessions per instance and six across all instances. A single session can start several tool processes.
+
+The Mac app releases hidden conversation views and rendering caches under memory pressure. Saved history and drafts remain available when you reopen the page.
+
+Background browser pages may pause scripts after five idle minutes, or after 30 seconds under memory pressure. Viewing or interacting with a page wakes it without reloading the document.
+
+Run `veil status` to see live sessions, process counts and memory by instance. The physical footprint covers the tracked agent processes and excludes their child processes. `veil status --json` reports `liveSessions`, `processes` and, when available, `footprintBytes`.
+
 Paste a video file into the composer to send it or steer with it. Keep the local file in place until the agent finishes. Kimi accepts video on compatible models. Codex receives the file path and up to four sampled frames per video (eight per message), without audio. Other agents receive a file reference. Kiro, Grok and ZCode also use file references for image guidance. The agent needs permission to read referenced files.
 
 Codex, Kimi Code and Pi (1.10.0 or later) support rollback. Use the rollback button below a reply or right-click the original prompt to undo that turn and all later turns. In a Git project you can also restore files. Rollback appears only for identifiable turns in the current session. Kimi cannot undo turns across a context compaction.
@@ -160,6 +170,14 @@ The [Mac app](./Apps/VeilMac) and [command line](./Apps/VeilCLI) connect to the 
 Veil launches provider CLIs directly. Those tools can send prompts, code and tool output to their providers under your account settings. Each thread’s [browser](https://github.com/veildawn/veil-browser) has its own session, separate from your everyday browser.
 
 Veil downloads its signed Chromium component from GitHub on first use. You can install it ahead of time in **Settings → Browser** or with `veil browser install`. Use `veil browser status` to check the download and `veil browser remove` to remove the component while keeping your profiles.
+
+To preview static HTML in the workspace, the agent can call `veil_browser_preview(path="Prototypes/index.html?variant=A")`. Veil picks a free loopback port and waits for the server to be ready before opening a temporary tab. Call the tool again after editing to refresh. For existing URLs, use `veil_browser_open(url=...)`.
+
+Previews support relative links to scripts, styles, images, fonts and other web assets in the HTML file’s directory and its subdirectories. Files are limited to 16 MiB each. Hidden files and symbolic links are excluded. Veil stops the server when the browser task or turn ends, including on interruption or failure. The temporary URL expires even if you keep the tab.
+
+For Vite and Next.js, use `veil_browser_dev_server(framework="vite", directory="apps/web", route="/dashboard")` or set `framework="next"`. The directory defaults to the workspace root and the route defaults to `/`. Veil runs the installed framework CLI with Node.js under the thread’s command approval rules. This runs project code and can create build caches. Install dependencies first. Custom package scripts and their flags are skipped.
+
+Veil waits for the server process or its child to listen on the assigned loopback port before opening a temporary tab. Additional routes in the same project reuse that server during the turn. Browser finish or turn end stops the managed process group. To visit a server you already started, pass its URL to `veil_browser_open`.
 
 Installed browsers check for updates daily while idle. In **Settings → Browser**, you can turn automatic updates off, check now, update, restore the previous compatible version or remove old versions. The equivalent commands are `veil browser auto-off`, `auto-on`, `check`, `update`, `rollback` and `cleanup`, each under `veil browser`. Veil uses a signed [browser release](https://github.com/veildawn/veil-browser/releases) and tries a matching patch first. If the patch fails or the bundled patch tool is unavailable, it downloads the full ZIP. Rollback keeps your profiles and pauses automatic installation of that version. Cleanup removes the rollback copy.
 

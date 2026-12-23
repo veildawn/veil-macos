@@ -315,10 +315,13 @@ struct ActionRunner {
     // MARK: Steps
 
     /// Runs one step. Returns receipt fields beyond the observations.
-    func run(_ kind: String, _ args: JSON, deadline: ContinuousClock.Instant) async throws -> [String: JSON] {
+    func run(_ kind: String, _ input: JSON, deadline: ContinuousClock.Instant) async throws -> [String: JSON] {
+        let args: JSON = kind == "click" && input.string != nil ? ["target": input] : input
         let label = args["label"]?.string.map { String($0.prefix(60)) }
         func target(_ key: String = "target") throws -> Locator {
-            guard let raw = args[key]?.string else { throw StepFailure("invalid_argument", ["field": JSON(key), "expected": JSON(Locator.syntax)]) }
+            guard let raw = args[key]?.string else {
+                throw StepFailure("invalid_argument", ["field": JSON(key), "expected": #"a locator string such as "@12" or "css=button""#])
+            }
             do { return try Locator.parse(raw) } catch { throw StepFailure("invalid_argument", ["field": JSON(key), "expected": JSON(Locator.syntax)]) }
         }
         var modifiers = 0
@@ -651,8 +654,17 @@ struct ActionRunner {
         }
     }
 
-    /// Waits for an observable condition, never a fixed delay (§7.2.3).
+    /// Prefer observable conditions. A numeric step requests a bounded pause in milliseconds.
     func wait(_ args: JSON, deadline: ContinuousClock.Instant) async throws -> [String: JSON] {
+        if case let .number(value) = args {
+            guard let ms = Int(exactly: value), (0...BrowserCatalog.maxWaitMilliseconds).contains(ms) else {
+                throw StepFailure("invalid_argument", ["field": "wait", "expected": JSON("integer milliseconds from 0 to \(BrowserCatalog.maxWaitMilliseconds)")])
+            }
+            guard ContinuousClock.now + .milliseconds(ms) <= deadline else { throw StepFailure("timeout") }
+            try await sleepCancellable(milliseconds: ms)
+            guard ContinuousClock.now <= deadline else { throw StepFailure("timeout") }
+            return [:]
+        }
         if let rawTimeout = args["timeoutMs"], !rawTimeout.isNull, rawTimeout.int == nil {
             throw StepFailure("invalid_argument", ["field": "timeoutMs", "expected": "an integer"])
         }
@@ -744,7 +756,7 @@ struct ActionRunner {
                 return result?["result"]?["value"]?.bool == true
             }
         } else {
-            throw StepFailure("invalid_argument", ["field": "wait", "expected": "one of for, url, load or expr"])
+            throw StepFailure("invalid_argument", ["field": "wait", "expected": #"an object with for, url, load, event or expr, e.g. {"for":"@12"}, or integer milliseconds"#])
         }
         while true {
             if isCancelled() { throw ActionCancelled() }

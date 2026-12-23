@@ -4,6 +4,55 @@ import VeilProtocol
 @testable import VeilEngine
 
 @Suite struct SessionReapingTests {
+    @Test func idleProcessBudgetTracksRecencyAndProtectsSharedAndUnrecoverableSessions() throws {
+        var h = Harness()
+        h.state.instances[h.kiro]?.capabilities.resume = true
+        let project = try h.addProject(git: false)
+        var ids: [SessionID] = []
+        for (index, instance) in [h.kiro, h.kiro, h.kiro, h.codex, h.codex, h.codex].enumerated() {
+            let (thread, created) = try h.createThread(project: project, instance: instance)
+            let turn = try #require(created)
+            ids.append(h.session(of: turn))
+            try h.agent(thread, turn, .sessionReady(nativeSessionID: "native-\(index)"),
+                        .turnStarted(nativeTurnID: "turn-\(index)"), .turnCompleted(.completed))
+        }
+        _ = h.takeOutbox()
+        // The oldest session was just reused. The second session is now the LRU.
+        h.state.sessionLastActivity[ids[0]] = h.clock
+        try h.run(.reapIdleSessions(activeCutoff: .distantPast, parkedCutoff: .distantPast,
+                                    budget: .init(perInstance: 2, sharedDrivers: ["codex"])), origin: .system)
+        #expect(h.takeOutbox() == [.closeSession(sessionID: ids[1])])
+        #expect(h.state.sessions[ids[1]]?.nativeSessionID == "native-1")
+        #expect(h.state.liveSessions.count == 5)
+
+        // A pressure sweep includes pooled sessions but never loses a live-only conversation.
+        h.state.instances[h.kiro]?.capabilities.resume = false
+        h.state.sessions[ids[3]]?.nativeSessionID = nil
+        try h.run(.reapIdleSessions(activeCutoff: h.clock, parkedCutoff: h.clock, budget: .init(global: 0)), origin: .system)
+        #expect(h.state.liveSessions == Set([ids[0], ids[2], ids[3]]))
+        #expect(h.takeOutbox().count == 2)
+    }
+
+    @Test func globalBudgetCountsDedicatedFallbackAcrossInstances() throws {
+        var h = Harness()
+        h.state.instances[h.kiro]?.capabilities.resume = true
+        let project = try h.addProject(git: false)
+        var ids: [SessionID] = []
+        for (index, instance) in [h.kiro, h.codex, h.codex].enumerated() {
+            let (thread, created) = try h.createThread(project: project, instance: instance)
+            let turn = try #require(created)
+            ids.append(h.session(of: turn))
+            try h.agent(thread, turn, .sessionReady(nativeSessionID: "native-\(index)"),
+                        .turnStarted(nativeTurnID: "turn-\(index)"), .turnCompleted(.completed))
+        }
+        _ = h.takeOutbox()
+        h.state.sessionLastActivity[ids[0]] = h.clock.addingTimeInterval(-10)
+        let budget = IdleProcessBudget(perInstance: 2, global: 1, sharedDrivers: ["codex"], dedicatedSessions: [ids[1]])
+        try h.run(.reapIdleSessions(activeCutoff: .distantPast, parkedCutoff: .distantPast, budget: budget), origin: .system)
+        #expect(h.takeOutbox() == [.closeSession(sessionID: ids[0])])
+        #expect(h.state.liveSessions == Set(ids.dropFirst()))
+    }
+
     @Test func setLifecycleDoneAndArchivedClosesIdleLiveSessionPreservingResume() throws {
         var h = Harness()
         let project = try h.addProject(git: false)

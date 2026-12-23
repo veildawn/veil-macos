@@ -37,7 +37,9 @@ extension HostContext {
 
     func handleHostInfo(_ _: VPEmpty, _ call: CallContext) async throws -> VPHostInfo {
         let power = await power.snapshot()
+        let resources: [VPInstanceResources] = call.peer == .cli ? await instanceResources() : []
         return VPHostInfo.with {
+            $0.instanceResources = resources
             $0.power = power
             $0.hostID = hostID
             $0.hostName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName

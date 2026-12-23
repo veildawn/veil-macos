@@ -4,19 +4,28 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
-/// Pill shown in `BrowserPanel` when the agent has applied a viewport override.
+/// 显示当前预览模式和网页的实际视口尺寸。
 struct BrowserViewportBadge: View {
     let width: UInt32
     let height: UInt32
     let onReset: () -> Void
 
+    private var isPhone: Bool { width <= 520 || (width == 844 && height == 390) }
+
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "rectangle.dashed")
-                .font(.system(size: 10.5))
-            Text("browser.viewport.override \(Int64(width)) \(Int64(height))")
+            Image(systemName: isPhone ? "iphone" : "rectangle.dashed")
                 .font(.system(size: 11, weight: .medium))
-                .monospacedDigit()
+            Group {
+                if isPhone {
+                    Text("browser.viewport.mobile \(Int64(width)) \(Int64(height))")
+                } else {
+                    Text("browser.viewport.override \(Int64(width)) \(Int64(height))")
+                }
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .monospacedDigit()
+            .lineLimit(1)
             Button(action: onReset) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 11))
@@ -25,10 +34,10 @@ struct BrowserViewportBadge: View {
             .help(Text("browser.viewport.reset"))
             .accessibilityLabel(Text("browser.viewport.reset"))
         }
-        .foregroundStyle(VeilTheme.secondaryText)
+        .foregroundStyle(VeilTheme.link)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(VeilTheme.surface, in: Capsule())
+        .background(VeilTheme.accent.opacity(0.12), in: Capsule())
     }
 }
 

@@ -92,8 +92,9 @@ final class LivePage: Sendable {
         var inputStreams: Set<UUID> = []
         var humanActiveUntil = ContinuousClock.now - .seconds(1)
         var pressedButtons = 0
-        var lastConfig: KernelVideoFrame?
-        var lastKeyframe: KernelVideoFrame?
+        var hiddenSince: ContinuousClock.Instant?
+        var trimmedWhileHidden = false
+        var lastPressureTrim: ContinuousClock.Instant?
         var lastKeyframeRequest = ContinuousClock.now - .seconds(1)
         var keyframeCoalescePending = false
         var closed = false
@@ -144,6 +145,7 @@ public final class BrowserService: Sendable {
     let processor: CommandProcessor
     let environment: @Sendable () -> [String: String]
     let processStarted: @Sendable (ProcessStamp) -> Void
+    let devServerAccess: DevServerAccess?
     let log = Logger(subsystem: "com.veildawn.veil.veild", category: "browser")
     /// Quiet time after a person's input before implicit control is released (§4.5.3, T3).
     let humanQuiet: Duration
@@ -200,6 +202,7 @@ public final class BrowserService: Sendable {
         var cursorMoveSeq: UInt64 = 0
         var cursorWaiters: [UUID: CursorWaiter] = [:]
         var activeRecordings: [ThreadID: ActiveRecording] = [:]
+        var previews: [ThreadID: [any ManagedPreview]] = [:]
         var completedClips: [ThreadID: [BrowserVideoClip]] = [:]
         var stopping = false
         var clearingSiteData = 0
@@ -209,11 +212,12 @@ public final class BrowserService: Sendable {
 
     public init(configuration: BrowserKernelConfiguration?, processor: CommandProcessor, environment: @escaping @Sendable () -> [String: String],
                 processStarted: @escaping @Sendable (ProcessStamp) -> Void = { _ in }, humanQuiet: Duration = .seconds(2),
-                handoffWait: Duration = .seconds(120), accessStore: SurfaceAccessStore) {
+                handoffWait: Duration = .seconds(120), accessStore: SurfaceAccessStore, devServerAccess: DevServerAccess? = nil) {
         self.configuration = configuration
         self.processor = processor
         self.environment = environment
         self.processStarted = processStarted
+        self.devServerAccess = devServerAccess
         self.humanQuiet = humanQuiet
         self.handoffWait = handoffWait
         self.accessStore = accessStore
@@ -238,6 +242,9 @@ public final class BrowserService: Sendable {
         case let .browserPage(record):
             if record.status == .closed { await pageDidClose(record.id) }
         case let .browserSpace(record):
+            if record.lifecycle == .ended {
+                await stopPreviews(record.threadID) { $0.epoch < record.epoch }
+            }
             let previous = state.withLock { state -> BrowserSpaceRecord? in
                 defer { state.spaces[record.threadID] = record }
                 return state.spaces[record.threadID]
@@ -286,6 +293,7 @@ public final class BrowserService: Sendable {
             let accept = record.resolution?.decision.kind == .accept || record.resolution?.decision.kind == .acceptForSession
             kernel(for: page)?.control(["op": "permission", "page": JSON(page.kernelPage), "id": JSON(prompt), "accept": JSON(accept)])
         case let .turn(turn) where turn.status.isTerminal:
+            await stopPreviews(turn.threadID) { $0.turn == turn.id }
             abortRecording(for: turn.threadID, reason: "turn_ended")
             clipboard.clear(thread: turn.threadID)
         default:
@@ -388,7 +396,10 @@ public final class BrowserService: Sendable {
 
     /// The live page for a surface, re-created from its record if the kernel restarted (§6.6).
     func ensureLive(_ surface: SurfaceID) async throws -> LivePage {
-        if let page = usableLive(surface) { return page }
+        if let page = usableLive(surface) {
+            page.driver.channel.wake()
+            return page
+        }
         guard let record = await processor.read({ $0.browserPages[surface] }), record.status == .open else {
             throw DomainError("browser.page_closed", ["page": surface.rawValue])
         }
@@ -499,7 +510,13 @@ public final class BrowserService: Sendable {
             return
         }
         let kernel = kernel(for: page)
-        if width != nil || height != nil || scale != nil {
+        // 模拟面板会同时提交环境选项和视口，窗口自动适配只提交尺寸。
+        if hasEmulation, let width, let height,
+           let size = clampedViewport(width: width, height: height, scale: scale, fallback: page.size) {
+            await applyViewportOverride(on: page, size: size)
+        } else if hasEmulation, width == nil, height == nil, scale == nil, viewportOverride(for: surface) != nil {
+            _ = await clearViewportOverride(on: page)
+        } else if width != nil || height != nil || scale != nil {
             // BRW-03: an automatic viewport follows its viewer even mid-action.
             let size = page.state.withLock { state -> LivePage.Viewport? in
                 let base = state.preOverrideSize ?? state.viewport

@@ -26,7 +26,7 @@ public struct ZCodeDriver: ProviderDriver {
                                                  staticVariables: ["ZCODE_CREDENTIALS_FILE": ""],
                                                  usesShortSocketTempDir: true)
     public static let descriptor = DriverDescriptor(supportsPassiveLoginCheck: false,
-                                                  receivesBuiltinMCP: true,
+                                                  sharesSessionProcess: true, receivesBuiltinMCP: true,
                                                   supportsCatalogHarvest: true,
                                                   harvestsSlashCommands: true,
                                                   executable: "zcode",
@@ -199,8 +199,7 @@ public struct ZCodeDriver: ProviderDriver {
     }
 }
 
-/// One app-server process per instance and workspace — the same shape the
-/// desktop host uses (its CLI processes are per-workspace too).
+/// Workspace and MCP configuration are supplied per session on create and resume.
 actor ZCodeServerPool {
     private let pool = AppServerPool<ZCodeAppServer>()
 
@@ -210,11 +209,12 @@ actor ZCodeServerPool {
 
     func server(for request: SessionRequest, installation: ZCodeDriver.Installation) async throws -> ZCodeAppServer {
         let stamp = "\(AppServerPool<ZCodeAppServer>.fileStamp(of: installation.helper))|\(AppServerPool<ZCodeAppServer>.fileStamp(of: installation.cliBundle))"
+        let settings = AppServerLaunch(request)
         return try await pool.server(instance: request.instanceID,
                                      stamp: stamp,
                                      revision: request.environmentRevision,
-                                     workspace: request.workspacePath) {
-            try await ZCodeAppServer.launch(installation: installation, request: request)
+                                     settings: settings) {
+            try await ZCodeAppServer.launch(installation: installation, request: request, settings: settings)
         }
     }
 
@@ -242,18 +242,18 @@ final class ZCodeAppServer: PooledServer, Sendable {
     private let exitReporter: ProcessExitReporter?
     private let toolDenylistRejected = OSAllocatedUnfairLock(initialState: false)
 
-    static func launch(installation: ZCodeDriver.Installation, request: SessionRequest) async throws -> ZCodeAppServer {
-        let environment = try ZCodeStandalone.launchEnvironment(request.environment, for: request.instanceID, installation: installation)
+    static func launch(installation: ZCodeDriver.Installation, request: SessionRequest, settings: AppServerLaunch) async throws -> ZCodeAppServer {
+        let environment = try ZCodeStandalone.launchEnvironment(settings.environment, for: request.instanceID, installation: installation)
         let process: ChildProcess
         do {
             process = try ChildProcess(executable: installation.helper,
                                        arguments: [installation.cliBundle, "app-server", "--stdio", "--surface", "desktop"],
-                                       environment: environment, directory: request.workspacePath)
+                                       environment: environment, directory: settings.directory)
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "zcode", "reason": "spawn"])
         }
-        request.processObserver?.started(process.stamp, kind: "zcode", owner: request.sessionID.rawValue)
-        let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: "zcode", owner: request.sessionID.rawValue)
+        request.processObserver?.started(process.stamp, kind: "zcode", owner: request.instanceID.rawValue)
+        let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: "zcode", owner: request.instanceID.rawValue)
         return ZCodeAppServer(rpc: JSONRPCConnection(process: process, trace: trace), process: process, observer: request.processObserver)
     }
 
@@ -272,7 +272,7 @@ final class ZCodeAppServer: PooledServer, Sendable {
             await stderrTail.settle()
             let error = ProcessDiagnostics.attach(stderrTail, to: DomainError(
                 VPErrorCode.providerProcessExited, ["driver": "zcode", "status": status.map(String.init) ?? "closed"]))
-            for session in lifecycle.allSessions { session.exited(error) }
+            for session in lifecycle.drainSessions() { session.exited(error) }
         }
     }
 
@@ -283,7 +283,7 @@ final class ZCodeAppServer: PooledServer, Sendable {
         await process?.terminate(grace: .milliseconds(500))
     }
 
-    /// Each warm workspace process owns a separate registry. Let the CLI
+    /// Each warm server owns a separate registry. Let the CLI
     /// reload its own configuration without transferring any credentials.
     func refreshRegistry(_ models: [ModelInfo]) async {
         let result = try? await rpc.request("provider/refreshRegistry", ["reason": "catalog-refresh"], timeout: .seconds(10))
@@ -368,7 +368,7 @@ final class ZCodeAppServer: PooledServer, Sendable {
                                        slashCommands: slashCommands,
                                        currentModel: currentID, currentEffort: ZCodeMapping.currentEffort(result),
                                        systemInstructions: resuming ? nil : request.systemInstructions)
-            lifecycle.insert(session, for: sessionID)
+            try lifecycle.insert(session, for: sessionID)
             // The subscription carries events from now on; history is already in Veil's own timeline.
             do {
                 _ = try await rpc.request("session/subscribe", ["sessionId": .string(sessionID), "deliveryKind": "desktop-continuous"],

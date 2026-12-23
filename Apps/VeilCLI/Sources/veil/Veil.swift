@@ -25,6 +25,7 @@ struct Status: AsyncParsableCommand {
             let client = try await connect(options)
             let info: VPHostInfo = try await client.call(.hostInfo)
             let shell = try await ShellSnapshotReader.read(client)
+            let resources = Dictionary(info.instanceResources.map { ($0.instanceID, $0) }, uniquingKeysWith: { _, last in last })
             if options.json {
                 let payload: [String: Any] = [
                     "hostName": info.hostName,
@@ -32,15 +33,21 @@ struct Status: AsyncParsableCommand {
                     "hostId": info.hostID,
                     "running": Int(shell.counts.running),
                     "needsYou": Int(shell.counts.needsYou),
-                    "providers": sortedProviders(shell.providers.values).map {
-                        [
-                            "id": $0.id,
-                            "driver": $0.driver,
-                            "displayName": $0.displayName,
-                            "isDefault": $0.isDefault,
-                            "state": String(describing: $0.state),
-                            "version": $0.version,
+                    "providers": sortedProviders(shell.providers.values).map { provider in
+                        var row: [String: Any] = [
+                            "id": provider.id,
+                            "driver": provider.driver,
+                            "displayName": provider.displayName,
+                            "isDefault": provider.isDefault,
+                            "state": String(describing: provider.state),
+                            "version": provider.version,
                         ]
+                        if let stats = resources[provider.id] {
+                            row["liveSessions"] = stats.liveSessions
+                            row["processes"] = stats.processes
+                            if stats.hasFootprintBytes { row["footprintBytes"] = stats.footprintBytes }
+                        }
+                        return row
                     },
                 ]
                 let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
@@ -52,6 +59,10 @@ struct Status: AsyncParsableCommand {
                 let counts = Dictionary(grouping: all, by: \.driver).mapValues(\.count)
                 for provider in all {
                     print("  " + L("cli.status.provider \(instanceBadge(provider, counts: counts)) \(Labels.provider(provider.state)) \(provider.version)"))
+                    if let stats = resources[provider.id], stats.liveSessions > 0 || stats.processes > 0 {
+                        let memory = stats.hasFootprintBytes ? ByteCountFormatter.string(fromByteCount: Int64(clamping: stats.footprintBytes), countStyle: .memory) : "—"
+                        print("    " + L("cli.status.resources \(Int(stats.liveSessions)) \(Int(stats.processes)) \(memory)"))
+                    }
                 }
             }
             client.close()

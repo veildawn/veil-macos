@@ -7,6 +7,69 @@ import VeilProviders
 @testable import VeilHostServices
 
 extension TeamEndToEndTests {
+    @Test(arguments: [true, false])
+    func humanCanReviewGroupDeliveryWhileLeadIsWaitingOrLimited(limited: Bool) async throws {
+        let fixture = Fixture()
+        defer { cleanup(fixture) }
+        let leader = ReplayScript(turns: [
+            [.tool(id: "job", name: "veil_delegate_task", arguments: #"{"task":"Write a note","member":"Bee"}"#)],
+            limited ? [.limit] : [.question(id: "hold", text: "Continue?", options: ["Yes"])],
+        ])
+        let worker = ReplayScript(turns: [[.writeFile(id: "note", path: "note.txt", content: "Example", approval: false)]])
+        let agents: Agents = (TeamRecordingDriver(kind: "replay", script: leader), TeamRecordingDriver(kind: "other", script: worker))
+        let rig = try await start(fixture, agents)
+        let client = rig.client
+        defer { client.close(); Task { await rig.host.shutdown() } }
+        let repo = try await fixture.repository()
+        let project: VPProjectAddResponse = try await client.call(.projectAdd, VPProjectAddRequest.with { $0.path = repo })
+        let fox = try await member(client, name: "Fox", duty: "", handbook: "", instance: rig.instances[0])
+        let bee = try await member(client, name: "Bee", duty: "", handbook: "", instance: rig.instances[1])
+        let chat = try await group(client, project: project.projectID, fox: fox, tester: bee, opening: "Write a note")
+        let stream = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = chat.threadID })
+        _ = try await follow(stream.items, into: ThreadModel(), apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { model in
+            limited ? model.turns.values.contains { $0.status == .limited } : model.openRequests.contains { $0.kind == .question }
+        })
+        let context = rig.host.context
+        let task = try #require(await context.processor.read { $0.tasks.values.first { $0.isDelegatedSubtask } })
+        #expect(limited ? task.stage == .awaitingReview : task.substate == .leadReview)
+        let delivery = try #require(task.currentDelivery)
+        let path = try #require(task.workspacePath)
+        let request = VPTaskReviewRequest.with {
+            $0.taskID = task.id.rawValue
+            $0.deliveryID = delivery.id.rawValue
+            $0.verdict = .accepted
+        }
+        // A temporarily inaccessible worktree must produce a workspace error, never a verdict.
+        if limited {
+            try FileManager.default.moveItem(atPath: path, toPath: path + "-offline")
+            do {
+                let _: VPTaskReviewResponse = try await client.call(.taskReview, request)
+                Issue.record("Unexpected acceptance without a worktree")
+            } catch let err as VPRemoteError {
+                #expect(err.error.code == VPErrorCode.workspaceFileNotFound)
+            }
+            try FileManager.default.moveItem(atPath: path + "-offline", toPath: path)
+        }
+        let extra = path + "/extra.txt"
+        try "drift".write(toFile: extra, atomically: true, encoding: .utf8)
+        do {
+            let _: VPTaskReviewResponse = try await client.call(.taskReview, request)
+            Issue.record("Unexpected acceptance of changed worktree")
+        } catch let err as VPRemoteError {
+            #expect(err.error.code == VPErrorCode.taskDeliveryStale)
+        }
+        try FileManager.default.removeItem(atPath: extra)
+        let accepted: VPTaskReviewResponse = try await client.call(.taskReview, request)
+        #expect(accepted.task.summary.stage == .done)
+        #expect(accepted.task.summary.substate == .accepted)
+        #expect(accepted.task.summary.integration == .unmerged)
+        #expect(try context.store.task(task.id)?.leadReview == nil)
+        #expect(agents.fox.spoken.count == 2)
+        #expect(!FileManager.default.fileExists(atPath: repo + "/note.txt"))
+    }
+
     @Test func groupLeadCanReviewOnlyTheCurrentDeliveryWithoutApplyingIt() async throws {
         let fixture = Fixture()
         defer { cleanup(fixture) }
@@ -40,6 +103,9 @@ extension TeamEndToEndTests {
         let session = try #require(await context.processor.read { $0.turns[review]?.sessionID })
         let prompt = try #require(agents.fox.spoken.last?.message)
         #expect(prompt.contains(delivery.id.rawValue))
+        #expect(prompt.contains(#""verdict":"accepted""#))
+        #expect(prompt.contains("changes_requested"))
+        #expect(prompt.contains(#""comment""#))
         #expect(prompt.contains("complete the authorized local merge yourself"))
         #expect(prompt.contains("Task branch: veil/"))
         #expect(agents.fox.opened.first?.tools.contains("veil_task_review") == true)
@@ -50,23 +116,41 @@ extension TeamEndToEndTests {
         configuration.connectionProxyDictionary = [:]
         let network = URLSession(configuration: configuration)
         defer { network.invalidateAndCancel() }
-        func accept(_ id: TaskDeliveryID) async throws -> JSONValue {
+        func call(_ name: String, _ args: JSONValue) async throws -> JSONValue {
             var request = URLRequest(url: try #require(URL(string: endpoint.url)))
             request.httpMethod = "POST"
             request.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let args: JSONValue = ["task_id": .string(task.id.rawValue), "delivery_id": .string(id.rawValue),
-                                   "verdict": "accepted", "comment": "Note checked"]
             let rpc: JSONValue = ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                  "params": ["name": "veil_task_review", "arguments": args]]
+                                  "params": ["name": .string(name), "arguments": args]]
             request.httpBody = try rpc.serialized()
             let (data, _) = try await network.data(for: request)
             let reply = try JSONValue.parse(data)
             let text = try #require(reply["result"]?["content"]?.array?.first?["text"]?.string)
             return try JSONValue.parse(Data(text.utf8))
         }
+        func status() async throws -> JSONValue {
+            let result = try await call("veil_task_status", [:])
+            return try #require(result["children"]?.array?.first)
+        }
+        let row = try await status()
+        #expect(row["status"]?.string == "idle")
+        #expect(row["task_substate"]?.string == "leadReview")
+        #expect(row["review_assigned_to_this_turn"]?.bool == true)
+        #expect(row["delivery_id"]?.string == delivery.id.rawValue)
+        let invalid = try await call("veil_task_review", ["task_id": .string(task.id.rawValue), "verdict": "accepted"])
+        #expect(invalid["error"]?.string == "invalid_review")
+        #expect(invalid["inputSchema"]?["required"]?.array?.compactMap(\.string) == ["task_id", "delivery_id", "verdict", "comment"])
+        func accept(_ id: TaskDeliveryID) async throws -> JSONValue {
+            try await call("veil_task_review", ["task_id": .string(task.id.rawValue), "delivery_id": .string(id.rawValue),
+                                               "verdict": "accepted", "comment": "Note checked"])
+        }
         #expect(try await accept(.make())["ok"] != true)
         #expect(try await accept(delivery.id)["ok"] == true)
+        let after = try await status()
+        #expect(after["task_stage"]?.string == "done")
+        #expect(after["task_substate"]?.string == "accepted")
+        #expect(after["review_assigned_to_this_turn"]?.bool == false)
         let done = try #require(try context.store.task(task.id))
         #expect(done.substate == .accepted)
         #expect(done.latestReview?.comment == "Note checked")

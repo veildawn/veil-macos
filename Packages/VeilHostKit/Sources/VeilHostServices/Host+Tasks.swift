@@ -310,7 +310,7 @@ struct TaskRoutes {
         }
         // Only run filesystem version check if this isn't already an idempotent replay of an accepted review.
         let isIdempotentReplay = task.latestReview.map { !$0.reverted && $0.deliveryID == deliveryID && $0.verdict == verdict } ?? false
-        if verdict == .accepted, !isIdempotentReplay, task.stage == .awaitingReview,
+        if verdict == .accepted, !isIdempotentReplay, task.canReviewDelivery,
            let delivery = task.currentDelivery, delivery.id == deliveryID, !delivery.superseded,
            let threadID = task.threadID, let thread = try host.store.thread(threadID) {
             try await Self.verifyDeliveryVersion(delivery: delivery, thread: thread, taskID: taskID, service: host.workspace())
@@ -544,23 +544,34 @@ struct TaskRoutes {
               let checkpoint = delivery.checkpoint, !checkpoint.isEmpty else {
             return
         }
-        switch thread.workspaceMode {
-        case .worktree:
-            let currentTree = try await service.snapshotTree(workspace: path)
-            let deliveredTree = await service.git.value(["rev-parse", "\(checkpoint)^{tree}"], in: path)
-            if deliveredTree != currentTree {
-                throw DomainError(VPErrorCode.taskDeliveryStale, ["task": taskID.rawValue])
+        guard FileManager.default.fileExists(atPath: path) else {
+            throw DomainError(VPErrorCode.workspaceFileNotFound, ["path": path])
+        }
+        do {
+            switch thread.workspaceMode {
+            case .worktree:
+                let currentTree = try await service.snapshotTree(workspace: path)
+                let deliveredTree = await service.git.value(["rev-parse", "\(checkpoint)^{tree}"], in: path)
+                if deliveredTree != currentTree {
+                    throw DomainError(VPErrorCode.taskDeliveryStale, ["task": taskID.rawValue])
+                }
+            case .main:
+                let paths = delivery.attributedPaths ?? thread.attributedPaths ?? []
+                guard !paths.isEmpty else { return }
+                let currentTree = try await service.snapshotTree(workspace: path)
+                let drift = try await service.diffStats(workspace: path, from: checkpoint, to: currentTree, paths: paths)
+                if drift.files > 0 {
+                    throw DomainError(VPErrorCode.taskDeliveryStale, ["task": taskID.rawValue])
+                }
+            case .scratch:
+                return
             }
-        case .main:
-            let paths = delivery.attributedPaths ?? thread.attributedPaths ?? []
-            guard !paths.isEmpty else { return }
-            let currentTree = try await service.snapshotTree(workspace: path)
-            let drift = try await service.diffStats(workspace: path, from: checkpoint, to: currentTree, paths: paths)
-            if drift.files > 0 {
-                throw DomainError(VPErrorCode.taskDeliveryStale, ["task": taskID.rawValue])
-            }
-        case .scratch:
-            return
+        } catch let error as DomainError {
+            throw error
+        } catch let error as GitError {
+            throw DomainError(VPErrorCode.workspaceGitFailed, ["step": error.step])
+        } catch {
+            throw DomainError(VPErrorCode.workspaceGitFailed, ["step": "snapshot"])
         }
     }
 }

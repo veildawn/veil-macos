@@ -40,22 +40,7 @@ extension BrowserService {
             scale = live.size.scale
         }
 
-        let kernel = kernel(for: live)
-        live.state.withLock {
-            if $0.viewportOverride == nil {
-                $0.preOverrideSize = $0.viewport
-            }
-            $0.viewportOverride = (width, height, scale)
-            $0.resize(to: (width, height, scale), page: live.kernelPage, kernel: kernel)
-        }
-        _ = try? await live.driver.call("Emulation.setDeviceMetricsOverride", [
-            "width": JSON(width),
-            "height": JSON(height),
-            "deviceScaleFactor": JSON(scale),
-            "mobile": JSON(width <= 520),
-        ], timeout: .seconds(5))
-        live.broadcast(.page(live.liveState()))
-
+        await applyViewportOverride(on: live, size: (width, height, scale))
         try await assertAgentMayReturn(thread, requireAgent: true)
         return BrowserToolResult([
             "ok": true,
@@ -275,6 +260,7 @@ extension BrowserService {
         } catch let error as DomainError where error.code == "browser.control_taken" || error.code == "browser.space_ended" {
             throw await refuse(thread, error.code, await processor.read { $0.browserSpaces[thread] })
         }
+        await stopPreviews(thread)
         let closed = pages.filter { $0.agentMayClose && !keep.contains($0.id) }.compactMap(\.label)
         let kept = pages.filter { keep.contains($0.id) }.compactMap(\.label)
         let preserved = pages.filter { !$0.agentMayClose && !keep.contains($0.id) }.count

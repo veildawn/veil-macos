@@ -472,6 +472,42 @@ extension DecisionContext {
 
     // MARK: Recovery
 
+    /// Only the time limit applies when a session shares the agent and has no stdio MCP children.
+    mutating func reapIdleSessions(activeCutoff: Date, parkedCutoff: Date, budget: IdleProcessBudget) {
+        guard !state.liveSessions.isEmpty else { return }
+        var busy = Set(state.requests.values.lazy.filter { $0.status == .open || $0.resolution?.delivery == .pending }.map(\.threadID))
+        busy.formUnion(state.items.values.lazy.filter { $0.status == .inProgress }.map(\.threadID))
+        var candidates: [(session: SessionRecord, lastActive: Date)] = []
+        for id in state.liveSessions {
+            guard let session = state.sessions[id], let thread = state.threads[session.threadID] else {
+                state.liveSessions.remove(id)
+                state.sessionLastActivity.removeValue(forKey: id)
+                continue
+            }
+            guard thread.activeTurnID == nil, thread.settlingTurnID == nil, thread.queuedTurnIDs.isEmpty,
+                  !busy.contains(thread.id), session.nativeSessionID?.isEmpty == false,
+                  state.instances[session.instanceID]?.capabilities.resume == true else { continue }
+            candidates.append((session, state.sessionLastActivity[id] ?? session.createdAt))
+        }
+        candidates.sort { $0.lastActive == $1.lastActive ? $0.session.id < $1.session.id : $0.lastActive > $1.lastActive }
+        var retained: [InstanceID: Int] = [:]
+        var remaining = budget.global
+        for (session, lastActive) in candidates {
+            // A team chat returns to all of its members, even the parked ones.
+            let cutoff = session.status == .parked && session.memberID == nil ? parkedCutoff : activeCutoff
+            if lastActive > cutoff {
+                if budget.sharedDrivers.contains(session.driver), !budget.dedicatedSessions.contains(session.id) { continue }
+                if remaining > 0, retained[session.instanceID, default: 0] < budget.perInstance {
+                    remaining -= 1
+                    retained[session.instanceID, default: 0] += 1
+                    continue
+                }
+            }
+            markDisconnected(session)
+            enqueue(.closeSession(sessionID: session.id), lane: session.threadID)
+        }
+    }
+
     mutating func closeLiveSessions(for threadID: ThreadID) {
         let live = state.sessions.values
             .filter { $0.threadID == threadID && state.liveSessions.contains($0.id) }

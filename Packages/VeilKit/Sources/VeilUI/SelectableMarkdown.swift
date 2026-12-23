@@ -5,11 +5,45 @@ import SwiftUI
 struct SelectableMarkdown: NSViewRepresentable {
     @Environment(\.openURL) private var openURL
     @Environment(\.timelineFindQuery) private var query
-    let value: AttributedString
+
+    fileprivate enum Source {
+        case formatted(AttributedString)
+        case plainCode(String)
+
+        var attributed: AttributedString {
+            switch self {
+            case .formatted(let value): value
+            case .plainCode(let text): AttributedString(text)
+            }
+        }
+    }
+
+    private let source: Source
     let size: CGFloat
     let weight: Font.Weight
     let muted: Bool
-    var bubble = false
+    let bubble: Bool
+    private enum Format { case prose, wrappedCode, unwrappedCode }
+    private let format: Format
+    private var codeBlock: Bool { format != .prose }
+
+    init(value: AttributedString, size: CGFloat, weight: Font.Weight, muted: Bool, bubble: Bool = false) {
+        self.source = .formatted(value)
+        self.size = size
+        self.weight = weight
+        self.muted = muted
+        self.bubble = bubble
+        format = .prose
+    }
+
+    init(code: String, highlighted: AttributedString?, wrap: Bool) {
+        source = highlighted.map(Source.formatted) ?? .plainCode(code)
+        size = 12.5
+        weight = .regular
+        muted = false
+        bubble = false
+        format = wrap ? .wrappedCode : .unwrappedCode
+    }
 
     func makeNSView(context: Context) -> MarkdownTextView {
         let view = MarkdownTextView()
@@ -19,6 +53,7 @@ struct SelectableMarkdown: NSViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
         view.isVerticallyResizable = false
+        if format == .unwrappedCode { view.textContainer?.widthTracksTextView = false }
         view.linkTextAttributes = [.foregroundColor: NSColor(VeilTheme.link)]
         return view
     }
@@ -33,29 +68,49 @@ struct SelectableMarkdown: NSViewRepresentable {
         let weight: Font.Weight
         let muted: Bool
         let bubble: Bool
+        let codeBlock: Bool
         let query: String
     }
 
     func updateText(_ view: MarkdownTextView, query: String) {
-        let style = Style(size: size, weight: weight, muted: muted, bubble: bubble, query: query)
+        let style = Style(size: size, weight: weight, muted: muted, bubble: bubble, codeBlock: codeBlock, query: query)
         if let previous = view.rendered, previous.style == style {
-            if previous.value == value { return }
-            if query.isEmpty, let storage = view.textStorage, let suffix = appendedText(after: previous.value) {
-                storage.append(attributedText(suffix, query: ""))
-                if !view.tracksGitHub { view.tracksGitHub = suffix.runs.contains { GitHubLink.accepts($0.link) } }
-                view.rendered = (value, style)
-                return
+            switch (previous.source, source) {
+            case let (.plainCode(old), .plainCode(text)):
+                // Streaming code has no inline syntax. Compare the bytes before
+                // constructing a potentially very large attributed string.
+                if MarkdownRenderingCache.utf8StartsWith(text, sourceCount: text.utf8.count,
+                                                        prefix: old, prefixCount: old.utf8.count) {
+                    if text.utf8.count == old.utf8.count { return }
+                    if query.isEmpty, let storage = view.textStorage {
+                        let suffix = String(decoding: text.utf8.dropFirst(old.utf8.count), as: UTF8.self)
+                        storage.append(attributedText(AttributedString(suffix), query: ""))
+                        view.rendered = (source, style)
+                        return
+                    }
+                }
+            case let (.formatted(old), .formatted(value)):
+                if old == value { return }
+                if query.isEmpty, let storage = view.textStorage, let suffix = appendedText(value, after: old) {
+                    storage.append(attributedText(suffix, query: ""))
+                    if !view.tracksGitHub { view.tracksGitHub = suffix.runs.contains { GitHubLink.accepts($0.link) } }
+                    view.rendered = (source, style)
+                    return
+                }
+            default: break
             }
         }
+        view.codeWidth = .init()
+        let value = source.attributed
         view.tracksGitHub = value.runs.contains { GitHubLink.accepts($0.link) }
         view.applyRenderedText(attributedText(value, query: query))
-        view.rendered = (value, style)
+        view.rendered = (source, style)
     }
 
     // Check the styled prefix before creating fonts, badges and paragraph styles.
     // A continuing link can change its label, and a second newline alters spacing.
-    private func appendedText(after old: AttributedString) -> AttributedString? {
-        guard !old.characters.isEmpty, old.runs.last?.link == nil, old.characters.last != "\n",
+    private func appendedText(_ value: AttributedString, after old: AttributedString) -> AttributedString? {
+        guard !old.characters.isEmpty, old.runs.last?.link == nil, codeBlock || old.characters.last != "\n",
               let end = value.characters.index(value.startIndex, offsetBy: old.characters.count, limitedBy: value.endIndex),
               end < value.endIndex, value[..<end] == old else { return nil }
         return AttributedString(value[end...])
@@ -63,12 +118,17 @@ struct SelectableMarkdown: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarkdownTextView, context: Context) -> CGSize? {
         guard let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
-        let width = proposal.width ?? .infinity
+        // A horizontal scroll view probes both ideal and maximum width. Keep
+        // one text container width so those probes do not reflow every line.
+        let width = format == .unwrappedCode ? .infinity : proposal.width ?? .infinity
         let size = CGSize(width: width.isFinite ? max(1, width) : .greatestFiniteMagnitude,
                           height: .greatestFiniteMagnitude)
         if container.containerSize != size { container.containerSize = size }
         layout.ensureLayout(for: container)
         let height = ceil(layout.usedRect(for: container).height)
+        if format == .unwrappedCode {
+            return CGSize(width: nsView.codeWidth.measure(layout, in: container), height: height)
+        }
         guard bubble || !width.isFinite else { return CGSize(width: width, height: height) }
         // usedRect can span the entire container even for a two-character bubble.
         let glyphs = layout.glyphRange(for: container)
@@ -76,12 +136,13 @@ struct SelectableMarkdown: NSViewRepresentable {
         return CGSize(width: min(width, ceil(bounds.width)), height: height)
     }
 
-    func attributedText() -> NSAttributedString { attributedText(value, query: query) }
+    func attributedText() -> NSAttributedString { attributedText(source.attributed, query: query) }
 
     private func attributedText(_ value: AttributedString, query: String) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = size >= 14 ? 5 : 3
+        paragraph.lineSpacing = codeBlock ? 2 : size >= 14 ? 5 : 3
+        if codeBlock { paragraph.alignment = .left }
         let foreground = NSColor(muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText))
         let baseWeight: NSFont.Weight = weight == .semibold ? .semibold : weight == .medium ? .medium : .regular
         var previousLink: URL?
@@ -91,7 +152,10 @@ struct SelectableMarkdown: NSViewRepresentable {
             let bold = intent.contains(.stronglyEmphasized)
             var font = NSFont.systemFont(ofSize: size, weight: bold ? .bold : baseWeight)
             var attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: paragraph, .foregroundColor: foreground]
-            if intent.contains(.code) {
+            if codeBlock {
+                font = .monospacedSystemFont(ofSize: size, weight: .regular)
+                if let color = run.foregroundColor { attributes[.foregroundColor] = NSColor(color) }
+            } else if intent.contains(.code) {
                 font = .monospacedSystemFont(ofSize: size - 1, weight: bold ? .bold : .regular)
                 attributes[.backgroundColor] = NSColor(VeilTheme.inlineCode)
                 attributes[.inlineCode] = true
@@ -148,7 +212,7 @@ struct SelectableMarkdown: NSViewRepresentable {
         }
         // Preserve both newlines on copy, with the same 10 pt gap as the block stack.
         let text = result.string
-        for gap in text.ranges(of: "\n\n") {
+        for gap in codeBlock ? [] : text.ranges(of: "\n\n") {
             let spacer = NSMutableParagraphStyle()
             spacer.maximumLineHeight = 10 - paragraph.lineSpacing
             let index = NSRange(gap, in: text).location + 1
@@ -172,7 +236,32 @@ private extension NSAttributedString.Key {
 }
 
 final class MarkdownTextView: NSTextView {
-    fileprivate var rendered: (value: AttributedString, style: SelectableMarkdown.Style)?
+    /// A newline can make the aggregate used rect span the whole container.
+    /// Cache completed lines and remeasure the final line as glyphs arrive.
+    fileprivate struct CodeWidth {
+        private var lastLineStart = 0
+        private var completed: CGFloat = 1
+
+        mutating func measure(_ layout: NSLayoutManager, in container: NSTextContainer) -> CGFloat {
+            let end = NSMaxRange(layout.glyphRange(for: container))
+            if lastLineStart > end { self = .init() }
+            let tail = NSRange(location: lastLineStart, length: end - lastLineStart)
+            var widest = completed
+            var nextStart = lastLineStart
+            var prefix = completed
+            layout.enumerateLineFragments(forGlyphRange: tail) { _, used, _, range, _ in
+                nextStart = range.location
+                prefix = widest
+                widest = max(widest, used.maxX)
+            }
+            lastLineStart = nextStart
+            completed = prefix
+            return ceil(widest)
+        }
+    }
+
+    fileprivate var codeWidth = CodeWidth()
+    fileprivate var rendered: (source: SelectableMarkdown.Source, style: SelectableMarkdown.Style)?
     var openLink: ((URL) -> Void)?
     private let hover = GitHubHover()
     private var tracking: NSTrackingArea?
@@ -190,7 +279,15 @@ final class MarkdownTextView: NSTextView {
            storage.isEqual(to: rendered.attributedSubstring(from: NSRange(location: 0, length: end))) {
             storage.append(rendered.attributedSubstring(from: NSRange(location: end, length: rendered.length - end)))
         } else {
+            // Deferred syntax colors or find highlights can arrive after the
+            // user starts selecting. Keep the selection if its text is intact.
+            let ranges = selectedRanges
+            let keepSelection = ranges.contains { $0.rangeValue.length > 0 }
+                && rendered.length >= end
+                && (rendered.string as NSString).compare(storage.string, options: .literal,
+                                                         range: NSRange(location: 0, length: end)) == .orderedSame
             storage.setAttributedString(rendered)
+            if keepSelection { selectedRanges = ranges }
         }
     }
 

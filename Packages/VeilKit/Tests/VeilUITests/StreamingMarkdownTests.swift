@@ -9,6 +9,26 @@ import VeilProtocol
         _ = NSApplication.shared
     }
 
+    @Test func incrementalCacheBoundsRetainedBytesAndReparsesUnicodeEdits() {
+        let cache = MarkdownRenderingCache(streamCostLimit: 3000)
+        for index in 0..<8 {
+            var source = "# Heading \(index)\n\n" + String(repeating: "界", count: 240) + "\n\nLast"
+            for change in ["", " bit", "\n\nNext", "\n\n# More", "\n\nText"] {
+                source += change
+                #expect(cache.blocks(for: source) == MarkdownParser.parseTopLevel(source).blocks)
+                #expect(cache.streamCost <= 3000)
+            }
+            #expect(cache.streamCost > 0)
+            let modified = source.replacingOccurrences(of: "More", with: "Other")
+            #expect(cache.blocks(for: modified) == MarkdownParser.parseTopLevel(modified).blocks)
+        }
+        cache.clear()
+        #expect(cache.streamCost == 0)
+        let oversized = "# A\n\n# B\n\n" + String(repeating: "a", count: 3500)
+        #expect(cache.blocks(for: oversized) == MarkdownParser.parseTopLevel(oversized).blocks)
+        #expect(cache.streamCost == 0)
+    }
+
     private func textView(in node: NSView) -> MarkdownTextView? {
         if let text = node as? MarkdownTextView { return text }
         for child in node.subviews {
@@ -63,6 +83,114 @@ import VeilProtocol
         #expect(textView(in: host) === original)
         #expect(original.frame.width == width)
         #expect(original.string == source)
+    }
+
+    @Test(arguments: [false, true])
+    func longReplyMountsVisibleTextAndCanScrollBothWays(list: Bool) async throws {
+        let source = (0..<400).map { index in
+            let detail = String(repeating: "内容会自动换行。", count: 1 + index % 12)
+            return (list ? "- " : "") + "Part \(index) " + detail
+        }.joined(separator: list ? "\n" : "\n\n")
+        func reply(_ text: String, following: Bool = false) -> some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    AssistantMessageView(.with {
+                        $0.kind = .assistantMessage
+                        $0.turnID = "test"
+                        $0.status = .inProgress
+                        $0.text = text
+                    })
+                    Color.clear.frame(height: 80)
+                }.frame(width: 540)
+            }.defaultScrollAnchor(following ? .bottom : nil)
+        }
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 560, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: reply(source, following: true))
+        window.contentView = host
+        window.orderBack(nil)
+        func descendants<T: NSView>(_ view: NSView, of type: T.Type) -> [T] {
+            if let match = view as? T { return [match] }
+            return view.subviews.flatMap { descendants($0, of: type) }
+        }
+        func visible(_ prefix: String) -> Bool {
+            host.layoutSubtreeIfNeeded()
+            return descendants(host, of: MarkdownTextView.self).contains {
+                $0.string.hasPrefix(prefix) && $0.convert($0.bounds, to: host).intersects(host.bounds)
+            }
+        }
+        try await settle { visible("Part 399 ") }
+        #expect(descendants(host, of: MarkdownTextView.self).count < 100)
+        let scroll = try #require(descendants(host, of: NSScrollView.self).first)
+        let document = try #require(scroll.documentView)
+        // ConversationViewport pauses bottom following during user scrolling.
+        host.rootView = reply(source)
+        host.layoutSubtreeIfNeeded()
+        document.scroll(.zero)
+        try await settle { visible("Part 0 ") }
+        let first = try #require(descendants(host, of: MarkdownTextView.self).first { $0.string.hasPrefix("Part 0 ") })
+        first.setSelectedRange(NSRange(location: 0, length: 4))
+        host.rootView = reply(source + " updated")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(visible("Part 0 "))
+        #expect(first.window === window && first.selectedRange().length == 4)
+        host.rootView = reply(source + " updated", following: true)
+        host.layoutSubtreeIfNeeded()
+        document.scroll(NSPoint(x: 0, y: document.frame.height))
+        try await settle {
+            visible("Part 399 ") && descendants(host, of: MarkdownTextView.self).contains { $0.string.hasSuffix(" updated") }
+        }
+    }
+
+    @Test func longCodeKeepsItsSelectionAndMeasuresOnlyActualLines() async throws {
+        let code = String(repeating: "let sample = 123\n\n", count: 2400)
+        func block(_ source: String) -> some View {
+            ScrollView { CodeBlockView(language: "swift", code: source).frame(width: 480) }
+        }
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 520, height: 400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: block(code))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(textView(in: host))
+        #expect(view.frame.width < 200 && view.frame.height > 60_000)
+        view.setSelectedRange(NSRange(location: 4, length: 6))
+        let next = code + String(repeating: "x", count: 100) + "\u{202E}"
+        host.rootView = block(next)
+        try await settle {
+            host.layoutSubtreeIfNeeded()
+            return view.string.hasSuffix("<RLO>")
+        }
+        #expect(view.selectedRange() == NSRange(location: 4, length: 6))
+        #expect((700...1000).contains(view.frame.width))
+        host.rootView = block(code)
+        try await settle { host.layoutSubtreeIfNeeded(); return view.string == code }
+        #expect(view.frame.width < 200)
+    }
+
+    @Test func codePreservesWhitespaceSelectionAndSearchWhenHighlightingArrives() throws {
+        let code = "let value = 1\n\nprint(value)"
+        let view = MarkdownTextView()
+        view.isEditable = false
+        SelectableMarkdown(code: code, highlighted: nil, wrap: true).updateText(view, query: "")
+        let range = NSRange(location: 4, length: 5)
+        view.setSelectedRange(range)
+        let highlighted = CodeHighlighter.highlight(code, language: "swift")
+        let rich = SelectableMarkdown(code: code, highlighted: highlighted, wrap: true)
+        rich.updateText(view, query: "")
+        #expect(view.string == code)
+        #expect(view.selectedRange() == range)
+        let storage = try #require(view.textStorage)
+        let keyword = storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        let name = storage.attribute(.foregroundColor, at: 4, effectiveRange: nil) as? NSColor
+        #expect(keyword != name)
+        rich.updateText(view, query: "value")
+        #expect(storage.attribute(.backgroundColor, at: 4, effectiveRange: nil) != nil)
+        rich.updateText(view, query: "")
+        #expect(storage.attribute(.backgroundColor, at: 4, effectiveRange: nil) == nil)
     }
 
     @Test func mixedPreviewsKeepTheNextRowCloseToTheEndOfTheReply() async throws {

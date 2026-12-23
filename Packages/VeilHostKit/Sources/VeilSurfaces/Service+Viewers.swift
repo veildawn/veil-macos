@@ -15,7 +15,42 @@ public struct PageLayer: Sendable, Equatable {
     public var scale: Double
 }
 
+extension LivePage.State {
+    func hiddenAge(at now: ContinuousClock.Instant) -> Duration? {
+        guard !closed, !visible, let hiddenSince, watchers.isEmpty, inputStreams.isEmpty, humanActiveUntil <= now,
+              activeReads == 0, videoSinks.isEmpty, !streaming, !presenting else { return nil }
+        return now - hiddenSince
+    }
+}
+
 extension LivePage {
+    /// Never navigate or discard the document: a hidden tab can hold an unsaved
+    /// form. Ask Chromium to collect unreachable JS once per idle period.
+    func trimIfIdle(underPressure: Bool, now: ContinuousClock.Instant = .now) async {
+        guard !driver.loading, driver.dialog == nil, !driver.channel.isFrozen else { return }
+        let trim = state.withLock { state -> Bool in
+            guard let age = state.hiddenAge(at: now) else { return false }
+            if underPressure {
+                if let last = state.lastPressureTrim, now - last < .seconds(60) { return false }
+                state.lastPressureTrim = now
+            } else {
+                guard !state.trimmedWhileHidden, age >= .seconds(180) else { return false }
+            }
+            state.trimmedWhileHidden = true
+            return true
+        }
+        if trim { _ = try? await driver.call("HeapProfiler.collectGarbage", timeout: .seconds(2)) }
+        let minimumAge = Duration.seconds(underPressure ? 30 : 300)
+        guard !Task.isCancelled, driver.canFreeze,
+              let age = state.withLock({ $0.hiddenAge(at: now) }), age >= minimumAge,
+              await driver.hasIdleMedia(), driver.canFreeze else { return }
+        // A viewer or a recording sink may have arrived while waiting for the renderer.
+        state.withLock { state in
+            guard let age = state.hiddenAge(at: now), age >= minimumAge else { return }
+            driver.channel.freezeIfIdle()
+        }
+    }
+
     /// Video goes to the watchers that decode it: those without the layer, and
     /// layer watchers while the layer is unavailable.
     func broadcastVideo(_ frame: KernelVideoFrame) {
@@ -32,6 +67,14 @@ extension LivePage {
 
 extension BrowserService {
     enum ViewerKind { case video, layer }
+
+    package func trimIdlePages(underPressure: Bool) async {
+        let pages = state.withLock { Array($0.pages.values) }
+        for page in pages {
+            guard !Task.isCancelled else { return }
+            await page.trimIfIdle(underPressure: underPressure)
+        }
+    }
 
     // MARK: Viewers
 
@@ -123,9 +166,14 @@ extension BrowserService {
             let recordingFPS = state.videoSinks.values.map(\.fps).max()
             let videoWanted = !state.closed && (hasHumanVideo || recordingFPS != nil)
             let shouldBeVisible = !state.closed && (hasHumanWatchers || hasHumanInput || humanControlled || recordingFPS != nil || agentActive || state.activeReads > 0)
+            if shouldBeVisible { page.driver.channel.wake() }
             let shouldBeMuted = state.closed || !hasHumanWatchers
             var visibility: (visible: Bool, muted: Bool)?
             if shouldBeVisible != state.visible || shouldBeMuted != state.muted {
+                if shouldBeVisible != state.visible {
+                    state.hiddenSince = shouldBeVisible ? nil : .now
+                    state.trimmedWhileHidden = false
+                }
                 state.visible = shouldBeVisible
                 state.muted = shouldBeMuted
                 visibility = (shouldBeVisible, shouldBeMuted)

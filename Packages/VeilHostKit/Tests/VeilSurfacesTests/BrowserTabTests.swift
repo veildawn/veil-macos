@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VeilEngine
 @testable import VeilSurfaces
+import VeilSystem
 
 @Suite(.serialized) struct BrowserTabTests {
     @Test func addressMatchingPreservesRoutesAndQueryParameters() {
@@ -102,6 +103,40 @@ import VeilEngine
         #expect(cleaned.json["closed"] == ["p2"])
         #expect(cleaned.json["pages"]?[0]?["url"] == url)
         #expect(cleaned.json["pages"]?[0]?["mark"] == "deliverable")
+    }
+
+    @Test func localPreviewCanReopenAfterTheServerRestarts() async throws {
+        guard let app = Kernel.appPath else { return }
+        let fixture = try Fixture()
+        let url = JSON(fixture.base + "/preview?variant=A")
+        fixture.server.stop()
+        let harness = try await Harness(app: app)
+        defer { Task { await harness.shutdown() } }
+        let args: JSON = ["url": url, "lifecycle": "ephemeral"]
+        let failed = await harness.call("veil_browser_open", args)
+        #expect(failed.isError)
+        #expect(failed.json["error"]?["code"] == "navigation_failed")
+        #expect(failed.json["error"]?["reason"] == "net::ERR_CONNECTION_REFUSED")
+        #expect(failed.text?.contains("veil_browser_preview(path=") == true)
+        #expect(await harness.service.spacePages(harness.thread).isEmpty)
+
+        let server = try LoopbackHTTPServer(port: fixture.server.port) { _ in
+            .text(200, "<title>Preview ready</title>", type: "text/html")
+        }
+        defer { server.stop() }
+        let reopened = await harness.call("veil_browser_open", args)
+        #expect(!reopened.isError, "\(reopened.json)")
+        #expect(reopened.json["navigation"]?["url"] == url)
+        #expect(reopened.text?.contains("Preview ready") == true)
+    }
+
+    @Test func localPreviewGuidanceOnlyAppliesToLocalConnectionRefusals() {
+        let generic = BrowserCatalog.guidance("navigation_failed")
+        for (url, reason) in [("https://example.com/", "net::ERR_CONNECTION_REFUSED"),
+                              ("http://localhost:4173/", "net::ERR_UNSAFE_PORT")] {
+            let failure = BrowserToolResult.failure("navigation_failed", ["url": JSON(url), "reason": JSON(reason)])
+            #expect(failure.text == generic)
+        }
     }
 
     @Test func failedFirstNavigationDoesNotConsumeATabAndNeverClosesAReusedOne() async throws {

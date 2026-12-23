@@ -25,6 +25,7 @@ final class MCPStreamableHTTPProxy: Sendable {
         self.upstreamURL = upstreamURL
         self.staticHeaders = staticHeaders
         let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         if bypassSystemProxy {

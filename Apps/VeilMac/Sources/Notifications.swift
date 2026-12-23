@@ -88,9 +88,7 @@ final class AttentionNotifier: NSObject, UNUserNotificationCenterDelegate {
         for thread in new.threads.values where thread.pendingRequests > 0 { _ = host.threadStore(for: thread.id) }
         if !live {
             // Seed existing deliveries on cold-boot/reconnect snapshot so we never replay old alerts.
-            for task in new.tasks.values where task.hasCurrentDelivery && !task.currentDelivery.id.isEmpty {
-                notifiedDeliveryIDs.insert(task.currentDelivery.id)
-            }
+            AttentionRules.seedTaskAlerts(from: new, notifiedDeliveryIDs: &notifiedDeliveryIDs)
             return
         }
         guard UserDefaults.standard.object(forKey: Self.resultsKey) as? Bool ?? true else { return }

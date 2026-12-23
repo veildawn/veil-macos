@@ -138,6 +138,22 @@ public struct PreparedWorkspace: Sendable, Equatable {
     }
 }
 
+/// Limits apply to idle, resumable sessions that keep a dedicated process alive.
+/// This includes pooled drivers with a dedicated fallback or stdio MCP children.
+public struct IdleProcessBudget: Sendable {
+    let perInstance: Int
+    let global: Int
+    let sharedDrivers: Set<String>
+    let dedicatedSessions: Set<SessionID>
+
+    public init(perInstance: Int = 2, global: Int = 6, sharedDrivers: Set<String> = [], dedicatedSessions: Set<SessionID> = []) {
+        self.perInstance = perInstance
+        self.global = global
+        self.sharedDrivers = sharedDrivers
+        self.dedicatedSessions = dedicatedSessions
+    }
+}
+
 public enum Command: Sendable {
     // Client intents.
     case addProject(rootPath: String, name: String, git: GitInfo, guardrails: GuardrailPolicy? = nil, defaults: ProjectDefaults? = nil)
@@ -194,7 +210,7 @@ public enum Command: Sendable {
     case environmentRevisions([InstanceID: UInt64])
     case checkDelegationBudgets
     case triggerDueResetResumes
-    case reapIdleSessions(activeCutoff: Date, parkedCutoff: Date)
+    case reapIdleSessions(activeCutoff: Date, parkedCutoff: Date, budget: IdleProcessBudget = .init())
     case evaluateIdleCompactions(idleThreshold: TimeInterval = 300)
 
     // Effect results.

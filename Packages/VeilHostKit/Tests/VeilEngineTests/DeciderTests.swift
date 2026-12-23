@@ -394,7 +394,9 @@ import VeilProtocol
             #expect(instructions.contains("offscreen render"))
             #expect(instructions.contains("iOS target"))
             #expect(instructions.contains("snapshot test"))
-            #expect(instructions.contains("![Screenshot]"))
+            #expect(instructions.contains("current thread's workspace or worktree"))
+            #expect(instructions.contains("copy only the final output into the workspace"))
+            #expect(instructions.contains("![Screenshot](previews/screenshot.png)"))
         }
     }
 

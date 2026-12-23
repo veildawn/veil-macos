@@ -84,7 +84,7 @@ struct TaskThreadBar: View {
     @State private var showDetailPanel = false
     @State private var showWorktreeManager = false
     @State private var submitting = false
-    @State private var staleNotice = false
+    @State private var staleDeliveryID: String?
 
     private var taskID: String { thread?.taskID ?? "" }
     private var summary: VPTaskSummary? {
@@ -138,7 +138,7 @@ struct TaskThreadBar: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
 
-                    if staleNotice {
+                    if summary.canReviewDelivery, staleDeliveryID == summary.currentDelivery.id {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VeilTheme.warning)
                             Text("task.delivery.stale_notice")
@@ -146,7 +146,7 @@ struct TaskThreadBar: View {
                                 .foregroundStyle(VeilTheme.primaryText)
                             Spacer()
                             Button("task.action.deliver_current") {
-                                staleNotice = false
+                                staleDeliveryID = nil
                                 Task {
                                     if let updated = await host.deliverTask(id: summary.id) {
                                         detailStore?.apply(updated)
@@ -197,7 +197,7 @@ struct TaskThreadBar: View {
     @ViewBuilder
     private func stagePrimaryActions(_ summary: VPTaskSummary) -> some View {
         switch summary.stage {
-        case .awaitingReview:
+        case _ where summary.canReviewDelivery:
             Button("task.action.request_changes") { showDetailPanel = true }
                 .buttonStyle(SecondaryCapsuleStyle())
             Button("task.action.accept") { accept(summary) }
@@ -254,7 +254,7 @@ struct TaskThreadBar: View {
         let deliveryID = summary.currentDelivery.id
         guard !deliveryID.isEmpty else { return }
         submitting = true
-        staleNotice = false
+        staleDeliveryID = nil
         Task {
             defer { submitting = false }
             do {
@@ -262,7 +262,7 @@ struct TaskThreadBar: View {
                 detailStore?.apply(res.task)
             } catch let remote as VPRemoteError {
                 if remote.error.code == VPErrorCode.taskDeliveryStale {
-                    staleNotice = true
+                    staleDeliveryID = deliveryID
                 } else {
                     host.presentedError = remote.error
                 }
@@ -282,16 +282,17 @@ struct TaskComposerBanner: View {
     @State private var detail: VPTaskDetail?
 
     private var taskID: String { thread?.taskID ?? "" }
-    private var stage: VPTaskStage? {
+    private var summary: VPTaskSummary? {
         guard !taskID.isEmpty else { return nil }
-        return host.shell.tasks[taskID]?.stage ?? detail?.summary.stage
+        return host.shell.tasks[taskID] ?? detail?.summary
     }
 
     var body: some View {
         Group {
-            if let stage {
+            if let summary {
+                let stage = summary.stage
                 switch stage {
-                case .awaitingReview:
+                case _ where summary.canReviewDelivery:
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.uturn.left.circle")
                             .font(.system(size: 11.5))

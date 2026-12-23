@@ -4,7 +4,8 @@ import Foundation
 /// schemas, descriptions, the usage guide and error guidance all come from
 /// here. Model-facing text: English and versioned (architecture §19.3).
 public enum BrowserCatalog {
-    public static let version = "4"
+    public static let version = "7"
+    static let maxWaitMilliseconds = 10_000
 
     public struct Tool: Sendable {
         public var name: String
@@ -17,10 +18,12 @@ public enum BrowserCatalog {
     public static let guide = """
     Veil browser tools v\(version). The browser belongs to this thread's task space; pages are labelled p1, p2….
     Reuse tabs. Check veil_browser_pages when resuming, then snapshot the relevant page or use veil_browser_navigate(page, url). veil_browser_open reuses a working tab by default. Use newTab=true only when you need both pages. Use lifecycle="ephemeral" for temporary checks.
+    For static workspace HTML, use veil_browser_preview(path="Prototypes/index.html?variant=A") directly. Veil starts a private local server, waits for readiness and stops it at browser finish or turn end. Use the returned navigation.url for this turn only. Deliver the file path for later use.
+    For installed Vite or Next.js projects use veil_browser_dev_server(framework="vite", directory="apps/web", route="/dashboard") or framework="next". Veil runs the framework CLI under command policy and manages the port and process for the browser task.
     1. Look before acting: veil_browser_snapshot returns a text tree (pass diff=true after actions for compact diffs, includeScreenshot=true for visuals); veil_browser_read extracts clean article text/Markdown; veil_browser_inspect maps coordinates to selectors; veil_browser_query reads element text/attributes/states safely without eval.
     2. Watch dynamic motion directly: for animations, transitions, canvas/WebGL, video playback, or multi-step flows, use veil_browser_record (capture or start/stop) or pass record=true to veil_browser_act. Open the returned .mp4 path with your native file/video viewer tool (or use delivery="inline" if your client consumes inline MCP video/mp4 resources).
     3. Target with a ref (@12) or a prefixed locator: role=button[name="Save"], label="Email", placeholder="Search", text="Saved", testid=submit, css=…, frame=… >> …, optionally chained with >> visible, >> hasText=…, >> first, >> last, or >> nth=1.
-    4. Batch work in veil_browser_act: steps (including check/uncheck/setChecked, selectText, paste, downloadMedia, wait for event="download") plus an observable wait; pass the latest epoch.
+    4. Pass the latest epoch to veil_browser_act. Prefer observable waits, e.g. steps=[{"click":{"target":"@12"}},{"wait":{"for":"text=Saved"}}]. Other steps include check/uncheck/setChecked, selectText, paste, downloadMedia and wait for event="download". If a step fails, check receipts before retrying to avoid repeating completed actions.
     5. Use veil_browser_viewport for responsive sizing, veil_browser_present to show/hide the viewer panel, veil_browser_clipboard for isolated session clipboard, veil_browser_assets to list/bundle page assets, and veil_browser_webmcp for page-declared WebMCP tools.
     6. control_taken and space_ended are hard stops: do not retry or work around them; finish other work and end your turn.
     7. Close spent tabs and popups promptly with veil_browser_pages(close=["p2"]) or closeOthers="p1". For sign-in, captcha or two-factor steps use veil_browser_handoff. When browser work is complete, call veil_browser_finish once with keep=["p1"] for results the person needs, or keep=[] for checks. Include all deliverables.
@@ -39,10 +42,10 @@ public enum BrowserCatalog {
         "type": "object",
         "description": "Exactly one key naming the step: click, dblclick, hover, drag, fill, select, check, uncheck, setChecked, selectText, paste, downloadMedia, press, type, scroll, upload, dialog, wait or pointer.",
         "properties": [
-            "click": object(["target": target, "label": label, "button": ["type": "string", "enum": ["left", "middle", "right", "back", "forward"]],
+            "click": ["anyOf": [object(["target": target, "label": label, "button": ["type": "string", "enum": ["left", "middle", "right", "back", "forward"]],
                              "modifiers": ["type": "array", "items": ["type": "string", "enum": ["Alt", "Control", "Meta", "Shift"]]],
                              "durationMs": ["type": "integer", "description": "Hold press duration in ms (0-10000)."],
-                             "timeoutMs": ["type": "integer"]], required: ["target"]),
+                             "timeoutMs": ["type": "integer"]], required: ["target"]), target]],
             "dblclick": object(["target": target, "label": label, "durationMs": ["type": "integer"]], required: ["target"]),
             "hover": object(["target": target, "label": label], required: ["target"]),
             "drag": object(["target": target, "to": target, "label": label], required: ["target", "to"]),
@@ -63,13 +66,15 @@ public enum BrowserCatalog {
                               "pages": ["type": "number"], "label": label]),
             "upload": object(["target": target, "files": ["type": "array", "items": ["type": "string"], "description": "Paths inside the workspace."]], required: ["files"]),
             "dialog": object(["accept": ["type": "boolean"], "text": ["type": "string"]], required: ["accept"]),
-            "wait": object(["for": target, "state": ["type": "string", "enum": ["visible", "hidden", "attached", "detached", "enabled"]],
+            "wait": ["description": "Prefer a condition (for, url, load, event or expr). An integer pauses for that many milliseconds.",
+                     "anyOf": [object(["for": target, "state": ["type": "string", "enum": ["visible", "hidden", "attached", "detached", "enabled"]],
                             "url": ["type": "string", "description": "URL glob, e.g. **/dashboard"],
                             "load": ["type": "string", "enum": ["domcontentloaded", "load", "networkidle"]],
                             "event": ["type": "string", "enum": ["download"]],
                             "afterSeq": ["type": "integer"],
                             "expr": ["type": "string", "description": "A page expression; only where veil_browser_eval is allowed."],
                             "timeoutMs": ["type": "integer"]]),
+                            ["type": "integer", "minimum": 0, "maximum": JSON(maxWaitMilliseconds)]]],
             "pointer": object(["action": ["type": "string", "enum": ["move", "click", "dblclick", "down", "up", "wheel", "drag"]],
                                "x": ["type": "number"], "y": ["type": "number"],
                                "path": ["type": "array", "items": object(["x": ["type": "number"], "y": ["type": "number"]], required: ["x", "y"])],
@@ -81,13 +86,22 @@ public enum BrowserCatalog {
     ]
 
     public static let tools: [Tool] = [
-        Tool(name: "veil_browser_open", description: "Reuse an agent working tab or create one. The same URL returns a fresh snapshot without reloading. Returns page, reused, navigation and snapshot. Use navigate for a specific tab or reload.",
+        Tool(name: "veil_browser_open", description: "Open a URL or a blank tab. For a workspace HTML file use veil_browser_preview. Returns page, reused, navigation and snapshot. The same URL returns a fresh snapshot without reloading. Use navigate for a specific tab or reload.",
              schema: object(["url": ["type": "string", "description": "Address to load; empty opens a blank page."],
                              "newTab": ["type": "boolean", "description": "Force a separate tab for parallel work or comparison (default false). Close it when done."],
                              "lifecycle": ["type": "string", "enum": ["default", "ephemeral", "deliverable", "handoff"],
                                            "description": "Default reuses a working tab. Ephemeral reuses only temporary tabs and closes at turn end. Deliverable and handoff open protected tabs."],
                              "incognito": ["type": "boolean", "description": "Always open a new tab in a clean in-memory profile. Use navigate to continue in that tab."],
                              "show": ["type": "boolean", "description": "Whether to surface the browser panel to the person (default true; pass false to open silently)."]]), readOnly: false),
+        Tool(name: "veil_browser_preview", description: "Preview static HTML in the workspace. Veil hosts the file and relative web assets under its directory on a ready loopback port, then loads a temporary tab. Repeat after editing to refresh. Returns page, navigation.url and snapshot. The server stops on browser finish or turn end, even for kept tabs.",
+             schema: object(["path": ["type": "string", "description": "Workspace-relative HTML file, e.g. Prototypes/index.html?variant=A. Optional query and fragment."],
+                             "newTab": ["type": "boolean", "description": "Open a separate temporary tab for comparison."],
+                             "show": ["type": "boolean", "description": "Show the browser panel (default true)."]], required: ["path"]), readOnly: false),
+        Tool(name: "veil_browser_dev_server", description: "Start or reuse the installed Vite or Next.js dev server and open a temporary browser tab once its loopback port is listening. Runs project code under command policy. No dependency installation or custom shell commands. Stops on browser finish or turn end.",
+             schema: object(["framework": ["type": "string", "enum": ["vite", "next"]],
+                             "directory": ["type": "string", "description": "Workspace-relative project directory containing package.json (default .)."],
+                             "route": ["type": "string", "description": "Local route starting with /, including optional query and fragment (default /)."],
+                             "newTab": ["type": "boolean"], "show": ["type": "boolean"]], required: ["framework"]), readOnly: false),
         Tool(name: "veil_browser_navigate", description: "Continue in an existing tab. Navigate to a URL, go back, forward or reload after changes. Returns a receipt and a snapshot.",
              schema: object(["page": page, "url": ["type": "string"], "action": ["type": "string", "enum": ["back", "forward", "reload"]],
                              "waitUntil": ["type": "string", "enum": ["domcontentloaded", "load", "networkidle"]]]), readOnly: false),
@@ -167,9 +181,14 @@ public enum BrowserCatalog {
              schema: object(["page": page, "script": ["type": "string"], "arg": ["description": "Any JSON value passed as `arg`."]], required: ["script"]), readOnly: false),
     ]
 
-    /// One sentence per error code saying what to do next (§7.2.5).
-    public static func guidance(_ code: String) -> String {
-        switch code {
+    /// Give the agent a concrete next step for the failure (§7.2.5).
+    public static func guidance(_ code: String, details: [String: JSON] = [:]) -> String {
+        if code == "navigation_failed", details["reason"] == "net::ERR_CONNECTION_REFUSED",
+           let raw = details["url"]?.string, let url = URL(string: raw),
+           let host = url.host, BrowserService.isLoopbackHost(host) {
+            return "For static HTML use veil_browser_preview(path=workspaceRelativePath). Otherwise check the server and port."
+        }
+        return switch code {
         case "control_taken":
             "A person has taken control of this browser task. This is a hard stop: do not retry, and do not use another browser or tool to get around it. Finish any work that does not need the browser, then end your turn. You will be resumed automatically when control is returned."
         case "space_ended":
@@ -185,6 +204,11 @@ public enum BrowserCatalog {
         case "page_unresponsive": "The page did not answer in time. Check veil_browser_pages and try veil_browser_navigate with action=\"reload\"."
         case "timeout": "The wait condition did not hold in time. Look at the page again."
         case "navigation_failed": "The navigation failed; see the reason."
+        case "preview_unavailable": "Could not start a local preview. Check the browser task's active preview directories or try again later."
+        case "dev_server_denied": "The dev server command was not authorized. Do not retry through another tool."
+        case "dev_server_missing": "Check the project directory, installed framework dependencies and Node.js availability."
+        case "dev_server_failed": "The development server exited or failed to start. Check the project configuration, Node.js version and existing dev servers."
+        case "dev_server_timeout": "The project did not start listening on the assigned loopback port in time. Check the project's server settings."
         case "certificate_error": "The browser rejected the local server's HTTPS certificate. Check the development server's advertised URL, protocol, port and certificate. Do not bypass the warning or disable certificate checks."
         case "site_not_allowed": "That site needs the person's approval; a request was sent. Wait for the decision, or continue with other work."
         case "surface_not_allowed": "Agent browser use is not allowed here yet. Stop using the browser; a person can allow first use or change the host/project setting."

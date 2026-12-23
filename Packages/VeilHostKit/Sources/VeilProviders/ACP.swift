@@ -270,15 +270,18 @@ public struct ACPProfile: Sendable {
     }
 }
 
-/// Any agent speaking the Agent Client Protocol on stdio, one process per session.
+/// Most ACP implementations require a dedicated connection per session.
 public struct ACPDriver: ProviderDriver {
     public let profile: ACPProfile
+    private let pool = AppServerPool<AntigravityServer>()
     public var kind: String { profile.kind }
     public var descriptor: DriverDescriptor {
         DriverDescriptor(supportsPassiveLoginCheck: profile.loginCheck != nil,
                          requiresSessionForLogin: profile.loginCheck == nil,
+                         sharesSessionProcess: kind == "antigravity",
                          receivesBuiltinMCP: true,
                          supportsCatalogHarvest: true,
+                         refreshesCatalogSources: kind == "kimi",
                          harvestsSlashCommands: profile.catalogCommand == nil,
                          executable: profile.executable,
                          defaultDirectories: profile.defaultDirectories,
@@ -323,6 +326,10 @@ public struct ACPDriver: ProviderDriver {
         return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path, capabilities: capabilities)
     }
 
+    public func closeInstance(_ instanceID: InstanceID) async {
+        await pool.close(instance: instanceID)
+    }
+
     public func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
         guard let path = locateExecutable(override: request.executablePath, environment: request.environment)
         else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": kind]) }
@@ -333,6 +340,22 @@ public struct ACPDriver: ProviderDriver {
             }
             let transport = try await KimiTransport.launch(path, request: request)
             return try await KimiSession.open(transport, request: request)
+        }
+        if kind == "antigravity", profile.providerRelays.isEmpty,
+           request.installedVersion.map({ $0 >= AntigravityServer.minimumVersion }) ?? true {
+            // agy launches matching stdio servers once per process in its own
+            // working directory. HTTP endpoints instead belong to each session.
+            let settings = AppServerLaunch(request, workspace: request.hasStdioMCP ? request.workspacePath : nil)
+            do {
+                let server = try await pool.server(instance: request.instanceID,
+                                                   stamp: AppServerPool<AntigravityServer>.fileStamp(of: path),
+                                                   revision: request.environmentRevision, settings: settings) {
+                    try await AntigravityServer.launch(path: path, profile: profile, settings: settings, request: request)
+                }
+                return try await server.open(request)
+            } catch is AntigravityServer.RequiresDedicatedProcess {
+                // The installed binary and the last passive probe may differ.
+            }
         }
         let process: ChildProcess
         do {
@@ -384,6 +407,10 @@ extension ACPDriver {
         }
         // ACP sessions are per-process; ending the process ends the session.
         do {
+            if kind == "kimi", context.refreshSources {
+                try await KimiTransport.refreshCatalog(path, context: context)
+                try Task.checkCancellation()
+            }
             return try await withManagedProcess(
                 executable: path,
                 arguments: profile.arguments,

@@ -479,24 +479,9 @@ struct DecisionContext {
         case .triggerDueResetResumes:
             guard case .system = envelope.origin else { throw DomainError(VPErrorCode.notAuthorized) }
             triggerDueResetResumes()
-        case let .reapIdleSessions(activeCutoff, parkedCutoff):
-            for id in state.liveSessions.sorted() {
-                guard let session = state.sessions[id], let thread = state.threads[session.threadID] else {
-                    state.liveSessions.remove(id)
-                    state.sessionLastActivity.removeValue(forKey: id)
-                    continue
-                }
-                guard thread.activeTurnID == nil, thread.settlingTurnID == nil, thread.queuedTurnIDs.isEmpty else { continue }
-                guard !state.requests.values.contains(where: { $0.threadID == thread.id && $0.status == .open }) else { continue }
-                guard !state.items.values.contains(where: { $0.threadID == thread.id && $0.status == .inProgress }) else { continue }
-                // In a team chat every member's session is one the chat returns to.
-                let cutoff = session.status == .parked && session.memberID == nil ? parkedCutoff : activeCutoff
-                let lastActive = state.sessionLastActivity[id] ?? session.createdAt
-                if lastActive <= cutoff {
-                    markDisconnected(session)
-                    enqueue(.closeSession(sessionID: id), lane: session.threadID)
-                }
-            }
+        case let .reapIdleSessions(activeCutoff, parkedCutoff, budget):
+            guard case .system = envelope.origin else { throw DomainError(VPErrorCode.notAuthorized) }
+            reapIdleSessions(activeCutoff: activeCutoff, parkedCutoff: parkedCutoff, budget: budget)
         case let .evaluateIdleCompactions(idleThreshold):
             guard case .system = envelope.origin else { throw DomainError(VPErrorCode.notAuthorized) }
             evaluateIdleCompactions(idleThreshold: idleThreshold)

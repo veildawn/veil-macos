@@ -246,6 +246,29 @@ struct ThreadPageHostTests {
         #expect(list.contentView.bounds.minY == 175)
     }
 
+    @Test func pressureUnmountsOnlyBackgroundPagesAndKeepsReadingPosition() async throws {
+        let model = Model()
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        try await waitUntil { model.active == ["A"] }
+        model.selection = "B"
+        try await waitUntil { model.active == ["B"] && model.mounted == ["A", "B"] }
+        model.selection = "A"
+        try await waitUntil { model.active == ["A"] && model.scrolls["A"] != nil }
+        let scroll = try #require(model.scrolls["A"])
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 320))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await waitUntil { model.metrics["A"]?.visibleMinY == 320 }
+        await ConversationMemory.releaseCaches()
+        try await waitUntil { model.mounted == ["A"] }
+        #expect(model.scrolls["A"] === scroll)
+        #expect(scroll.contentView.bounds.minY == 320)
+        model.selection = nil
+        try await waitUntil { model.active.isEmpty }
+        await ConversationMemory.releaseCaches()
+        try await waitUntil { model.mounted.isEmpty }
+    }
+
     @Test func releasesClosedAndLeastRecentlyUsedPages() async throws {
         let model = Model()
         let window = window(model)

@@ -689,12 +689,43 @@ public nonisolated struct VPHostInfo: Sendable {
   /// Clears the value of `power`. Subsequent reads from it will return its default value.
   public mutating func clearPower() {self._power = nil}
 
+  /// Local CLI snapshot. Includes shared servers only once, even while warm.
+  public var instanceResources: [VPInstanceResources] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _protocolVersion: VPProtocolVersion? = nil
   fileprivate var _power: VPHostPower? = nil
+}
+
+public nonisolated struct VPInstanceResources: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var instanceID: String = String()
+
+  public var liveSessions: UInt32 = 0
+
+  public var processes: UInt32 = 0
+
+  /// Physical footprint of tracked provider roots. Absent if sampling failed.
+  public var footprintBytes: UInt64 {
+    get {_footprintBytes ?? 0}
+    set {_footprintBytes = newValue}
+  }
+  /// Returns true if `footprintBytes` has been explicitly set.
+  public var hasFootprintBytes: Bool {self._footprintBytes != nil}
+  /// Clears the value of `footprintBytes`. Subsequent reads from it will return its default value.
+  public mutating func clearFootprintBytes() {self._footprintBytes = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _footprintBytes: UInt64? = nil
 }
 
 public nonisolated struct VPHostPower: Sendable {
@@ -4657,7 +4688,7 @@ nonisolated extension VPHostDatabaseArchiveResponse: SwiftProtobuf.Message, Swif
 
 nonisolated extension VPHostInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HostInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}host_id\0\u{3}host_name\0\u{3}app_version\0\u{3}protocol_version\0\u{3}started_at_ms\0\u{1}power\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}host_id\0\u{3}host_name\0\u{3}app_version\0\u{3}protocol_version\0\u{3}started_at_ms\0\u{1}power\0\u{3}instance_resources\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4671,6 +4702,7 @@ nonisolated extension VPHostInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageI
       case 4: try { try decoder.decodeSingularMessageField(value: &self._protocolVersion) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.startedAtMs) }()
       case 6: try { try decoder.decodeSingularMessageField(value: &self._power) }()
+      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.instanceResources) }()
       default: break
       }
     }
@@ -4699,6 +4731,9 @@ nonisolated extension VPHostInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageI
     try { if let v = self._power {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
     } }()
+    if !self.instanceResources.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.instanceResources, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -4709,6 +4744,56 @@ nonisolated extension VPHostInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageI
     if lhs._protocolVersion != rhs._protocolVersion {return false}
     if lhs.startedAtMs != rhs.startedAtMs {return false}
     if lhs._power != rhs._power {return false}
+    if lhs.instanceResources != rhs.instanceResources {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPInstanceResources: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".InstanceResources"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}live_sessions\0\u{1}processes\0\u{3}footprint_bytes\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.liveSessions) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.processes) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self._footprintBytes) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.instanceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 1)
+    }
+    if self.liveSessions != 0 {
+      try visitor.visitSingularUInt32Field(value: self.liveSessions, fieldNumber: 2)
+    }
+    if self.processes != 0 {
+      try visitor.visitSingularUInt32Field(value: self.processes, fieldNumber: 3)
+    }
+    try { if let v = self._footprintBytes {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPInstanceResources, rhs: VPInstanceResources) -> Bool {
+    if lhs.instanceID != rhs.instanceID {return false}
+    if lhs.liveSessions != rhs.liveSessions {return false}
+    if lhs.processes != rhs.processes {return false}
+    if lhs._footprintBytes != rhs._footprintBytes {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

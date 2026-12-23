@@ -64,6 +64,41 @@ import VeilEngine
         #expect(!first.isClosed)
     }
 
+    @Test func distinctWorkspacesShareOnlyCompatibleLaunches() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("veil-pool-\(UUID())").path
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let executable = "\(directory)/codex"
+        try makeFakeCodex(at: executable)
+        let pool = CodexServerPool()
+        var first = request(executable)
+        first.workspacePath = "/example/one"
+        first.environment["HOME"] = directory
+        first.environment["VEIL_THREAD_ID"] = first.threadID.rawValue
+        first.environment["VEIL_MODEL"] = "model-a"
+        var second = first
+        second.workspacePath = "/example/two"
+        second.threadID = .make()
+        second.sessionID = .make()
+        second.environment["VEIL_THREAD_ID"] = second.threadID.rawValue
+        second.environment["VEIL_MODEL"] = "model-b"
+        let settings = AppServerLaunch(first)
+        #expect(settings.directory == directory)
+        #expect(settings.environment["VEIL_THREAD_ID"] == nil)
+        #expect(settings.environment["VEIL_MODEL"] == nil)
+        let left = first, right = second
+        async let a = pool.server(for: left)
+        async let b = pool.server(for: right)
+        let (one, two) = try await (a, b)
+        #expect(one === two)
+        second.traceDirectory = directory
+        #expect(try await pool.server(for: second) !== one)
+        second.traceDirectory = nil
+        second.environment["HTTPS_PROXY"] = "https://proxy.example.com"
+        #expect(try await pool.server(for: second) !== one)
+        await pool.close(instance: first.instanceID)
+    }
+
     @Test func instancesNeverShareServers() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("veil-pool-\(UUID().uuidString.prefix(8))").path
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)

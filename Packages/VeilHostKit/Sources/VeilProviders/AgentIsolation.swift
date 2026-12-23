@@ -158,6 +158,13 @@ extension SessionRequest {
         externalMCP.filter { $0.name.lowercased() != McpEndpoint.serverName }
     }
 
+    package var hasStdioMCP: Bool {
+        userMCPServers.contains {
+            if case .stdio = $0.transport { return true }
+            return false
+        }
+    }
+
     var allMCPServers: [SessionMCPServer] {
         userMCPServers + [mcp?.httpServer].compactMap { $0 }
     }

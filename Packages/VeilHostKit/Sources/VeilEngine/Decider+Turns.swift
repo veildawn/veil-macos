@@ -3,11 +3,12 @@ import VeilProtocol
 
 enum MediaPresentation {
     static let instructions = """
-    Veil previews local images, audio, and video in chat. To show results, use Markdown image syntax with each file's absolute path.
-    Put each preview on its own line outside code spans and code blocks, as shown below.
-    ![Screenshot](/workspace/screenshot.png)
-    ![Audio](/workspace/audio.mp3)
-    ![Video](/workspace/video.mp4)
+    For chat previews, save generated images, screenshots, audio, and video inside the current thread's workspace or worktree. Prefer an existing ignored output directory for preview-only files.
+    If a tool writes elsewhere (including /tmp or a cache), copy only the final output into the workspace before embedding it. Verify the file exists and resolves inside the workspace. If you cannot save it there, report the limitation and omit the embed.
+    Use Markdown image syntax with the actual workspace-relative path, one preview per line outside code spans and code blocks.
+    ![Screenshot](previews/screenshot.png)
+    ![Audio](previews/audio.mp3)
+    ![Video](previews/video.mp4)
 
     To verify or show macOS or iOS UI, render the actual view. A build or #Preview declaration alone cannot verify appearance. Check motion across frames.
     An empty shared device list says nothing about local rendering or Xcode previews. Try Xcode's preview tool when available.
@@ -460,6 +461,7 @@ extension DecisionContext {
         guard turn.blockedBy != error else { return }
         turn.blockedBy = error
         put(turn)
+        if turn.cause?.kind == .delegationReturn { releaseQueuedReviews([turn.id]) }
     }
 
     mutating func recordRollback(threadID: ThreadID, targetTurnID: TurnID, restoredCheckpoint: String?,
@@ -809,6 +811,9 @@ extension DecisionContext {
         }
         evaluateSwitchPolicy(thread: &thread, completedTurn: turn)
         put(thread)
+        if turn.status == .limited, thread.chat?.kind == .group {
+            releaseQueuedReviews(Set(thread.queuedTurnIDs.filter { state.turns[$0]?.selection.instance == turn.selection.instance }))
+        }
         if thread.settlingTurnID == nil {
             settleInactiveThread(thread.id)
         }

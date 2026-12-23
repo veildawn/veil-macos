@@ -46,7 +46,7 @@ public struct EngineState: Sendable, Equatable {
     public var sessions: [SessionID: SessionRecord] = [:]
     /// Confirmed by the adapter in this host process. A parked session can
     /// still be live, and a persisted native id alone never proves liveness.
-    var liveSessions: Set<SessionID> = []
+    package internal(set) var liveSessions: Set<SessionID> = []
     /// Only the process doing the removal holds this reservation.
     var cleaningWorktrees = Set<ThreadID>()
     /// Last activity timestamp of live sessions in this host process, for idle reaping (§7.9).

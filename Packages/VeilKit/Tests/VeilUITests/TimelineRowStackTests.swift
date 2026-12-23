@@ -69,7 +69,8 @@ import VeilProtocol
         func updateNSView(_ nsView: NSView, context: Context) {}
     }
 
-    private func conversation(_ timeline: TimelinePresentation, expanded: Bool, replyHeight: CGFloat) -> some View {
+    private func conversation(_ timeline: TimelinePresentation, expanded: Bool, replyHeight: CGFloat,
+                              positions: TimelineRowPositions = TimelineRowPositions()) -> some View {
         let turns: Set<String> = expanded ? ["turn"] : []
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -81,10 +82,12 @@ import VeilProtocol
                         Color.clear.frame(height: row.id == "reply" ? replyHeight : 34)
                             .background { if row.id == "earlier-0" { PromptMarker() } }
                             .id(row.id)
+                            .trackTimelineRow(row.id, in: positions)
                     }
                 }
                 Color.clear.frame(height: 145).id("bottom")
             }
+            .trackTimelineDocument(positions)
         }
     }
 
@@ -125,7 +128,7 @@ import VeilProtocol
         let files = (0..<30).map { folder.appendingPathComponent("image-\($0).png") }
         for file in files { try png.write(to: file) }
 
-        // Even an eager VStack (a single message or the measured tail) should
+        // Even an eager VStack (a single message or a short thread) should
         // only decode a small neighborhood. Jump over the middle in both directions.
         let view = ScrollView {
             VStack(spacing: 0) {
@@ -155,6 +158,79 @@ import VeilProtocol
         try await Task.sleep(for: .milliseconds(100))
         #expect(document.frame.height == height)
         #expect(files.indices.filter(loaded).count <= 10)
+    }
+
+    private func messages(count: Int) -> TimelinePresentation {
+        let items = (0..<count).map { index in
+            VPItem.with {
+                $0.id = "message-\(index)"
+                $0.turnID = "turn-\(index)"
+                $0.ordinal = UInt64(index)
+                $0.kind = .userMessage
+                $0.text = "Question"
+            }
+        }
+        return TimelinePresentation(items)
+    }
+
+    @Test func trackpadHoldsLastMessageStillAtBottomAndCanReverse() async throws {
+        let timeline = messages(count: 116)
+        let positions = TimelineRowPositions()
+        let box = AutoScrollBox()
+        let view = ScrollView {
+            VStack(spacing: 6) {
+                TimelineRowStack(timeline, expandedTurns: [], spacing: 6) { row in
+                    // Uneven history forces lazy height estimates to change mid-gesture.
+                    let index = Int(row.messageOrdinal ?? 0)
+                    Color.clear.frame(height: index < 96 ? CGFloat(50 + index % 3 * 30) : 40)
+                        .trackTimelineRow(row.id, in: positions)
+                }
+                Color.clear.frame(height: 145)
+            }
+            .veilTimelineScroller(onLiveScroll: { event in
+                _ = box.tracker.handleLiveScroll(event, now: ProcessInfo.processInfo.systemUptime)
+            })
+            .trackTimelineDocument(positions) { metrics in
+                _ = box.handleMetrics(metrics, observesScrollPhases: true)
+            }
+        }
+        .defaultScrollAnchor(.bottom)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 400),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let scroll = try #require(findScrollView(host))
+        try await settle { positions.visibleOffset(for: "message-115") != nil && box.tracker.distanceFromBottom == 0 }
+        try await Task.sleep(for: .milliseconds(500))
+        let initial = try #require(positions.visibleOffset(for: "message-115"))
+        func drag(_ pixels: Int32, phase: CGScrollPhase) throws {
+            let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                          wheel1: pixels, wheel2: 0, wheel3: 0))
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            scroll.scrollWheel(with: try #require(NSEvent(cgEvent: cg)))
+        }
+        for step in 0..<12 {
+            try drag(-15, phase: step == 0 ? .began : .changed)
+            try await Task.sleep(for: .milliseconds(16))
+            #expect(positions.visibleOffset(for: "message-115") == initial)
+        }
+        // AppKit may coalesce steps or consume part of the first delta when
+        // reversing. The message must move monotonically and stay in view.
+        var previous = initial
+        for _ in 0..<12 {
+            try drag(10, phase: .changed)
+            try await Task.sleep(for: .milliseconds(16))
+            let offset = try #require(positions.visibleOffset(for: "message-115"))
+            #expect(offset >= previous && offset <= initial + 120)
+            previous = offset
+        }
+        try drag(0, phase: .ended)
+        try await settle { !box.tracker.isUserInteracting }
+        #expect(previous > initial + box.tracker.bottomThreshold)
+        #expect(!box.isFollowing)
     }
 
     @Test func mouseWheelCanLeaveBottomAndCrossIntoLazyHistory() async throws {
@@ -232,15 +308,7 @@ import VeilProtocol
 
     @Test func documentRowsTrackLongScrollsAndReturnToLazyHistory() async throws {
         let positions = TimelineRowPositions()
-        let items = (0..<200).map { index in
-            VPItem.with {
-                $0.id = "message-\(index)"
-                $0.turnID = "turn-\(index)"
-                $0.kind = .userMessage
-                $0.text = "Question"
-            }
-        }
-        let timeline = TimelinePresentation(items)
+        let timeline = messages(count: 200)
         let view = ScrollView {
             VStack(spacing: 0) {
                 TimelineRowStack(timeline, expandedTurns: [], spacing: 0) { row in
@@ -361,6 +429,27 @@ import VeilProtocol
         #expect(document.frame.height == height)
         window.setContentSize(NSSize(width: 680, height: 500))
         try await settle { appeared.count == items.count }
+    }
+
+    @Test func foldingLongHistoryKeepsEndOfTallReplyAboveDock() async throws {
+        let positions = TimelineRowPositions()
+        func page(finished: Bool, height: CGFloat) -> some View {
+            conversation(timeline(finished: finished, earlierTurns: 60), expanded: false,
+                         replyHeight: height, positions: positions)
+                .defaultScrollAnchor(.bottom)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: page(finished: false, height: 120))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        // The last line sits above the 145-point dock and its 18-point gap.
+        let end: CGFloat = 600 - 145 - 18
+        try await settle { positions.visibleOffset(for: "reply") == end - 120 }
+        host.rootView = page(finished: true, height: 1400)
+        try await settle { positions.visibleOffset(for: "reply") == end - 1400 }
     }
 
     @Test func foldingAtBottomRestoresPreviousTurnsInTheSameViewport() async throws {

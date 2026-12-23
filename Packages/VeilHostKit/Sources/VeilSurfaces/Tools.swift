@@ -36,7 +36,7 @@ public struct BrowserToolResult: Sendable {
         error["code"] = JSON(code)
         var body: [String: JSON] = ["ok": false, "error": .object(error)]
         if let snapshot { body["snapshot"] = JSON(snapshot) }
-        return BrowserToolResult(.object(body), text: BrowserCatalog.guidance(code), isError: true)
+        return BrowserToolResult(.object(body), text: BrowserCatalog.guidance(code, details: details), isError: true)
     }
 }
 
@@ -66,7 +66,7 @@ extension BrowserService {
         if !isAvailable, let managed = configuration?.managed {
             let state = await managed.installation(self, false)
             if ["downloading", "verifying"].contains(state) { return .failure("component_installing") }
-            if name == "veil_browser_open", state == "missing" {
+            if ["veil_browser_open", "veil_browser_preview", "veil_browser_dev_server"].contains(name), state == "missing" {
                 guard await approveInstall(thread, bytes: managed.bytes) else { return .failure("surface_not_allowed") }
                 let updated = await managed.installation(self, true)
                 if ["downloading", "verifying"].contains(updated) { return .failure("component_installing") }
@@ -79,6 +79,8 @@ extension BrowserService {
                 try await assertAgentMayReturn(thread)
                 return switch name {
                 case "veil_browser_open": try await open(thread, arguments)
+                case "veil_browser_preview": try await preview(thread, arguments)
+                case "veil_browser_dev_server": try await devServer(thread, arguments)
                 case "veil_browser_navigate": try await navigate(thread, arguments)
                 case "veil_browser_pages": try await pagesTool(thread, arguments)
                 case "veil_browser_snapshot": try await snapshotTool(thread, arguments)

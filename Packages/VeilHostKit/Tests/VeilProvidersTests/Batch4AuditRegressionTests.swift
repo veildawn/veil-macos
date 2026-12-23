@@ -15,15 +15,19 @@ private final class DummyPooledServer: PooledServer, @unchecked Sendable {
 }
 
 @Suite struct Batch4AuditRegressionTests {
+    private static let launch = AppServerLaunch(SessionRequest(threadID: .make(), sessionID: .make(), instanceID: .make(),
+                                                      workspacePath: "/w", selection: .init(instance: .make()),
+                                                      runtimeMode: .supervised, environment: [:]))
+
     @Test func appServerPoolRetriesAFailedLaunchWithTheSameKey() async throws {
         let pool = AppServerPool<DummyPooledServer>()
         let instance = InstanceID.make()
         await #expect(throws: CancellationError.self) {
-            _ = try await pool.server(instance: instance, stamp: "s", revision: 1, workspace: "/w") {
+            _ = try await pool.server(instance: instance, stamp: "s", revision: 1, settings: Self.launch) {
                 throw CancellationError()
             }
         }
-        let server = try await pool.server(instance: instance, stamp: "s", revision: 1, workspace: "/w") {
+        let server = try await pool.server(instance: instance, stamp: "s", revision: 1, settings: Self.launch) {
             DummyPooledServer()
         }
         #expect(!server.isClosed)
@@ -55,7 +59,7 @@ private final class DummyPooledServer: PooledServer, @unchecked Sendable {
         let firstLaunchStarted = AsyncStream<Void>.makeStream()
         let releaseFirstLaunch = AsyncStream<Void>.makeStream()
         let t1 = Task<DummyPooledServer, any Error> {
-            try await pool.server(instance: instance, stamp: "s", revision: 1, workspace: "/w") {
+            try await pool.server(instance: instance, stamp: "s", revision: 1, settings: Self.launch) {
                 launched.withLock { $0 += 1 }
                 firstLaunchStarted.continuation.yield(())
                 firstLaunchStarted.continuation.finish()
@@ -65,7 +69,7 @@ private final class DummyPooledServer: PooledServer, @unchecked Sendable {
         }
         for await _ in firstLaunchStarted.stream { break }
         let t2 = Task<DummyPooledServer, any Error> {
-            try await pool.server(instance: instance, stamp: "s", revision: 1, workspace: "/w") {
+            try await pool.server(instance: instance, stamp: "s", revision: 1, settings: Self.launch) {
                 launched.withLock { $0 += 1 }
                 return DummyPooledServer()
             }

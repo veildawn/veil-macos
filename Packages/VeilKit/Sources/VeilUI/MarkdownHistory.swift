@@ -157,9 +157,9 @@ struct MarkdownCalloutView: View {
     }
 
     private func contents(isChecklist: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(callout.blocks.enumerated()), id: \.offset) { _, block in
-                MarkdownBlockView(block: block, fontSize: size, muted: muted, isChecklist: isChecklist)
+        MarkdownStack(count: callout.blocks.count, spacing: 8) {
+            ForEach(callout.blocks.indices, id: \.self) { index in
+                MarkdownBlockView(block: callout.blocks[index], fontSize: size, muted: muted, isChecklist: isChecklist)
             }
         }
     }

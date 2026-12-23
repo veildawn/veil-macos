@@ -6679,6 +6679,41 @@
         }
       }
     },
+    "cli.status.resources %lld %lld %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld live sessions · %2$lld processes · %3$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セッション %1$lld 件 · プロセス %2$lld 件 · %3$@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 %1$lld개 · 프로세스 %2$lld개 · %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 个在线会话 · %2$lld 个进程 · %3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 個連線工作階段 · %2$lld 個程序 · %3$@"
+          }
+        }
+      }
+    },
     "cli.task.abstract" : {
       "extractionState" : "manual",
       "localizations" : {

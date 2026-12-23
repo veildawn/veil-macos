@@ -385,7 +385,7 @@ extension DecisionContext {
             throw DomainError(VPErrorCode.taskInvalidTransition, ["task": taskID.rawValue, "stage": record.stage.rawValue])
         }
         guard !record.cancelled, !record.stage.isTerminal,
-              record.stage == .awaitingReview || record.substate == .paused else {
+              record.canReviewDelivery || record.substate == .paused else {
             throw DomainError(VPErrorCode.taskInvalidTransition, ["task": taskID.rawValue, "stage": record.stage.rawValue])
         }
         guard row.activeTurnID == nil, row.settlingTurnID == nil, row.queuedTurnIDs.isEmpty else {
@@ -398,6 +398,7 @@ extension DecisionContext {
         if let stats { row.changeStats = stats }
         put(row)
 
+        endLeadReview(&record)
         if var old = record.currentDelivery, !old.superseded {
             old.superseded = true
             recordHistory(old)
@@ -475,7 +476,7 @@ extension DecisionContext {
             }
             throw DomainError(VPErrorCode.taskAlreadyReviewed, ["task": taskID.rawValue])
         }
-        guard record.stage == .awaitingReview || (record.substate == .leadReview && envelope.origin != .local) else {
+        guard record.canReviewDelivery else {
             throw DomainError(VPErrorCode.taskNotAwaitingReview, ["task": taskID.rawValue, "stage": record.stage.rawValue])
         }
         guard var delivery = record.currentDelivery, delivery.id == deliveryID, !delivery.superseded else {
@@ -488,7 +489,7 @@ extension DecisionContext {
             throw DomainError(VPErrorCode.threadBusy, ["thread": threadID.rawValue])
         }
 
-        record.leadReview = nil
+        endLeadReview(&record)
         switch verdict {
         case .accepted:
             let review = TaskReviewRecord(id: mint.next(), taskID: taskID, deliveryID: deliveryID,
@@ -518,10 +519,6 @@ extension DecisionContext {
             if row.delegation != nil {
                 // Keep the original member and re-enable delegation budgets for the revision.
                 input.role = nil
-                if record.substate == .leadReview {
-                    row.delegation?.returned = false
-                    put(row)
-                }
             } else if input.role == nil, case let .member(m) = record.assignee {
                 input.role = m.asRoleAssignment(fallbackSelection: row.selection)
             }
@@ -557,6 +554,7 @@ extension DecisionContext {
             result = .task(taskID, thread: record.threadID, alreadyApplied: true)
             return
         }
+        endLeadReview(&record)
         record.cancelled = true
         record.stage = .cancelled
         record.substate = .none
@@ -607,6 +605,7 @@ extension DecisionContext {
             put(row)
         }
         record.threadID = nil
+        endLeadReview(&record)
         record.cancelled = true
         record.stage = .cancelled
         record.substate = .none

@@ -45,6 +45,31 @@ import VeilSystem
         await harness.shutdown()
     }
 
+    @Test func phonePreviewSurvivesFitAndReturnsToLatestPanelSize() async throws {
+        guard let app = Kernel.appPath else { return }
+        let server = try LoopbackHTTPServer { _ in
+            .text(200, "<!doctype html><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><main>Preview</main>", type: "text/html")
+        }
+        defer { server.stop() }
+        let harness = try await Harness(app: app)
+        defer { Task { await harness.shutdown() } }
+        let service = harness.service
+        let opened = await harness.call("veil_browser_open", ["url": JSON("http://127.0.0.1:\(server.port)/"), "show": false])
+        try #require(!opened.isError)
+        let page = try #require(await service.pages(in: harness.thread).first)
+        let options = BrowserService.EmulationOptions(colorScheme: "", touchEmulation: false, reducedMotion: false)
+        try await service.configure(page.surface, width: 390, height: 844, scale: 3, zoom: 0, emulation: options)
+        #expect(service.viewportOverride(for: page.surface)?.width == 390)
+        try await service.configure(page.surface, width: 960, height: 700, scale: 2, zoom: nil)
+        #expect(page.size.width == 390 && page.size.height == 844 && page.size.scale == 3)
+        let layout = try await page.driver.call("Page.getLayoutMetrics")["cssLayoutViewport"]
+        #expect(layout?["clientWidth"]?.int == 390 && layout?["clientHeight"]?.int == 844)
+        try await service.configure(page.surface, width: nil, height: nil, scale: nil, zoom: 0, emulation: options)
+        #expect(service.viewportOverride(for: page.surface) == nil)
+        #expect(page.size.width == 960 && page.size.height == 700 && page.size.scale == 2)
+        await harness.shutdown()
+    }
+
     /// BRW-03: neither a slow navigation nor a live action may freeze the panel.
     @Test func resizingWhileNavigatingAndActing() async throws {
         guard let app = Kernel.appPath else { return }

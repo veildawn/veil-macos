@@ -86,6 +86,10 @@ public struct CodeBlockView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(VeilTheme.codeBackground)
         }
         .task(id: key) {
+            guard key.code.utf8.count <= CodeHighlighter.byteLimit else {
+                highlighted = nil
+                return
+            }
             if let cached = MarkdownRenderingCache.shared.highlight(key.code, language: language) {
                 highlighted = Highlighted(key: key, text: cached)
                 return
@@ -102,20 +106,14 @@ public struct CodeBlockView: View {
     }
 
     private func codeBody(_ key: HighlightKey) -> some View {
-        let rendered = if let highlighted, highlighted.key == key {
-            highlighted.text
-        } else {
-            AttributedString(key.code)
-        }
-        let marked = TimelineHighlight.apply(to: rendered, query: query)
-        return Group {
+        Group {
             if wrap {
-                Text(marked)
+                codeText(key)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(marked).fixedSize()
+                    codeText(key).fixedSize()
                 }
             }
         }
@@ -125,6 +123,16 @@ public struct CodeBlockView: View {
         .textSelection(.enabled)
         .padding(.horizontal, 14)
         .padding(.bottom, 12)
+    }
+
+    // Retain the text storage, layout and selection across streaming updates.
+    @ViewBuilder private func codeText(_ key: HighlightKey) -> some View {
+        let colorized = highlighted?.key == key ? highlighted?.text : nil
+        if code.utf8.count >= 4096 {
+            SelectableMarkdown(code: key.code, highlighted: colorized, wrap: wrap)
+        } else {
+            Text(TimelineHighlight.apply(to: colorized ?? AttributedString(key.code), query: query))
+        }
     }
 
     private func copy() {
@@ -172,6 +180,7 @@ enum CodeLanguage {
 /// Light, language-agnostic coloring: strings, comments and numbers, plus
 /// added and removed lines in diffs. Built in one pass; large blocks stay plain.
 public enum CodeHighlighter {
+    static let byteLimit = 40_000
     private static let keywords = Set("""
         async await break case catch class const continue def defer do else enum export extension false final
         for from func function guard if import in interface let nil null private protocol public return static
@@ -179,7 +188,7 @@ public enum CodeHighlighter {
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     public static func highlight(_ code: String, language: String?) -> AttributedString {
-        guard code.utf8.count <= 40_000 else { return AttributedString(code) }
+        guard code.utf8.count <= byteLimit else { return AttributedString(code) }
         var output = AttributedString()
         let lower = language?.lowercased()
         if let colored = ConfigSyntax.highlight(code, language: lower) { return colored }

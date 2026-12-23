@@ -75,11 +75,33 @@ final class KimiTransport: Sendable {
         let home = try home(request)
         var env = request.environment
         if let home { env["KIMI_CODE_HOME"] = home.path }
+        return try await launch(path, environment: env, directory: request.workspacePath, owner: request.sessionID.rawValue,
+                                observer: request.processObserver, home: home)
+    }
+
+    /// ACP lists aliases from config.toml. Let Kimi update the instance's
+    /// persistent catalog before ACP starts, without opening a chat session.
+    static func refreshCatalog(_ path: String, context: HarvestContext) async throws {
+        var env = context.environment
+        // Wait for one explicit refresh instead of racing the startup refresh.
+        env["KIMI_CODE_MODEL_CATALOG_REFRESH_ON_START"] = "false"
+        env["KIMI_CODE_MODEL_CATALOG_REFRESH_INTERVAL_MS"] = "0"
+        let server = try await launch(path, environment: env, directory: context.workspacePath,
+                                      owner: context.instanceID.rawValue, observer: context.processObserver, home: nil)
+        let result = try? await server.request("providers:refresh", [:], method: "POST")
+        await server.close()
+        guard result?["failed"]?.array?.isEmpty == true else {
+            throw ProviderFailure(VPErrorCode.providerModelUnavailable, ["driver": "kimi"])
+        }
+    }
+
+    private static func launch(_ path: String, environment: [String: String], directory: String, owner: String,
+                               observer: (any ProcessObserver)?, home: URL?) async throws -> KimiTransport {
         do {
             let process = try ChildProcess(executable: path, arguments: ["web", "--json", "--port", "0"],
-                                           environment: env, directory: request.workspacePath)
-            request.processObserver?.started(process.stamp, kind: "kimi", owner: request.sessionID.rawValue)
-            let reporter = ProcessExitReporter(observer: request.processObserver, stamp: process.stamp)
+                                           environment: environment, directory: directory)
+            observer?.started(process.stamp, kind: "kimi", owner: owner)
+            let reporter = ProcessExitReporter(observer: observer, stamp: process.stamp)
             StderrTailBuffer().drain(process.stderr)
             do {
                 let ready = try await withThrowingTaskGroup(of: JSONValue.self) { group in
@@ -118,7 +140,11 @@ final class KimiTransport: Sendable {
 
     @discardableResult
     func call(_ path: String, _ body: JSONValue = [:], method: String = "POST") async throws -> JSONValue {
-        var request = URLRequest(url: origin.appendingPathComponent("api/v1/sessions" + path), timeoutInterval: 25)
+        try await request("sessions" + path, body, method: method)
+    }
+
+    private func request(_ path: String, _ body: JSONValue, method: String) async throws -> JSONValue {
+        var request = URLRequest(url: origin.appendingPathComponent("api/v1/" + path), timeoutInterval: 25)
         request.httpMethod = method
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

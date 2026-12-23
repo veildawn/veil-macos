@@ -263,7 +263,31 @@ import VeilProtocol
         #expect(ToolCallPresentation.label(for: truncatedMulti, status: .completed) == VeilLabels.string("tool.browser.act.steps \(2)"))
     }
 
+    @Test func failedNavigationShowsTheRefusedAddressWithoutThePathOrQuery() {
+        let args = #"{"url":"http://127.0.0.1:4173/preview?variant=A","lifecycle":"ephemeral"}"#
+        let wrapped = #"{"content":[{"text":"{\"error\":{\"code\":\"navigation_failed\",\"reason\":\"net::ERR_CONNECTION_REFUSED\"},\"ok\":false}\n\nCheck the port.","type":"text"}],"structuredContent":null}"#
+        let opened = tool("veil_browser_open", args: args, result: wrapped)
+        let expected = VeilLabels.string("tool.browser.connection.refused \("127.0.0.1:4173")")
+        #expect(ToolCallPresentation.label(for: opened, status: .failed) == expected)
+        #expect(ToolCallPresentation.label(for: opened, status: .completed) == expected)
+        let direct = #"{"error":{"code":"navigation_failed","reason":"net::ERR_CONNECTION_REFUSED"},"ok":false}"#
+        let navigation = tool("veil_browser_navigate", args: args, result: direct)
+        #expect(ToolCallPresentation.label(for: navigation, status: .failed) == expected)
+        let other = tool("veil_browser_open", args: args, result: #"{"error":{"code":"site_not_allowed"},"ok":false}"#)
+        #expect(ToolCallPresentation.label(for: other, status: .failed) == VeilLabels.string("tool.browser.open.failed \("127.0.0.1:4173")"))
+    }
+
     @Test func browserOpenNavigateAndSnapshotExtractMeaningfulDetails() {
+        let vite = tool("veil_browser_dev_server", args: #"{"framework":"vite","directory":"web"}"#)
+        let next = tool("veil_browser_dev_server", args: #"{"framework":"next"}"#)
+        #expect(ToolCallPresentation.label(for: vite, status: .inProgress) == VeilLabels.string("tool.browser.devServer.running \("Vite")"))
+        #expect(ToolCallPresentation.label(for: next, status: .completed) == VeilLabels.string("tool.browser.devServer \("Next.js")"))
+        #expect(ToolCallPresentation.label(for: next, status: .failed) == VeilLabels.string("tool.browser.devServer.failed \("Next.js")"))
+        let preview = tool("mcp__veil__veil_browser_preview", server: "", args: #"{"path":"Mock/index.html?variant=A"}"#)
+        #expect(ToolCallPresentation.label(for: preview, status: .inProgress) == VeilLabels.string("tool.browser.preview.running"))
+        #expect(ToolCallPresentation.label(for: preview, status: .completed) == VeilLabels.string("tool.browser.preview"))
+        #expect(ToolCallPresentation.label(for: preview, status: .failed) == VeilLabels.string("tool.browser.preview.failed"))
+
         let opened = tool("veil_browser_open", args: #"{"url":"https://accounts.google.com/signup?hl=en"}"#)
         #expect(ToolCallPresentation.label(for: opened, status: .completed) == VeilLabels.string("tool.browser.open.host \("accounts.google.com")"))
 

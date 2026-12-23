@@ -16392,6 +16392,41 @@
         }
       }
     },
+    "browser.viewport.mobile %lld %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mobile preview %lld×%lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマホプレビュー %lld×%lld"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모바일 미리보기 %lld×%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机预览 %lld×%lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手機預覽 %lld×%lld"
+          }
+        }
+      }
+    },
     "browser.viewport.override %lld %lld" : {
       "extractionState" : "manual",
       "localizations" : {

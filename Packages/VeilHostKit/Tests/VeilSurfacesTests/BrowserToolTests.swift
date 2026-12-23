@@ -53,7 +53,7 @@ final class Harness: Sendable {
     let thread: ThreadID
     let access: SurfaceAccessStore
 
-    init(app: String, runtimeMode: RuntimeMode = .autoAcceptEdits) async throws {
+    init(app: String, runtimeMode: RuntimeMode = .autoAcceptEdits, devServerAccess: DevServerAccess? = nil) async throws {
         directory = NSTemporaryDirectory() + "veil-browser-" + UUID().uuidString
         try FileManager.default.createDirectory(atPath: directory + "/project", withIntermediateDirectories: true)
         let store = try EngineStore(path: directory + "/host.sqlite")
@@ -74,7 +74,7 @@ final class Harness: Sendable {
         service = BrowserService(configuration: BrowserKernelConfiguration(appPath: app, rootDirectory: directory + "/browser",
                                                                            downloadsDirectory: directory + "/downloads"),
                                  processor: processor, environment: { ProcessInfo.processInfo.environment }, humanQuiet: .milliseconds(300),
-                                 handoffWait: .seconds(3), accessStore: SurfaceAccessStore(store: store))
+                                 handoffWait: .seconds(3), accessStore: SurfaceAccessStore(store: store), devServerAccess: devServerAccess)
     }
 
     func call(_ tool: String, _ arguments: JSON = [:]) async -> BrowserToolResult { await service.callTool(tool, arguments: arguments, thread: thread) }
@@ -231,6 +231,50 @@ final class Harness: Sendable {
         harness.service.kernelExited(0, kernelStamp: newStamp)
         #expect(harness.service.live(newSurface) == nil)
         await harness.shutdown()
+    }
+
+    @Test func numericWaitChecksBoundsAndBatchDeadline() async throws {
+        let channel = DevToolsChannel(page: 1) { _ in Issue.record("Unexpected browser input") }
+        let runner = ActionRunner(driver: PageDriver(page: 1, channel: channel), refs: RefRegistry(),
+                                  answerDialog: { _, _, _ in }, cue: { _ in })
+        _ = try await runner.wait(0, deadline: .now + .seconds(1))
+        for value: JSON in [-1, 1.5, 10_001, 1e300, "200", true] {
+            let error = await #expect(throws: StepFailure.self) {
+                try await runner.wait(value, deadline: .now + .seconds(1))
+            }
+            #expect(error?.code == "invalid_argument")
+            #expect(error?.details["field"] == "wait")
+        }
+        let timeout = await #expect(throws: StepFailure.self) {
+            try await runner.wait(10_000, deadline: .now + .milliseconds(50))
+        }
+        #expect(timeout?.code == "timeout")
+    }
+
+    @Test func shorthandClicksAndWaitsRunOncePerBatch() async throws {
+        guard let app = Kernel.appPath else { return }
+        let fixture = try Fixture()
+        defer { fixture.server.stop() }
+        let harness = try await Harness(app: app)
+        defer { Task { await harness.shutdown() } }
+        let opened = await harness.call("veil_browser_open", ["url": JSON(fixture.base + "/index.html")])
+        let epoch = try #require(opened.json["epoch"])
+        let match = try #require(opened.text?.firstMatch(of: /button "Count clicks" \[(@\d+)/))
+        let batches: [(String, Int)] = [
+            (#"role=button[name="Count clicks"]"#, 200),
+            (String(match.1), 150),
+            (#"text="Clicked 2""#, 100),
+        ]
+        for (index, batch) in batches.enumerated() {
+            let (target, delay) = batch
+            let result = await harness.call("veil_browser_act", [
+                "epoch": epoch, "steps": [["click": JSON(target)], ["wait": JSON(delay)]],
+            ])
+            try #require(!result.isError, "\(result.json)")
+            #expect(result.json["receipts"]?.array?.count == 2)
+            #expect((result.json["receipts"]?[1]?["ms"]?.int ?? 0) >= delay)
+            #expect(result.text?.contains("button \"Clicked \(index + 1)\"") == true)
+        }
     }
 
     @Test func snapshotActAndFinish() async throws {
