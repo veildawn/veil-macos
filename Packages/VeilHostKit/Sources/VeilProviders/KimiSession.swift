@@ -206,7 +206,7 @@ actor KimiSession: ProviderSession {
             emit(.contextUpdated(ContextUsage(usedTokens: used, windowTokens: frame["max_context_tokens"]?.tokenCount)))
             return
         }
-        guard let turn else { return }
+        guard turn != nil else { return }
         switch frame["type"]?.string {
         case "item.started", "item.ended":
             guard let item = frame["item"], let key = item["item_id"]?.string else { return }
@@ -251,11 +251,7 @@ actor KimiSession: ProviderSession {
                 emit(.usageUpdated(Usage(inputTokens: (usage["input_other"]?.tokenCount ?? 0) + cached,
                                          cachedInputTokens: cached, outputTokens: usage["output"]?.tokenCount ?? 0)))
             }
-            switch frame["turn"]?["outcome"]?.string {
-            case "cancelled", "interrupted": outcome = .interrupted
-            case "failed": outcome = .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": "kimi"]))
-            default: outcome = .completed
-            }
+            outcome = Self.turnOutcome(frame["turn"])
         case "agent":
             // Steering can end a generation step and open another native turn.
             // Only idle after the last prompt has been consumed releases Veil's queue.

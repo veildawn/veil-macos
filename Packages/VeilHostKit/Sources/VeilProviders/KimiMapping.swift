@@ -1,7 +1,26 @@
 import Foundation
 import VeilEngine
+import VeilProtocol
 
 extension KimiSession {
+    static func turnOutcome(_ turn: JSONValue?) -> TurnOutcome {
+        switch turn?["outcome"]?.string {
+        case "cancelled", "interrupted": return .interrupted
+        case "failed":
+            let error = turn?["error"]
+            var args = ["driver": "kimi"]
+            // Kimi can keep working after a filtered tool step. Use the
+            // terminal error or end_reason to explain why the turn stopped.
+            if error?["code"] == "provider.filtered" || turn?["end_reason"] == "filtered" {
+                args["reason"] = "content_filter"
+            } else if let message = error?["message"]?.string ?? error?.string {
+                args["message"] = ProcessDiagnostics.summary(Data(message.utf8))
+            }
+            return .failed(DomainError(VPErrorCode.providerTurnFailed, args))
+        default: return .completed
+        }
+    }
+
     static func item(_ item: JSONValue, workspace: String) -> AgentItem? {
         guard let id = item["item_id"]?.string else { return nil }
         let status: ItemStatus = switch item["outcome"]?.string {

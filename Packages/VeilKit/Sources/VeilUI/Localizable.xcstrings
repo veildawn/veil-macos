@@ -8160,6 +8160,41 @@
         }
       }
     },
+    "error.provider.turn_failed.content_filter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model provider’s content filter stopped this response."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル提供元のコンテンツフィルターにより、応答が中断されました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 제공업체의 콘텐츠 필터로 인해 응답이 중단되었습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型服务商的内容过滤器中断了本次回复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型服務供應商的內容篩選器中斷了這次回覆。"
+          }
+        }
+      }
+    },
     "error.provider.turn_failed.detail %@" : {
       "extractionState" : "manual",
       "localizations" : {

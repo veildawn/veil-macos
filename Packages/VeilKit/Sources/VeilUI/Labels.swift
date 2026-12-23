@@ -311,6 +311,8 @@ public enum VeilLabels {
                 return string("error.provider.turn_failed")
             case "refusal":
                 return string("error.provider.turn_failed.refusal")
+            case "content_filter":
+                return string("error.provider.turn_failed.content_filter")
             case "max_tokens", "contextwindowexceeded", "prompt_too_long":
                 return string("error.provider.turn_failed.max_tokens")
             case "max_turn_requests", "budget_exhausted":

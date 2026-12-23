@@ -85,6 +85,27 @@ struct FailureClassifierTests {
         #expect(ProviderFailureClassifier.text(message: "Internal error", data: ["retryable": true]) == "Internal error")
     }
 
+    @Test func kimiFilterUsesTheTerminalSignalOverTheGenericEmptyResponseMessage() {
+        let filtered = TurnOutcome.failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": "kimi", "reason": "content_filter"]))
+        let error: JSONValue = ["code": "provider.filtered", "message": "The stream was interrupted or the output budget was exhausted.",
+                                "name": "APIEmptyResponseError", "retryable": false]
+        #expect(KimiSession.turnOutcome(["outcome": "failed", "error": error]) == filtered)
+        #expect(KimiSession.turnOutcome(["outcome": "failed", "end_reason": "filtered"]) == filtered)
+    }
+
+    @Test func kimiFilteredStepDoesNotOverrideTheFinalOutcome() {
+        let steps: JSONValue = [["finish_reason": "filtered"], ["finish_reason": "tool_use"]]
+        #expect(KimiSession.turnOutcome(["outcome": "completed", "steps": steps]) == .completed)
+        #expect(KimiSession.turnOutcome(["outcome": "cancelled", "steps": steps]) == .interrupted)
+        #expect(KimiSession.turnOutcome(["outcome": "interrupted"]) == .interrupted)
+        let failed: JSONValue = ["outcome": "failed", "steps": steps, "end_reason": "error",
+                                 "error": ["code": "provider.api_error", "message": "Invalid request. token=example_value"]]
+        #expect(KimiSession.turnOutcome(failed) == .failed(DomainError(
+            VPErrorCode.providerTurnFailed, ["driver": "kimi", "message": "Invalid request. token=[redacted]"]
+        )))
+        #expect(KimiSession.turnOutcome(["outcome": "failed"]) == .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": "kimi"])))
+    }
+
     @Test func acpPromptFailuresBecomeLimitedTurns() {
         let kimi = JSONRPCConnection.RemoteError(code: -32603, message: "The turn failed.", data: ["code": "provider.rate_limit"])
         #expect(ACPMapping.promptOutcome(kimi, driver: "kimi", instance: instance) == .limited(resetAt: nil))

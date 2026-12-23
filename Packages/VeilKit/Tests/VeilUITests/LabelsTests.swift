@@ -256,6 +256,9 @@ import VeilProtocol
 
         let refusal = VeilLabels.error(VPVeilError(code: VPErrorCode.providerTurnFailed, args: ["reason": "refusal"]))
         #expect(refusal == VeilLabels.string("error.provider.turn_failed.refusal"))
+        let filtered = VeilLabels.error(VPVeilError(code: VPErrorCode.providerTurnFailed, args: ["reason": "content_filter"]))
+        #expect(filtered == VeilLabels.string("error.provider.turn_failed.content_filter"))
+        #expect(filtered != base && filtered != refusal)
         let maxTokens = VeilLabels.error(VPVeilError(code: VPErrorCode.providerTurnFailed, args: ["reason": "max_tokens"]))
         #expect(maxTokens == VeilLabels.string("error.provider.turn_failed.max_tokens"))
         let compact = VeilLabels.error(VPVeilError(code: VPErrorCode.providerTurnFailed, args: ["reason": "compact_failed"]))
