@@ -130,6 +130,8 @@ struct BuiltinToolLabel {
 
     static let byName: [String: Self] = [
         "veil_browser_open": .init("mcp.builtin.tool.open.title", "mcp.builtin.tool.open"),
+        "veil_browser_preview": .init("mcp.builtin.tool.preview.title", "mcp.builtin.tool.preview"),
+        "veil_browser_dev_server": .init("mcp.builtin.tool.dev_server.title", "mcp.builtin.tool.dev_server"),
         "veil_browser_navigate": .init("mcp.builtin.tool.navigate.title", "mcp.builtin.tool.navigate"),
         "veil_browser_pages": .init("mcp.builtin.tool.pages.title", "mcp.builtin.tool.pages"),
         "veil_browser_snapshot": .init("mcp.builtin.tool.snapshot.title", "mcp.builtin.tool.snapshot"),

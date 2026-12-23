@@ -46607,6 +46607,75 @@
         }
       }
     },
+    "mcp.builtin.tool.dev_server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start or reuse a local Vite or Next.js development server and open the project in a temporary tab."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルの Vite または Next.js 開発サーバーを起動または再利用し、一時タブでプロジェクトを開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 Vite 또는 Next.js 개발 서버를 시작하거나 재사용하고 임시 탭에서 프로젝트를 엽니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动或复用本机的 Vite 或 Next.js 开发服务器，在临时标签页中打开项目。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動或重用本機的 Vite 或 Next.js 開發伺服器，在暫時分頁中開啟專案。"
+          }
+        }
+      }
+    },
+    "mcp.builtin.tool.dev_server.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview a web project"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web プロジェクトをプレビュー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 프로젝트 미리 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预览网页项目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預覽網頁專案"
+          }
+        }
+      }
+    },
     "mcp.builtin.tool.device_input" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47785,6 +47854,75 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示或隱藏瀏覽器"
+          }
+        }
+      }
+    },
+    "mcp.builtin.tool.preview" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a static HTML file from the workspace and its relative assets in a temporary tab."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースの静的 HTML ファイルと相対パスで参照するリソースを一時タブで開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 공간의 정적 HTML 파일과 상대 경로로 참조하는 리소스를 임시 탭에서 엽니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在临时标签页中预览工作区里的静态 HTML 文件及其通过相对路径引用的资源。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在暫時分頁中預覽工作區裡的靜態 HTML 檔案及其透過相對路徑引用的資源。"
+          }
+        }
+      }
+    },
+    "mcp.builtin.tool.preview.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview an HTML file"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTML ファイルをプレビュー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTML 파일 미리 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预览 HTML 文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預覽 HTML 檔案"
           }
         }
       }
