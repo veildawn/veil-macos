@@ -382,7 +382,8 @@ import VeilProtocol
         window.setContentSize(NSSize(width: 960, height: 900))
         host.rootView = conversation(finished, expanded: false, replyHeight: 64)
         // Three prompts, three folds and replies, the dock, and nine gaps.
-        let expected: CGFloat = 3 * (34 + 26) + 2 * 34 + 64 + 145 + 9 * 18
+        let promptFold: CGFloat = 34 + 26
+        let expected: CGFloat = 3 * promptFold + 2 * 34 + 64 + 145 + 9 * 18
         try await settle { document.frame.height == expected && firstPromptVisible(in: host) }
     }
 
@@ -405,7 +406,8 @@ import VeilProtocol
         window.setContentSize(NSSize(width: 760, height: 600))
         host.rootView = conversation(finished, expanded: false, replyHeight: 1400)
         // Prompt, fold, full reply, dock clearance, and three row gaps.
-        let expected: CGFloat = 34 + 26 + 1400 + 145 + 3 * 18
+        let gaps: CGFloat = 3 * 18
+        let expected: CGFloat = 34 + 26 + 1400 + 145 + gaps
         try await settle { document.frame.height == expected }
         document.scroll(NSPoint(x: 0, y: 0))
         try await settle { scroll.documentVisibleRect.minY == 0 }

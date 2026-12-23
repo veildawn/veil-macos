@@ -207,6 +207,46 @@ struct MarkdownMediaContent<Content: View>: View {
         let parts = MarkdownMedia.parts(source, context: context)
         if parts.count == 1, case .text = parts[0] {
             render(source)
+        } else if document == nil, isImageOnly(parts) {
+            // One paragraph with several images renders as a horizontal strip
+            // instead of a stack of tall cards.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                        switch part {
+                        case .text: EmptyView()
+                        case let .local(url, _, alt):
+                            LocalMediaCard(url: url, kind: .image, alt: alt, context: context,
+                                           compactRow: true).id(url)
+                        case .remote(let image):
+                            MarkdownRemoteImageCard(image: image).id(image.url)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } else if document == nil, isImageRun(source) {
+            // Adjacent image lines parse as one paragraph, so the strip also
+            // covers the common "one screenshot per line" reply.
+            let lines = source.split(whereSeparator: \.isNewline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        let parts = MarkdownMedia.parts(String(line), context: context)
+                        ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                            switch part {
+                            case .text: EmptyView()
+                            case let .local(url, _, alt):
+                                LocalMediaCard(url: url, kind: .image, alt: alt, context: context,
+                                               compactRow: true).id(url)
+                            case .remote(let image):
+                                MarkdownRemoteImageCard(image: image).id(image.url)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
@@ -225,6 +265,33 @@ struct MarkdownMediaContent<Content: View>: View {
                     }
                 }
             }
+        }
+    }
+
+    /// A run of local images qualifies for the compact strip: mixed prose
+    /// keeps the document flow, remote images keep their own cards.
+    private func isImageOnly(_ parts: [MarkdownMedia]) -> Bool {
+        parts.contains { if case .local = $0 { return true } else { return false } }
+            && parts.allSatisfy { part in
+                switch part {
+                case .local(let url, let kind, _): kind == .image || url.pathExtension.lowercased() == "svg"
+                case .text: true
+                case .remote: false
+                }
+            }
+    }
+
+    /// Every non-blank line of the paragraph resolves to a local image, and
+    /// at least two of them exist — the single-image case keeps its card.
+    private func isImageRun(_ source: String) -> Bool {
+        let lines = source.split(whereSeparator: \.isNewline).filter {
+            !$0.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        guard lines.count >= 2 else { return false }
+        return lines.allSatisfy { line in
+            let parts = MarkdownMedia.parts(String(line), context: context)
+            guard parts.count == 1, case let .local(url, kind, _) = parts[0] else { return false }
+            return kind == .image || url.pathExtension.lowercased() == "svg"
         }
     }
 }
