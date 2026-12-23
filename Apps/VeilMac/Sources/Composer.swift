@@ -146,96 +146,19 @@ struct ComposerCard<Accessory: View>: View {
         }
     }
 
-    private var inputCard: some View {
+    private var inputCardSurface: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let recordingError = recorder.lastError {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(VeilTheme.danger)
-                    Text(verbatim: recordingError)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(VeilTheme.danger)
-                        .lineLimit(2)
-                    Spacer(minLength: 4)
-                    Button {
-                        recorder.clearError()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(VeilTheme.tertiaryText)
-                    }
-                    .buttonStyle(.plain)
-                    .help(Text("action.dismiss"))
-                    .accessibilityLabel(Text("action.dismiss"))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(VeilTheme.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-            }
-            if !attachments.isEmpty || !roleID.isEmpty || route != nil || !reviewComments.isEmpty || !browserPageRefs.isEmpty || !browserAnnotations.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        ForEach(attachments) { item in
-                            attachmentView(item)
-                        }
-                        if !roleID.isEmpty {
-                            RefChip(text: roles.first(where: { $0.id == roleID && !$0.name.isEmpty })?.name ?? roleID, icon: "person.2") {
-                                roleID = ""
-                            }
-                        }
-                        if let route {
-                            RefChip(text: routeLabel(route), icon: "cpu") {
-                                self.route = nil
-                            }
-                            .help(Text("composer.chip.route"))
-                        }
-                        ForEach(reviewComments) { comment in
-                            RefChip(text: comment.chipLabel, icon: "text.bubble") {
-                                reviewComments.removeAll { $0.id == comment.id }
-                            }
-                            .help(Text(verbatim: comment.body))
-                        }
-                        ForEach(browserPageRefs) { pageRef in
-                            RefChip(text: pageRef.chipLabel, icon: "globe") {
-                                browserPageRefs.removeAll { $0.id == pageRef.id }
-                            }
-                            .help(Text(verbatim: pageRef.url))
-                        }
-                        ForEach(browserAnnotations) { note in
-                            RefChip(text: note.chipLabel, icon: "viewfinder") {
-                                browserAnnotations.removeAll { $0.id == note.id }
-                            }
-                            .help(Text(verbatim: note.note))
-                        }
-                    }
-                }
-                .scrollIndicators(.never)
-                .fixedSize(horizontal: false, vertical: true)
-            }
+            recordingErrorBanner
+            referenceStrip
             editor
-            ComposerToolbar {
-                inputOptions
-            } status: {
-                if chat == nil { quotaButton }
-                accessory
-            } picker: {
-                if chat == nil { modelButton }
-            } send: {
-                sendButton
-            }
+            composerToolbar
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background {
             // Clicking the empty margins focuses the editor, without taking
             // clicks or text selection away from the controls above it.
-            Group {
-                if embeddedFocus != nil {
-                    Color.clear.contentShape(Rectangle())
-                } else {
-                    ComposerSurface(focused: $editorFocused)
-                }
-            }
-            .onTapGesture { if !isSecondarySplitPane { window.focusComposer() } }
+            inputCardBackdrop
         }
         .overlay {
             if isDropTargeted {
@@ -244,6 +167,10 @@ struct ComposerCard<Accessory: View>: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    private var inputCardAttached: some View {
+        inputCardSurface
         .onDrop(of: ComposerDropHelper.acceptedTypes, isTargeted: $isDropTargeted) { providers in
             ComposerDropHelper.handleDrop(
                 providers: providers,
@@ -263,38 +190,23 @@ struct ComposerCard<Accessory: View>: View {
             picker.dismiss()
             completionChanged(nil)
         }
+    }
+
+    private var inputCardWatched: some View {
+        inputCardAttached
         .onChange(of: host.droppedURLsByThread[fileThreadID ?? ""]) { consumeQueuedDropsIfNeeded() }
         // Keep one panel alive when ViewThatFits moves the button to another row.
         .backgroundPreferenceValue(ModelButtonBounds.self) { bounds in
-            GeometryReader { geometry in
-                if let bounds {
-                    let button = geometry[bounds]
-                    let anchor = inThread ? button : CGRect(origin: .zero, size: geometry.size)
-                    FloatingPanel(presentation: picker, size: ModelPickerPanel.size(inThread: inThread),
-                                  placement: inThread ? .centeredAbove(minHeight: ModelPickerPanel.minHeight)
-                                                      : .outsideComposer(minHeight: ModelPickerPanel.minHeight)) {
-                        ModelPickerPanel(selection: selection, mode: mode, inThread: inThread, change: changeSelection, changeMode: changeMode,
-                                         selectedMemberID: selectedMember?.id,
-                                         chooseMember: assignMember,
-                                         close: { picker.dismiss(returningFocus: $0) })
-                            .environment(host)
-                            .environment(window)
-                    }
-                    .frame(width: anchor.width, height: anchor.height)
-                    .position(x: anchor.midX, y: anchor.midY)
-                }
-            }
+            modelPickerBackground(bounds: bounds)
         }
         // Match both edges of the composer, including in a narrow split pane.
         .background {
-            GeometryReader { geometry in
-                FloatingPanel(presentation: completionPanel,
-                              size: CGSize(width: geometry.size.width, height: CompletionPanel.height(for: completion)),
-                              placement: .outsideComposer(minHeight: CompletionPanel.minHeight), passive: true) {
-                    CompletionPanel(model: completion) { clickAcceptNonce &+= 1 }
-                }
-            }
+            completionPanelBackground
         }
+    }
+
+    private var inputCard: some View {
+        inputCardWatched
         .onChange(of: effectiveProvider?.id) {
             refilterSlashLikeCompletion()
         }
@@ -315,6 +227,135 @@ struct ComposerCard<Accessory: View>: View {
             picker.isOpen = true
         }
         #endif
+    }
+
+    @ViewBuilder private var recordingErrorBanner: some View {
+        if let recordingError = recorder.lastError {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(VeilTheme.danger)
+                Text(verbatim: recordingError)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(VeilTheme.danger)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Button {
+                    recorder.clearError()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(VeilTheme.tertiaryText)
+                }
+                .buttonStyle(.plain)
+                .help(Text("action.dismiss"))
+                .accessibilityLabel(Text("action.dismiss"))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(VeilTheme.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    @ViewBuilder private var referenceStrip: some View {
+        if !attachments.isEmpty || !roleID.isEmpty || route != nil || !reviewComments.isEmpty || !browserPageRefs.isEmpty || !browserAnnotations.isEmpty {
+            ScrollView(.horizontal) {
+                referenceChips
+            }
+            .scrollIndicators(.never)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var referenceChips: some View {
+        HStack(spacing: 6) {
+            ForEach(attachments) { item in
+                attachmentView(item)
+            }
+            if !roleID.isEmpty {
+                RefChip(text: roles.first(where: { $0.id == roleID && !$0.name.isEmpty })?.name ?? roleID, icon: "person.2") {
+                    roleID = ""
+                }
+            }
+            if let route {
+                RefChip(text: routeLabel(route), icon: "cpu") {
+                    self.route = nil
+                }
+                .help(Text("composer.chip.route"))
+            }
+            ForEach(reviewComments) { comment in
+                RefChip(text: comment.chipLabel, icon: "text.bubble") {
+                    reviewComments.removeAll { $0.id == comment.id }
+                }
+                .help(Text(verbatim: comment.body))
+            }
+            ForEach(browserPageRefs) { pageRef in
+                RefChip(text: pageRef.chipLabel, icon: "globe") {
+                    browserPageRefs.removeAll { $0.id == pageRef.id }
+                }
+                .help(Text(verbatim: pageRef.url))
+            }
+            ForEach(browserAnnotations) { note in
+                RefChip(text: note.chipLabel, icon: "viewfinder") {
+                    browserAnnotations.removeAll { $0.id == note.id }
+                }
+                .help(Text(verbatim: note.note))
+            }
+        }
+    }
+
+    private var composerToolbar: some View {
+        ComposerToolbar {
+            inputOptions
+        } status: {
+            if chat == nil { quotaButton }
+            accessory
+        } picker: {
+            if chat == nil { modelButton }
+        } send: {
+            sendButton
+        }
+    }
+
+    private var inputCardBackdrop: some View {
+        Group {
+            if embeddedFocus != nil {
+                Color.clear.contentShape(Rectangle())
+            } else {
+                ComposerSurface(focused: $editorFocused)
+            }
+        }
+        .onTapGesture { if !isSecondarySplitPane { window.focusComposer() } }
+    }
+
+    @ViewBuilder
+    private func modelPickerBackground(bounds: Anchor<CGRect>?) -> some View {
+        GeometryReader { geometry in
+            if let bounds {
+                let button = geometry[bounds]
+                let anchor = inThread ? button : CGRect(origin: .zero, size: geometry.size)
+                FloatingPanel(presentation: picker, size: ModelPickerPanel.size(inThread: inThread),
+                              placement: inThread ? .centeredAbove(minHeight: ModelPickerPanel.minHeight)
+                                                  : .outsideComposer(minHeight: ModelPickerPanel.minHeight)) {
+                    ModelPickerPanel(selection: selection, mode: mode, inThread: inThread, change: changeSelection, changeMode: changeMode,
+                                     selectedMemberID: selectedMember?.id,
+                                     chooseMember: assignMember,
+                                     close: { picker.dismiss(returningFocus: $0) })
+                        .environment(host)
+                        .environment(window)
+                }
+                .frame(width: anchor.width, height: anchor.height)
+                .position(x: anchor.midX, y: anchor.midY)
+            }
+        }
+    }
+
+    private var completionPanelBackground: some View {
+        GeometryReader { geometry in
+            FloatingPanel(presentation: completionPanel,
+                          size: CGSize(width: geometry.size.width, height: CompletionPanel.height(for: completion)),
+                          placement: .outsideComposer(minHeight: CompletionPanel.minHeight), passive: true) {
+                CompletionPanel(model: completion) { clickAcceptNonce &+= 1 }
+            }
+        }
     }
 
     private var editor: some View {

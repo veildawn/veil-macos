@@ -425,13 +425,16 @@ extension UsageMapping {
             windows.append(.init(usedPercent: extraSpend, resetsAt: date(extra["resetsAt"]) ?? resetsAt, kind: .spending))
         }
 
-        let rawPlan = result["subscription_tier"]?.string
-            ?? result["subscriptionTier"]?.string
-            ?? config["subscriptionTier"]?.string
-            ?? config["subscription_tier"]?.string
-            ?? config["plan"]?.string
-            ?? metadata?.tierPlan
-        let plan = rawPlan?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tiers: [String?] = [
+            result["subscription_tier"]?.string,
+            result["subscriptionTier"]?.string,
+            config["subscriptionTier"]?.string,
+            config["subscription_tier"]?.string,
+            config["plan"]?.string,
+            metadata?.tierPlan,
+        ]
+        let rawPlan: String? = tiers.compactMap { $0 }.first
+        let plan: String? = rawPlan?.trimmingCharacters(in: .whitespacesAndNewlines)
         let identity = AccountIdentity.resolve(
             email: metadata?.email,
             username: metadata?.username,

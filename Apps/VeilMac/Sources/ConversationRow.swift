@@ -353,9 +353,10 @@ private struct TurnScrubberTrack: View {
                 let base: CGFloat = lit ? 12 : 8
                 let t = center.map { max(0, 1 - abs(y - $0) / radius) } ?? 0
                 let weight = t * t * (3 - 2 * t)
+                let squared = weight * weight
                 Capsule()
                     .fill(lit ? VeilTheme.tickActive : VeilTheme.tick)
-                    .overlay(Capsule().fill(VeilTheme.primaryText).opacity(pow(weight, 4)))
+                    .overlay(Capsule().fill(VeilTheme.primaryText).opacity(Double(squared * squared)))
                     .frame(width: base + (width - 2 - base) * weight, height: 2)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: weight)
                     .offset(x: 2, y: 7 + y)

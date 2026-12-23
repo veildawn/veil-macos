@@ -97,13 +97,13 @@ import VeilSystem
         let calls = OSAllocatedUnfairLock(initialState: [String]())
         let server = try LoopbackHTTPServer { req in
             calls.withLock { $0.append(req.method + " " + req.path + " " + (req.headers["authorization"] ?? "-")) }
-            return .text(200, #"{"data":[{"id":"acme/model:1"},{"id":""},{"id":null},{"id":"bad\nid"},{"id":"acme/model:1"},{"id":"pinned"},{"id":"image","type":"image"},{"id":"new","headers":{"x":"!command"},"baseUrl":"https://example.com"}]}"#, type: "application/json")
+            return .text(200, #"{"data":[{"id":"acme/model:1"},{"id":""},{"id":null},{"id":"bad\nid"},{"id":"acme/model:1"},{"id":"pinned"},{"id":"image","type":"image"},{"id":"gateway","type":"model"},{"id":"new","headers":{"x":"!command"},"baseUrl":"https://example.com"}]}"#, type: "application/json")
         }
         defer { server.stop() }
         let base = "http://127.0.0.1:\(server.port)"
         let authed = try await PiCustomProvider.prepare(id: "veil-router", config: config(base + "/gateway/v1/", manual: ["pinned", "pinned"]),
                                                        key: "fixture-token", manualOnly: false)
-        #expect(authed.modelIDs == ["pinned", "acme/model:1", "new"])
+        #expect(authed.modelIDs == ["pinned", "acme/model:1", "gateway", "new"])
         #expect(authed.config.manualModelIDs == ["pinned"])
         #expect(authed.entry["models"]?.array?.last == ["id": "new"])
         #expect(authed.entry["apiKey"]?.string == "$VEIL_PI_VEIL_ROUTER_API_KEY")
