@@ -151,7 +151,7 @@ struct AgentEngineHeaderCard: View {
             Button("agents.open_for_update \(VeilLabels.driver(group.driver))") {
                 Task {
                     do {
-                        _ = try await NSWorkspace.shared.openApplication(at: appUpdateURL, configuration: .init())
+                        try await ExternalAppLauncher.open(appUpdateURL)
                     } catch {
                         NSAlert(error: error).runModal()
                     }
@@ -355,6 +355,45 @@ struct AgentEngineHeaderCard: View {
 
         return Group {
             if let tooltip { chip.help(Text(verbatim: tooltip)) } else { chip }
+        }
+    }
+}
+
+/// Launches an external app bundle without inheriting an Electron host's
+/// runtime environment. `NSWorkspace.openApplication` passes Veil's
+/// environment through, so `ELECTRON_RUN_AS_NODE=1` (present when Veil itself
+/// was started by an Electron app or tool) makes another Electron app exit on
+/// launch. Launching through `open` with those variables removed mirrors a
+/// Finder launch while preserving the rest of the user's environment.
+enum ExternalAppLauncher {
+    static func open(_ appURL: URL) async throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-a", appURL.path]
+        var environment = ProcessInfo.processInfo.environment
+        for key in environment.keys where key.hasPrefix("ELECTRON_") {
+            environment.removeValue(forKey: key)
+        }
+        process.environment = environment
+        let stderr = Pipe()
+        process.standardError = stderr
+        let status: Int32 = try await withCheckedThrowingContinuation { continuation in
+            process.terminationHandler = { finished in
+                continuation.resume(returning: finished.terminationStatus)
+            }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                continuation.resume(throwing: error)
+            }
+        }
+        guard status == 0 else {
+            let data = stderr.fileHandleForReading.readDataToEndOfFile()
+            let detail = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let message = detail.flatMap { $0.isEmpty ? nil : $0 } ?? appURL.path
+            throw NSError(domain: "com.veildawn.veil.external-open", code: Int(status),
+                          userInfo: [NSLocalizedDescriptionKey: message])
         }
     }
 }
