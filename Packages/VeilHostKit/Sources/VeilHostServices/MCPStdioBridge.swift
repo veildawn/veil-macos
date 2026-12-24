@@ -91,24 +91,32 @@ public enum MCPStdioBridge {
             }
         }
 
-        func isToolCall(_ body: Data) -> Bool {
-            guard let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-                  let method = obj["method"] as? String else { return false }
-            return method == "tools/call"
-        }
-
-        // Keep handshake/discovery calls ordered while dispatching `tools/call` concurrently
-        // so long-running tools (e.g. veil_share wait=true) never head-of-line block ping or parallel calls.
+        // Concurrent HTTP requests can reach the browser's per-thread gate out of order.
+        // One consumer preserves stdin order without blocking ping or unrelated tools.
         try await withThrowingTaskGroup(of: Void.self) { group in
+            let (browserCalls, queue) = AsyncStream<Data>.makeStream()
+            group.addTask {
+                for await body in browserCalls {
+                    if Task.isCancelled || unauthorizedBox.withLock({ $0 }) { break }
+                    try await sendLine(body)
+                }
+            }
             for try await body in lines {
                 if Task.isCancelled || unauthorizedBox.withLock({ $0 }) { break }
-                if isToolCall(body) {
-                    group.addTask { try await sendLine(body) }
+                if let message = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                   message["method"] as? String == "tools/call" {
+                    let params = message["params"] as? [String: Any]
+                    if (params?["name"] as? String)?.hasPrefix("veil_browser_") == true {
+                        queue.yield(body)
+                    } else {
+                        group.addTask { try await sendLine(body) }
+                    }
                 } else {
                     try await sendLine(body)
                     if unauthorizedBox.withLock({ $0 }) { break }
                 }
             }
+            queue.finish()
             if unauthorizedBox.withLock({ $0 }) {
                 group.cancelAll()
             }

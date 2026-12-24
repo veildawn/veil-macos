@@ -5,6 +5,7 @@ import VeilEngine
 import VeilProtocol
 import VeilProviders
 import VeilSurfaces
+import VeilSystem
 @testable import VeilHostServices
 
 struct BuiltinMCPTests {
@@ -134,6 +135,41 @@ struct BuiltinMCPTests {
         server.revoke(endpoint.token)
         let revoked = try await forward(endpoint.url)
         #expect(revoked.isEmpty)
+    }
+
+    @Test func stdioBridgeOrdersBrowserCallsWithoutBlockingOtherTools() async throws {
+        // Hold navigation until an unrelated tool reaches the server.
+        let (ready, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        let server = try LoopbackHTTPServer { request in
+            guard let message = try? JSONValue.parse(request.body),
+                  let id = message["id"]?.int else { return .init(status: 400) }
+            switch id {
+            case 1: for await _ in ready {}
+            case 2: return .init(status: 500)
+            case 4: signal.finish()
+            default: break
+            }
+            return .init(status: 200, body: Data(#"{"jsonrpc":"2.0","id":\#(id),"result":{}}"#.utf8))
+        }
+        defer { server.stop() }
+        let input = Pipe(), output = Pipe()
+        let names = ["veil_browser_navigate", "veil_browser_eval", "veil_browser_screenshot", "veil_work_list"]
+        for (index, name) in names.enumerated() {
+            let line = #"{"jsonrpc":"2.0","method":"tools/call","id":\#(index + 1),"params":{"name":"\#(name)"}}"#
+            try input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
+        }
+        try input.fileHandleForWriting.close()
+        try await MCPStdioBridge.forward(address: "http://127.0.0.1:\(server.port)/mcp", token: String(repeating: "a", count: 64),
+                                         input: input.fileHandleForReading, output: output.fileHandleForWriting, requestTimeout: 5)
+        try output.fileHandleForWriting.close()
+        let replies = try output.fileHandleForReading.readDataToEndOfFile().split(separator: 10).map { try JSONValue.parse(Data($0)) }
+        let browser = replies.filter { $0["id"]?.int != 4 }
+        #expect(browser.compactMap { $0["id"]?.int } == [1, 2, 3])
+        #expect(browser.first?["result"] != nil)
+        #expect(browser.first(where: { $0["id"]?.int == 2 })?["error"]?["code"]?.int == -32000)
+        #expect(browser.last?["result"] != nil)
+        #expect(replies.first(where: { $0["id"]?.int == 4 })?["result"] != nil)
     }
 
     @Test func serverValidatesExactPathHostAndOrigin() async throws {

@@ -4,7 +4,7 @@ import Foundation
 /// schemas, descriptions, the usage guide and error guidance all come from
 /// here. Model-facing text: English and versioned (architecture §19.3).
 public enum BrowserCatalog {
-    public static let version = "7"
+    public static let version = "8"
     static let maxWaitMilliseconds = 10_000
 
     public struct Tool: Sendable {
@@ -17,6 +17,7 @@ public enum BrowserCatalog {
 
     public static let guide = """
     Veil browser tools v\(version). The browser belongs to this thread's task space; pages are labelled p1, p2….
+    Call browser tools one at a time. Wait for each result before issuing the next call, even for reads. Never batch navigation, eval and screenshots in parallel. If a call fails, check the current page before continuing.
     Reuse tabs. Check veil_browser_pages when resuming, then snapshot the relevant page or use veil_browser_navigate(page, url). veil_browser_open reuses a working tab by default. Use newTab=true only when you need both pages. Use lifecycle="ephemeral" for temporary checks.
     For static workspace HTML, use veil_browser_preview(path="Prototypes/index.html?variant=A") directly. Veil starts a private local server, waits for readiness and stops it at browser finish or turn end. Use the returned navigation.url for this turn only. Deliver the file path for later use.
     For installed Vite or Next.js projects use veil_browser_dev_server(framework="vite", directory="apps/web", route="/dashboard") or framework="next". Veil runs the framework CLI under command policy and manages the port and process for the browser task.
@@ -127,7 +128,7 @@ public enum BrowserCatalog {
                                             "delivery": ["type": "string", "enum": ["auto", "file", "inline"]]
                                         ])]]],
                             required: ["epoch", "steps"]), readOnly: false),
-        Tool(name: "veil_browser_screenshot", description: "Capture a page as an image. Use it for canvases, maps and visual checks; prefer snapshots otherwise.",
+        Tool(name: "veil_browser_screenshot", description: "Capture a page as an image after navigation and any page changes have completed. Use it for canvases, maps and visual checks; prefer snapshots otherwise.",
              schema: object(["page": page, "fullPage": ["type": "boolean"],
                              "clip": object(["x": ["type": "number"], "y": ["type": "number"], "width": ["type": "number"], "height": ["type": "number"]])]), readOnly: true),
         Tool(name: "veil_browser_record", description: "Record a browser page as an .mp4 video with a synchronized action/console/network timeline. Use capture for a fixed span, or start/stop around actions.",
@@ -177,7 +178,7 @@ public enum BrowserCatalog {
         Tool(name: "veil_browser_webmcp", description: "List or call page-declared WebMCP tools (navigator.modelContext) bound to the current document.",
              schema: object(["action": ["type": "string", "enum": ["list", "call"]], "page": page, "name": ["type": "string"],
                              "input": ["type": "object"], "timeoutMs": ["type": "integer"]], required: ["action"]), readOnly: false),
-        Tool(name: "veil_browser_eval", description: "Run a script in the page and return its JSON result. The script is an async function body receiving `arg`. Invalidates the page's refs.",
+        Tool(name: "veil_browser_eval", description: "Run a script in the page and return its JSON result. The script is an async function body receiving `arg`. Wait for navigation before calling eval. Wait for eval to finish before taking a screenshot. Invalidates the page's refs.",
              schema: object(["page": page, "script": ["type": "string"], "arg": ["description": "Any JSON value passed as `arg`."]], required: ["script"]), readOnly: false),
     ]
 
