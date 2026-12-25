@@ -61,12 +61,41 @@ import Testing
             let host = NSHostingView(rootView: view)
             window.contentView = host
             window.orderBack(nil)
-            for _ in 0..<60 where abs(host.fittingSize.height - 200) >= 2 {
+            for _ in 0..<60 where abs(host.fittingSize.height - 264) >= 2 {
                 try await Task.sleep(for: .milliseconds(25))
             }
-            // A 2:1 image fills the 400pt row without an additional file toolbar.
-            #expect(abs(host.fittingSize.height - 200) < 2)
+            // A single 2:1 image keeps the full-width card layout: the 400pt
+            // row plus the file toolbar below it.
+            #expect(abs(host.fittingSize.height - 264) < 2)
         }
+    }
+
+    @Test @MainActor func aRunOfImagesRendersAsAHorizontalStrip() async throws {
+        _ = NSApplication.shared
+        let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for index in 0..<2 {
+            let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 320,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            try #require(image?.representation(using: .png, properties: [:]))
+                .write(to: directory.appendingPathComponent("shot-\(index).png"))
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let source = "![One](\(directory.path)/shot-0.png)\n![Two](\(directory.path)/shot-1.png)"
+        let view = MarkdownView(source).environment(\.veilMarkdownMedia, context)
+            .frame(width: 400).fixedSize(horizontal: false, vertical: true)
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        window.orderBack(nil)
+        // Two images share one row of 170pt tiles; nothing else is rendered.
+        for _ in 0..<60 where abs(host.fittingSize.height - 264) >= 2 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(abs(host.fittingSize.height - 264) < 2)
     }
 
     @Test func pathsAndRepeatedImages() {

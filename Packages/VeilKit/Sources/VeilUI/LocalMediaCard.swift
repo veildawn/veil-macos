@@ -69,6 +69,9 @@ public struct LocalMediaCard: View {
     @Environment(\.veilOpenFileLink) private var openFile
     @Environment(\.openWindow) private var openWindow
     @Environment(\.veilImageQuote) private var quote
+    /// When true a group of cards keeps one compact row: click a thumbnail to
+    /// open the original in the preview window, click elsewhere to dismiss.
+    var compactRow = false
     let url: URL
     let kind: MarkdownMedia.Kind
     let alt: String
@@ -84,11 +87,21 @@ public struct LocalMediaCard: View {
         thumbnailOnly = true
     }
 
-    init(url: URL, kind: MarkdownMedia.Kind, alt: String, context: MarkdownMediaContext?) {
+    /// A compact image entry for horizontal thumbnail strips: the whole tile
+    /// opens the original, and hover surfaces the save control.
+    init(compactRowImage url: URL, context: MarkdownMediaContext?) {
+        self.init(url: url, kind: .image, alt: "", context: context)
+        compactRow = true
+        thumbnailOnly = true
+    }
+
+    init(url: URL, kind: MarkdownMedia.Kind, alt: String, context: MarkdownMediaContext?, compactRow: Bool = false) {
         self.url = url
         self.kind = kind
         self.alt = alt
         self.context = context
+        self.compactRow = compactRow
+        thumbnailOnly = compactRow
     }
 
     @State private var content: MediaInspection?
@@ -100,8 +113,9 @@ public struct LocalMediaCard: View {
     @State private var loading = true
     @State private var player: AVPlayer?
     @State private var fitLongImage = false
+    @State private var hovered = false
 
-    private var imageLayout: MediaThumbnail.Layout { thumbnailOnly ? .tool : .card }
+    private var imageLayout: MediaThumbnail.Layout { compactRow ? .attachment : (thumbnailOnly ? .tool : .card) }
     private var title: String { alt.isEmpty ? url.lastPathComponent : alt }
     private var ext: String { url.pathExtension.uppercased() }
     private var isImage: Bool { kind == .image || ext == "SVG" }
@@ -191,24 +205,21 @@ public struct LocalMediaCard: View {
             }
         }
         .quickLookPreview($preview)
+        .onHover { hovered = $0 }
         .onDisappear { player?.pause() }
     }
 
     @ViewBuilder private var imageThumbnail: some View {
         if case .image(let thumbnail) = content, !missing {
             Button { open() } label: {
-                Image(decorative: thumbnail.image, scale: 2)
-                    .resizable().scaledToFit()
-                    .background(VeilTheme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(VeilTheme.border))
-                    .frame(maxWidth: imageLayout.size.width, maxHeight: imageLayout.size.height, alignment: .leading)
+                imageTile(thumbnail.image)
+                    .overlay(alignment: .topTrailing) { if compactRow { saveOverlay } }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: title))
             .help(Text("media.preview", bundle: .module))
         } else if loading {
-            TimelineImagePlaceholder(url: url, layout: .tool, context: context)
+            TimelineImagePlaceholder(url: url, layout: imageLayout, context: context)
         } else {
             Button { retry() } label: {
                 Label {
@@ -219,6 +230,43 @@ public struct LocalMediaCard: View {
             }
             .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    /// A compact tile keeps one row height for thumbnail strips; larger
+    /// layouts scale the image as before.
+    @ViewBuilder private func imageTile(_ image: CGImage) -> some View {
+        let resize = imageLayout == .attachment
+        if resize {
+            Image(decorative: image, scale: 2)
+                .resizable()
+                .scaledToFill()
+                .frame(width: imageLayout.size.width, height: imageLayout.size.height)
+                .background(VeilTheme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+        } else {
+            Image(decorative: image, scale: 2)
+                .resizable().scaledToFit()
+                .background(VeilTheme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(VeilTheme.border))
+                .frame(maxWidth: imageLayout.size.width, maxHeight: imageLayout.size.height, alignment: .leading)
+        }
+    }
+
+    /// The only visible control on a compact tile: hover reveals saving the
+    /// original next to the click-to-preview affordance.
+    @ViewBuilder private var saveOverlay: some View {
+        Image(systemName: "arrow.down.to.line")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(.black.opacity(0.55), in: Circle())
+            .contentShape(Circle())
+            .onTapGesture { save() }
+            .help(Text("media.save", bundle: .module))
+            .accessibilityLabel(Text("media.save", bundle: .module))
+            .opacity(hovered ? 1 : 0)
     }
 
     private var card: some View {
