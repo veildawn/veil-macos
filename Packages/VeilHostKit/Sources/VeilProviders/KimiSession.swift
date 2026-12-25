@@ -33,8 +33,10 @@ actor KimiSession: ProviderSession {
         output.yield(SessionEvent(.sessionReady(nativeSessionID: id)))
     }
 
-    private static func profile(_ mode: RuntimeMode, selection: ModelSelection? = nil, defaultModel: String? = nil) -> JSONValue {
-        var config: [String: JSONValue] = ["permission_mode": .string(mode == .fullAccess ? "yolo" : mode == .auto ? "auto" : "manual")]
+    static func profile(_ mode: RuntimeMode, selection: ModelSelection? = nil, defaultModel: String? = nil) -> JSONValue {
+        // The local server calls ACP's "default" mode "manual".
+        let permission = mode == .supervised ? "manual" : ACPProfile.kimi.sessionModes[mode] ?? "manual"
+        var config: [String: JSONValue] = ["permission_mode": .string(permission)]
         if let selection {
             if let model = selection.model ?? defaultModel, model != "default", !model.isEmpty { config["model"] = .string(model) }
             if let effort = selection.options[VPSelectionOption.effort], !effort.isEmpty, effort != "default" {

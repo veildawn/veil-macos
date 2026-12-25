@@ -195,10 +195,11 @@ public struct ACPProfile: Sendable {
                                                                   socketFileVariables: ["GROK_LEADER_SOCKET": "l.sock"]),
                                         apiKeySupport: .environmentVariable("XAI_API_KEY"))
     /// Kimi uses ACP for the model catalog and its own local server for turns.
+    /// In Kimi Code 2.10.1, yolo is "Ask When Needed" and auto is "Never Ask".
     public static let kimi = ACPProfile(kind: "kimi", executable: "kimi", arguments: ["acp"],
                                         defaultDirectories: ["~/.kimi-code/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"], minimumVersion: SemanticVersion("2.10.1")!,
                                         loginCheck: nil,
-                                        sessionModes: [.supervised: "default", .auto: "auto", .fullAccess: "yolo"],
+                                        sessionModes: [.supervised: "default", .auto: "yolo", .fullAccess: "auto"],
                                         approvesEverything: [], resume: true, imageInput: true, videoInput: true, mcpInlineVideoResource: true, compaction: true,
                                         usageFetcher: { try await KimiAccountUsage.fetch($0) },
                                         accountLoginTargets: ["mainland-cn": "kimi.com", "global": "kimi.ai"],

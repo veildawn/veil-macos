@@ -22,12 +22,21 @@ import VeilEngine
         #expect(ACPProfile.antigravity.capabilities.modeSupport[.auto]?.nativeID == "auto")
         #expect(ACPProfile.antigravity.capabilities.permissionModes == [.supervised, .autoAcceptEdits, .auto, .fullAccess])
         #expect(ACPProfile.antigravity.capabilities.modeSupport[.fullAccess]?.nativeID == nil)
-        #expect(ACPProfile.kimi.capabilities.modeSupport[.fullAccess]?.nativeID == "yolo")
 
         // Kiro and Grok full access is the adapter answering ACP permission
         // requests itself; there is no named provider mode to display.
         #expect(ACPProfile.kiro.capabilities.modeSupport[.fullAccess]?.nativeID == nil)
         #expect(ACPProfile.grok.capabilities.modeSupport[.fullAccess]?.nativeID == nil)
+    }
+
+    @Test func kimiLocalServerUsesNeverAskOnlyForFullAccess() {
+        let modes = ACPProfile.kimi.capabilities.modeSupport
+        #expect(modes[.auto]?.nativeID == "yolo")
+        #expect(modes[.fullAccess]?.nativeID == "auto")
+        #expect(KimiSession.profile(.supervised)["permission_mode"]?.string == "manual")
+        #expect(KimiSession.profile(.autoAcceptEdits)["permission_mode"]?.string == "manual")
+        #expect(KimiSession.profile(.auto)["permission_mode"]?.string == "yolo")
+        #expect(KimiSession.profile(.fullAccess)["permission_mode"]?.string == "auto")
     }
 
     @Test func unsupportedModesHaveAnExplicitSupervisedFallback() {
