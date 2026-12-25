@@ -54,6 +54,27 @@ import VeilProtocol
         }
     }
 
+    @Test func automaticQuotaContinuationKeepsOneSearchableHandoff() {
+        var quota = item("quota", .notice, ordinal: 1, notice: "quota.switched")
+        quota.notice.args["to"] = "River"
+        var marker = item("switch", .agentSwitch, ordinal: 2, turn: "t2", notice: "agent.switched")
+        marker.text = "Original request"
+        marker.notice.args = ["mode": "full", "request": "1", "attachments": "1"]
+        let resume = item("resume", .notice, ordinal: 3, turn: "t2", notice: "quota.continue")
+        let turns = ["t2": VPTurn.with { $0.id = "t2"; $0.ordinal = 2 }]
+        let view = TimelinePresentation([quota, marker, resume], turns: turns, activeTurnID: "t2")
+        #expect(view.rows.map(\.value) == [.agentSwitch(marker, quota: quota.notice)])
+        #expect(view.workingAnchorRowID == marker.id)
+        #expect(view.sessionBoundaryTurnIDs == ["t2"])
+        #expect(view.rows.contains { TimelineSearch.matches($0.value, needle: "River") })
+
+        // A page break between the two turns must trigger regrouping.
+        let tail = TimelinePresentation([marker, resume], turns: turns, activeTurnID: "t2")
+        #expect(tail.prepending([quota], turns: turns, activeTurnID: "t2", chat: nil) == nil)
+        #expect(TimelineLayout.rows([quota, marker]) == [.notice(quota), .agentSwitch(marker)])
+        #expect(TimelineLayout.rows([marker, resume]) == [.agentSwitch(marker), .notice(resume)])
+    }
+
     @Test func aChatHidesTheCatchUpRowsAndKeepsTheConversation() {
         let items = [
             item("u1", .userMessage, ordinal: 1),

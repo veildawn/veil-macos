@@ -221,6 +221,9 @@ public final class TimelinePresentation {
             }
         }
         let prefix = TimelinePresentation(older, turns: turns, activeTurnID: activeTurnID, chat: chat)
+        // An automatic account switch can straddle two turns and two pages.
+        if case let .notice(last)? = prefix.rows.last?.unobservedValue, last.notice.code == "quota.switched",
+           case .agentSwitch? = rows.first?.unobservedValue { return nil }
         var joined: ActivityGroup?
         if let leadingItem, leadingItem.joinsActivity,
            case let .activity(left)? = prefix.rows.last?.unobservedValue, left.turnID.isEmpty {
@@ -796,7 +799,7 @@ public final class TimelinePresentation {
 public extension TimelineRow {
     var turnID: String {
         switch self {
-        case let .user(item), let .assistant(item), let .plan(item), let .notice(item), let .agentSwitch(item): item.turnID
+        case let .user(item), let .assistant(item), let .plan(item), let .notice(item), let .agentSwitch(item, _): item.turnID
         case let .activity(group): group.turnID
         }
     }

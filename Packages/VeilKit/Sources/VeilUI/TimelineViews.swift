@@ -29,11 +29,11 @@ public enum TimelineRow: Identifiable, Equatable, Sendable {
     case plan(VPItem)
     case notice(VPItem)
     /// The thread moved to another agent (MA-24).
-    case agentSwitch(VPItem)
+    case agentSwitch(VPItem, quota: VPNotice? = nil)
 
     public var id: String {
         switch self {
-        case let .user(item), let .assistant(item), let .plan(item), let .notice(item), let .agentSwitch(item): item.id
+        case let .user(item), let .assistant(item), let .plan(item), let .notice(item), let .agentSwitch(item, _): item.id
         case let .activity(group): group.id
         }
     }
@@ -448,6 +448,19 @@ public enum TimelineLayout {
                     rows.insert(.agentSwitch(item), at: rows.count - 1)
                 } else {
                     rows.append(.agentSwitch(item))
+                }
+            case .notice where item.notice.code == "quota.continue":
+                // The quota notice ends the old turn. Only an automatic continuation
+                // immediately after the switch makes these three items one event.
+                if rows.count >= 2,
+                   case let .agentSwitch(marker, nil) = rows[rows.count - 1],
+                   marker.notice.code == "agent.switched", marker.turnID == item.turnID,
+                   case let .notice(previous) = rows[rows.count - 2],
+                   previous.notice.code == "quota.switched" {
+                    rows.removeLast(2)
+                    rows.append(.agentSwitch(marker, quota: previous.notice))
+                } else {
+                    rows.append(.notice(item))
                 }
             default:
                 rows.append(.notice(item))

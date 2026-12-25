@@ -2,16 +2,17 @@ import Foundation
 import SwiftUI
 import VeilProtocol
 
-/// Where a thread moved to another agent or model (MA-21, MA-24): a divider
-/// naming both sides, provider and model, and, after an agent switch, what
-/// the new agent was told, with the handoff itself one click away.
+/// Automatic quota switches show the destination first. Manual switches
+/// name both sides of the handoff in the divider (MA-21, MA-24).
 public struct AgentSwitchRowView: View {
     let item: VPItem
+    private let quota: VPNotice?
     private let loadFullText: ((String) -> Void)?
     @State private var expanded = false
 
-    public init(_ item: VPItem, loadFullText: ((String) -> Void)? = nil) {
+    public init(_ item: VPItem, quota: VPNotice? = nil, loadFullText: ((String) -> Void)? = nil) {
         self.item = item
+        self.quota = quota
         self.loadFullText = loadFullText
     }
 
@@ -19,23 +20,21 @@ public struct AgentSwitchRowView: View {
 
     public var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                rule
-                if item.notice.code == "context.sync" {
-                    Text(verbatim: VeilLabels.string("switch.context \(label("to"))"))
-                        .font(.system(size: 12, weight: .medium))
+            if let quota {
+                withToggle {
+                    Text(verbatim: NoticeRowView.text(quota, status: .completed))
+                        .font(.system(size: 12))
                         .foregroundStyle(VeilTheme.secondaryText)
-                } else {
-                    title.fixedSize()
+                        .multilineTextAlignment(.center)
                 }
-                rule
-            }
-            if let summary {
-                // Beside the summary when it fits, under it when the summary wraps.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { summaryText(summary).fixedSize(); toggle }
-                    VStack(spacing: 4) { summaryText(summary); toggle }
+                if expanded {
+                    summaryText(VeilLabels.string("switch.title \(label("from")) \(label("to"))"))
                 }
+                if expanded || item.status == .inProgress || hasOmissions, let summary {
+                    summaryText(summary)
+                }
+            } else {
+                switchHeader
             }
             if expanded {
                 ScrollView {
@@ -53,6 +52,34 @@ public struct AgentSwitchRowView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
+    }
+
+    private var hasOmissions: Bool {
+        ["attachments_omitted", "omitted", "partial", "windowed"].contains { (Int(args[$0] ?? "") ?? 0) > 0 }
+    }
+
+    @ViewBuilder private var switchHeader: some View {
+        HStack(spacing: 10) {
+            rule
+            if item.notice.code == "context.sync" {
+                Text(verbatim: VeilLabels.string("switch.context \(label("to"))"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(VeilTheme.secondaryText)
+            } else {
+                title.fixedSize()
+            }
+            rule
+        }
+        if let summary {
+            withToggle { summaryText(summary) }
+        }
+    }
+
+    private func withToggle(@ViewBuilder label: () -> some View) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { label().fixedSize(); toggle }
+            VStack(spacing: 4) { label(); toggle }
+        }
     }
 
     private var rule: some View { Rectangle().fill(VeilTheme.separator).frame(height: 1) }

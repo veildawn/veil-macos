@@ -15105,31 +15105,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quota reached. This thread switched accounts and kept the same model."
+            "value" : "Quota reached. Switched accounts automatically."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "利用上限に達したため、同じモデルの別アカウントに切り替えました。"
+            "value" : "利用上限に達したため、アカウントを自動で切り替えました。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "한도에 도달하여 같은 모델의 다른 계정으로 전환했습니다."
+            "value" : "한도에 도달하여 계정을 자동으로 전환했습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "账号额度已用尽，当前会话已切换到同一模型的其他账号。"
+            "value" : "额度已用尽，已自动切换账号"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "帳號額度已用盡，目前對話已切換到相同模型的其他帳號。"
+            "value" : "額度已用盡，已自動切換帳號"
           }
         }
       }
@@ -15140,31 +15140,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quota reached. This thread switched to “%@” and kept the same model."
+            "value" : "Quota reached. Switched to “%@” automatically."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "利用上限に達したため、モデルを維持したままアカウントを「%@」に切り替えました。"
+            "value" : "利用上限に達したため、「%@」に自動で切り替えました。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용 한도에 도달하여 모델은 그대로 유지하고 계정을 ‘%@’(으)로 전환했습니다."
+            "value" : "한도에 도달하여 ‘%@’(으)로 자동 전환했습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "账号额度已用尽，当前会话已切换至「%@」，模型保持不变。"
+            "value" : "额度已用尽，已自动切换至「%@」"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "帳號額度已用盡，目前對話已切換至「%@」，模型維持不變。"
+            "value" : "額度已用盡，已自動切換至「%@」"
           }
         }
       }

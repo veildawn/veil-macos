@@ -906,7 +906,8 @@ public struct TimelineRowView: View {
                               loadFullText: loadFullText, watchCommandOutput: watchCommandOutput)
         case let .plan(item): PlanCardView(item, threadStatus: planThreadStatus)
         case let .notice(item): NoticeRowView(item, turnActive: turnActive, onAction: onNoticeAction)
-        case let .agentSwitch(item): AgentSwitchRowView(item, loadFullText: loadFullText)
+        case let .agentSwitch(item, quota):
+            AgentSwitchRowView(item, quota: quota, loadFullText: loadFullText)
         }
     }
 }

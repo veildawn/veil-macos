@@ -74,8 +74,9 @@ public enum TimelineSearch {
                 return contains(VeilLabels.error(item.error), needle, locale: locale)
             }
             return contains(NoticeRowView.text(item.notice, status: item.status), needle, locale: locale)
-        case .agentSwitch:
-            return false
+        case let .agentSwitch(_, quota):
+            guard let quota else { return false }
+            return contains(NoticeRowView.text(quota, status: .completed), needle, locale: locale)
         }
     }
 
