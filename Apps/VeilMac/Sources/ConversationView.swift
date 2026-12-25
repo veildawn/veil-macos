@@ -424,6 +424,7 @@ struct ThreadPageContent: View, Equatable {
             return request.itemID
         })
         let activeTurn = store.activeTurn?.id
+        let workingTurn = chat == nil ? store.activeTurn : nil
         let awaitingUser = awaitingUser
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         let isGit = thread?.isGit(project: project) == true
@@ -456,6 +457,10 @@ struct ThreadPageContent: View, Equatable {
                     TimelineRowStack(store.timeline, expandedTurns: expandedTurns, spacing: rowSpacing,
                                      measurements: historyMeasurements) { row in
                         if let gap = timeLeads[row.id] { ChatTimeSeparator(gap: gap) }
+                        if store.timeline.workingAnchorRowID == row.id, let workingTurn {
+                            WorkingHeaderRowView(startedAtMs: workingTurn.startedAtMs)
+                                .id("working-header")
+                        }
                         if let fold = store.timeline.turnFoldsByAnchor[row.id] {
                             TurnFoldRowView(
                                 fold,
@@ -552,6 +557,10 @@ struct ThreadPageContent: View, Equatable {
                             .id(row.id)
                             .trackTimelineRow(row.id, in: viewport.positions, isMessage: row.isUserMessage)
                         }
+                    }
+                    if store.timeline.workingAnchorRowID == nil, let workingTurn {
+                        WorkingHeaderRowView(startedAtMs: workingTurn.startedAtMs)
+                            .id("working-header")
                     }
                     ConversationWorkFooter(
                         store: store, thread: thread, workspaceRoot: workspaceRoot,
@@ -917,7 +926,10 @@ private struct ConversationWorkFooter: View {
     let reveal: (String) -> Void
 
     var body: some View {
-        if let footer = workFooter() {
+        if let footer = store.timeline.workFooter(
+            thread: thread, turn: store.activeTurn, workspaceRoot: workspaceRoot,
+            awaitingUser: awaitingUser, offline: offline, activeSubagentCount: activeSubagentCount
+        ) {
             footerView(footer)
             if footer.offline { BottomLiveStatusView(.offline) }
         }
@@ -930,43 +942,7 @@ private struct ConversationWorkFooter: View {
         }.count
     }
 
-    private struct Footer {
-        let status: BottomLiveStatus
-        var rowID: String?
-        var offline = false
-    }
-
-    private func workFooter() -> Footer? {
-        let connection = store.timeline.connectionStatus(offline: offline, awaitingUser: awaitingUser)
-        if let connection, case .retrying = connection { return Footer(status: connection) }
-        let fallback = connection.map { Footer(status: $0) }
-        guard !awaitingUser, let thread else { return fallback }
-        guard let turn = store.activeTurn else {
-            if let fallback { return fallback }
-            switch thread.status {
-            case .queued: return Footer(status: .queued)
-            case .preparing: return Footer(status: .preparing)
-            case .starting: return Footer(status: .startingAgent(driver: thread.driver))
-            default: return nil
-            }
-        }
-        if store.timeline.activeCompactionTurns.contains(turn.id) {
-            return Footer(status: .compacting, offline: offline)
-        }
-        guard !store.timeline.streamingReplyTurns.contains(turn.id) else { return fallback }
-        if let step = store.timeline.runningActivity(in: turn.id, workspaceRoot: workspaceRoot) {
-            return Footer(status: step.status, rowID: step.rowID, offline: offline)
-        }
-        if let fallback { return fallback }
-        if thread.status == .starting {
-            return Footer(status: .startingAgent(driver: turn.driver.isEmpty ? thread.driver : turn.driver))
-        }
-        let count = activeSubagentCount
-        if count > 0 { return Footer(status: .waitingSubagents(count: count)) }
-        return Footer(status: store.timeline.processingStatus(in: turn.id))
-    }
-
-    private func footerView(_ footer: Footer) -> some View {
+    private func footerView(_ footer: TimelinePresentation.WorkFooter) -> some View {
         var action: (() -> Void)?
         var expanded = false
         if let rowID = footer.rowID {
@@ -979,7 +955,7 @@ private struct ConversationWorkFooter: View {
                 action = { reveal(rowID) }
             }
         }
-        return BottomLiveStatusView(footer.status, startedAtMs: store.activeTurn?.startedAtMs ?? 0,
+        return BottomLiveStatusView(footer.status,
                                     expanded: expanded, action: action,
                                     loadFullText: { id in Task { await store.loadFullText(itemID: id) } })
     }

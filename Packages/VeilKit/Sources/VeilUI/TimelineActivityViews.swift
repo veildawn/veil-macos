@@ -1,6 +1,32 @@
 import SwiftUI
 import VeilProtocol
 
+public struct WorkingHeaderRowView: View {
+    let startedAtMs: Int64
+
+    public init(startedAtMs: Int64) {
+        self.startedAtMs = startedAtMs
+    }
+
+    func title(at date: Date) -> String {
+        guard startedAtMs > 0 else { return VeilLabels.string("turn.working.plain") }
+        let nowMs = Int64((date.timeIntervalSince1970 * 1000).rounded())
+        let duration = VeilLabels.duration(milliseconds: max(0, nowMs - startedAtMs))
+        return VeilLabels.string("turn.working \(duration)")
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(verbatim: title(at: context.date))
+                    .font(.system(size: 13).monospacedDigit())
+                    .foregroundStyle(VeilTheme.secondaryText)
+            }
+            Rectangle().fill(VeilTheme.separator.opacity(0.6)).frame(height: 1)
+        }
+    }
+}
+
 public struct TurnFold: Identifiable, Equatable, Sendable {
     public let turnID: String
     public var id: String { "turn-fold:\(turnID)" }
@@ -120,6 +146,44 @@ public enum BottomLiveStatus: Equatable, Sendable {
 }
 
 extension TimelinePresentation {
+    public struct WorkFooter {
+        public let status: BottomLiveStatus
+        public fileprivate(set) var rowID: String?
+        public fileprivate(set) var offline = false
+    }
+
+    public func workFooter(thread: VPThreadSummary?, turn: VPTurn?, workspaceRoot: String?,
+                           awaitingUser: Bool, offline: Bool, activeSubagentCount: @autoclosure () -> Int) -> WorkFooter? {
+        let connection = connectionStatus(offline: offline, awaitingUser: awaitingUser)
+        if let connection, case .retrying = connection { return WorkFooter(status: connection) }
+        let fallback = connection.map { WorkFooter(status: $0) }
+        guard !awaitingUser else { return fallback }
+        guard let turn else {
+            if let fallback { return fallback }
+            guard let thread else { return nil }
+            switch thread.status {
+            case .queued: return WorkFooter(status: .queued)
+            case .preparing: return WorkFooter(status: .preparing)
+            case .starting: return WorkFooter(status: .startingAgent(driver: thread.driver))
+            case .running: return WorkFooter(status: .processing)
+            default: return nil
+            }
+        }
+        if activeCompactionTurns.contains(turn.id) {
+            return WorkFooter(status: .compacting, offline: offline)
+        }
+        if let step = runningActivity(in: turn.id, workspaceRoot: workspaceRoot) {
+            return WorkFooter(status: step.status, rowID: step.rowID, offline: offline)
+        }
+        if let fallback { return fallback }
+        if let thread, thread.status == .starting {
+            return WorkFooter(status: .startingAgent(driver: turn.driver.isEmpty ? thread.driver : turn.driver))
+        }
+        let count = activeSubagentCount()
+        if count > 0 { return WorkFooter(status: .waitingSubagents(count: count)) }
+        return WorkFooter(status: processingStatus(in: turn.id))
+    }
+
     public func processingStatus(in turnID: String) -> BottomLiveStatus {
         guard let row = rows.last, row.turnID == turnID else { return .processing }
         switch row.value {
@@ -142,15 +206,13 @@ extension TimelinePresentation {
 
 public struct BottomLiveStatusView: View {
     let status: BottomLiveStatus
-    let startedAtMs: Int64
     let expanded: Bool
     let action: (() -> Void)?
     let loadFullText: ((String) -> Void)?
 
-    public init(_ status: BottomLiveStatus, startedAtMs: Int64 = 0, expanded: Bool = false,
+    public init(_ status: BottomLiveStatus, expanded: Bool = false,
                 action: (() -> Void)? = nil, loadFullText: ((String) -> Void)? = nil) {
         self.status = status
-        self.startedAtMs = startedAtMs
         self.expanded = expanded
         self.action = action
         self.loadFullText = loadFullText
@@ -196,23 +258,11 @@ public struct BottomLiveStatusView: View {
         }
     }
 
-    static func elapsed(_ seconds: Int) -> String {
-        let clock = String(format: "%02d:%02d", seconds / 60 % 60, seconds % 60)
-        return seconds >= 3600 ? "\(seconds / 3600):" + clock : clock
-    }
-
-    private var timed: Bool {
-        switch status {
-        case .offline, .retrying, .queued, .preparing: false
-        default: startedAtMs > 0
-        }
-    }
-
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 // Keep the same AppKit layer and display link when only the
-                // label, disclosure, timer or retry countdown changes.
+                // label, disclosure or retry countdown changes.
                 if status != .offline {
                     ThinkingOrbView(size: 18).frame(width: 16, height: 16)
                         .accessibilityHidden(true)
@@ -232,15 +282,6 @@ public struct BottomLiveStatusView: View {
                     label
                 }
                 Spacer(minLength: 0)
-                if timed {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let seconds = max(0, Int(context.date.timeIntervalSince1970 - Double(startedAtMs) / 1000))
-                        Text(verbatim: Self.elapsed(seconds))
-                            .font(.system(size: 12).monospacedDigit())
-                            .foregroundStyle(VeilTheme.secondaryText)
-                    }
-                    .fixedSize()
-                }
             }
             .lineLimit(1)
             .font(.system(size: 13))

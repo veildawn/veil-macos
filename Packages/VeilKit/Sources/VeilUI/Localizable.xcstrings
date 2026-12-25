@@ -32312,7 +32312,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作中 %@"
+            "value" : "正在工作 %@"
           }
         },
         "zh-Hant" : {
@@ -32347,7 +32347,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作中…"
+            "value" : "正在工作…"
           }
         },
         "zh-Hant" : {

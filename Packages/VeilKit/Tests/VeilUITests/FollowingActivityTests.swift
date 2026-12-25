@@ -105,7 +105,7 @@ import VeilProtocol
                 VStack(alignment: .leading, spacing: 6) {
                     Color.clear.frame(height: 2000)
                     Activity(row: row, disclosure: disclosure)
-                    BottomLiveStatusView(.processing, startedAtMs: 1)
+                    WorkingHeaderRowView(startedAtMs: 1)
                         .trackTimelineRow("header", in: positions)
                     DecisionReceiptsView(receipts).trackTimelineRow("receipts", in: positions)
                     Color.clear.frame(height: 140).id("bottom")
@@ -187,7 +187,7 @@ import VeilProtocol
         }
         let runningTurn = VPTurn.with {
             $0.id = "t-live"; $0.ordinal = 2; $0.status = .running
-            $0.startedAtMs = 1_700_000_010_000
+            $0.startedAtMs = Int64(Date.now.timeIntervalSince1970 * 1000) - 66_000
         }
         let items: [VPItem] = [
             .with {
@@ -246,6 +246,9 @@ import VeilProtocol
                 TimelineRowStack(presentation, expandedTurns: expandedTurns, spacing: 14) { row in
                     let isLiveTurn = row.turnID == "t-live"
                     let isTrailing = row.id == presentation.liveTrailingActivityRowID
+                    if row.id == presentation.workingAnchorRowID {
+                        WorkingHeaderRowView(startedAtMs: runningTurn.startedAtMs)
+                    }
                     if let fold = presentation.turnFoldsByAnchor[row.id] {
                         TurnFoldRowView(fold, expanded: expandedTurns.contains(fold.turnID), toggle: {})
                     }

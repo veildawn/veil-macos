@@ -154,8 +154,7 @@ public final class TimelinePresentation {
         return offline ? .offline : nil
     }
 
-    /// Only suppress the footer while another row actually shows progress.
-    /// Chat displays its running steps in the footer itself.
+    /// Inline progress can coexist with the persistent work footer.
     public func showsInlineProgress(in turnID: String) -> Bool {
         retryingTurnID == turnID || activeCompactionTurns.contains(turnID)
             || streamingReplyTurns.contains(turnID)
