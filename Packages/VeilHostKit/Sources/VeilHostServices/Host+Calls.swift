@@ -238,6 +238,32 @@ extension HostContext {
         _ = try? await processor.submit(.updateGuardrails(global: nextGlobal, projects: projectUpdates))
     }
 
+    /// In-memory only. Reuse recent overview and completion reads without
+    /// writing live account identities into instance records.
+    struct UsageSnapshot {
+        static let lifetime: TimeInterval = 30
+        let revision: UInt64?
+        let executable: String?
+        let checkedAt: Date
+        let account: AccountInfo
+    }
+
+    private func recentAccount(_ record: InstanceRecord, model: ModelInfo?) -> AccountInfo? {
+        let now = Date()
+        let live = recentUsage.withLock { $0[record.id] }
+        let account: AccountInfo?
+        if let live, live.checkedAt >= (record.checkedAt ?? .distantPast) {
+            guard live.revision == record.environmentRevision, live.executable == record.executablePath,
+                  now.timeIntervalSince(live.checkedAt) < UsageSnapshot.lifetime else { return nil }
+            account = live.account
+        } else if let checked = record.checkedAt, now.timeIntervalSince(checked) < UsageSnapshot.lifetime {
+            account = record.account
+        } else {
+            return nil
+        }
+        return account?.quotaForModel(driver: record.driver, model: model)
+    }
+
     /// PRV-09. Reads never change readiness, start a catalog harvest, or write
     /// an old instance record over a concurrent login or model publication.
     func accountUsage(_ id: InstanceID) async throws -> VPProviderUsageResponse {
@@ -271,7 +297,37 @@ extension HostContext {
               current.environmentRevision == record.environmentRevision, current.executablePath == record.executablePath else {
             throw DomainError("provider.probe_failed", ["driver": record.driver, "step": "usage"])
         }
+        recentUsage.withLock { cache in
+            let now = Date()
+            cache = cache.filter { now.timeIntervalSince($0.value.checkedAt) < UsageSnapshot.lifetime }
+            cache[id] = account.map { UsageSnapshot(revision: record.environmentRevision, executable: record.executablePath,
+                                                    checkedAt: now, account: $0) }
+        }
         return account
+    }
+
+    func initialQuota(for command: Command) async -> InitialQuota? {
+        switch command {
+        case .createThread, .sendMessage: break
+        default: return nil
+        }
+        guard let request = await processor.read({ $0.initialQuotaRequest(for: command, at: Date()) }) else { return nil }
+        let source = request.source, model = request.model
+        // Check the selected account first. A healthy account never fans out
+        // to other CLI processes. A recent refusal overrides lagging usage.
+        let current: QuotaCheck
+        let recent = recentAccount(source, model: model)
+        if request.blocked || recent?.remaining(at: Date()) != nil {
+            current = QuotaCheck(source, eligible: true, account: recent)
+        } else {
+            let checks = await quotaChecks(source: source, records: [source], model: model, initial: true)
+            guard let check = checks[source.id], check.eligible else { return nil }
+            current = check
+        }
+        guard request.blocked || current.account?.remaining(at: Date()) == 0 else { return nil }
+        var checks = await quotaChecks(source: source, records: request.candidates, model: model, initial: true)
+        checks[source.id] = current
+        return InitialQuota(selection: request.selection, model: model, checks: checks)
     }
 
     // Called by this session's reader, never by the shared event pump. Slow
@@ -289,22 +345,31 @@ extension HostContext {
                 $0.authMode == source.authMode && $0.cloudProvider == source.cloudProvider && !$0.capabilities.isSynthetic }
             return (source, records, model)
         }) else { return [:] }
+        return await quotaChecks(source: source, records: records, model: model, initial: false)
+    }
+
+    private func quotaChecks(source: InstanceRecord, records: [InstanceRecord], model: ModelInfo?,
+                             initial: Bool) async -> [InstanceID: QuotaCheck] {
         var checks: [InstanceID: QuotaCheck] = [:]
         let (stream, channel) = AsyncStream<(InstanceID, QuotaCheck)>.makeStream()
         var tasks: [Task<Void, Never>] = []
         defer { channel.finish(); tasks.forEach { $0.cancel() } }
         let profile = await library.switchProfile(source, provider: model?.providerID)
         for record in records {
-            guard await library.switchProfile(record, provider: model?.providerID) == profile else { continue }
+            if record.id != source.id, await library.switchProfile(record, provider: model?.providerID) != profile { continue }
+            if initial, record.id != source.id, let account = recentAccount(record, model: model), account.remaining(at: Date()) != nil {
+                checks[record.id] = QuotaCheck(record, eligible: true, account: account)
+                continue
+            }
             // Cached usage is only a fallback for candidates. A generic throttle
             // on the current account needs fresh evidence of actual exhaustion.
-            let recent = record.id != source.id && record.checkedAt.map { Date().timeIntervalSince($0) < 300 } == true
+            let recent = !initial && record.id != source.id && record.checkedAt.map { Date().timeIntervalSince($0) < 300 } == true
             let cached = recent ? record.account?.quotaForModel(driver: record.driver, model: model) : nil
-            let initial = QuotaCheck(record, eligible: true, account: cached)
-            checks[record.id] = initial
+            let fallback = QuotaCheck(record, eligible: true, account: cached)
+            checks[record.id] = fallback
             guard record.canCheckQuota(for: model) else { continue }
             tasks.append(Task {
-                var check = initial
+                var check = fallback
                 do {
                     if let live = try await readAccountUsage(record.id) {
                         check.account = live.quotaForModel(driver: record.driver, model: model)
@@ -319,7 +384,7 @@ extension HostContext {
         }
         guard !tasks.isEmpty else { return checks }
         let deadline = Task {
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: initial ? .milliseconds(1500) : .seconds(3))
             channel.finish()
         }
         defer { deadline.cancel() }

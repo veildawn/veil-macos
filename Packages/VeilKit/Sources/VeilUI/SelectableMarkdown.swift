@@ -1,6 +1,18 @@
 import AppKit
 import SwiftUI
 
+struct MarkdownTableText: Equatable {
+    let header: [String]?
+    let rows: [[String]]
+    let widths: [CGFloat]
+    let fontSize: CGFloat
+    let muted: Bool
+    let fileLinks: Bool
+    var startsWithSeparator = false
+
+    var totalWidth: CGFloat { widths.reduce(0, +) }
+}
+
 /// Native selection and link menus for plain and styled message text alike.
 struct SelectableMarkdown: NSViewRepresentable {
     @Environment(\.openURL) private var openURL
@@ -10,12 +22,13 @@ struct SelectableMarkdown: NSViewRepresentable {
         case formatted(AttributedString)
         case plainCode(String)
         case list(MarkdownListText)
+        case table(MarkdownTableText)
 
         var attributed: AttributedString {
             switch self {
             case .formatted(let value): value
             case .plainCode(let text): AttributedString(text)
-            case .list: AttributedString()
+            case .list, .table: AttributedString()
             }
         }
 
@@ -24,6 +37,9 @@ struct SelectableMarkdown: NSViewRepresentable {
             case let .formatted(value): value.runs.contains { GitHubLink.accepts($0.link) }
             case .plainCode: false
             case let .list(list): list.items.contains { $0.text.runs.contains { GitHubLink.accepts($0.link) } }
+            case let .table(table):
+                (table.header ?? []).contains { $0.localizedCaseInsensitiveContains("github.com/") }
+                    || table.rows.contains { $0.contains { $0.localizedCaseInsensitiveContains("github.com/") } }
             }
         }
     }
@@ -64,15 +80,32 @@ struct SelectableMarkdown: NSViewRepresentable {
         format = .prose
     }
 
+    init(table: MarkdownTableText) {
+        source = .table(table)
+        size = table.fontSize - 1
+        weight = .regular
+        muted = table.muted
+        bubble = false
+        format = .prose
+    }
+
     func makeNSView(context: Context) -> MarkdownTextView {
-        let view = MarkdownTextView()
+        let view = MarkdownTextView(tracksWidth: format != .unwrappedCode)
         view.isEditable = false
         view.isSelectable = true
         view.drawsBackground = false
         view.textContainerInset = .zero
-        view.textContainer?.lineFragmentPadding = 0
         view.isVerticallyResizable = false
-        if format == .unwrappedCode { view.textContainer?.widthTracksTextView = false }
+        view.isHorizontallyResizable = false
+        view.allowsUndo = false
+        view.usesFontPanel = false
+        view.usesRuler = false
+        view.isContinuousSpellCheckingEnabled = false
+        view.isGrammarCheckingEnabled = false
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.isAutomaticLinkDetectionEnabled = false
+        view.isAutomaticDataDetectionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
         view.linkTextAttributes = [.foregroundColor: NSColor(VeilTheme.link)]
         return view
     }
@@ -137,26 +170,92 @@ struct SelectableMarkdown: NSViewRepresentable {
     private func attributedList(_ list: MarkdownListText, query: String) -> NSAttributedString {
         let result = NSMutableAttributedString()
         for (index, item) in list.items.enumerated() {
-            if index > 0 {
+            let continuesList = index > 0 && item.marker != nil && list.items[index - 1].marker != nil
+            if result.length > 0 {
                 result.append(NSAttributedString(string: "\n", attributes: result.attributes(at: result.length - 1, effectiveRange: nil)))
+                if !continuesList {
+                    let previousLineSpacing = MarkdownListText.lineSpacing(list.items[index - 1].size)
+                    let spacer = NSMutableParagraphStyle()
+                    spacer.maximumLineHeight = max(1, 10 + item.topPadding - previousLineSpacing)
+                    result.append(NSAttributedString(string: "\n", attributes: [.paragraphStyle: spacer]))
+                }
             }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = MarkdownListText.lineSpacing(item.size)
-            if index > 0 {
+            if continuesList {
                 paragraph.paragraphSpacingBefore = MarkdownListText.spaceBefore(spacing: list.spacing, size: item.size)
+            } else if index == 0, item.topPadding > 0 {
+                paragraph.paragraphSpacingBefore = item.topPadding
             }
             let indent = CGFloat(item.depth) * 18
             paragraph.firstLineHeadIndent = indent
-            let font = NSFont.systemFont(ofSize: item.size)
             let foreground = NSColor(item.muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText))
-            let marker = NSMutableAttributedString(attributedString: MarkdownListMarker.attachment(item.marker, size: item.size, font: font))
-            marker.addAttributes([.paragraphStyle: paragraph, .font: font, .foregroundColor: foreground],
-                                 range: NSRange(location: 0, length: marker.length))
-            // Wrapped lines begin under the item's text. TextKit lays a
-            // paragraph out from its first character, the marker.
-            paragraph.headIndent = indent + marker.size().width
-            result.append(marker)
+            if let marker = item.marker {
+                let font = NSFont.systemFont(ofSize: item.size)
+                let attachment = MarkdownListMarker.textAttachment(marker, size: item.size, font: font)
+                // The attachment already reserves the marker and its gap.
+                paragraph.headIndent = indent + attachment.bounds.width
+                let prefix = NSMutableAttributedString(attachment: attachment)
+                prefix.addAttributes([.paragraphStyle: paragraph, .font: font, .foregroundColor: foreground],
+                                     range: NSRange(location: 0, length: prefix.length))
+                result.append(prefix)
+            }
             appendRuns(of: item.text, to: result, paragraph: paragraph, size: item.size, weight: item.weight, foreground: foreground)
+        }
+        return highlighted(result, query: query)
+    }
+
+    private func attributedTable(_ table: MarkdownTableText, query: String) -> NSAttributedString {
+        let columns = table.widths.count
+        guard columns > 0 else { return NSAttributedString() }
+        let textTable = NSTextTable()
+        textTable.numberOfColumns = columns
+        textTable.collapsesBorders = true
+        let result = NSMutableAttributedString()
+        let cellSize = table.fontSize - 1
+        let foreground = NSColor(table.muted ? VeilTheme.secondaryText : VeilTheme.primaryText)
+        let border = NSColor(VeilTheme.separator)
+        var tableRow = 0
+
+        func emitRow(_ cells: [String], headerRow: Bool, topBorder: Bool) {
+            let weight: Font.Weight = headerRow ? .semibold : .regular
+            let fallbackFont: NSFont = headerRow
+                ? .systemFont(ofSize: cellSize, weight: .semibold)
+                : .monospacedDigitSystemFont(ofSize: cellSize, weight: .regular)
+            for col in 0..<columns {
+                let block = NSTextTableBlock(table: textTable, startingRow: tableRow, rowSpan: 1, startingColumn: col, columnSpan: 1)
+                block.setValue(max(1, table.widths[col] - 14), type: .absoluteValueType, for: .width)
+                block.setWidth(7, type: .absoluteValueType, for: .padding, edge: .minX)
+                block.setWidth(7, type: .absoluteValueType, for: .padding, edge: .maxX)
+                block.setWidth(8, type: .absoluteValueType, for: .padding, edge: .minY)
+                block.setWidth(8, type: .absoluteValueType, for: .padding, edge: .maxY)
+                if topBorder {
+                    block.setWidth(1, type: .absoluteValueType, for: .border, edge: .minY)
+                    block.setBorderColor(border, for: .minY)
+                }
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.lineSpacing = MarkdownListText.lineSpacing(cellSize)
+                paragraph.textBlocks = [block]
+                let raw = cells.indices.contains(col) ? cells[col] : ""
+                if !raw.isEmpty {
+                    let parsed = InlineText.attributed(raw, size: cellSize, enableFileLinks: table.fileLinks)
+                    appendRuns(of: parsed, to: result, paragraph: paragraph, size: cellSize,
+                               weight: weight, foreground: foreground, monospacedDigits: !headerRow)
+                }
+                result.append(NSAttributedString(string: "\n", attributes: [
+                    .paragraphStyle: paragraph,
+                    .font: fallbackFont,
+                    .foregroundColor: foreground,
+                ]))
+            }
+            tableRow += 1
+        }
+
+        if let header = table.header {
+            emitRow(header, headerRow: true, topBorder: table.startsWithSeparator)
+        }
+        for row in table.rows {
+            emitRow(row, headerRow: false, topBorder: tableRow > 0 || table.startsWithSeparator)
         }
         return highlighted(result, query: query)
     }
@@ -172,17 +271,39 @@ struct SelectableMarkdown: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarkdownTextView, context: Context) -> CGSize? {
         guard let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
+        if case let .table(table) = source {
+            let tableWidth = max(1, table.totalWidth)
+            if let cached = nsView.measurements[tableWidth] { return cached }
+            let size = CGSize(width: tableWidth, height: .greatestFiniteMagnitude)
+            if container.containerSize != size { container.containerSize = size }
+            layout.ensureLayout(for: container)
+            let used = layout.usedRect(for: container).height
+            let extra = layout.extraLineFragmentRect.height
+            let measured = CGSize(width: tableWidth, height: ceil(max(0, used - extra)))
+            if nsView.measurements.count >= 4 { nsView.measurements.removeAll(keepingCapacity: true) }
+            nsView.measurements[tableWidth] = measured
+            return measured
+        }
         // A horizontal scroll view probes both ideal and maximum width. Keep
         // one text container width so those probes do not reflow every line.
         let width = format == .unwrappedCode ? .infinity : proposal.width ?? .infinity
-        let resolved = width.isFinite ? max(1, width) : .greatestFiniteMagnitude
-        // A lazy stack re-measures every mounted row on each placement pass.
-        // The text has not changed, so reuse the size AppKit already produced.
-        if let cached = nsView.measurement, cached.generation == nsView.generation, cached.width == resolved,
-           cached.codeBlock == codeBlock, cached.bubble == bubble {
-            return cached.size
-        }
+        // During scrolling NSHostingView asks for the minimum size between
+        // real layouts. Laying out at one point wraps almost every glyph onto
+        // its own line and invalidates the visible text container.
+        guard width > 0 else { return .zero }
+        let resolved = width.isFinite ? width : .greatestFiniteMagnitude
+        // A single placement can alternate between ideal and constrained
+        // widths. Remember both until the text or its styling changes.
+        if let cached = nsView.measurements[resolved] { return cached }
         let size = CGSize(width: resolved, height: .greatestFiniteMagnitude)
+        // A speculative width must not leave the on-screen text rewrapped.
+        // TextKit tracks the actual view when SwiftUI commits a resize.
+        let displayedWidth = nsView.bounds.width
+        defer {
+            if container.widthTracksTextView, displayedWidth > 0, displayedWidth != resolved {
+                container.containerSize = CGSize(width: displayedWidth, height: .greatestFiniteMagnitude)
+            }
+        }
         if container.containerSize != size { container.containerSize = size }
         layout.ensureLayout(for: container)
         let height = ceil(layout.usedRect(for: container).height)
@@ -197,8 +318,8 @@ struct SelectableMarkdown: NSViewRepresentable {
         } else {
             measured = CGSize(width: width, height: height)
         }
-        nsView.measurement = .init(generation: nsView.generation, width: resolved,
-                                   codeBlock: codeBlock, bubble: bubble, size: measured)
+        if nsView.measurements.count >= 4 { nsView.measurements.removeAll(keepingCapacity: true) }
+        nsView.measurements[resolved] = measured
         return measured
     }
 
@@ -207,6 +328,7 @@ struct SelectableMarkdown: NSViewRepresentable {
     private func attributedText(query: String) -> NSAttributedString {
         switch source {
         case let .list(list): return attributedList(list, query: query)
+        case let .table(table): return attributedTable(table, query: query)
         case .formatted, .plainCode: return attributedText(source.attributed, query: query)
         }
     }
@@ -239,14 +361,17 @@ struct SelectableMarkdown: NSViewRepresentable {
 
     /// The styled runs of one paragraph: fonts, code chips, emphasis and link badges.
     private func appendRuns(of value: AttributedString, to result: NSMutableAttributedString, paragraph: NSParagraphStyle,
-                            size: CGFloat, weight: Font.Weight, foreground: NSColor) {
+                            size: CGFloat, weight: Font.Weight, foreground: NSColor, monospacedDigits: Bool = false) {
         let baseWeight: NSFont.Weight = weight == .semibold ? .semibold : weight == .medium ? .medium : .regular
         var previousLink: URL?
         for run in value.runs {
             defer { previousLink = run.link }
             let intent = run.inlinePresentationIntent ?? []
             let bold = intent.contains(.stronglyEmphasized)
-            var font = NSFont.systemFont(ofSize: size, weight: bold ? .bold : baseWeight)
+            let resolvedWeight: NSFont.Weight = bold ? .bold : baseWeight
+            var font = monospacedDigits
+                ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: resolvedWeight)
+                : NSFont.systemFont(ofSize: size, weight: resolvedWeight)
             var attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: paragraph, .foregroundColor: foreground]
             if codeBlock {
                 font = .monospacedSystemFont(ofSize: size, weight: .regular)
@@ -287,16 +412,12 @@ struct SelectableMarkdown: NSViewRepresentable {
                     if previousLink != link {
                         let icon = NSTextAttachment()
                         // Reserve the gap inside the attachment so copied paths contain no extra spaces.
-                        let badge = WorkspaceFileIcon.image(for: ref.path)
                         let side = ceil(size + 2)
                         let gap = ceil(size * 0.36)
                         let canvas = NSSize(width: side + gap, height: side)
-                        let padded = NSImage(size: canvas)
-                        padded.lockFocus()
-                        badge.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
-                        padded.unlockFocus()
-                        icon.image = padded
-                        icon.bounds = CGRect(origin: CGPoint(x: 0, y: round((font.capHeight - side) / 2) + 1), size: canvas)
+                        icon.image = FileBadgeCache.image(for: ref.path, side: side, canvas: canvas)
+                        let capHeight = (attributes[.font] as? NSFont ?? font).capHeight
+                        icon.bounds = CGRect(origin: CGPoint(x: 0, y: round((capHeight - side) / 2) + 1), size: canvas)
                         let prefix = NSMutableAttributedString(attachment: icon)
                         prefix.addAttributes([.link: link, .toolTip: ref.path, .paragraphStyle: paragraph],
                                              range: NSRange(location: 0, length: prefix.length))
@@ -306,6 +427,32 @@ struct SelectableMarkdown: NSViewRepresentable {
             }
             result.append(NSAttributedString(string: display, attributes: attributes))
         }
+    }
+}
+
+@MainActor private enum FileBadgeCache {
+    private struct Key: Hashable {
+        let token: String
+        let side: CGFloat
+        let width: CGFloat
+    }
+
+    private static var images: [Key: NSImage] = [:]
+
+    static func image(for path: String, side: CGFloat, canvas: NSSize) -> NSImage {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        let ext = (name as NSString).pathExtension
+        let token = ext.isEmpty ? name : ".\(ext)"
+        let key = Key(token: token, side: side, width: canvas.width)
+        if let cached = images[key] { return cached }
+        if images.count >= 256 { images.removeAll(keepingCapacity: true) }
+        let badge = WorkspaceFileIcon.image(for: path)
+        let padded = NSImage(size: canvas, flipped: false) { _ in
+            badge.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        images[key] = padded
+        return padded
     }
 }
 
@@ -343,29 +490,29 @@ final class MarkdownTextView: NSTextView {
         }
     }
 
-    fileprivate struct Measurement {
-        let generation: Int
-        let width: CGFloat
-        let codeBlock: Bool
-        let bubble: Bool
-        let size: CGSize
-    }
-
     fileprivate var codeWidth = CodeWidth()
-    fileprivate var measurement: Measurement?
-    /// Bumped with the text storage, so a cached size never outlives its text.
-    fileprivate private(set) var generation = 0
+    fileprivate var measurements: [CGFloat: CGSize] = [:]
     fileprivate var rendered: (source: SelectableMarkdown.Source, style: SelectableMarkdown.Style)? {
-        didSet {
-            generation &+= 1
-            measurement = nil
-        }
+        didSet { measurements.removeAll(keepingCapacity: true) }
     }
+    private var ownedStorage: NSTextStorage?
     var openLink: ((URL) -> Void)?
     private let hover = GitHubHover()
     private var tracking: NSTrackingArea?
     var tracksGitHub = false {
         didSet { if tracksGitHub != oldValue { updateTrackingAreas() } }
+    }
+
+    convenience init(tracksWidth: Bool = true) {
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = tracksWidth
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        self.init(frame: .zero, textContainer: container)
+        ownedStorage = storage
     }
 
     /// Most tokens extend the final paragraph. Keep layout and selection in

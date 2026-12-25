@@ -296,6 +296,7 @@ final class ClaudeSession: ProviderSession {
         var kind: ItemKind
         var name: String
         var input: JSONValue
+        var isNative: Bool
         var command: String?
         var path: String?
     }
@@ -327,6 +328,7 @@ final class ClaudeSession: ProviderSession {
         var appliedMode: String?
         var approvals: [String: PendingApproval] = [:]
         var tools: [String: ToolState] = [:]
+        var tasks = ClaudeTasks()
         var children = AgentTools()
         var childTurns: [String: String] = [:]
         var seenAssistantUUIDs: Set<String> = []

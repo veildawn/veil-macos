@@ -337,6 +337,9 @@ private final class FakePiRPCServer: Sendable {
                      "partialResult": ["content": [["type": "text", "text": "part"]]]])
         server.send(["type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash",
                      "result": ["content": [["type": "text", "text": "hi"]]], "isError": false, "durationMs": 15])
+        server.send(["type": "tool_execution_start", "toolCallId": "plan", "toolName": "write_todos",
+                     "args": ["todos": [["content": "Verify", "status": "in_progress"]]]])
+        server.send(["type": "tool_execution_end", "toolCallId": "plan", "isError": false])
         server.send(["type": "agent_settled", "aborted": false])
 
         var collected: [AgentEvent] = []
@@ -345,6 +348,7 @@ private final class FakePiRPCServer: Sendable {
             if case .turnCompleted = ev.event { break }
         }
 
+        #expect(collected.contains(.planUpdated(.init(steps: [.init(text: "Verify", status: .inProgress)]))))
         #expect(collected.contains(.textDelta(nativeItemID: "pi-thought-pi-turn-1-1-0", kind: .reasoning, text: "Plan")))
         #expect(collected.contains(.textDelta(nativeItemID: "pi-msg-pi-turn-1-1-1", kind: .assistantMessage, text: textWithSep)))
         #expect(collected.contains(.usageUpdated(Usage(inputTokens: 120, cachedInputTokens: 20, outputTokens: 30, reasoningTokens: 10))))

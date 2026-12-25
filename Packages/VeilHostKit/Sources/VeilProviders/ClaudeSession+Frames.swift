@@ -383,13 +383,11 @@ extension ClaudeSession {
                     emit(.itemStarted(item), turn: turn)
                     continue
                 }
-                if name == "TodoWrite", let plan = ClaudeMapping.todoPlan(block["input"] ?? .object([:])) {
-                    emit(.planUpdated(plan), turn: turn)
-                }
                 let item = ClaudeMapping.toolItem(id: id, block: block, status: .inProgress, meta: toolUseMeta)
                 let input = block["input"] ?? .object([:])
                 state.withLock {
                     $0.tools[id] = ToolState(kind: item.kind, name: name, input: input,
+                                             isNative: blockType == "tool_use" && item.toolCall?.server == nil,
                                              command: input["command"]?.string ?? input["cmd"]?.string ?? input["script"]?.string,
                                              path: input["file_path"]?.string ?? input["notebook_path"]?.string
                                                  ?? input["path"]?.string ?? input["filename"]?.string)
@@ -448,6 +446,10 @@ extension ClaudeSession {
                 let child = state.withLock { $0.children.result(id: id, text: delivery, failed: failed, background: background) }
                 if let child { emit(child.status == .inProgress ? .itemUpdated(child) : .itemCompleted(child), turn: origin) }
                 continue
+            }
+            if !failed, let tool, tool.isNative, tool.kind == .toolCall,
+               let plan = state.withLock({ $0.tasks.apply(name: tool.name, input: tool.input, result: frameResult, text: fullText) }) {
+                emit(.planUpdated(plan), turn: turn)
             }
             let kind = tool?.kind ?? .toolCall
             var item = AgentItem(nativeID: id, kind: kind, status: itemStatus)

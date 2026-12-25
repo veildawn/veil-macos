@@ -163,3 +163,53 @@ enum ACPKiroSupport {
         return false
     }
 }
+
+/// Kiro sends mutations, often with a numbered checklist in the result.
+/// Keep the assigned IDs across turns, including gaps left by removals.
+struct KiroTasks: Sendable {
+    private var tasks: [(id: String, step: PlanDetails.Step)] = []
+    private var nextID = 1
+
+    mutating func apply(_ input: JSONValue, call: JSONValue) -> PlanDetails? {
+        let output = call["rawOutput"]?.string ?? ACPMapping.text(call["content"])
+        if let output, let rows = Self.checklist(output) {
+            tasks = rows
+            nextID = (rows.compactMap { Int32($0.id).map(Int.init) }.max() ?? 0) + 1
+        } else {
+            switch input["command"]?.string {
+            case "create", "add":
+                let create = input["command"] == "create"
+                guard let entries = input[create ? "tasks" : "new_tasks"]?.array,
+                      let plan = PlanMapping.snapshot(.array(entries)), plan.steps.count == entries.count else { return nil }
+                if create {
+                    tasks = []
+                    nextID = 1
+                }
+                for (entry, step) in zip(entries, plan.steps) {
+                    let id = entry["task_id"]?.idString ?? entry["id"]?.idString ?? String(nextID)
+                    tasks.append((id, step))
+                    nextID = max(nextID, Int32(id).map(Int.init) ?? 0) + 1
+                }
+            case "complete":
+                guard let ids = input["completed_task_ids"]?.array?.compactMap(\.idString), !tasks.isEmpty else { return nil }
+                for index in tasks.indices where ids.contains(tasks[index].id) { tasks[index].step.status = .completed }
+            case "remove":
+                guard let ids = input["remove_task_ids"]?.array?.compactMap(\.idString), !tasks.isEmpty else { return nil }
+                tasks.removeAll { ids.contains($0.id) }
+            default: return nil
+            }
+        }
+        return PlanDetails(steps: tasks.map(\.step))
+    }
+
+    private static func checklist(_ text: String) -> [(id: String, step: PlanDetails.Step)]? {
+        guard let progress = text.firstMatch(of: /Progress:\s*\d+\/(\d+) tasks completed/),
+              let count = Int(progress.1) else { return nil }
+        let rows = text.split(whereSeparator: \.isNewline).compactMap { line -> (String, PlanDetails.Step)? in
+            guard let match = line.wholeMatch(of: /\s*\[([xX ])\]\s*(?:\(NEXT\)\s*)?#(\d+)\.\s+(.+)/) else { return nil }
+            let status: PlanStepStatus = match.1 != " " ? .completed : (line.contains("(NEXT)") ? .inProgress : .pending)
+            return (String(match.2), .init(text: String(match.3), status: status))
+        }
+        return rows.count == count ? rows : nil
+    }
+}

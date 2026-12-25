@@ -48,6 +48,37 @@ import VeilProtocol
         #expect(plan.showsRecentSection)
     }
 
+    @Test func recentLimitAppliesAfterGroupingAndKeepsSelection() {
+        let rows = [thread("pin", pinned: true), thread("new", createdAtMs: 3),
+                    thread("middle", createdAtMs: 2), thread("old", createdAtMs: 1),
+                    thread("waiting", group: .needsYou), thread("expanded", project: "p")]
+        func plan(_ limit: Int) -> SidebarPlan {
+            SidebarPlan(threads: rows, projects: [project("p")], query: "", filter: .all,
+                        expandedProjects: ["p"], recentLimit: limit, selectedThread: "old")
+        }
+        let first = plan(2)
+        #expect(first.recentCount == 4)
+        #expect(first.recent.map(\.id) == ["pin", "old"])
+        #expect(first.visible.count == rows.count)
+        #expect(first.waiting.map(\.id) == ["waiting"])
+        #expect(first.projects["p"]?.rows.map(\.id) == ["expanded"])
+        #expect(plan(4).recent.map(\.id) == ["pin", "new", "middle", "old"])
+    }
+
+    @Test func expandedProjectsPageIndependentlyWithoutLeakingIntoRecent() {
+        let rows = ["a", "b", "c"].flatMap { id in
+            (1...4).map { thread("\(id)\($0)", project: id, createdAtMs: Int64($0)) }
+        }
+        let plan = SidebarPlan(threads: rows, projects: [project("a"), project("b"), project("c")],
+                               query: "", filter: .all, expandedProjects: ["a", "b"], recentLimit: 2,
+                               projectLimit: 2, projectLimits: ["a": 4], selectedThread: "b1")
+        #expect(plan.projects["a"]?.rows.map(\.id) == ["a4", "a3", "a2", "a1"])
+        #expect(plan.projects["b"]?.rows.map(\.id) == ["b4", "b1"])
+        #expect(plan.projects["b"]?.count == 4)
+        #expect(plan.recentCount == 4)
+        #expect(plan.recent.map(\.id) == ["c4", "c3"])
+    }
+
     @Test func scratchRowsStayInRecent() {
         let scratch = thread("scratch")
         let plan = SidebarPlan(threads: [scratch], projects: [project("p")], query: "", filter: .all, expandedProjects: ["p"])

@@ -747,6 +747,38 @@ import VeilProtocol
         return session
     }
 
+    @Test func checklistToolsUseMergedInputAndYieldToNativePlans() async throws {
+        for profile in [ACPProfile.grok, .devin, .dsh, .kiro, .antigravity] {
+            let server = ScriptedACPServer(answers: [
+                "initialize": ["protocolVersion": 1, "agentCapabilities": [:]],
+                "session/new": ["sessionId": "s"], "session/set_mode": [:]
+            ])
+            let session = try await startPrompt(on: server, profile: profile)
+            let sent = await server.waitForRequests(profile.kind == "devin" ? 4 : 3)
+            let prompt = try #require(sent.first { $0["method"] == "session/prompt" })
+            let input: JSONValue = ["todos": [["content": "Check", "status": "in_progress"]]]
+            server.update(["sessionUpdate": "tool_call", "toolCallId": "a", "title": "todo_write",
+                           "status": "in_progress", "rawInput": input], session: "s")
+            server.update(["sessionUpdate": "tool_call_update", "toolCallId": "a", "status": "completed"], session: "s")
+            server.update(["sessionUpdate": "tool_call", "toolCallId": "b", "title": "todo_write",
+                           "status": "failed", "rawInput": ["todos": []]], session: "s")
+            server.update(["sessionUpdate": "tool_call", "toolCallId": "c", "title": "mcp__sample__todo_write",
+                           "status": "completed", "rawInput": ["todos": []]], session: "s")
+            server.update(["sessionUpdate": "plan", "entries": input["todos"]!], session: "s")
+            server.update(["sessionUpdate": "plan", "entries": []], session: "s")
+            server.update(["sessionUpdate": "tool_call_update", "toolCallId": "a", "status": "completed"], session: "s")
+            server.reply(to: prompt, result: ["stopReason": "end_turn"])
+            var plans = [PlanDetails]()
+            for await event in session.events {
+                if case let .planUpdated(plan) = event.event { plans.append(plan) }
+                if case .turnCompleted = event.event { break }
+            }
+            await session.close()
+            server.finish()
+            #expect(plans == [PlanDetails(steps: [.init(text: "Check", status: .inProgress)]), PlanDetails(steps: [])], "\(profile.kind)")
+        }
+    }
+
     private static let busy: JSONValue = ["code": -32600, "message": "Invalid request: another turn is already in progress",
                                           "data": ["code": "turn.agent_busy"]]
 

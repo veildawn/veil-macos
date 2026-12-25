@@ -366,6 +366,9 @@ extension PiSession {
         let durationMs = frame["durationMs"]?.int
         let item = PiMapping.toolItem(toolCallID: id, toolName: name, args: args, result: frame["result"],
                                       isError: isError, completed: true, durationMs: durationMs, cwd: workspace, aborted: aborted)
+        if item.status == .completed, let plan = PlanMapping.tool(name, input: args) {
+            emit(.planUpdated(plan), turn: turn)
+        }
         emit(.itemCompleted(item), turn: turn)
     }
 

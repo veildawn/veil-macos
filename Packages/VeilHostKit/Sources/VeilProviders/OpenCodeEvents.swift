@@ -65,12 +65,13 @@ extension OpenCodeSession {
             handlePartDelta(props)
 
         case "todo.updated":
-            let sessionID = props["sessionID"]?.string
+            guard let plan = PlanMapping.snapshot(props["todos"]) else { return }
             let turnID = state.withLock { state -> String? in
-                guard sessionID == state.nativeSessionID else { return nil }
+                guard props["sessionID"]?.string == state.nativeSessionID,
+                      state.activeTurn?.plans.update(plan) == true else { return nil }
                 return state.activeTurn?.nativeTurnID
             }
-            if let turnID, let plan = OpenCodeMapping.plan(from: props["todos"]) {
+            if let turnID {
                 ensureTurnStarted(nativeTurnID: turnID)
                 emit(.planUpdated(plan), turn: turnID)
             }
@@ -447,6 +448,11 @@ extension OpenCodeSession {
         case let .toolPart(turnID, event, delta, settleRetry):
             ensureTurnStarted(nativeTurnID: turnID)
             if settleRetry { emit(Self.settledRetryEvent(status: .completed), turn: turnID) }
+            if case let .itemCompleted(item) = event, item.status == .completed,
+               let name = part["tool"]?.string, let plan = PlanMapping.tool(name, input: part["state"]?["input"]),
+               state.withLock({ $0.activeTurn?.nativeTurnID == turnID && $0.activeTurn?.plans.update(plan, fromTool: true) == true }) {
+                emit(.planUpdated(plan), turn: turnID)
+            }
             emit(event, turn: turnID)
             if let delta {
                 emit(.commandOutputDelta(nativeItemID: delta.id, chunk: delta.chunk), turn: turnID)

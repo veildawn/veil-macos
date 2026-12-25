@@ -31,6 +31,7 @@ final class OpenCodeSession: ProviderSession, @unchecked Sendable {
         var openPartIDs: Set<String> = []
         var completedItemIDs: Set<String> = []
         var toolNamesByCallID: [String: String] = [:]
+        var plans = TurnPlans()
         var commandOutputLengths: [String: Int] = [:]
         var usage = Usage()
         var lastStepFinish: JSONValue?

@@ -248,7 +248,10 @@ extension ToolCallPresentation {
             return .retry
         case "todoread", "todo_read", "task_list", "tasklist", "list_tasks", "listing background tasks":
             return .todoRead
-        case "todowrite", "todo_write", "update_plan", "write_todos":
+        case "todolist", "todo_list":
+            let args = jsonObject(from: tool.argumentsSummary)
+            return args?.isEmpty == true || args?["command"] as? String == "list" ? .todoRead : .todoWrite
+        case "todowrite", "todo_write", "update_plan", "update_steps", "write_todos", "update_todos", "taskcreate", "taskupdate":
             return .todoWrite
         case "enterplanmode", "enter_plan_mode":
             return .planModeEnter

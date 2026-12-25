@@ -26,6 +26,28 @@ extension KimiSession {
         }
     }
 
+    static func toolInput(_ item: JSONValue) -> JSONValue? {
+        if let input = item["input"], !input.isNull { return input }
+        return item["input_text"]?.string.flatMap { try? JSONValue.parse(Data($0.utf8)) }
+    }
+
+    struct TodoUpdates {
+        private var pending: [String: PlanDetails] = [:]
+
+        mutating func receive(_ item: JSONValue, ended: Bool) -> PlanDetails? {
+            guard item["type"] == "tool_call", let id = item["item_id"]?.string else { return nil }
+            let previous = pending.removeValue(forKey: id)
+            guard let name = item["name"]?.string, PlanMapping.isWriter(name) else { return nil }
+            let input = toolInput(item)
+            let plan = input == nil ? previous : PlanMapping.tool(name, input: input)
+            if !ended {
+                pending[id] = plan
+                return nil
+            }
+            return item["outcome"] == "completed" ? plan : nil
+        }
+    }
+
     static func item(_ item: JSONValue, workspace: String) -> AgentItem? {
         guard let id = item["item_id"]?.string else { return nil }
         let status: ItemStatus = switch item["outcome"]?.string {
@@ -46,7 +68,7 @@ extension KimiSession {
             case "Read": "read"
             default: "other"
             }
-            let input = item["input"] ?? item["input_text"]?.string.flatMap { try? JSONValue.parse(Data($0.utf8)) } ?? [:]
+            let input = toolInput(item) ?? [:]
             let call: JSONValue = [
                 "toolCallId": .string(id), "title": .string(name), "kind": .string(kind),
                 "status": .string(status == .interrupted ? "cancelled" : status.rawValue),

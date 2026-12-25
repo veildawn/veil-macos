@@ -303,6 +303,15 @@ private func makeOpenCodeSessionRequest(
                             ],
                         ])
                         s?.sendSSE([
+                            "type": "message.part.updated",
+                            "properties": ["sessionID": "ses_native_1", "part": [
+                                "id": "prt_todo", "messageID": "msg_asst_1", "type": "tool",
+                                "callID": "call_todo", "tool": "todowrite", "state": [
+                                    "status": "completed", "input": ["todos": [["content": "Run checks", "status": "in_progress"]]]
+                                ]
+                            ]],
+                        ])
+                        s?.sendSSE([
                             "type": "todo.updated",
                             "properties": [
                                 "sessionID": "ses_native_1",
@@ -433,7 +442,8 @@ private func makeOpenCodeSessionRequest(
         #expect(collector.contains { if case .textDelta(nativeItemID: "prt_txt_1", kind: .assistantMessage, text: "lo!") = $0.event { true } else { false } })
         #expect(collector.contains { if case .commandOutputDelta(nativeItemID: "call_bash_1", chunk: "hi\n") = $0.event { true } else { false } })
         #expect(collector.contains { if case let .itemCompleted(item) = $0.event, item.nativeID == "call_task_1" { item.toolCall?.subagent?.driver == "opencode" } else { false } })
-        #expect(collector.contains { if case .planUpdated = $0.event { true } else { false } })
+        let plans = collector.compactMap { if case let .planUpdated(plan) = $0.event { plan } else { nil } }
+        #expect(plans == [PlanDetails(steps: [.init(text: "Run checks", status: .inProgress)])])
         #expect(collector.contains { if case .contextUpdated(nil) = $0.event { true } else { false } })
     }
 

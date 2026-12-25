@@ -153,9 +153,17 @@ public struct LocalMediaCard: View {
             media.modifier(TimelineImageTask(request: request, load: load) {
                 // A click can authorize a single preview outside the workspace.
                 // Keep that result instead of replaying the click on every pass.
-                if request == 0, case .image = content {
-                    content = nil
-                    loading = true
+                if request == 0 {
+                    switch content {
+                    case .image:
+                        content = nil
+                        loading = true
+                    case .unavailable:
+                        content = nil
+                        missing = false
+                    default:
+                        break
+                    }
                 }
             })
         } else {
@@ -198,7 +206,7 @@ public struct LocalMediaCard: View {
         if case .image(let thumbnail) = content, !missing {
             Button { open() } label: {
                 Image(decorative: thumbnail.image, scale: 2)
-                    .resizable().scaledToFit()
+                    .resizable().aspectRatio(thumbnail.aspectRatio, contentMode: .fit)
                     .background(VeilTheme.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(VeilTheme.border))
@@ -207,17 +215,23 @@ public struct LocalMediaCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: title))
             .help(Text("media.preview", bundle: .module))
-        } else if loading {
-            TimelineImagePlaceholder(url: url, layout: .tool, context: context)
+        } else if loading && !knownUnavailable {
+            imagePlaceholder
         } else {
             Button { retry() } label: {
                 Label {
-                    Text(missing || isUnavailable ? "media.unavailable" : "media.preview", bundle: .module)
+                    Text(missing || isUnavailable || knownUnavailable ? "media.unavailable" : "media.preview", bundle: .module)
                 } icon: {
-                    Image(systemName: missing || isUnavailable ? "arrow.clockwise" : "photo")
+                    Image(systemName: missing || isUnavailable || knownUnavailable ? "arrow.clockwise" : "photo")
                 }
             }
             .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var imagePlaceholder: some View {
+        TimelineImagePlaceholder(url: url, layout: imageLayout, context: context) {
+            if request == 0 { loading = false }
         }
     }
 
@@ -229,12 +243,12 @@ public struct LocalMediaCard: View {
                 let alpha = [.first, .last, .premultipliedFirst, .premultipliedLast].contains(image.alphaInfo)
                 if image.height > image.width * 2, !fitLongImage {
                     ScrollView(.vertical) {
-                        picture(image, transparent: alpha, scrollable: true)
+                        picture(image, ratio: thumbnail.aspectRatio, transparent: alpha, scrollable: true)
                     }
                     .frame(height: imageLayout.size.height)
                     .scrollIndicators(.visible)
                 } else {
-                    picture(image, transparent: alpha)
+                    picture(image, ratio: thumbnail.aspectRatio, transparent: alpha)
                 }
             case let .video(poster, duration, _):
                 MediaMovie(url: url, poster: poster, duration: duration, player: $player)
@@ -244,9 +258,9 @@ public struct LocalMediaCard: View {
                 picture(image, transparent: ext == "SVG")
             default: EmptyView()
             }
-            if kind == .image && loading {
-                TimelineImagePlaceholder(url: url, layout: .card, context: context)
-            } else if isImage && loading {
+            if kind == .image && loading && !knownUnavailable {
+                imagePlaceholder
+            } else if isImage && loading && !knownUnavailable {
                 ProgressView().controlSize(.small).padding(12)
             } else if !isImage || content == nil || missing || isUnavailable {
                 controls
@@ -270,19 +284,19 @@ public struct LocalMediaCard: View {
             Button { open(fileLink: true) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: title).font(.system(size: 13, weight: .medium)).truncationMode(.middle)
-                    if missing || isUnavailable {
+                    if missing || isUnavailable || knownUnavailable {
                         Text("media.unavailable", bundle: .module).font(.caption).foregroundStyle(VeilTheme.warning)
                     } else {
-                        Text(verbatim: details).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(verbatim: details).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(url.path)
             HStack(spacing: 2) {
-                if loading {
+                if loading && !knownUnavailable {
                     ProgressView().controlSize(.small)
-                } else if missing {
+                } else if missing || knownUnavailable {
                     action("arrow.clockwise", "conversation.retry") { retry() }
                 } else {
                     if isUnavailable { action("arrow.clockwise", "conversation.retry") { retry() } }
@@ -300,6 +314,10 @@ public struct LocalMediaCard: View {
         return false
     }
 
+    private var knownUnavailable: Bool {
+        kind == .image && request == 0 && content == nil && MediaThumbnail.isKnownUnavailable(url)
+    }
+
     private func action(_ symbol: String, _ label: LocalizedStringKey, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             Image(systemName: symbol).font(.system(size: 13, weight: .medium))
@@ -309,9 +327,9 @@ public struct LocalMediaCard: View {
         .help(Text(label, bundle: .module)).accessibilityLabel(Text(label, bundle: .module))
     }
 
-    private func picture(_ image: CGImage, transparent: Bool, scrollable: Bool = false) -> some View {
+    private func picture(_ image: CGImage, ratio: CGFloat? = nil, transparent: Bool, scrollable: Bool = false) -> some View {
         Button { open() } label: {
-            Image(decorative: image, scale: 2).resizable().scaledToFit()
+            Image(decorative: image, scale: 2).resizable().aspectRatio(ratio, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: scrollable ? nil : imageLayout.size.height)
                 .background {
                     if transparent {
@@ -353,10 +371,17 @@ public struct LocalMediaCard: View {
     }
 
     private func load() async {
-        if let content {
-            guard case .page(_, let current, _) = content, current != page else { return }
+        // Lazy rows can disappear before receiving a distant geometry update.
+        // Revalidate an unavailable image when its task resumes on remount.
+        switch content {
+        case nil: break
+        case .unavailable where kind == .image && request == 0: break
+        case .page(_, let current, _) where current != page: break
+        default: return
         }
-        loading = true
+        // Recheck access on approach without expanding manual preview
+        // controls back to a full-size placeholder on each scroll reversal.
+        if kind != .image || request > 0 { loading = true }
         let layout = imageLayout
         let force = request > 0
         let task = Task.detached(priority: .userInitiated) { [url, context, kind, page] () -> (Int?, MediaInspection?) in
@@ -372,9 +397,17 @@ public struct LocalMediaCard: View {
         bytes = result.0
         content = result.1
         missing = bytes == nil && content != nil
+        if kind == .image {
+            if case .unavailable = result.1 {
+                MediaThumbnail.markUnavailable(url, true)
+            } else if result.1 != nil {
+                MediaThumbnail.markUnavailable(url, false)
+            }
+        }
     }
 
     private func retry() {
+        MediaThumbnail.markUnavailable(url, false)
         player?.pause()
         player = nil
         content = nil

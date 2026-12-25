@@ -148,4 +148,54 @@ import VeilProtocol
         let restored = try await measure(reopened)
         #expect(restored == finished)
     }
+
+    @Test func tableSettlesOnFirstLayoutPassAndSupportsSearchAndFileLinks() async throws {
+        _ = NSApplication.shared
+        let source = """
+        | 模块 | 关键实现 | 验证状态 |
+        | --- | --- | --- |
+        | 表格排版 | 见 `Sources/TableRenderer.swift:42` 同步宽度提案 | 已通过 120Hz 测试 |
+        | 文本合并 | 相邻标题与列表共享可选中容器 | 零跳变 |
+        """
+        var opened: [MarkdownFileReference] = []
+        func makeView(query: String) -> some View {
+            MarkdownView(source)
+                .environment(\.timelineFindQuery, query)
+                .environment(\.veilOpenFileLink, MarkdownFileLinkAction { opened.append($0) })
+                .frame(width: 720)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: 0, width: 720, height: 480),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: makeView(query: ""))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let firstPassHeight = host.fittingSize.height
+        #expect(firstPassHeight > 70)
+        for _ in 0..<3 {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+        }
+        #expect(host.fittingSize.height == firstPassHeight)
+
+        func findTextView(_ view: NSView) -> MarkdownTextView? {
+            if let text = view as? MarkdownTextView { return text }
+            return view.subviews.lazy.compactMap(findTextView).first
+        }
+        let textView = try #require(findTextView(host))
+        let storage = try #require(textView.textStorage)
+        let codePos = (textView.string as NSString).range(of: "Sources/TableRenderer.swift:42").location
+        try #require(codePos != NSNotFound)
+        let link = try #require(storage.attribute(.link, at: codePos, effectiveRange: nil) as? URL)
+        textView.clicked(onLink: link, at: codePos)
+        #expect(opened == [MarkdownFileReference(path: "Sources/TableRenderer.swift", line: 42)])
+
+        host.rootView = makeView(query: "120Hz")
+        host.layoutSubtreeIfNeeded()
+        let matchPos = (textView.string as NSString).range(of: "120Hz").location
+        try #require(matchPos != NSNotFound)
+        #expect(storage.attribute(.backgroundColor, at: matchPos, effectiveRange: nil) != nil)
+    }
 }

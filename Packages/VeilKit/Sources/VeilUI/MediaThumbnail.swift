@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 struct MediaThumbnail: Sendable {
     let image: CGImage
+    // Keep the header measurement even when ImageIO rounds thumbnail pixels.
+    let aspectRatio: CGFloat
     let dimensions: String
 
     // Match the three conversation layouts at 2x. Only the full card can
@@ -47,9 +49,11 @@ struct MediaThumbnail: Sendable {
         // Let distant placeholders settle before the reader reaches them.
         // Only inspect the header, under the same access limits as a preview.
         func aspectRatio(_ url: URL, context: MarkdownMediaContext?, blobRoot: URL?) -> CGFloat? {
-            guard let file = file(url, blobRoot: blobRoot), context?.allowsThumbnail(file) != false,
-                  fileInfo(file) != nil, let source = Source(file) else { return nil }
-            return CGFloat(source.width) / CGFloat(source.height)
+            guard let file = file(url, blobRoot: blobRoot), context?.allowsThumbnail(file) != false else { return nil }
+            let source = fileInfo(file) == nil ? nil : Source(file)
+            guard !Task.isCancelled else { return nil }
+            MediaThumbnail.markUnavailable(url, source == nil)
+            return source?.aspectRatio
         }
     }
 
@@ -67,11 +71,13 @@ struct MediaThumbnail: Sendable {
         }
         let images = NSCache<NSString, Entry>()
         let ratios = NSCache<NSURL, NSNumber>()
+        let unavailable = NSCache<NSURL, NSNumber>()
 
         init() {
             images.totalCostLimit = 48 * 1024 * 1024
             images.countLimit = 64
             ratios.countLimit = 2048
+            unavailable.countLimit = 2048
         }
     }
 
@@ -80,6 +86,7 @@ struct MediaThumbnail: Sendable {
     static func clearCache() {
         cache.images.removeAllObjects()
         cache.ratios.removeAllObjects()
+        cache.unavailable.removeAllObjects()
     }
 
     // Reserve the previous extent while the worker rechecks access and file
@@ -88,8 +95,21 @@ struct MediaThumbnail: Sendable {
         cache.ratios.object(forKey: url as NSURL).map { CGFloat($0.doubleValue) }
     }
 
+    static func isKnownUnavailable(_ url: URL) -> Bool {
+        cache.unavailable.object(forKey: url as NSURL)?.boolValue == true
+    }
+
+    static func markUnavailable(_ url: URL, _ value: Bool) {
+        let key = url as NSURL
+        if value {
+            cache.unavailable.setObject(NSNumber(value: true), forKey: key)
+        } else {
+            cache.unavailable.removeObject(forKey: key)
+        }
+    }
+
     private var ratio: NSNumber {
-        NSNumber(value: Double(image.width) / Double(image.height))
+        NSNumber(value: Double(aspectRatio))
     }
 
     private static func fileInfo(_ file: URL) -> URLResourceValues? {
@@ -103,6 +123,7 @@ struct MediaThumbnail: Sendable {
         let image: CGImageSource
         let width: Int
         let height: Int
+        var aspectRatio: CGFloat { CGFloat(width) / CGFloat(height) }
         let dimensions: String
 
         init?(_ file: URL) {
@@ -131,6 +152,7 @@ struct MediaThumbnail: Sendable {
         if let entry = cache.images.object(forKey: key),
            let identifier = info.fileResourceIdentifier, identifier.isEqual(entry.info.fileResourceIdentifier),
            info.contentModificationDate == entry.info.contentModificationDate, info.fileSize == entry.info.fileSize {
+            cache.unavailable.removeObject(forKey: ratioKey)
             cache.ratios.setObject(entry.thumbnail.ratio, forKey: ratioKey)
             return entry.thumbnail
         }
@@ -141,7 +163,8 @@ struct MediaThumbnail: Sendable {
                 kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceThumbnailMaxPixelSize: layout.pixelLimit(width: source.width, height: source.height)
               ] as CFDictionary) else { return nil }
-        let thumbnail = Self(image: image, dimensions: source.dimensions)
+        let thumbnail = Self(image: image, aspectRatio: source.aspectRatio, dimensions: source.dimensions)
+        cache.unavailable.removeObject(forKey: ratioKey)
         cache.ratios.setObject(thumbnail.ratio, forKey: ratioKey)
         if info.fileResourceIdentifier != nil, info.contentModificationDate != nil {
             let entry = Cache.Entry(thumbnail, info: info)
@@ -151,23 +174,28 @@ struct MediaThumbnail: Sendable {
     }
 }
 
-/// A single reply can contain many images even in a lazy timeline. Keep a
-/// screen of previews ready on either side and leave the layout intact beyond it.
+/// Start loading one screen ahead. Keep loaded previews for two more
+/// screens so changing direction doesn't immediately tear down and reload them.
 struct TimelineImageTask: ViewModifier {
     var request = 0
     let load: @MainActor () async -> Void
     let release: @MainActor () -> Void
     @Environment(\.isThreadPageActive) private var active
+    private enum Proximity { case near, buffer, distant }
     @State private var near = false
 
     func body(content: Content) -> some View {
         let ready = active && near
         content
-            .onGeometryChange(for: Bool.self) { geometry in
-                guard let bounds = geometry.bounds(of: .scrollView) else { return true }
-                return bounds.insetBy(dx: 0, dy: -bounds.height)
-                    .intersects(CGRect(origin: .zero, size: geometry.size))
-            } action: { near = $0 }
+            .onGeometryChange(for: Proximity.self) { geometry in
+                guard let bounds = geometry.bounds(of: .scrollView) else { return .near }
+                let frame = CGRect(origin: .zero, size: geometry.size)
+                if bounds.insetBy(dx: 0, dy: -bounds.height).intersects(frame) { return .near }
+                if bounds.insetBy(dx: 0, dy: -3 * bounds.height).intersects(frame) { return .buffer }
+                return .distant
+            } action: { proximity in
+                if proximity != .buffer { near = proximity == .near }
+            }
             .task(id: ready ? request : nil) {
                 if ready { await load() }
                 else if !near { release() }
@@ -180,6 +208,7 @@ struct TimelineImagePlaceholder: View {
     let layout: MediaThumbnail.Layout
     var context: MarkdownMediaContext?
     var blobRoot: URL?
+    var onUnavailable: (() -> Void)?
     @Environment(\.isThreadPageActive) private var active
     @State private var measuredRatio: CGFloat?
 
@@ -197,7 +226,12 @@ struct TimelineImagePlaceholder: View {
                 // Skip header work for those and for rows that fly past.
                 do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
                 let value = await MediaThumbnail.Decoder.shared.aspectRatio(url, context: context, blobRoot: blobRoot)
-                if !Task.isCancelled { measuredRatio = value }
+                guard !Task.isCancelled else { return }
+                if let value {
+                    measuredRatio = value
+                } else {
+                    onUnavailable?()
+                }
             }
     }
 }

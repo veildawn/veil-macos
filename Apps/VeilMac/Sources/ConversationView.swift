@@ -394,7 +394,7 @@ struct ThreadPageContent: View, Equatable {
 
     // MARK: Timeline
 
-    private func timelineScroll(inset: CGFloat, proxy: ScrollViewProxy) -> some View {
+    private func timelineScroll(viewportWidth: CGFloat, inset: CGFloat, proxy: ScrollViewProxy) -> some View {
         let imported = store.timeline.rows.first?.turnID.isEmpty == true
         // Keep adjacent work steps close while preserving the space between messages.
         let compactSteps = !imported
@@ -559,7 +559,9 @@ struct ThreadPageContent: View, Equatable {
                     // Keep the last row above the floating dock.
                     Color.clear.frame(height: dockHeight + 6).id("bottom")
                 }
-                .frame(maxWidth: VeilTheme.Metrics.conversationMaxWidth)
+                // The split layout already knows the viewport. Avoid probing
+                // every message at other widths when a thumbnail changes.
+                .frame(width: min(VeilTheme.Metrics.conversationMaxWidth, max(0, viewportWidth - 2 * inset)))
                 .padding(.horizontal, inset)
                 .padding(.top, 20)
                 .frame(maxWidth: .infinity, alignment: .top)
@@ -580,7 +582,7 @@ struct ThreadPageContent: View, Equatable {
         let messages = store.timeline.userMessages
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         return ScrollViewReader { proxy in
-            timelineScroll(inset: inset, proxy: proxy)
+            timelineScroll(viewportWidth: viewportSize.width, inset: inset, proxy: proxy)
             .modifier(TimelinePosition(memory: window.threadViewStates[store.threadID], follow: viewport.follow))
             .onChange(of: viewportSize) {
                 // The final line can move as the panel animates and text wraps.

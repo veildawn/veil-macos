@@ -158,4 +158,36 @@ import Testing
         #expect(views.count >= 2)
         #expect(views.contains { $0.string == "Text" })
     }
+
+    /// The marker's own colour, drawn under the given appearance.
+    private func markerColor(_ appearance: NSAppearance.Name) throws -> Double {
+        let font = NSFont.systemFont(ofSize: 14)
+        let attachment = MarkdownListMarker.attachment(.bullet(inner: false), size: 14, font: font)
+            .attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment
+        let image = try #require(attachment?.image)
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(image.size.width) * 2, pixelsHigh: Int(image.size.height) * 2,
+                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+            image.draw(in: NSRect(origin: .zero, size: NSSize(width: bitmap.pixelsWide, height: bitmap.pixelsHigh)))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        var darkest: Double = 1
+        for x in 0..<bitmap.pixelsWide {
+            for y in 0..<bitmap.pixelsHigh {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.alphaComponent > 0.5 else { continue }
+                darkest = min(darkest, color.redComponent)
+            }
+        }
+        return darkest
+    }
+
+    @Test func markersFollowTheAppearance() throws {
+        // A bullet is dark in light mode and light in dark mode. The image is
+        // drawn again under each appearance, so mounted lists recolour as well.
+        #expect(try markerColor(.aqua) < 0.5)
+        #expect(try markerColor(.darkAqua) > 0.5)
+    }
 }

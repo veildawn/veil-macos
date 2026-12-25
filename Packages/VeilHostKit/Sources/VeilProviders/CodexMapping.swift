@@ -184,18 +184,6 @@ enum CodexMapping {
         return FileChangeRecord(path: path, kind: kind, movedFrom: movedFrom).withStats(value["diff"]?.string)
     }
 
-    static func planSteps(_ value: JSONValue?) -> [PlanDetails.Step] {
-        (value?.array ?? []).compactMap { step in
-            guard let text = step["step"]?.string else { return nil }
-            let status: PlanStepStatus = switch step["status"]?.string {
-            case "completed": .completed
-            case "inProgress": .inProgress
-            default: .pending
-            }
-            return PlanDetails.Step(text: text, status: status)
-        }
-    }
-
     static func usage(_ value: JSONValue?) -> Usage? {
         guard let total = value?["total"] else { return nil }
         func number(_ key: String) -> UInt64 { UInt64(max(0, total[key]?.int ?? 0)) }

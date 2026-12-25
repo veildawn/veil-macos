@@ -168,6 +168,9 @@ final class ZCodeEvents: Sendable {
                           let item = ZCodeMapping.toolItem(toolCallID: bid, toolName: tool.name, input: tool.input,
                                                            result: nil, error: batchError, completed: true, durationMs: nil)
                     else { continue }
+                    if item.status == .completed, let plan = PlanMapping.tool(tool.name, input: tool.input) {
+                        emit(.planUpdated(plan), turn: turn)
+                    }
                     emit(.itemCompleted(item), turn: turn)
                 }
                 return
@@ -253,6 +256,9 @@ final class ZCodeEvents: Sendable {
                 guard let item = ZCodeMapping.toolItem(toolCallID: toolCallID, toolName: tool.name, input: tool.input,
                                                        result: payload?["result"], error: resultError, completed: true,
                                                        durationMs: payload?["duration"]?.int) else { return }
+                if kind == "result", item.status == .completed, let plan = PlanMapping.tool(tool.name, input: tool.input) {
+                    emit(.planUpdated(plan), turn: turn)
+                }
                 emit(.itemCompleted(item), turn: turn)
             default:
                 // raw: lifecycle noise the timeline does not need.

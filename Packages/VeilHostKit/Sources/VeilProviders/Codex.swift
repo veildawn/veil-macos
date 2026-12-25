@@ -745,7 +745,12 @@ final class CodexSession: ProviderSession {
             settleRetry(turn: turn)
             appendReasoningDelta(key: "\(itemID)-content", index: params["contentIndex"]?.int ?? 0, raw: raw, turn: turn)
         case "turn/plan/updated":
-            emit(.planUpdated(PlanDetails(explanation: params["explanation"]?.string, steps: CodexMapping.planSteps(params["plan"]))), turn: turn)
+            let explanation = params["explanation"]?.string
+            if let plan = PlanMapping.snapshot(params["plan"], explanation: explanation) {
+                emit(.planUpdated(plan), turn: turn)
+            } else if let explanation, !explanation.isEmpty {
+                emit(.planUpdated(PlanDetails(explanation: explanation, steps: [])), turn: turn)
+            }
         case "thread/tokenUsage/updated":
             let tokens = params["tokenUsage"]
             if let context = ContextUsage.request(tokens?["last"], window: tokens?["modelContextWindow"]) {

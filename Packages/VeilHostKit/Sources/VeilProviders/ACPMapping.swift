@@ -791,18 +791,6 @@ enum ACPMapping {
         return rawPath
     }
 
-    static func plan(_ entries: JSONValue?) -> [PlanDetails.Step] {
-        (entries?.array ?? []).compactMap { entry in
-            guard let text = entry["content"]?.string else { return nil }
-            let status: PlanStepStatus = switch entry["status"]?.string {
-            case "completed", "done": .completed
-            case "in_progress", "inProgress": .inProgress
-            default: .pending
-            }
-            return PlanDetails.Step(text: text, status: status)
-        }
-    }
-
     static func slashCommands(_ value: JSONValue?) -> [SlashCommandInfo] {
         var commands: [SlashCommandInfo] = []
         var seen: Set<String> = []

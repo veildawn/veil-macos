@@ -405,8 +405,18 @@ import Testing
                 if document.frame.height > 0 { break }
             }
             spin(0.2)
+            // The run loop waits out the whole spin when it is idle, so a step
+            // measures at least that long. Subtract what an empty spin takes
+            // to get main-thread time, which the 8.3 ms frame budget of a
+            // 120 Hz display is held against.
+            let idle = (0..<20).map { _ -> Double in
+                let start = CFAbsoluteTimeGetCurrent()
+                spin(0.004)
+                return (CFAbsoluteTimeGetCurrent() - start) * 1000
+            }.sorted()[10]
             // Ping-pong so the stack keeps mounting rows in both directions.
             var frames: [Double] = []
+            var measured: [Double] = []
             for step in 0..<1200 {
                 let phase = step % 200
                 let y = phase < 100 ? CGFloat(phase) * 60 : CGFloat(200 - phase) * 60
@@ -415,14 +425,20 @@ import Testing
                 document.scroll(NSPoint(x: 0, y: y))
                 host.layoutSubtreeIfNeeded()
                 spin(0.004)
-                frames.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
+                let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
+                measured.append(elapsed)
+                frames.append(max(0, elapsed - idle))
             }
             frames.sort()
+            measured.sort()
             let mean = frames.reduce(0, +) / Double(frames.count)
-            print(String(format: "BASELINE scroll %@ height=%.0f mean=%.2fms p50=%.2fms p90=%.2fms p99=%.2fms over16.6ms=%d/%d",
-                         label, document.frame.height, mean, Self.percentile(frames, 0.5),
+            print(String(format: "BASELINE scroll %@ height=%.0f idle=%.2fms main-thread mean=%.2fms p50=%.2fms p90=%.2fms p99=%.2fms over8.3ms=%d/%d over16.6ms=%d/%d | as measured p50=%.2fms p99=%.2fms over16.6ms=%d/%d",
+                         label, document.frame.height, idle, mean, Self.percentile(frames, 0.5),
                          Self.percentile(frames, 0.9), Self.percentile(frames, 0.99),
-                         frames.filter { $0 > 16.6 }.count, frames.count))
+                         frames.filter { $0 > 8.3 }.count, frames.count,
+                         frames.filter { $0 > 16.6 }.count, frames.count,
+                         Self.percentile(measured, 0.5), Self.percentile(measured, 0.99),
+                         measured.filter { $0 > 16.6 }.count, measured.count))
         }
         try scrollFrames("full-row", rows: 400) { AnyView(TimelineRowView($0.unobservedValue, turnActive: false)) }
         try scrollFrames("markdown", rows: 400) { _ in AnyView(MarkdownView(reply)) }

@@ -18,9 +18,16 @@ private final class MultiAccountMockDriver: ProviderDriver, @unchecked Sendable 
     let executablePath: String
     private let replay: ReplayDriver
     let usage = OSAllocatedUnfairLock(initialState: [String: Double]())
+    let usageReads = OSAllocatedUnfairLock(initialState: [InstanceID]())
+    let skipFirstUsage: Bool
 
     func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
-        usage.withLock { amounts in
+        let first = usageReads.withLock { reads in
+            reads.append(context.instanceID)
+            return reads.count == 1
+        }
+        if skipFirstUsage && first { return nil }
+        return usage.withLock { amounts in
             amounts[context.instanceID.rawValue].map { AccountInfo(kind: "chatgpt", usage: [.init(usedPercent: $0)]) }
         }
     }
@@ -36,7 +43,8 @@ private final class MultiAccountMockDriver: ProviderDriver, @unchecked Sendable 
         var closedInstances: [InstanceID] = []
     }
 
-    init(kind: String = "codex", version: String, executablePath: String, script: ReplayScript? = nil) {
+    init(kind: String = "codex", version: String, executablePath: String, script: ReplayScript? = nil, skipFirstUsage: Bool = false) {
+        self.skipFirstUsage = skipFirstUsage
         self.kind = kind
         self.version = version
         self.executablePath = executablePath
@@ -124,11 +132,14 @@ private struct MultiAccountFixture {
 }
 
 @Suite(.serialized) struct MultiAccountTests {
-    @Test func liveQuotaSelectsAnotherAccountAndContinues() async throws {
+    enum FirstMessage: CaseIterable { case inline, separate, unknownUntilLimited }
+
+    @Test(arguments: FirstMessage.allCases)
+    func liveQuotaSelectsAnotherAccount(start: FirstMessage) async throws {
         let fixture = try MultiAccountFixture()
         defer { fixture.cleanup() }
         let driver = MultiAccountMockDriver(version: fixture.version, executablePath: fixture.cliPath,
-                                            script: ReplayScript(turns: [[.limit]]))
+                                            script: ReplayScript(turns: [[.limit]]), skipFirstUsage: start == .unknownUntilLimited)
         let host = try await fixture.start(driver: driver)
         let client = try await fixture.client()
         let providers: VPProviderListResponse = try await client.call(.providerList)
@@ -147,21 +158,88 @@ private struct MultiAccountFixture {
             $0.selection.instanceID = first.id
             $0.selection.model = "gpt-5"
             $0.runtimeMode = .fullAccess
-            $0.initialMessage.text = "Review the changes"
+            if start != .separate { $0.initialMessage.text = "Review the changes" }
         })
+        let turnID: String
+        if start == .separate {
+            #expect(driver.usageReads.withLock { $0.isEmpty })
+            let sent: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
+                $0.threadID = created.threadID
+                $0.message.text = "Review the changes"
+            })
+            turnID = sent.turnID
+        } else {
+            turnID = created.turnID
+        }
         let stream = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = created.threadID })
         let snapshot = try await follow(stream.items, into: ThreadModel(), apply: { model, item in
             model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
         }, until: { $0.turns.values.contains { $0.status == .completed } })
-        #expect(snapshot.turns[created.turnID]?.status == .limited)
-        #expect(snapshot.timeline.filter { $0.notice.code == "quota.continue" }.count == 1)
         #expect(snapshot.timeline.contains { $0.kind == .assistantMessage && $0.text == "Continued" })
         #expect(snapshot.thread?.selection.instanceID == third.provider.id)
         #expect(snapshot.thread?.selection.model == "gpt-5")
-        #expect(snapshot.timeline.contains { $0.notice.code == "quota.switched" && $0.notice.args["to"] == "Third" })
-        #expect(driver.openedIDs().map(\.rawValue) == [first.id, third.provider.id])
+        if start == .unknownUntilLimited {
+            #expect(snapshot.turns[turnID]?.status == .limited)
+            #expect(snapshot.timeline.filter { $0.notice.code == "quota.continue" }.count == 1)
+            #expect(snapshot.timeline.contains { $0.notice.code == "quota.switched" && $0.notice.args["to"] == "Third" })
+            #expect(driver.openedIDs().map(\.rawValue) == [first.id, third.provider.id])
+        } else {
+            #expect(snapshot.turns.count == 1)
+            #expect(snapshot.turns[turnID]?.status == .completed)
+            #expect(snapshot.timeline.filter { $0.kind == .userMessage }.map(\.text) == ["Review the changes"])
+            #expect(!snapshot.timeline.contains { $0.kind == .agentSwitch || $0.notice.code.hasPrefix("quota.") })
+            #expect(driver.openedIDs().map(\.rawValue) == [third.provider.id])
+        }
+        // Another conversation should reuse recent usage, including a refusal observed mid-turn.
+        let reads = driver.usageReads.withLock { $0 }
+        let again: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = first.id
+            $0.runtimeMode = .fullAccess
+            $0.initialMessage.text = "New question"
+        })
+        let updates = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = again.threadID })
+        let next = try await follow(updates.items, into: ThreadModel(), apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { $0.turns.values.contains { $0.status == .completed } })
+        #expect(next.turns.count == 1)
+        #expect(next.thread?.selection.instanceID == third.provider.id)
+        #expect(driver.usageReads.withLock { $0 } == reads)
         let latest: VPProviderListResponse = try await client.call(.providerList)
         #expect(latest.providers.first { $0.id == first.id }?.isDefault == true)
+        client.close()
+        await host.shutdown()
+    }
+
+    @Test(arguments: [true, false])
+    func healthySelectionAvoidsOtherUsageReads(autoSwitch: Bool) async throws {
+        let fixture = try MultiAccountFixture()
+        defer { fixture.cleanup() }
+        let driver = MultiAccountMockDriver(version: fixture.version, executablePath: fixture.cliPath)
+        let host = try await fixture.start(driver: driver)
+        let client = try await fixture.client()
+        let providers: VPProviderListResponse = try await client.call(.providerList)
+        let first = try #require(providers.providers.first { $0.driver == "codex" })
+        let second: VPProviderCreateResponse = try await client.call(.providerCreate, VPProviderCreateRequest.with {
+            $0.driver = "codex"
+            $0.displayName = "Second"
+        })
+        driver.usage.withLock { $0 = [first.id: 99, second.provider.id: 1] }
+        let _: VPHostSettings = try await client.call(.settingsPut, VPSettingsPutRequest.with {
+            $0.settings.autoSwitchAccount = autoSwitch
+        })
+        let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = first.id
+            $0.runtimeMode = .fullAccess
+            $0.initialMessage.text = "Review"
+        })
+        let stream = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = created.threadID })
+        _ = try await follow(stream.items, into: ThreadModel(), apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { $0.turns[created.turnID]?.status == .completed })
+        #expect(driver.openedIDs().map(\.rawValue) == [first.id])
+        #expect(driver.usageReads.withLock { $0.map(\.rawValue) } == (autoSwitch ? [first.id] : []))
         client.close()
         await host.shutdown()
     }

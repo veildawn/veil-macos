@@ -28,9 +28,14 @@ public struct SidebarPlan: Sendable, Equatable {
     public var projects: [String: ProjectRows] = [:]
     public var recent: [VPThreadSummary] = []
 
+    public private(set) var recentCount = 0
+
     public init() {}
 
-    public init(threads: [VPThreadSummary], projects: [VPProject], query: String, filter: SidebarFilter, expandedProjects: Set<String>, searchMatches: Set<String> = [], title: (VPThreadSummary) -> String = { $0.title }) {
+    public init(threads: [VPThreadSummary], projects: [VPProject], query: String, filter: SidebarFilter,
+                expandedProjects: Set<String>, searchMatches: Set<String> = [], recentLimit: Int = .max,
+                projectLimit: Int = .max, projectLimits: [String: Int] = [:], selectedThread: String? = nil,
+                title: (VPThreadSummary) -> String = { $0.title }) {
         let needle = query.trimmingCharacters(in: .whitespaces)
         // Team chats have a page of their own (MA-50).
         visible = threads
@@ -48,6 +53,15 @@ public struct SidebarPlan: Sendable, Equatable {
         let keys = visible.map { ($0.pinned ? 1 : 0, $0.createdAtMs, $0.id) }
         visible = visible.indices.sorted { keys[$0] > keys[$1] }.map { visible[$0] }
 
+        func include(_ thread: VPThreadSummary, in rows: inout [VPThreadSummary], limit: Int) {
+            if rows.count < limit {
+                rows.append(thread)
+            } else if limit > 0, thread.id == selectedThread {
+                // Keep a selection opened via search visible within the page budget.
+                rows[limit - 1] = thread
+            }
+        }
+
         // Group once in display order. Collapsed projects need their count,
         // but the rows themselves stay in Recent (as do removed projects).
         for project in projects { self.projects[project.id] = ProjectRows() }
@@ -60,14 +74,16 @@ public struct SidebarPlan: Sendable, Equatable {
             if self.projects[projectID] != nil {
                 self.projects[projectID]?.count += 1
                 if expandedProjects.contains(projectID) {
-                    self.projects[projectID]?.rows.append(thread)
+                    let limit = projectLimits[projectID] ?? projectLimit
+                    include(thread, in: &self.projects[projectID, default: ProjectRows()].rows, limit: limit)
                     continue
                 }
             }
-            recent.append(thread)
+            recentCount += 1
+            include(thread, in: &recent, limit: recentLimit)
         }
     }
 
     /// Recent only disappears when every matching row already has a home above it.
-    public var showsRecentSection: Bool { !recent.isEmpty || visible.isEmpty }
+    public var showsRecentSection: Bool { recentCount > 0 || visible.isEmpty }
 }

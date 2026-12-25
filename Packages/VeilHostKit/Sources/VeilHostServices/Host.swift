@@ -37,6 +37,7 @@ final class EnvironmentBox: Sendable {
 /// Everything a connection needs to serve calls.
 final class HostContext: Sendable {
     let diagnostics = ProtocolDiagnostics()
+    let recentUsage = OSAllocatedUnfairLock(initialState: [InstanceID: UsageSnapshot]())
     let processor: CommandProcessor
     let store: EngineStore
     let drivers: DriverRegistry
@@ -339,7 +340,8 @@ final class HostContext: Sendable {
     func workspace() -> WorkspaceService { WorkspaceService(git: GitClient(environment: environment.current)) }
 
     func submit(_ command: Command, commandID: String, origin: Origin, entryPoint: LocalEntryPoint = .local) async throws -> CommandReceipt {
-        try await processor.submit(command, commandID: commandID, origin: origin, entryPoint: entryPoint)
+        let quota = await initialQuota(for: command)
+        return try await processor.submit(command, commandID: commandID, origin: origin, entryPoint: entryPoint, initialQuota: quota)
     }
 
     static func id<Kind>(_ raw: String, _ field: String) throws -> EntityID<Kind> {

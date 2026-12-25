@@ -17,6 +17,7 @@ actor KimiSession: ProviderSession {
     private var pending = Set<String>()
     private var started = false
     private var idle = false
+    private var todos = TodoUpdates()
     private var streaming: [String: ItemKind] = [:]
     private var requests: [String: JSONValue] = [:]
     private var outcome: TurnOutcome = .completed
@@ -201,6 +202,7 @@ actor KimiSession: ProviderSession {
         outcome = .completed
         requests = [:]
         streaming = [:]
+        todos = TodoUpdates()
     }
 
     private func receive(_ frame: JSONValue) {
@@ -233,6 +235,7 @@ actor KimiSession: ProviderSession {
                 if value.kind == .assistantMessage || value.kind == .reasoning {
                     streaming[key] = ended ? nil : value.kind
                 }
+                if let plan = todos.receive(item, ended: ended) { emit(.planUpdated(plan)) }
                 emit(ended ? .itemCompleted(value) : .itemStarted(value))
             }
         case "item.delta":

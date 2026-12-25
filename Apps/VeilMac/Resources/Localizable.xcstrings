@@ -87856,31 +87856,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When quota runs out, use another account with the same provider and model to continue the task."
+            "value" : "If quota runs out, use another account with the same provider and model to start a new thread or continue a task."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "利用上限に達すると、同じプロバイダーとモデルの別のアカウントで作業を続けます。"
+            "value" : "利用上限に達すると、同じプロバイダーとモデルの別のアカウントで新しいスレッドを開始するか、作業を続けます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용 한도에 도달하면 같은 제공업체의 동일한 모델을 지원하는 다른 계정으로 작업을 계속합니다."
+            "value" : "사용 한도에 도달하면 같은 제공업체에서 동일한 모델을 지원하는 다른 계정으로 새 스레드를 시작하거나 작업을 계속합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "额度耗尽时，自动切换到同一供应商下支持当前模型的其他账号，并继续执行任务。"
+            "value" : "额度耗尽时，自动使用同一供应商下支持当前模型的其他账号开始新会话或继续任务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "額度用盡時，自動切換到同一供應商下支援目前模型的其他帳號，並繼續執行任務。"
+            "value" : "額度用盡時，自動使用同一供應商下支援目前模型的其他帳號開始新對話或繼續任務。"
           }
         }
       }
@@ -93208,6 +93208,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "發起的線程會顯示在這裡"
+          }
+        }
+      }
+    },
+    "sidebar.show_more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "さらに表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更多"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示更多"
           }
         }
       }

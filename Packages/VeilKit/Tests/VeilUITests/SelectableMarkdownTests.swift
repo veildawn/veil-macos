@@ -12,6 +12,60 @@ import Testing
         return nil
     }
 
+    // NSHostingView probes the minimum width between normal placement passes.
+    private struct MinimumWidthProbe: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let child = subviews[0]
+            let normal = child.sizeThatFits(.init(width: 480, height: nil))
+            let minimum = child.sizeThatFits(.init(width: 0, height: nil))
+            return CGSize(width: normal.width, height: minimum.height)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews[0].place(at: bounds.origin, proposal: .init(width: 480, height: nil))
+        }
+    }
+
+    @Test func minimumWidthProbeDoesNotReflowTheReply() {
+        _ = NSApplication.shared
+        let text = AttributedString(String(repeating: "A long message 这里有一些内容。", count: 40))
+        let host = NSHostingView(rootView: MinimumWidthProbe {
+            SelectableMarkdown(value: text, size: 14, weight: .regular, muted: false)
+        })
+        #expect(host.fittingSize == CGSize(width: 480, height: 0))
+    }
+
+    @Test func returningToCachedWidthsKeepsEveryLineVisible() throws {
+        _ = NSApplication.shared
+        let source = String(repeating: "A long message 这里有一些内容。", count: 18)
+        func reply(_ width: CGFloat, _ text: String) -> some View {
+            SelectableMarkdown(value: AttributedString(text), size: 14, weight: .regular, muted: false)
+                .frame(width: width).fixedSize()
+        }
+        let host = NSHostingView(rootView: reply(480, source))
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: 0, width: 540, height: 920),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(findTextView(in: host))
+        let layout = try #require(view.layoutManager)
+        let container = try #require(view.textContainer)
+        let initialHeight = view.frame.height
+        for (width, text) in [(CGFloat(240), source), (480, source), (240, source), (480, source + source)] {
+            host.rootView = reply(width, text)
+            host.layoutSubtreeIfNeeded()
+            layout.ensureLayout(for: container)
+            #expect(findTextView(in: host) === view)
+            #expect(view.string == text)
+            #expect(container.containerSize.width == width)
+            #expect(view.frame.height == ceil(layout.usedRect(for: container).height))
+            if width == 480 && text == source { #expect(view.frame.height == initialHeight) }
+            else { #expect(view.frame.height > initialHeight) }
+        }
+    }
+
     @Test func copyPlainReplyAndWebLink() throws {
         _ = NSApplication.shared
         let url = "https://example.org/help?id=1#steps"
@@ -126,5 +180,33 @@ import Testing
         defer { board.releaseGlobally() }
         #expect(view.writeSelection(to: board, types: view.writablePasteboardTypes))
         #expect(board.string(forType: .string) == "See AuthActivity.kt")
+    }
+
+    @Test func textViewUsesTextKit1DirectlyAndCachesFileBadgeImages() throws {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: MarkdownView("Compare `Sources/Alpha.swift` and `Sources/Beta.swift`.")
+            .environment(\.veilOpenFileLink, MarkdownFileLinkAction { _ in })
+            .frame(width: 480))
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: 0, width: 480, height: 120),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(findTextView(in: host))
+        #expect(view.textLayoutManager == nil)
+        #expect(view.layoutManager != nil)
+        #expect(!view.isContinuousSpellCheckingEnabled)
+        #expect(!view.isAutomaticLinkDetectionEnabled)
+        #expect(!view.allowsUndo)
+
+        let storage = try #require(view.textStorage)
+        var badgeImages: [NSImage] = []
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+            if let attachment = value as? NSTextAttachment, let image = attachment.image {
+                badgeImages.append(image)
+            }
+        }
+        #expect(badgeImages.count == 2)
+        #expect(badgeImages[0] === badgeImages[1])
     }
 }

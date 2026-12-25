@@ -250,6 +250,9 @@ struct SidebarList: View, Equatable {
     @AppStorage("sidebar.filter") private var filterRaw = SidebarFilter.all.rawValue
     @AppStorage("sidebar.expanded.projects") private var expandedRaw = ""
     @AppStorage("sidebar.expanded.needsYou") private var needsYouExpanded = true
+    private static let pageSize = 15
+    @State private var projectLimits: [String: Int] = [:]
+    @State private var recentLimit = Self.pageSize
     @AppStorage("sidebar.expanded.recent") private var recentExpanded = true
 
     private var filter: SidebarFilter { SidebarFilter(rawValue: filterRaw) ?? .all }
@@ -337,6 +340,9 @@ struct SidebarList: View, Equatable {
                 .buttonStyle(HoverHighlightStyle())
                 .accessibilityIdentifier("sidebar.updates")
             }
+        }
+        .onChange(of: recentExpanded) { _, expanded in
+            if !expanded { recentLimit = Self.pageSize }
         }
         .onChange(of: searching && !window.showsSidebarList) { _, hidden in
             if hidden { closeSearch() }
@@ -490,6 +496,11 @@ struct SidebarList: View, Equatable {
                         .padding(.leading, 38).padding(.vertical, 4)
                 }
                 ForEach(projectRows.rows, id: \.id) { thread in SidebarThreadRow(threadID: thread.id, indent: 16) }
+                if projectRows.rows.count < projectRows.count {
+                    showMoreButton(indent: 16) {
+                        projectLimits[project.id, default: Self.pageSize] += Self.pageSize
+                    }
+                }
             }
         }
     }
@@ -497,8 +508,8 @@ struct SidebarList: View, Equatable {
     @ViewBuilder private func recentSection(_ plan: SidebarPlan) -> some View {
         if plan.showsRecentSection {
             SectionHeader(title: "sidebar.recent", expanded: $recentExpanded) {
-                if !recentExpanded, !plan.recent.isEmpty {
-                    Text(verbatim: "\(plan.recent.count)")
+                if !recentExpanded, plan.recentCount > 0 {
+                    Text(verbatim: "\(plan.recentCount)")
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(VeilTheme.tertiaryText)
                 }
@@ -520,8 +531,24 @@ struct SidebarList: View, Equatable {
                         showProjectSubtitle: disambiguatedTitles.contains(VeilLabels.title(thread))
                     )
                 }
+                if plan.recent.count < plan.recentCount {
+                    showMoreButton(indent: 0) { recentLimit += Self.pageSize }
+                }
             }
         }
+    }
+
+    private func showMoreButton(indent: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("sidebar.show_more")
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 36 + indent)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(HoverHighlightStyle())
     }
 
     private func crossProjectDuplicateTitles(in threads: [VPThreadSummary]) -> Set<String> {
@@ -550,14 +577,20 @@ struct SidebarList: View, Equatable {
         var rows = host.shell.threads
         for (id, hit) in currentHits where rows[id] == nil { rows[id] = hit.thread }
         return SidebarPlan(threads: Array(rows.values), projects: Array(host.shell.projects.values),
-                    query: query, filter: filter, expandedProjects: expandedProjects, searchMatches: Set(currentHits.keys)) { VeilLabels.title($0) }
+                    query: query, filter: filter, expandedProjects: expandedProjects, searchMatches: Set(currentHits.keys),
+                    recentLimit: recentExpanded ? recentLimit : 0, projectLimit: Self.pageSize,
+                    projectLimits: projectLimits, selectedThread: window.selectedThread) { VeilLabels.title($0) }
     }
 
     private var expandedProjects: Set<String> { Set(expandedRaw.split(separator: ",").map(String.init)) }
 
     private func toggle(_ id: String) {
         var set = expandedProjects
-        if set.contains(id) { set.remove(id) } else { set.insert(id) }
+        if set.remove(id) != nil {
+            projectLimits[id] = nil
+        } else {
+            set.insert(id)
+        }
         expandedRaw = set.sorted().joined(separator: ",")
     }
 

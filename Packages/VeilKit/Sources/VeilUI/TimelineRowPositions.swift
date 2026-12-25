@@ -117,6 +117,7 @@ public extension View {
                     .onChange(of: frame) { positions.measure(id, frame: frame, isMessage: isMessage) }
                     .onDisappear { positions.measure(id, frame: nil, isMessage: isMessage) }
             }
+            .allowsHitTesting(false)
         }
     }
 }

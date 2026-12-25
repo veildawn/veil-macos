@@ -5,8 +5,10 @@ import Testing
 @testable import VeilUI
 
 /// Opt-in breakdown of what one scroll step costs on the main thread
-/// (`VEIL_PERF_BASELINE=1`). Same harness as `timelineScrollFrames`, with
-/// simpler rows so the cost of the stack, the tracking and the text can be told apart.
+/// (`VEIL_PERF_BASELINE=1`). A narrower harness than `timelineScrollFrames`,
+/// with simpler rows so the cost of the stack, the tracking and the text can
+/// be told apart. It times the scroll call and the synchronous layout only;
+/// work the run loop defers to later in the same frame is left out.
 @Suite struct ScrollCostBreakdownTests {
     private static let enabled = ProcessInfo.processInfo.environment["VEIL_PERF_BASELINE"] == "1"
     private static let rows = 400

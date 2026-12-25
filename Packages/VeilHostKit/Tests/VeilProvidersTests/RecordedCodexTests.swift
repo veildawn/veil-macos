@@ -172,6 +172,8 @@ final class RecordedCodexServer: Sendable {
                 case "turn/start":
                     send(["id": id, "result": ["turn": ["id": "turn_1"]]])
                     send(["method": "turn/started", "params": ["threadId": "thr_native", "turnId": "turn_1"]])
+                    send(["method": "turn/plan/updated", "params": ["threadId": "thr_native", "turnId": "turn_1",
+                        "explanation": "Verify", "plan": [["step": "Check", "status": "inProgress"]]]])
                     // Empty summary + empty content should be ignored.
                     send(["method": "item/started", "params": ["threadId": "thr_native", "turnId": "turn_1", "item": ["id": "r0", "type": "reasoning", "summary": [], "content": []]]])
                     send(["method": "item/completed", "params": ["threadId": "thr_native", "turnId": "turn_1", "item": ["id": "r0", "type": "reasoning", "summary": [], "content": []]]])
@@ -210,6 +212,7 @@ final class RecordedCodexServer: Sendable {
         await session.close()
 
         let deltas = events.compactMap { if case let .textDelta(id, .reasoning, text) = $0 { (id, text) } else { nil } }
+        #expect(events.contains(.planUpdated(.init(explanation: "Verify", steps: [.init(text: "Check", status: .inProgress)]))))
         #expect(deltas.map(\.0) == ["r1-content", "r1-content"])
         #expect(deltas.map(\.1) == ["Raw step 1", "\n\nRaw step 2"])
         let completed = events.compactMap { if case let .itemCompleted(item) = $0, item.kind == .reasoning { item } else { nil } }

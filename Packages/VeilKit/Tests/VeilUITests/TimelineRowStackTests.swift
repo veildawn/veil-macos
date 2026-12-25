@@ -160,17 +160,119 @@ import VeilProtocol
         #expect(files.indices.filter(loaded).count <= 10)
     }
 
-    private func messages(count: Int) -> TimelinePresentation {
+    private func mountScrollView(_ view: some View) throws -> (NSWindow, NSScrollView, NSView) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let scroll = try #require(findScrollView(host))
+        let document = try #require(scroll.documentView)
+        return (window, scroll, document)
+    }
+
+    @Test func thumbnailSurvivesShortReversalsAndReleasesFarAway() async throws {
+        var loads = 0
+        var loaded = false
+        let view = ScrollView {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 200)
+                    .modifier(TimelineImageTask(load: { loads += 1; loaded = true }, release: { loaded = false }))
+                Color.clear.frame(height: 2000)
+            }
+        }
+        let (window, scroll, document) = try mountScrollView(view)
+        defer { window.orderOut(nil) }
+        try await settle { loaded }
+        for y in [900, 0, 900, 0] {
+            document.scroll(NSPoint(x: 0, y: y))
+            try await settle { scroll.documentVisibleRect.minY == CGFloat(y) }
+            try await Task.sleep(for: .milliseconds(30))
+            #expect(loaded && loads == 1)
+        }
+        document.scroll(NSPoint(x: 0, y: 1600))
+        try await settle { !loaded }
+        document.scroll(.zero)
+        try await settle { loaded && loads == 2 }
+    }
+
+    @Test func restrictedImageKeepsCompactHeightOnRoundTrips() async throws {
+        let context = MarkdownMediaContext(workspaceRoot: "/workspace")
+        let url = URL(fileURLWithPath: "/elsewhere/image.png")
+        let view = ScrollView {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 1200)
+                LocalMediaCard(url: url, kind: .image, alt: "Image", context: context)
+                Color.clear.frame(height: 1200)
+            }
+        }
+        let (window, scroll, document) = try mountScrollView(view)
+        defer { window.orderOut(nil) }
+        // Settle to the manual preview controls before the row comes into view.
+        try await settle { (2401...2500).contains(document.frame.height) }
+        let height = document.frame.height
+        for y in [1100, 2000, 1100, 0] {
+            document.scroll(NSPoint(x: 0, y: y))
+            try await settle { scroll.documentVisibleRect.minY == CGFloat(y) }
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(document.frame.height == height)
+        }
+    }
+
+    private func messages(count: Int, withWork: Bool = false) -> TimelinePresentation {
         let items = (0..<count).map { index in
             VPItem.with {
                 $0.id = "message-\(index)"
                 $0.turnID = "turn-\(index)"
                 $0.ordinal = UInt64(index)
-                $0.kind = .userMessage
-                $0.text = "Question"
+                if withWork && index == 10 {
+                    $0.kind = .agentSwitch
+                    $0.text = String(repeating: "handoff", count: 10_000)
+                } else {
+                    $0.kind = .userMessage
+                    $0.text = "Question"
+                }
             }
         }
-        return TimelinePresentation(items)
+        guard withWork else { return TimelinePresentation(items) }
+        let work = (0..<12).map { index in
+            VPItem.with {
+                $0.id = "work-\(index)"
+                $0.turnID = "work-turn-\(index)"
+                $0.kind = .command
+                $0.status = .completed
+            }
+        }
+        return TimelinePresentation(work + items)
+    }
+
+    @Test func unevenMessagesKeepTheirOffsetsAcrossRoundTrips() async throws {
+        let timeline = messages(count: 60, withWork: true)
+        let positions = TimelineRowPositions()
+        let view = ScrollView {
+            VStack(spacing: 0) {
+                TimelineRowStack(timeline, expandedTurns: [], spacing: 0) { row in
+                    let index = row.messageOrdinal ?? 0
+                    Color.clear.frame(height: row.isActivity ? 50 : (index < 30 ? 300 : 40))
+                        .trackTimelineRow(row.id, in: positions)
+                }
+            }
+            .trackTimelineDocument(positions)
+        }
+        .defaultScrollAnchor(.bottom)
+        let (window, scroll, document) = try mountScrollView(view)
+        defer { window.orderOut(nil) }
+        try await settle { positions.visibleOffset(for: "message-59") == 360 }
+        // Twelve work rows, thirty tall messages, then thirty short ones.
+        #expect(document.frame.height == 10_800)
+        for (y, first) in [(9500, "message-29"), (0, "work-0"), (9500, "message-29"),
+                           (10400, "message-50"), (9500, "message-29"), (10400, "message-50")] {
+            document.scroll(NSPoint(x: 0, y: y))
+            try await settle { positions.readingAnchor?.id == first }
+            #expect(document.frame.height == 10_800)
+            #expect(scroll.documentVisibleRect.minY == CGFloat(y))
+        }
     }
 
     @Test func trackpadHoldsLastMessageStillAtBottomAndCanReverse() async throws {
@@ -504,5 +606,66 @@ import VeilProtocol
         try await settle { document.frame.height > expected }
         host.rootView = conversation(finished, expanded: false, replyHeight: 1400)
         try await settle { document.frame.height == expected }
+    }
+
+    @Test func missingWorkspaceImageKeepsCompactHeightInLazyStackAndRecovers() async throws {
+        let workspace = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let missingURL = workspace.appendingPathComponent("missing-shot.png")
+        let context = MarkdownMediaContext(workspaceRoot: workspace.path)
+        var observedCardHeights: [CGFloat] = []
+
+        var proxy: ScrollViewProxy?
+        var visible = false
+        let view = ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    Color.clear.frame(height: 2200).id("top")
+                    LocalMediaCard(url: missingURL, kind: .image, alt: "Missing", context: context)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                            if height > 0 { observedCardHeights.append(height) }
+                        }
+                        .onAppear { visible = true }
+                        .onDisappear { visible = false }
+                        .id("image")
+                    Color.clear.frame(height: 2200).id("bottom")
+                }
+                .frame(width: 480)
+            }
+            .onAppear { proxy = reader }
+        }
+        let (window, scroll, document) = try mountScrollView(view)
+        defer { window.orderOut(nil) }
+        try await settle { proxy != nil }
+        // Lazy stacks revise their estimated extent offscreen. Target the row
+        // itself and compare its size only while it is actually in view.
+        proxy?.scrollTo("image", anchor: .center)
+        try await settle { visible && MediaThumbnail.isKnownUnavailable(missingURL) && (observedCardHeights.last ?? 360) < 80 }
+        let compactHeight = try #require(observedCardHeights.last)
+        for edge in ["top", "bottom"] {
+            proxy?.scrollTo(edge, anchor: edge == "top" ? .top : .bottom)
+            try await settle {
+                !visible && (edge == "top" ? scroll.documentVisibleRect.minY <= 1
+                    : scroll.documentVisibleRect.maxY >= document.frame.height - 1)
+            }
+            try await Task.sleep(for: .milliseconds(60))
+            observedCardHeights.removeAll()
+            proxy?.scrollTo("image", anchor: .center)
+            try await settle { visible }
+            try await Task.sleep(for: .milliseconds(60))
+            #expect(observedCardHeights.allSatisfy { $0 == compactHeight })
+        }
+
+        // Write a real 640x320 image to disk, scroll > 3 screens away and return; approach recheck recovers it.
+        let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 320,
+                                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try #require(rep.representation(using: .png, properties: [:])).write(to: missingURL)
+        document.scroll(.zero)
+        try await settle { scroll.documentVisibleRect.minY == 0 }
+        try await Task.sleep(for: .milliseconds(40))
+        proxy?.scrollTo("image", anchor: .center)
+        try await settle { visible && !MediaThumbnail.isKnownUnavailable(missingURL) && (observedCardHeights.last ?? 0) > 180 }
     }
 }

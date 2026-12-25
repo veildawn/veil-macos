@@ -334,7 +334,7 @@ private struct MessageImage: View {
                 openWindow(value: LocalImagePreview(url: url, title: attachment.fileName, quote: quote))
             } label: {
                 Image(decorative: thumbnail.image, scale: 2)
-                    .resizable().scaledToFit()
+                    .resizable().aspectRatio(thumbnail.aspectRatio, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VeilTheme.border))
                     .frame(maxWidth: size.width, maxHeight: size.height, alignment: .trailing)

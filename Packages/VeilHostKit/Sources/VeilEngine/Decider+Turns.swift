@@ -63,6 +63,9 @@ extension DecisionContext {
         let speaker = try speaker(in: thread, for: message, route: route)
         let routed = route != nil || speaker != nil
         let role = speaker ?? thread.delegation?.role
+        if !routed, role == nil, let quota = envelope.initialQuota {
+            chooseInitialAccount(quota, thread: &thread)
+        }
         var selection = role?.selection ?? route ?? thread.selection
         if let role, let instance = state.instances[selection.instance] {
             _ = try role.allowedMode(on: instance, parent: thread.runtimeMode)

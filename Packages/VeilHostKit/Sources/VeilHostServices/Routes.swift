@@ -70,9 +70,12 @@ struct HostRouter: Sendable {
 
 extension CommandProcessor {
     /// Submits the command of a VP call under the call's idempotency key.
-    func submit(_ command: Command, commandID: String, origin: Origin = .local, entryPoint: LocalEntryPoint = .local) async throws -> CommandReceipt {
+    func submit(_ command: Command, commandID: String, origin: Origin = .local, entryPoint: LocalEntryPoint = .local,
+                initialQuota: InitialQuota? = nil) async throws -> CommandReceipt {
         guard let id = CommandID(validating: commandID) else { throw DomainError(VPErrorCode.protocolMissingCommandID) }
-        return try await submit(CommandEnvelope(id: id, origin: origin, issuedAt: Date(), command: command, entryPoint: entryPoint))
+        var envelope = CommandEnvelope(id: id, origin: origin, issuedAt: Date(), command: command, entryPoint: entryPoint)
+        envelope.initialQuota = initialQuota
+        return try submit(envelope)
     }
 }
 

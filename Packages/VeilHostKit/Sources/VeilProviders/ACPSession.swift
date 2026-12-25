@@ -35,7 +35,7 @@ final class ACPSession: ProviderSession {
         var tools: [String: [String: JSONValue]] = [:]
         var ignoredTools: Set<String> = []
         var commandOutputSnapshots: [String: String] = [:]
-        var updateStepsTracker = ACPAntigravitySupport.UpdateStepsTracker()
+        var plans = ACPPlans()
         var turnActive = false
         // nil seals the turn to further prompts. Drain accepted requests in send order.
         var followUps: [Task<JSONValue?, Never>]?
@@ -445,7 +445,7 @@ final class ACPSession: ProviderSession {
                     state.tools = [:]
                     state.ignoredTools = []
                     state.commandOutputSnapshots = [:]
-                    state.updateStepsTracker.reset()
+                    state.plans.endTurn()
                     state.turnActive = false
                     state.children.endPrompt()
                     if state.prompts.removeValue(forKey: native) == nil {
@@ -748,18 +748,6 @@ final class ACPSession: ProviderSession {
                 }
                 if ignore { return }
             }
-            if profile.kind == "antigravity" {
-                switch state.withLock({ $0.updateStepsTracker.inspect(update) }) {
-                case .suppress:
-                    return
-                case let .plan(steps):
-                    finishThought(turn: turn)
-                    emit(.planUpdated(PlanDetails(steps: steps)), turn: turn)
-                    return
-                case .passThrough:
-                    break
-                }
-            }
             finishThought(turn: turn)
             guard let call = merge(id, update) else { return }
             let child: AgentItem?
@@ -769,6 +757,11 @@ final class ACPSession: ProviderSession {
                 child = nil
             }
             guard let item = child ?? ACPMapping.item(call, workspace: workspace, driver: profile.kind) else { return }
+            if child == nil, item.kind == .toolCall {
+                let change = state.withLock { $0.plans.tool(call, item: item, driver: profile.kind) }
+                if let plan = change.plan { emit(.planUpdated(plan), turn: turn) }
+                if change.suppress { return }
+            }
             if child == nil, item.kind == .command,
                let output = ACPMapping.commandOutput(call, status: item.status, driver: profile.kind), !output.isEmpty {
                 let delta = state.withLock { state -> String? in
@@ -791,7 +784,9 @@ final class ACPSession: ProviderSession {
         case "plan":
             guard let turn else { return }
             finishThought(turn: turn)
-            emit(.planUpdated(PlanDetails(steps: ACPMapping.plan(update["entries"]))), turn: turn)
+            if let plan = state.withLock({ $0.plans.native(update["entries"]) }) {
+                emit(.planUpdated(plan), turn: turn)
+            }
         case "usage_update":
             state.withLock { $0.busyWait }?.cancel()
             // Session occupancy can arrive after session/prompt has returned.

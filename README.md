@@ -29,7 +29,9 @@ Once **Codex** fixes the filters, stay in the fix thread. Click the model button
 
 Claude Code continues in the same Git worktree. Between the two replies, Veil shows what it passed along, including the original request, recent messages, command results, and a list of changed files. Click **Show Handoff** to read the context Claude Code received.
 
-When the selected account runs out of quota, Veil switches to another compatible account for the same provider and model and asks the agent to continue. A queued message takes priority over this automatic follow-up. If all accounts are out of quota, choose another provider’s model or wait for the quota to reset. Turn off **Switch accounts automatically** in **Settings → Threads & Concurrency → Account quota** to disable switching and continuation for all accounts on this host.
+Before sending the first message in a new thread, Veil checks whether your selected account is out of quota. If it is, Veil sends the message directly through the compatible account with the most remaining quota for the same provider and model. Your default account stays the same. If Veil can’t confirm quota availability, it keeps your selection.
+
+If quota runs out during a task, Veil switches to a compatible account and asks the agent to continue. A queued message takes priority over this automatic follow-up. If all accounts are out of quota, choose another provider’s model or wait for the quota to reset. Turn off **Switch accounts automatically** in **Settings → Threads & Concurrency → Account quota** to disable switching and continuation for all accounts on this host.
 
 Veil forwards images and files from recent user messages to the next agent, prioritizing the newest messages. It adds attachments up to a total of 10 files and 12 MiB including your current message. The handoff shows how many attachments were skipped. Reattach any that you still need. Image support depends on the receiving agent and model.
 

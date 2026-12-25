@@ -476,7 +476,7 @@ enum OpenCodeMapping {
         let normalized = toolName.lowercased()
         let isMCP = toolName.hasPrefix("mcp__") || toolName.hasPrefix("veil_")
         let isCommand = !isMCP && (normalized.contains("bash") || normalized.contains("shell"))
-        let isFileChange = !isMCP && (normalized.contains("edit") || normalized.contains("write") || normalized.contains("patch")) && normalized != "todowrite"
+        let isFileChange = !isMCP && (normalized.contains("edit") || normalized.contains("write") || normalized.contains("patch")) && !PlanMapping.isWriter(normalized)
 
         let itemStatus: ItemStatus = switch statusText {
         case "pending", "running": .inProgress
@@ -585,23 +585,6 @@ enum OpenCodeMapping {
             : /^<content>(?:\r?\n)?([\s\S]*?)\r?\n<\/content>(?=\r?\n|$)/
         guard let match = body.firstMatch(of: pattern) else { return output }
         return String(match.1) + String(body[match.range.upperBound...])
-    }
-
-    static func plan(from todos: JSONValue?) -> PlanDetails? {
-        guard let list = todos?.array else { return nil }
-        let steps = list.compactMap { entry -> PlanDetails.Step? in
-            guard let text = entry["content"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !text.isEmpty else {
-                return nil
-            }
-            let status: PlanStepStatus = switch entry["status"]?.string {
-            case "completed": .completed
-            case "in_progress": .inProgress
-            default: .pending
-            }
-            return PlanDetails.Step(text: text, status: status)
-        }
-        return PlanDetails(steps: steps)
     }
 
     // MARK: - Usage, Errors, Prompt Parts & MCP

@@ -703,6 +703,15 @@ import VeilProtocol
         #expect(ToolCallPresentation.category(for: todoWrite.toolCall) == .builtin)
         #expect(ToolCallPresentation.label(for: todoWrite.toolCall, status: .completed) == VeilLabels.string("tool.todo.write"))
 
+        for name in ["TodoList", "todo_write", "update_steps", "write_todos", "TaskCreate", "TaskUpdate"] {
+            var tool = toolItem("todo", name, server: "").toolCall
+            tool.argumentsSummary = #"{"todos":[{"title":"Check"}]}"#
+            #expect(ToolCallPresentation.label(for: tool, status: .completed) == VeilLabels.string("tool.todo.write"))
+        }
+        var read = toolItem("list", "TodoList", server: "").toolCall
+        read.argumentsSummary = "{}"
+        #expect(ToolCallPresentation.label(for: read, status: .completed) == VeilLabels.string("tool.todo.read"))
+
         let enterPlan = toolItem("cl6", "EnterPlanMode", server: "")
         #expect(ToolCallPresentation.category(for: enterPlan.toolCall) == .builtin)
         #expect(ToolCallPresentation.label(for: enterPlan.toolCall, status: .completed) == VeilLabels.string("tool.plan.enter"))

@@ -3,7 +3,7 @@ import Testing
 @testable import VeilEngine
 import VeilProtocol
 
-@Suite("Account selection after quota exhaustion")
+@Suite("Account selection by quota")
 struct SwitchPolicyTests {
     let second = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bf")
     let third = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bg")
@@ -14,6 +14,68 @@ struct SwitchPolicyTests {
         record.checkedAt = h.clock
         record.account = AccountInfo(kind: "chatgpt", usage: used.map { .init(usedPercent: $0) })
         h.state.instances[id] = record
+    }
+
+    @Test func firstMessageHonorsCooldownAndKeepsOriginalInput() throws {
+        var h = Harness()
+        h.state.instances[h.codex]?.models[0].efforts = ["high"]
+        add(second, to: &h, used: [10])
+        add(third, to: &h, used: [5])
+        let project = try h.addProject(git: false)
+        let (previous, turn) = try h.createThread(project: project)
+        try h.agent(previous, #require(turn), .turnCompleted(.quotaExhausted(resetAt: h.clock.addingTimeInterval(600))))
+        let selected = ModelSelection(instance: h.codex, options: [VPSelectionOption.effort: "high"])
+        let command = Command.createThread(NewThread(projectID: project, workspaceMode: .main, selection: selected,
+                                                     initialMessage: MessageInput(text: "Review once")))
+        let request = try #require(h.state.initialQuotaRequest(for: command, at: h.clock))
+        #expect(request.blocked)
+        var envelope = CommandEnvelope(id: .make(), origin: .local, issuedAt: h.clock, command: command)
+        let checks = h.state.instances.mapValues { QuotaCheck($0, eligible: true, account: $0.account) }
+        envelope.initialQuota = InitialQuota(selection: selected, model: request.model, checks: checks)
+        // The highest balance was measured before a login change.
+        h.state.instances[third]?.environmentRevision = 1
+        let decision = try Decider.decide(envelope, state: h.state)
+        guard case let .thread(id, first?) = decision.result else { Issue.record("expected thread"); return }
+        let expected = ModelSelection(instance: second, model: "gpt-5", options: selected.options)
+        #expect(decision.state.threads[id]?.selection == expected)
+        #expect(decision.state.turns[first]?.selection == expected)
+        guard case let .startTurn(launch) = decision.outbox.last?.effect else { Issue.record("expected launch"); return }
+        #expect(launch.instanceID == second)
+        #expect(launch.input.map(\.text) == ["Review once"])
+        #expect(launch.handoff == nil)
+        envelope = CommandEnvelope(id: .make(), origin: .local, issuedAt: h.clock.addingTimeInterval(601), command: command)
+        envelope.initialQuota = InitialQuota(selection: selected, model: request.model, checks: checks)
+        let reset = try Decider.decide(envelope, state: h.state)
+        guard case let .thread(after, _) = reset.result else { Issue.record("expected thread"); return }
+        #expect(reset.state.threads[after]?.selection == selected)
+    }
+
+    @Test func firstMessageRequiresConfirmedExhaustionAndAvailableReplacement() throws {
+        var h = Harness()
+        add(second, to: &h)
+        let project = try h.addProject(git: false)
+        let (id, _) = try h.createThread(project: project, message: nil)
+        let message = MessageInput(text: "Review")
+        let command = Command.sendMessage(threadID: id, message: message, delivery: .queue, route: nil)
+        let request = try #require(h.state.initialQuotaRequest(for: command, at: h.clock))
+        func usage(_ used: Double?) -> AccountInfo? {
+            used.map { AccountInfo(kind: "chatgpt", usage: [.init(usedPercent: $0)]) }
+        }
+        for (used, other) in [(nil, 5), (99.9, 5), (100, nil), (100, 100), (100, 5)] as [(Double?, Double?)] {
+            var envelope = CommandEnvelope(id: .make(), origin: .local, issuedAt: h.clock, command: command)
+            let checks = h.state.instances.mapValues { QuotaCheck($0, eligible: true, account: usage($0.id == second ? other : used)) }
+            envelope.initialQuota = InitialQuota(selection: request.selection, model: request.model, checks: checks)
+            let result = try Decider.decide(envelope, state: h.state)
+            #expect(result.state.threads[id]?.selection.instance == (used == 100 && other == 5 ? second : h.codex))
+            #expect(result.state.initialQuotaRequest(for: command, at: h.clock) == nil)
+        }
+        let routed = Command.sendMessage(threadID: id, message: message, delivery: .queue, route: request.selection)
+        #expect(h.state.initialQuotaRequest(for: routed, at: h.clock) == nil)
+        h.state.config.autoSwitchAccount = false
+        #expect(h.state.initialQuotaRequest(for: command, at: h.clock) == nil)
+        h.state.config.autoSwitchAccount = true
+        h.state.instances[second]?.models[0].providerID = "other"
+        #expect(h.state.initialQuotaRequest(for: command, at: h.clock) == nil)
     }
 
     @Test func bestAccountContinuesOnceAndCannotCycle() throws {

@@ -26,13 +26,35 @@ public struct TimelineRowStack<Content: View>: View {
         // Static imports often fold hundreds of tool calls into a handful of
         // rows. Mixing estimated and measured heights here can oscillate at
         // the boundary, changing the visible message at a fixed scroll offset.
+        let bounded = rows.count <= 256
         let compactHistory = rows.count <= 128 && rows.allSatisfy { $0.turnID.isEmpty }
         self.measurements = compactHistory ? measurements : nil
         self.expandedTurns = expandedTurns
         self.folds = timeline.turnFoldsByAnchor
-        usesLazyStack = !compactHistory && rows.count >= 32
+        usesLazyStack = !bounded || (!compactHistory && Self.needsLazyLayout(rows))
         self.spacing = spacing
         self.content = content
+    }
+
+    // Keep modest histories measured across direction changes. Recreating
+    // rich rows while scrolling also changes the lazy stack's height estimates.
+    // Bound the extra work on open by both row count and message size.
+    private static func needsLazyLayout(_ rows: [TimelinePresentation.Row]) -> Bool {
+        guard rows.count >= 32 else { return false }
+        var messages = 0
+        var bytes = 0
+        for row in rows {
+            switch row.unobservedValue {
+            case .user(let item), .assistant(let item), .plan(let item), .notice(let item):
+                messages += 1
+                bytes += item.text.utf8.count
+                if messages > 80 || bytes > 48 * 1024 { return true }
+            case .activity, .agentSwitch:
+                // Tool output and handoff text are collapsed initially.
+                continue
+            }
+        }
+        return false
     }
 
     public var body: some View {

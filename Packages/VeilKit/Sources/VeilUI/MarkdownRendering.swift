@@ -306,6 +306,10 @@ extension EnvironmentValues {
 public struct MarkdownView: View, Equatable {
     @Environment(\.veilBubbleMarkdown) private var bubble
     @Environment(\.reasoningDetail) private var reasoningDetail
+    @Environment(\.veilOpenFileLink) private var openFileLink
+    @Environment(\.veilOpenWebURL) private var openWebURL
+    @Environment(\.veilMarkdownMedia) private var media
+    @Environment(\.veilDocumentAssets) private var document
     @Environment(\.veilFontScale) private var fontScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let text: String
@@ -336,7 +340,7 @@ public struct MarkdownView: View, Equatable {
 
     public var body: some View {
         let cache = MarkdownRenderingCache.shared
-        let ready = text.utf8.count < 2048 ? cache.blocks(for: text) : cache.cachedBlocks(text)
+        let ready = text.utf8.count < 24_576 ? cache.blocks(for: text) : cache.cachedBlocks(text)
         DeferredMarkdown(source: text, ready: ready, render: { await MarkdownRenderWorker.renderBlocks($0) }) { blocks in
             if let blocks {
                 rendered(blocks)
@@ -353,12 +357,19 @@ public struct MarkdownView: View, Equatable {
     }
 
     private func rendered(_ blocks: [MarkdownBlock]) -> some View {
-        let segments = Self.proseSegments(blocks)
+        let segments = Self.displaySegments(blocks, media: media, document: document)
         return MarkdownStack(count: segments.count, spacing: 10) {
             ForEach(segments.indices, id: \.self) { index in
                 switch segments[index] {
                 case let .prose(prose):
                     InlineText(prose, size: effectiveFontSize, muted: muted).equatable()
+                case let .mixed(blocks):
+                    let text = MarkdownListText(blocks: blocks, size: effectiveFontSize, muted: muted,
+                                                fileLinks: openFileLink != nil)
+                    SelectableMarkdown(list: text, bubble: bubble)
+                        .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
                 case let .block(block):
                     MarkdownBlockView(block: block, fontSize: effectiveFontSize, muted: muted)
                         .equatable()
@@ -370,38 +381,80 @@ public struct MarkdownView: View, Equatable {
 
     enum ProseSegment {
         case prose(String)
+        case mixed([MarkdownListText.Block])
         case block(MarkdownBlock)
     }
 
-    /// Every run of text is an AppKit text view to build, lay out and measure,
-    /// and a lazy timeline mounts whole messages while the reader scrolls.
-    /// Adjacent paragraphs share one view, which keeps short replies in a
-    /// single selection and renders the same 10 pt gap between the lines.
-    /// Media previews and embeds are all written as Markdown links, and long
-    /// runs still stream through the deferred renderer.
-    static func proseSegments(_ blocks: [MarkdownBlock]) -> [ProseSegment] {
+    /// Share a text view across adjacent text blocks, leaving media and
+    /// large blocks on their own rendering paths.
+    static func displaySegments(_ blocks: [MarkdownBlock], media: MarkdownMediaContext?,
+                                document: MarkdownDocumentAssets?) -> [ProseSegment] {
+        guard blocks.count > 1 else { return blocks.map(ProseSegment.block) }
+        let maxRunBytes = 8192
+        let maxItemBytes = 4096
+        let maxRunItems = 64
         var segments: [ProseSegment] = []
-        var run: [String] = []
+        var run: [MarkdownListText.Block] = []
+        var bytes = 0
+        var itemCount = 0
+        var hasHeadingOrLink = false
+        func pureText(_ source: String, limit: Int) -> Bool {
+            guard source.utf8.count < limit else { return false }
+            if !source.contains("](") && !source.contains("![") { return true }
+            return MarkdownMedia.rendersAsText(source, media: media, document: document)
+        }
         func flush() {
-            defer { run.removeAll() }
-            guard run.count > 1 else {
-                segments.append(contentsOf: run.map { .block(.paragraph($0)) })
-                return
+            if run.count == 1 {
+                switch run[0] {
+                case let .heading(level, text): segments.append(.block(.heading(level: level, text: text)))
+                case let .paragraph(text): segments.append(.block(.paragraph(text)))
+                case let .list(items): segments.append(.block(.list(items)))
+                }
+            } else if itemCount > 0 || hasHeadingOrLink || bytes >= 4096 {
+                segments.append(.mixed(run))
+            } else if !run.isEmpty {
+                let paragraphs = run.compactMap { block -> String? in
+                    guard case let .paragraph(text) = block else { return nil }
+                    return text
+                }
+                segments.append(.prose(paragraphs.joined(separator: "\n\n")))
             }
-            let joined = run.joined(separator: "\n\n")
-            guard joined.utf8.count < 1024, !joined.contains("](") else {
-                segments.append(contentsOf: run.map { .block(.paragraph($0)) })
-                return
-            }
-            segments.append(.prose(joined))
+            run.removeAll(keepingCapacity: true)
+            bytes = 0
+            itemCount = 0
+            hasHeadingOrLink = false
         }
         for block in blocks {
-            if case let .paragraph(paragraph) = block {
-                run.append(paragraph)
-            } else {
+            let part: MarkdownListText.Block
+            let length: Int
+            let count: Int
+            var addsHeadingOrLink = false
+            switch block {
+            case let .heading(level, text) where pureText(text, limit: maxItemBytes):
+                part = .heading(level, text)
+                length = text.utf8.count
+                count = 1
+                addsHeadingOrLink = true
+            case let .paragraph(text) where pureText(text, limit: maxItemBytes):
+                part = .paragraph(text)
+                length = text.utf8.count
+                count = 0
+                if text.contains("](") { addsHeadingOrLink = true }
+            case let .list(items) where !items.isEmpty && items.count <= maxRunItems
+                    && items.allSatisfy({ pureText($0.text, limit: maxItemBytes) }):
+                part = .list(items)
+                length = items.reduce(0) { $0 + $1.text.utf8.count }
+                count = items.count
+            default:
                 flush()
                 segments.append(.block(block))
+                continue
             }
+            if bytes + length >= maxRunBytes || itemCount + count > maxRunItems { flush() }
+            run.append(part)
+            bytes += length + 2
+            itemCount += count
+            if addsHeadingOrLink { hasHeadingOrLink = true }
         }
         flush()
         return segments
@@ -554,7 +607,7 @@ public struct InlineText: View, Equatable {
 
     public var body: some View {
         let links = openFileLink != nil
-        let ready = text.utf8.count < 1024
+        let ready = text.utf8.count < 4096
             ? Self.attributed(text, size: size, enableFileLinks: links)
             : MarkdownRenderingCache.shared.inline(text, size: size, enableFileLinks: links)
         DeferredMarkdown(source: text, ready: ready, render: { [size] source in
@@ -583,7 +636,7 @@ public struct InlineText: View, Equatable {
         let fileLinks: Bool
     }
 
-    nonisolated private static func containsInlineSyntax(_ text: String) -> Bool {
+    nonisolated static func containsInlineSyntax(_ text: String) -> Bool {
         for byte in text.utf8 {
             switch byte {
             case 0x60, 0x2A, 0x5F, 0x5B, 0x21, 0x7E, 0x3C, 0x5C, 0x26, 0x3A:
@@ -683,211 +736,5 @@ public struct InlineText: View, Equatable {
         }
         cache.storeInline(attributed, source: text, size: size, enableFileLinks: enableFileLinks)
         return attributed
-    }
-}
-
-/// All rows share one set of tracks. Each row starts with a decoration
-/// (the header fill or a separator), so it spans even wrapped/empty cells.
-struct MarkdownTableLayout: Layout {
-    let columns: Int
-    let viewport: CGFloat
-    let fontSize: CGFloat
-
-    /// Short labels keep their natural width. Longer columns wrap before
-    /// scrolling; only scroll if wrapping any further would hurt readability.
-    static func widths(ideal: [CGFloat], viewport: CGFloat, fontSize: CGFloat) -> [CGFloat] {
-        guard !ideal.isEmpty, viewport > 0 else { return ideal }
-        let minimum = ideal.map { min($0, 12 * fontSize + 24, viewport) }
-        let floorWidth = minimum.reduce(0, +)
-        guard viewport > floorWidth else { return minimum }
-        let idealWidth = ideal.reduce(0, +)
-        let extra = max(0, viewport - idealWidth)
-        let fraction = idealWidth > floorWidth ? min(1, (viewport - floorWidth) / (idealWidth - floorWidth)) : 0
-        var edge: CGFloat = 0
-        return ideal.indices.map { index in
-            let previous = edge.rounded()
-            edge += minimum[index] + (ideal[index] - minimum[index]) * fraction + extra / CGFloat(ideal.count)
-            return (index == ideal.count - 1 ? viewport : edge.rounded()) - previous
-        }
-    }
-
-    struct Cache {
-        var ideal: [CGFloat]
-        var widths: [CGFloat] = []
-        var heights: [CGFloat] = []
-    }
-
-    func makeCache(subviews: Subviews) -> Cache {
-        var ideal = Array(repeating: CGFloat(56), count: columns)
-        for i in subviews.indices {
-            let column = i % (columns + 1) - 1
-            guard column >= 0 else { continue }
-            // The proposal caps ideal width without clipping unbroken text.
-            let size = subviews[i].sizeThatFits(.init(width: 344, height: nil))
-            ideal[column] = max(ideal[column], min(344, ceil(size.width)))
-        }
-        return Cache(ideal: ideal)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-        guard columns > 0, subviews.count.isMultiple(of: columns + 1) else { return .zero }
-        if cache.ideal.count != columns { cache = makeCache(subviews: subviews) }
-        let widths = Self.widths(ideal: cache.ideal, viewport: viewport, fontSize: fontSize)
-        cache.widths = widths
-        cache.heights = stride(from: 0, to: subviews.count, by: columns + 1).map { start in
-            widths.indices.reduce(CGFloat.zero) { height, column in
-                let size = subviews[start + column + 1].sizeThatFits(.init(width: widths[column], height: nil))
-                return max(height, ceil(size.height))
-            }
-        }
-        return CGSize(width: widths.reduce(0, +), height: cache.heights.reduce(0, +))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
-        guard cache.heights.count * (columns + 1) == subviews.count else { return }
-        var y = bounds.minY
-        for (row, height) in cache.heights.enumerated() {
-            let start = row * (columns + 1)
-            var x = bounds.minX
-            subviews[start].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
-                                  proposal: .init(width: bounds.width, height: row == 0 ? height : 1))
-            for (column, width) in cache.widths.enumerated() {
-                subviews[start + column + 1].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
-                                                   proposal: .init(width: width, height: nil))
-                x += width
-            }
-            y += height
-        }
-    }
-}
-
-struct TableBlockView: View {
-    @Environment(\.veilOpenFileLink) private var openFileLink
-    @Environment(\.veilOpenWebURL) private var openWebURL
-    let header: [String]
-    let rows: [[String]]
-    let fontSize: CGFloat
-    let muted: Bool
-
-    @State private var contentWidth: CGFloat = 0
-    @State private var viewportWidth: CGFloat = 0
-
-    static func overflows(content: CGFloat, viewport: CGFloat) -> Bool {
-        viewport > 0 && content > viewport + 1
-    }
-
-    private enum EdgeID { case start, end }
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            VStack(alignment: .leading, spacing: 0) {
-                if Self.overflows(content: contentWidth, viewport: viewportWidth) {
-                    HStack(spacing: 8) {
-                        Label { Text("markdown.scroll", bundle: .module) } icon: { Image(systemName: "arrow.left.and.right") }
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                        Button { proxy.scrollTo(EdgeID.start, anchor: .leading) } label: { Image(systemName: "chevron.left.to.line") }
-                            .accessibilityLabel(Text("markdown.first", bundle: .module))
-                        Button { proxy.scrollTo(EdgeID.end, anchor: .trailing) } label: { Image(systemName: "chevron.right.to.line") }
-                            .accessibilityLabel(Text("markdown.last", bundle: .module))
-                    }
-                    .controlSize(.small).padding(.horizontal, 12).padding(.vertical, 6).fixedSize(horizontal: false, vertical: true)
-                }
-                table
-                    .foregroundStyle(muted ? VeilTheme.secondaryText : VeilTheme.primaryText)
-                    .tint(VeilTheme.link)
-                    .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
-                    .textSelection(.enabled)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
-            }
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(VeilTheme.separator).frame(height: 1)
-        }
-    }
-
-    private func tableCell(_ text: String, weight: Font.Weight) -> some View {
-        MarkdownMediaContent(source: text) { segment in
-            MarkdownFileLinks.decoratedText(InlineText.attributed(segment, size: fontSize - 1, enableFileLinks: openFileLink != nil), size: fontSize)
-                .font(.system(size: fontSize - 1, weight: weight))
-                .lineLimit(nil)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 7).padding(.vertical, 8)
-    }
-
-    // Measuring every cell twice on every new row stalls the timeline.
-    // For a long table, sample a stable prefix and wrap later cells to those tracks.
-    private var sampledWidths: [CGFloat] {
-        let font = NSFont.systemFont(ofSize: fontSize - 1)
-        let samples = [header] + rows.prefix(8)
-        let ideal = header.indices.map { column in
-            samples.reduce(CGFloat(56)) { width, row in
-                guard row.indices.contains(column), width < 344 else { return width }
-                let sample = String(row[column].prefix(64)) as NSString
-                return max(width, min(344, ceil(sample.size(withAttributes: [.font: font]).width) + 18))
-            }
-        }
-        return MarkdownTableLayout.widths(ideal: ideal, viewport: max(0, viewportWidth - 2), fontSize: fontSize - 1)
-    }
-
-    private func longTable(widths: [CGFloat]) -> some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(header.indices, id: \.self) { column in
-                    tableCell(header[column], weight: .semibold).frame(width: widths[column], alignment: .leading)
-                }
-            }
-            ForEach(rows.indices, id: \.self) { index in
-                let row = rows[index]
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(header.indices, id: \.self) { column in
-                        tableCell(row.indices.contains(column) ? row[column] : "", weight: .regular)
-                            .monospacedDigit()
-                            .frame(width: widths[column], alignment: .leading)
-                    }
-                }
-                .overlay(alignment: .top) { Rectangle().fill(VeilTheme.separator).frame(height: 1) }
-            }
-        }
-        .frame(width: widths.reduce(0, +))
-    }
-
-    private var measuredTable: some View {
-        MarkdownTableLayout(columns: header.count, viewport: max(0, viewportWidth - 2), fontSize: fontSize - 1) {
-            Rectangle().fill(Color.clear)
-            ForEach(header.indices, id: \.self) { column in
-                tableCell(header[column], weight: .semibold)
-            }
-            ForEach(rows.indices, id: \.self) { index in
-                let row = rows[index]
-                Rectangle().fill(VeilTheme.separator)
-                ForEach(header.indices, id: \.self) { column in
-                    tableCell(row.indices.contains(column) ? row[column] : "", weight: .regular)
-                        .monospacedDigit()
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var table: some View {
-        // A nested horizontal scroll view hides the timeline's vertical
-        // viewport from LazyVStack. Only introduce it for overflowing tables.
-        let widths = rows.count >= 64 ? sampledWidths : []
-        if !widths.isEmpty, viewportWidth == 0 || widths.reduce(0, +) <= viewportWidth {
-            longTable(widths: widths)
-                .frame(minWidth: 0, maxWidth: .infinity)
-                .onAppear { contentWidth = 0 }
-        } else {
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: 1, height: 1).id(EdgeID.start)
-                    measuredTable
-                    Color.clear.frame(width: 1, height: 1).id(EdgeID.end)
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
-            }
-            .scrollIndicators(.visible, axes: .horizontal)
-        }
     }
 }

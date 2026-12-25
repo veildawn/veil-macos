@@ -13,7 +13,6 @@ public struct CodeBlockView: View {
         let text: AttributedString
     }
 
-    @Environment(\.timelineFindQuery) private var query
     let language: String?
     let code: String
     private var file: String?
@@ -40,6 +39,15 @@ public struct CodeBlockView: View {
 
     public var body: some View {
         let key = HighlightKey(language: language, code: displayCode)
+        let canHighlight = key.code.utf8.count <= CodeHighlighter.byteLimit
+        let colorized: AttributedString? = if highlighted?.key == key {
+            highlighted?.text
+        } else if canHighlight {
+            MarkdownRenderingCache.shared.highlight(key.code, language: language)
+        } else {
+            nil
+        }
+        let pending = canHighlight && colorized == nil ? key : nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 10, weight: .semibold))
@@ -73,27 +81,20 @@ public struct CodeBlockView: View {
             if file != nil {
                 Divider()
                 ViewThatFits(in: .vertical) {
-                    codeBody(key).fixedSize(horizontal: false, vertical: true)
-                    ScrollView { codeBody(key) }
+                    codeBody(key, highlighted: colorized).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { codeBody(key, highlighted: colorized) }
                 }
                 .frame(maxHeight: 248, alignment: .top)
                 .padding(.top, 8)
             } else {
-                codeBody(key)
+                codeBody(key, highlighted: colorized)
             }
         }
         .background {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(VeilTheme.codeBackground)
         }
-        .task(id: key) {
-            guard key.code.utf8.count <= CodeHighlighter.byteLimit else {
-                highlighted = nil
-                return
-            }
-            if let cached = MarkdownRenderingCache.shared.highlight(key.code, language: language) {
-                highlighted = Highlighted(key: key, text: cached)
-                return
-            }
+        .task(id: pending) {
+            guard let key = pending else { return }
             try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled else { return }
             let result = await Task.detached(priority: .userInitiated) {
@@ -105,34 +106,22 @@ public struct CodeBlockView: View {
         }
     }
 
-    private func codeBody(_ key: HighlightKey) -> some View {
-        Group {
+    private func codeBody(_ key: HighlightKey, highlighted: AttributedString?) -> some View {
+        // Keep one text storage and selection as the stream grows and changes color.
+        let text = SelectableMarkdown(code: key.code, highlighted: highlighted, wrap: wrap)
+        return Group {
             if wrap {
-                codeText(key)
+                text
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    codeText(key).fixedSize()
+                    text.fixedSize()
                 }
             }
         }
-        .font(.system(size: 12.5, design: .monospaced))
-        .lineSpacing(2)
-        .foregroundStyle(VeilTheme.primaryText)
-        .textSelection(.enabled)
         .padding(.horizontal, 14)
         .padding(.bottom, 12)
-    }
-
-    // Retain the text storage, layout and selection across streaming updates.
-    @ViewBuilder private func codeText(_ key: HighlightKey) -> some View {
-        let colorized = highlighted?.key == key ? highlighted?.text : nil
-        if code.utf8.count >= 4096 {
-            SelectableMarkdown(code: key.code, highlighted: colorized, wrap: wrap)
-        } else {
-            Text(TimelineHighlight.apply(to: colorized ?? AttributedString(key.code), query: query))
-        }
     }
 
     private func copy() {

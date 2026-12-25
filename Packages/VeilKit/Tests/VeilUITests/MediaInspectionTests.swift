@@ -47,14 +47,18 @@ import Testing
         _ = NSApplication.shared
         let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         defer { try? FileManager.default.removeItem(at: file) }
-        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 320,
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1453, pixelsHigh: 753,
                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         try #require(image.representation(using: .png, properties: [:])).write(to: file)
+        // The decoder rounds thumbnail pixels. Layout must use the original
+        // aspect ratio before and after loading, including on a second pass.
         _ = try #require(MediaThumbnail.read(file))
+        let ratio = CGFloat(1453) / 753
+        #expect(MediaThumbnail.cachedAspectRatio(file) == ratio)
         let host = NSHostingView(rootView: LocalMediaCard(generatedImage: file)
             .frame(width: 400).fixedSize(horizontal: false, vertical: true))
-        #expect(abs(host.fittingSize.height - 200) < 2)
+        #expect(abs(host.fittingSize.height - 400 / ratio) < 2)
     }
 
     @Test func displaysTimeWithoutWrappingHours() {

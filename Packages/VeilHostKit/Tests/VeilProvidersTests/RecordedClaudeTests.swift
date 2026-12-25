@@ -667,7 +667,7 @@ final class RecordedClaudeServer: Sendable {
 
     @Test func claudeAuditRegressionsTodoPlanSearchElicitationResetAndRateLimit() async throws {
         // 1. TodoWrite -> PlanDetails, WebSearch/WebFetch -> .webSearch, ExitPlanMode -> plan approval, empty usage -> nil.
-        let todo = ClaudeMapping.todoPlan(["todos": [
+        let todo = PlanMapping.tool("TodoWrite", input: ["todos": [
             ["content": "Read files", "status": "completed"],
             ["content": "Fix bug", "status": "in_progress"],
         ]])

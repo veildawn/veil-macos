@@ -316,6 +316,8 @@ public struct CommandEnvelope: Sendable {
     /// Host clock at submission. `decide` uses it as "now", so it stays pure.
     public let issuedAt: Date
     public let command: Command
+    /// Transient observations for the first message. Never part of the stored input.
+    package var initialQuota: InitialQuota?
     /// The outbox entry this command reports on; deleted in the same transaction.
     public let completesEffect: EffectID?
 

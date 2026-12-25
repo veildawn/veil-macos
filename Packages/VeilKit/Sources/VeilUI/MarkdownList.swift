@@ -13,12 +13,14 @@ struct MarkdownListText: Equatable {
     }
 
     struct Item: Equatable {
-        let marker: Marker
+        /// A paragraph or heading beside the list has no marker.
+        let marker: Marker?
         let text: AttributedString
         let depth: Int
         let size: CGFloat
         let weight: Font.Weight
         let muted: Bool
+        var topPadding: CGFloat = 0
     }
 
     let items: [Item]
@@ -52,6 +54,35 @@ struct MarkdownListText: Equatable {
     }
 }
 
+extension MarkdownListText {
+    enum Block {
+        case heading(Int, String)
+        case paragraph(String)
+        case list([MarkdownListItem])
+    }
+
+    @MainActor init(blocks: [Block], size: CGFloat, muted: Bool, fileLinks: Bool) {
+        var items: [Item] = []
+        for block in blocks {
+            switch block {
+            case let .heading(level, text):
+                let headingSize = level == 1 ? size + 6 : level == 2 ? size + 4 : size + 1
+                items.append(Item(marker: nil, text: InlineText.attributed(text, size: headingSize, enableFileLinks: fileLinks),
+                                  depth: 0, size: headingSize, weight: .semibold, muted: muted,
+                                  topPadding: level <= 2 ? 4 : 2))
+            case let .paragraph(text):
+                items.append(Item(marker: nil, text: InlineText.attributed(text, size: size, enableFileLinks: fileLinks),
+                                  depth: 0, size: size, weight: .regular, muted: muted))
+            case let .list(list):
+                for item in list {
+                    items.append(MarkdownListView.render(item, checklist: false, fontSize: size, muted: muted, fileLinks: fileLinks))
+                }
+            }
+        }
+        self.init(items: items, spacing: 9)
+    }
+}
+
 /// A Markdown list. Items without previews or embeds share one text view.
 struct MarkdownListView: View, Equatable {
     @Environment(\.veilBubbleMarkdown) private var bubble
@@ -72,7 +103,7 @@ struct MarkdownListView: View, Equatable {
         if let items = Self.merge(items: items, checklist: checklist, fontSize: fontSize, muted: muted, fileLinks: openFileLink != nil,
                                   media: media, document: document) {
             let groups = MarkdownListText.groups(items, spacing: checklist ? 7 : 9)
-            if groups.count >= 4 {
+            if groups.count >= 12 {
                 LazyVStack(alignment: .leading, spacing: 0) { groupViews(groups) }
             } else {
                 VStack(alignment: .leading, spacing: 0) { groupViews(groups) }
@@ -102,27 +133,32 @@ struct MarkdownListView: View, Equatable {
         for item in items {
             guard item.text.utf8.count < 1024,
                   MarkdownMedia.rendersAsText(item.text, media: media, document: document) else { return nil }
-            let step = checklist ? MarkdownStep(item) : nil
-            let size = step == nil ? fontSize : fontSize - 1
-            let source = step?.title(item.text) ?? item.text
-            let marker: MarkdownListText.Marker
-            if let step {
-                marker = .step(step)
-            } else if let checked = item.checked {
-                marker = .task(checked: checked)
-            } else if item.isOrdered {
-                marker = .number(item.marker)
-            } else {
-                marker = .bullet(inner: item.depth != 0)
-            }
-            result.append(.init(
-                marker: marker,
-                text: InlineText.attributed(source, size: size, enableFileLinks: fileLinks),
-                depth: item.depth, size: size, weight: step == .active ? .medium : .regular,
-                muted: muted || step == .done || step == .skipped
-            ))
+            result.append(render(item, checklist: checklist, fontSize: fontSize, muted: muted, fileLinks: fileLinks))
         }
         return result
+    }
+
+    static func render(_ item: MarkdownListItem, checklist: Bool, fontSize: CGFloat, muted: Bool,
+                       fileLinks: Bool) -> MarkdownListText.Item {
+        let step = checklist ? MarkdownStep(item) : nil
+        let size = step == nil ? fontSize : fontSize - 1
+        let source = step?.title(item.text) ?? item.text
+        let marker: MarkdownListText.Marker
+        if let step {
+            marker = .step(step)
+        } else if let checked = item.checked {
+            marker = .task(checked: checked)
+        } else if item.isOrdered {
+            marker = .number(item.marker)
+        } else {
+            marker = .bullet(inner: item.depth != 0)
+        }
+        return .init(
+            marker: marker,
+            text: InlineText.attributed(source, size: size, enableFileLinks: fileLinks),
+            depth: item.depth, size: size, weight: step == .active ? .medium : .regular,
+            muted: muted || step == .done || step == .skipped
+        )
     }
 
     private var stacked: some View {
@@ -189,6 +225,10 @@ enum MarkdownListMarker {
     /// The cell a stacked item gave its marker, and the 8 pt gap before the text.
     /// It spans the line's own box, so the marker never changes the line's height.
     @MainActor static func attachment(_ marker: MarkdownListText.Marker, size: CGFloat, font: NSFont) -> NSAttributedString {
+        NSAttributedString(attachment: textAttachment(marker, size: size, font: font))
+    }
+
+    @MainActor static func textAttachment(_ marker: MarkdownListText.Marker, size: CGFloat, font: NSFont) -> NSTextAttachment {
         let appearance = NSApp?.effectiveAppearance.name.rawValue ?? NSAppearance.Name.aqua.rawValue
         let key = Key(marker: marker, size: size, tint: tint(marker), appearance: appearance)
         if images.count > 512 { images.removeAll(keepingCapacity: true) }
@@ -197,7 +237,7 @@ enum MarkdownListMarker {
         let attachment = NSTextAttachment()
         attachment.image = entry.image
         attachment.bounds = CGRect(x: 0, y: font.descender, width: entry.width, height: font.ascender - font.descender)
-        return NSAttributedString(attachment: attachment)
+        return attachment
     }
 
     private static func tint(_ marker: MarkdownListText.Marker) -> Tint {

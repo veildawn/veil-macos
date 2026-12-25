@@ -283,21 +283,6 @@ enum ClaudeMapping {
                          toolCall: ToolCallDetails(server: server, tool: tool, argumentsSummary: summarize(input)))
     }
 
-    static func todoPlan(_ input: JSONValue) -> PlanDetails? {
-        guard let todos = input["todos"]?.array else { return nil }
-        let steps = todos.compactMap { entry -> PlanDetails.Step? in
-            guard let text = (entry["content"]?.string ?? entry["activeForm"]?.string)?
-                .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-            let status: PlanStepStatus = switch entry["status"]?.string {
-            case "completed": .completed
-            case "in_progress": .inProgress
-            default: .pending
-            }
-            return PlanDetails.Step(text: text, status: status)
-        }
-        return PlanDetails(steps: steps)
-    }
-
     static func fullResultText(_ value: JSONValue?) -> String? {
         if let text = value?.string { return text }
         guard let array = value?.array else { return nil }

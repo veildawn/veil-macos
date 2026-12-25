@@ -45,6 +45,26 @@ import VeilProtocol
         try #require(ready(), sourceLocation: location)
     }
 
+    @Test func shortProseAndListShareSelectionAndKeepBlockSpacing() throws {
+        func host(_ source: String) -> NSHostingView<some View> {
+            NSHostingView(rootView: MarkdownView(source).frame(width: 480).fixedSize())
+        }
+        let intro = "First\n\nNext"
+        let list = "- One\n- Two"
+        let end = "Last"
+        let source = [intro, list, end].joined(separator: "\n\n")
+        let combined = host(source)
+        let expectedHeight = [intro, list, end].reduce(CGFloat(20)) { $0 + host($1).fittingSize.height }
+        #expect(abs(combined.fittingSize.height - expectedHeight) <= 1)
+        combined.layoutSubtreeIfNeeded()
+        let view = try #require(textView(in: combined))
+        view.selectAll(nil)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        #expect(view.writeSelection(to: board, types: [.string]))
+        #expect(board.string(forType: .string) == "First\n\nNext\n\nOne\nTwo\n\nLast")
+    }
+
     @Test func liveTextStaysMountedAcrossBothRenderingThresholdsAndCompletion() async throws {
         func reply(_ source: String, finished: Bool = false) -> some View {
             let item = VPItem.with {
@@ -149,8 +169,10 @@ import VeilProtocol
         }
     }
 
-    @Test func longCodeKeepsItsSelectionAndMeasuresOnlyActualLines() async throws {
-        let code = String(repeating: "let sample = 123\n\n", count: 2400)
+    // The shorter stream crosses 4 KiB while the reader has text selected.
+    @Test(arguments: [227, 2400])
+    func streamingCodeKeepsItsSelectionAndMeasuresOnlyActualLines(lines: Int) async throws {
+        let code = String(repeating: "let sample = 123\n\n", count: lines)
         func block(_ source: String) -> some View {
             ScrollView { CodeBlockView(language: "swift", code: source).frame(width: 480) }
         }
@@ -162,7 +184,7 @@ import VeilProtocol
         window.orderBack(nil)
         host.layoutSubtreeIfNeeded()
         let view = try #require(textView(in: host))
-        #expect(view.frame.width < 200 && view.frame.height > 60_000)
+        #expect(view.frame.width < 200 && view.frame.height > CGFloat(lines * 25))
         view.setSelectedRange(NSRange(location: 4, length: 6))
         let next = code + String(repeating: "x", count: 100) + "\u{202E}"
         host.rootView = block(next)
@@ -323,7 +345,7 @@ import VeilProtocol
 
 @Suite @MainActor struct MarkdownProseSegmentTests {
     private func segments(_ blocks: [MarkdownBlock]) -> [MarkdownView.ProseSegment] {
-        MarkdownView.proseSegments(blocks)
+        MarkdownView.displaySegments(blocks, media: MarkdownMediaContext(workspaceRoot: "/workspace"), document: nil)
     }
 
     private func isProse(_ segment: MarkdownView.ProseSegment) -> String? {
@@ -342,6 +364,16 @@ import VeilProtocol
         #expect(isProse(result[0]) == "One\n\nTwo\n\nThree")
     }
 
+    @Test func listsNeverAbsorbMediaOrLongInlineText() {
+        let photo = MarkdownBlock.paragraph("![Preview](preview.png)")
+        let long = MarkdownBlock.paragraph(String(repeating: "x", count: 4096))
+        let list = MarkdownBlock.list([.init(marker: "-", text: "Example", depth: 0)])
+        let withPhoto = MarkdownBlock.list([.init(marker: "-", text: "![Preview](preview.png)", depth: 0)])
+        for blocks in [[photo, list, long], [.paragraph("Start"), withPhoto, .paragraph("End")]] {
+            #expect(segments(blocks).compactMap { isBlock($0) } == blocks)
+        }
+    }
+
     @Test func onlyAdjacentParagraphsMerge() {
         let result = segments([.paragraph("One"), .paragraph("Two"), .rule, .paragraph("Three"), .paragraph("Four")])
         #expect(result.count == 3)
@@ -357,20 +389,65 @@ import VeilProtocol
         #expect(isBlock(result[1]) == .code(language: "swift", code: "let a = 1"))
     }
 
-    // Media previews and embeds are all written as Markdown links.
-    @Test func linksKeepEveryParagraphOnItsOwnBlock() {
+    @Test func ordinaryLinksShareASelectableRun() throws {
         let result = segments([.paragraph("See [docs](https://example.com)."), .paragraph("Then stop.")])
-        #expect(result.count == 2)
-        #expect(isBlock(result[0]) == .paragraph("See [docs](https://example.com)."))
-        #expect(isBlock(result[1]) == .paragraph("Then stop."))
+        try #require(result.count == 1)
+        guard case let .mixed(parts) = result[0] else {
+            Issue.record("Expected a formatted run")
+            return
+        }
+        #expect(parts.count == 2)
     }
 
-    // A merged run must stay inside the synchronous inline renderer.
-    @Test func longRunsStayOnTheDeferredPath() {
-        let long = String(repeating: "a", count: 600)
-        let result = segments([.paragraph(long), .paragraph(long)])
-        #expect(result.count == 2)
-        #expect(isBlock(result[0]) == .paragraph(long))
+    @Test func mergedRunsRespectTheByteLimit() throws {
+        let long = String(repeating: "a", count: 3000)
+        let result = segments(Array(repeating: .paragraph(long), count: 3))
+        try #require(result.count == 2)
         #expect(isBlock(result[1]) == .paragraph(long))
+    }
+
+    @Test func headingsParagraphsAndModerateListsShareSingleRenderedTextView() throws {
+        let items = (1...14).map { "- 步骤 \($0)：检查帧耗时与布局稳定性" }.joined(separator: "\n")
+        let source = """
+        ## 性能优化小结
+
+        已完成首轮验证，详见 [说明文档](https://example.org/perf)。
+
+        \(items)
+
+        ### 后续核对
+
+        继续保持触摸板往返零跳变。
+        """
+        let host = NSHostingView(rootView: MarkdownView(source).frame(width: 560).fixedSize(horizontal: false, vertical: true))
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 580, height: 900),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+
+        func collectTextViews(_ node: NSView) -> [MarkdownTextView] {
+            if let text = node as? MarkdownTextView { return [text] }
+            return node.subviews.flatMap(collectTextViews)
+        }
+        let views = collectTextViews(host)
+        #expect(views.count == 1)
+        let view = try #require(views.first)
+        let storage = try #require(view.textStorage)
+        let headingFont = try #require(storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        let bodyIndex = (view.string as NSString).range(of: "已完成首轮验证").location
+        try #require(bodyIndex != NSNotFound)
+        let bodyFont = try #require(storage.attribute(.font, at: bodyIndex, effectiveRange: nil) as? NSFont)
+        #expect(headingFont.pointSize > bodyFont.pointSize)
+
+        view.selectAll(nil)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        #expect(view.writeSelection(to: board, types: [.string]))
+        let copied = try #require(board.string(forType: .string))
+        #expect(copied.hasPrefix("性能优化小结\n\n已完成首轮验证"))
+        #expect(!copied.contains("\u{fffc}"))
+        #expect(copied.hasSuffix("继续保持触摸板往返零跳变。"))
     }
 }
