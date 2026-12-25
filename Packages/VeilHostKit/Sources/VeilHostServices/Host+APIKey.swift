@@ -238,7 +238,7 @@ extension HostContext {
             }
             let config = try PiCustomProvider.validated(id: target, config: .init(
                 baseURL: input.baseURL, api: input.api, manualModelIDs: input.manualModelIds, models: overrides,
-                skipCertificateVerification: input.skipCertificateVerification))
+                skipCertificateVerification: input.skipCertificateVerification, displayName: input.displayName))
             if secret.isEmpty, let previous, previous.usesKey {
                 guard previous.config.baseURL == config.baseURL, let saved = savedKey, !saved.isEmpty else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])

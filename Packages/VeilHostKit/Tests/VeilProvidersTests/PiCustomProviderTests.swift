@@ -257,4 +257,47 @@ import VeilSystem
         try fm.createSymbolicLink(at: native, withDestinationURL: root.appendingPathComponent("missing"))
         #expect(throws: ProviderFailure.self) { try PiOverlay(environment: env, servers: [], providers: [provider]) }
     }
+
+    @Test func customDisplayNameValidatesAndDefaultsToCapitalizedSlug() async throws {
+        // Historical configs without displayName decode as nil and derive the name from the slug.
+        let legacyJSON = Data(#"{"baseURL":"http://localhost/v1","api":"openai-completions","manualModelIDs":["demo"]}"#.utf8)
+        let legacyConfig = try JSONDecoder().decode(CustomModelProvider.self, from: legacyJSON)
+        #expect(legacyConfig.displayName == nil)
+        let legacy = try await PiCustomProvider.prepare(id: "veil-my-gateway", config: legacyConfig, key: "", manualOnly: true)
+        #expect(legacy.displayName == "My-gateway")
+        #expect(legacy.option.displayName == "My-gateway")
+
+        // Explicit display name is trimmed, persisted, and used on the option and OpenCode entry.
+        var namedConfig = config("http://localhost/v1", manual: ["demo"])
+        namedConfig.displayName = "  Team Gateway  "
+        let named = try await PiCustomProvider.prepare(id: "veil-team", config: namedConfig, key: "", manualOnly: true)
+        #expect(named.config.displayName == "Team Gateway")
+        #expect(named.option.displayName == "Team Gateway")
+        let opencodeEntry = try OpenCodeProviders.entry(named, relay: nil)
+        #expect(opencodeEntry["name"] as? String == "Team Gateway")
+
+        // Names containing OpenCode template braces fall back to the ID in OpenCode config.
+        var bracedConfig = config("http://localhost/v1", manual: ["demo"])
+        bracedConfig.displayName = "Team {env:SECRET}"
+        let braced = try await PiCustomProvider.prepare(id: "veil-team", config: bracedConfig, key: "", manualOnly: true)
+        #expect(try OpenCodeProviders.entry(braced, relay: nil)["name"] as? String == "veil-team")
+
+        // Blank display name normalizes to nil; invalid names are refused.
+        var blankConfig = config("http://localhost/v1", manual: ["demo"])
+        blankConfig.displayName = "   "
+        #expect(try PiCustomProvider.validated(id: "veil-team", config: blankConfig).displayName == nil)
+        for bad in ["line1\nline2", String(repeating: "a", count: 129), "bad\u{202E}name"] {
+            var invalid = config("http://localhost/v1", manual: ["demo"])
+            invalid.displayName = bad
+            #expect(throws: DomainError(VPErrorCode.invalidArgument, ["field": "display_name"])) {
+                try PiCustomProvider.validated(id: "veil-team", config: invalid)
+            }
+        }
+
+        // Official provider flags match driver declarations.
+        #expect(Set(OpenCodeProviders.options.filter(\.isOfficial).map(\.id)) == ["opencode", "opencode-go"])
+        var dshEnv = ["VEIL_AGENT_INSTANCE": "ins_fixture", DSHDriver.key: "fixture"]
+        let dshRoutes = try DSHDriver.Routes(&dshEnv)
+        #expect(dshRoutes.profile.modelProviders.filter(\.isOfficial).map(\.id) == [DSHDriver.official])
+    }
 }

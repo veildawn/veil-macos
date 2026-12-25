@@ -5,6 +5,9 @@ import VeilUI
 struct PlanPanel: View {
     let item: VPItem
     let threadStatus: VPThreadStatus?
+    /// The thread's newest started turn. Once another turn has taken over,
+    /// how the plan's own turn ended no longer describes the thread.
+    var currentTurnID: String? = nil
     let maxHeight: CGFloat
     @Binding var expandedPlanID: String?
 
@@ -19,7 +22,7 @@ struct PlanPanel: View {
     }
 
     var body: some View {
-        let presentation = PlanPresentation(item: item, threadStatus: threadStatus)
+        let presentation = PlanPresentation(item: item, threadStatus: threadStatus, currentTurnID: currentTurnID)
         CappedHeightLayout(maxHeight: maxHeight) {
             VStack(spacing: 0) {
                 if isExpanded { details(presentation) }

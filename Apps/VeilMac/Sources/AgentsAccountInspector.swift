@@ -558,6 +558,10 @@ struct AgentAccountInspector: View {
                         }
                         catalogFailureLabel
                     } else {
+                        let showSections = modelProviderFilter.isEmpty && modelProviders.count > 1
+                        let grouped = showSections
+                            ? ModelPickerRows.sections(for: selectableModels.map { ModelPickerRow(provider: provider, model: $0) }, in: provider)
+                            : []
                         Picker("agents.config.default_model", selection: Binding(
                             get: { provider.preferences.defaultModel },
                             set: { chooseDefaultModel($0) }
@@ -565,11 +569,35 @@ struct AgentAccountInspector: View {
                             Text("agents.config.model_follow_catalog").tag("")
                             let saved = provider.preferences.defaultModel
                             if !saved.isEmpty && !selectableModels.contains(where: { $0.id == saved }) {
-                                Text(verbatim: provider.models.first { $0.id == saved }.map(modelPickerLabel) ?? saved)
+                                Text(verbatim: provider.models.first { $0.id == saved }.map { modelPickerLabel($0) } ?? saved)
                                     .tag(saved).disabled(true)
                             }
-                            ForEach(selectableModels, id: \.id) { model in
-                                Text(verbatim: modelPickerLabel(model)).tag(model.id)
+                            if showSections {
+                                ForEach(grouped) { section in
+                                    if section.name.isEmpty {
+                                        ForEach(section.rows, id: \.id) { row in
+                                            if let model = row.model {
+                                                Text(verbatim: modelPickerLabel(model, includeProvider: false)).tag(model.id)
+                                            }
+                                        }
+                                    } else {
+                                        Section {
+                                            ForEach(section.rows, id: \.id) { row in
+                                                if let model = row.model {
+                                                    Text(verbatim: modelPickerLabel(model, includeProvider: false)).tag(model.id)
+                                                }
+                                            }
+                                        } header: {
+                                            Text(verbatim: section.isOfficial
+                                                 ? "\(section.name) · \(String(localized: "picker.providers.official"))"
+                                                 : section.name)
+                                        }
+                                    }
+                                }
+                            } else {
+                                ForEach(selectableModels, id: \.id) { model in
+                                    Text(verbatim: modelPickerLabel(model)).tag(model.id)
+                                }
                             }
                         }
                         .labelsHidden()
@@ -606,8 +634,8 @@ struct AgentAccountInspector: View {
         }
     }
 
-    private func modelPickerLabel(_ model: VPModelInfo) -> String {
-        var name = VeilLabels.modelWithProvider(model)
+    private func modelPickerLabel(_ model: VPModelInfo, includeProvider: Bool = true) -> String {
+        var name = includeProvider ? VeilLabels.modelWithProvider(model) : VeilLabels.modelName(model)
         if model.hidden { name += " [\(String(localized: "agents.models.hidden"))]" }
         return name
     }

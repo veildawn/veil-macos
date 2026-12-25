@@ -27,6 +27,7 @@ struct PiCustomProviderSheet: View {
     let scope: ModelProviderScope
     let option: VPModelProviderOption
     @State private var slug: String
+    @State private var displayName: String
     @State private var baseURL: String
     @State private var skipCertificateVerification: Bool
     @State private var api: String
@@ -44,7 +45,10 @@ struct PiCustomProviderSheet: View {
     init(scope: ModelProviderScope, option: VPModelProviderOption, savedIDs: [String] = []) {
         self.scope = scope
         self.option = option
-        _slug = State(initialValue: String(option.id.dropFirst("veil-".count)))
+        _slug = State(initialValue: String(option.id.dropFirst(VPCustomModelProvider.idPrefix.count)))
+        _displayName = State(initialValue: option.hasCustom
+            ? VPCustomModelProvider.resolvedDisplayName(option.custom.displayName, id: option.id)
+            : "")
         _baseURL = State(initialValue: option.custom.baseURL)
         _skipCertificateVerification = State(initialValue: option.custom.skipCertificateVerification)
         _api = State(initialValue: option.hasCustom ? option.custom.api : "openai-completions")
@@ -57,6 +61,16 @@ struct PiCustomProviderSheet: View {
     }
 
     private var trimmedURL: String { baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedName: String { displayName.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var nameInvalid: Bool { !trimmedName.isEmpty && !VPCustomModelProvider.validDisplayName(trimmedName) }
+    private var resolvedProviderID: String { option.hasCustom ? option.id : VPCustomModelProvider.idPrefix + slug }
+    private var namePlaceholder: String {
+        let trimmedSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard option.hasCustom || !trimmedSlug.isEmpty else {
+            return String(localized: "providers.custom.nameHint")
+        }
+        return VPCustomModelProvider.defaultDisplayName(for: option.hasCustom ? option.id : VPCustomModelProvider.idPrefix + trimmedSlug)
+    }
 
     private var endpointScheme: String? {
         guard let parts = URLComponents(string: trimmedURL),
@@ -69,7 +83,7 @@ struct PiCustomProviderSheet: View {
     private var canFetch: Bool {
         !busy && host.connection == .connected && !slug.isEmpty && endpointScheme != nil
     }
-    private var canSave: Bool { canFetch && !catalog.selected.isEmpty }
+    private var canSave: Bool { canFetch && !nameInvalid && !catalog.selected.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -128,7 +142,9 @@ struct PiCustomProviderSheet: View {
         .interactiveDismissDisabled(saving)
         .onDisappear { preview?.cancel() }
         .sheet(item: $editor) { item in
-            CustomModelSettingsSheet(scope: scope, providerID: "veil-" + slug, model: item) { change in
+            let id = resolvedProviderID
+            let name = VPCustomModelProvider.resolvedDisplayName(trimmedName, id: id)
+            CustomModelSettingsSheet(scope: scope, providerID: id, providerName: name, model: item) { change in
                 catalog.apply(change)
             }
         }
@@ -145,6 +161,18 @@ struct PiCustomProviderSheet: View {
                         Text("providers.custom.prefix").foregroundStyle(.secondary)
                         TextField("providers.custom.slug", text: $slug)
                     }
+                }
+            }
+            GridRow {
+                Text("providers.custom.name")
+                TextField(namePlaceholder, text: $displayName)
+            }
+            if nameInvalid {
+                GridRow {
+                    Color.clear.frame(width: 0, height: 0)
+                    Text("providers.custom.badName")
+                        .font(.callout).foregroundStyle(VeilTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             GridRow {
@@ -358,6 +386,7 @@ struct PiCustomProviderSheet: View {
         saving = true
         failure = nil
         var config = catalog.configuration(baseURL: baseURL, api: api)
+        config.displayName = trimmedName
         config.skipCertificateVerification = skipCertificateVerification
         Task {
             defer { saving = false }
@@ -379,6 +408,7 @@ struct PiCustomProviderSheet: View {
         switch error.error.args["field"] ?? error.error.args["reason"] {
         case "base_url": failure = String(localized: "providers.custom.badURL")
         case "model_provider": failure = String(localized: "providers.custom.badID")
+        case "display_name": failure = String(localized: "providers.custom.badName")
         case "api_key", "auth": failure = String(localized: "providers.custom.badKey")
         case "manual_models": failure = String(localized: "providers.custom.badModels")
         case "model_settings": failure = String(localized: "providers.models.invalid")

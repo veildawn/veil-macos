@@ -111,6 +111,9 @@ struct ModelPickerPanel: View {
         return ModelPickerRows.modelProviders(of: provider)
     }
     private var globalSearch: Bool { searching && modelProviderID.isEmpty }
+    private var showsProviderSections: Bool {
+        !globalSearch && browsedProvider != nil && modelProviderID.isEmpty && modelProviders.count > 1
+    }
     /// Lists that mix agents name each model's agent.
     private var showsAgentNames: Bool { globalSearch || browse == .favorites }
 
@@ -129,6 +132,11 @@ struct ModelPickerPanel: View {
                                           agentName: VeilLabels.instance, driverName: VeilLabels.driver)
         }
         return ModelPickerRows.of(provider, modelProviderID: modelProviderID)
+    }
+
+    private var modelSections: [ModelPickerRows.ModelProviderSection] {
+        guard showsProviderSections, let provider = browsedProvider else { return [] }
+        return ModelPickerRows.sections(for: rows, in: provider)
     }
 
     var body: some View {
@@ -411,12 +419,28 @@ struct ModelPickerPanel: View {
     }
 
     private var modelList: some View {
-        let providerVisible = !showsAgentNames && (!modelProviderID.isEmpty || modelProviders.count <= 1)
+        let sections = modelSections
+        let providerVisible = !showsAgentNames && (showsProviderSections || !modelProviderID.isEmpty || modelProviders.count <= 1)
+        let rowIndices = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($0.element.id, $0.offset) })
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 1) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        modelRow(row, index: index, providerVisible: providerVisible).id(row.id)
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    if showsProviderSections {
+                        ForEach(Array(sections.enumerated()), id: \.element.id) { sectionIndex, section in
+                            if sectionIndex > 0 {
+                                Divider().padding(.horizontal, 8).padding(.top, 5).padding(.bottom, 3)
+                            }
+                            if !section.name.isEmpty {
+                                providerSectionHeader(section)
+                            }
+                            ForEach(section.rows, id: \.id) { row in
+                                modelRow(row, index: rowIndices[row.id] ?? .max, providerVisible: providerVisible).id(row.id)
+                            }
+                        }
+                    } else {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                            modelRow(row, index: index, providerVisible: providerVisible).id(row.id)
+                        }
                     }
                 }
                 .padding(.horizontal, 6)
@@ -426,6 +450,28 @@ struct ModelPickerPanel: View {
             .onChange(of: scrollTarget) { if let scrollTarget { proxy.scrollTo(scrollTarget) } }
         }
         .accessibilityLabel(Text("composer.model"))
+    }
+
+    private func providerSectionHeader(_ section: ModelPickerRows.ModelProviderSection) -> some View {
+        HStack(spacing: 6) {
+            Text(verbatim: section.name)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if section.isOfficial {
+                Text("picker.providers.official")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(VeilTheme.accent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(VeilTheme.accent.opacity(0.11), in: Capsule())
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
     }
 
     private func modelRow(_ row: ModelPickerRow, index: Int, providerVisible: Bool) -> some View {

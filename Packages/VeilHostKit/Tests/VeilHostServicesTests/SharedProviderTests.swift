@@ -422,4 +422,36 @@ import VeilTransport
         }
         await host.shutdown()
     }
+
+    @Test func mappingResolvesCustomDisplayNamesHistoricalSlugsAndOfficialFlags() {
+        var customOption = ModelProviderOption(id: "veil-my-gw", displayName: "veil-my-gw")
+        customOption.custom = CustomModelProvider(baseURL: "https://example.com/v1", api: "openai-completions", manualModelIDs: ["m1"])
+        var namedOption = ModelProviderOption(id: "veil-team", displayName: "veil-team")
+        namedOption.custom = CustomModelProvider(baseURL: "https://team.example.com/v1", api: "openai-completions", manualModelIDs: ["m2"], displayName: "Team Router")
+        let officialOption = ModelProviderOption(id: "opencode", displayName: "OpenCode Zen", isOfficial: true)
+        let builtinOption = ModelProviderOption(id: "deepseek", displayName: "DeepSeek")
+
+        var caps = Capabilities()
+        caps.modelProviders = [customOption, namedOption, officialOption, builtinOption]
+        let record = InstanceRecord(
+            id: InstanceID("pin_test"),
+            driver: "opencode",
+            authMode: .apiKey,
+            state: .ready,
+            capabilities: caps,
+            models: [
+                ModelInfo(id: "veil-my-gw/m1", providerID: "veil-my-gw", providerName: "veil-my-gw"),
+                ModelInfo(id: "veil-team/m2", providerID: "veil-team", providerName: "veil-team"),
+                ModelInfo(id: "opencode/zen", providerID: "opencode", providerName: "OpenCode"),
+                ModelInfo(id: "deepseek/r1", providerID: "deepseek", providerName: "deepseek"),
+            ]
+        )
+        let mapped = VPMap.instance(record)
+        #expect(mapped.capabilities.modelProviders.map(\.displayName) == ["My-gw", "Team Router", "OpenCode Zen", "DeepSeek"])
+        #expect(mapped.capabilities.modelProviders.map(\.isOfficial) == [false, false, true, false])
+        #expect(mapped.models.map(\.providerName) == ["My-gw", "Team Router", "OpenCode", "DeepSeek"])
+
+        let mobile = MobileRemoteGateway.mobileProvider(record)
+        #expect(mobile.models.map(\.providerName) == ["My-gw", "Team Router", "OpenCode", "DeepSeek"])
+    }
 }

@@ -87,12 +87,18 @@ struct SettingsModelsSection: View {
             PiCustomProviderSheet(scope: .shared(revision: item.revision), option: item.entry.option, savedIDs: item.entry.modelIds)
                 .environment(host)
         }
-        .confirmationDialog(Text("models.shared.delete_confirm \(deleting ?? "")"),
+        .confirmationDialog(Text("models.shared.delete_confirm \(deletingDisplayName)"),
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { id in
             Button("models.shared.delete", role: .destructive) { change(.delete, id) }
             Button("setup.confirm.cancel", role: .cancel) {}
         }
+    }
+
+    private var deletingDisplayName: String {
+        guard let deleting else { return "" }
+        return entries.first { $0.option.id == deleting }?.option.resolvedDisplayName
+            ?? VPCustomModelProvider.defaultDisplayName(for: deleting)
     }
 
     // MARK: - Master-Detail Workbench
@@ -215,7 +221,7 @@ struct SettingsModelsSection: View {
                 HStack(spacing: 8) {
                     CustomProviderIcon(size: 24)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: id)
+                        Text(verbatim: entry.option.resolvedDisplayName)
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(VeilTheme.primaryText)
                             .lineLimit(1)
@@ -280,7 +286,7 @@ struct SettingsModelsSection: View {
             HStack(spacing: 8) {
                 AgentTile(local.instance.driver, size: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: local.option.id)
+                    Text(verbatim: local.option.resolvedDisplayName)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(VeilTheme.primaryText)
                         .lineLimit(1)
@@ -410,7 +416,7 @@ struct SettingsModelsSection: View {
                     CustomProviderIcon(size: 38)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 7) {
-                            Text(verbatim: id)
+                            Text(verbatim: entry.option.resolvedDisplayName)
                                 .font(.system(size: 15.5, weight: .semibold))
                                 .foregroundStyle(VeilTheme.primaryText)
                                 .textSelection(.enabled)
@@ -438,6 +444,14 @@ struct SettingsModelsSection: View {
                             }
                         }
                         HStack(spacing: 6) {
+                            Text(verbatim: id)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(VeilTheme.tertiaryText)
+                                .lineLimit(1)
+                                .textSelection(.enabled)
+                            Text(verbatim: "·")
+                                .font(.system(size: 11))
+                                .foregroundStyle(VeilTheme.tertiaryText)
                             Text(verbatim: custom.baseURL)
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(VeilTheme.secondaryText)
@@ -709,7 +723,7 @@ struct SettingsModelsSection: View {
                 AgentTile(local.instance.driver, size: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text(verbatim: local.option.id)
+                        Text(verbatim: local.option.resolvedDisplayName)
                             .font(.system(size: 16, weight: .semibold))
                             .textSelection(.enabled)
                         ModelTagPill(title: "models.local.badge", tint: VeilTheme.warning, filled: true)
@@ -721,6 +735,14 @@ struct SettingsModelsSection: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("providers.custom.id")
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .frame(width: 78, alignment: .leading)
+                    Text(verbatim: local.option.id)
+                        .font(.system(size: 12, design: .monospaced))
+                        .textSelection(.enabled)
+                }
                 HStack(alignment: .firstTextBaseline) {
                     Text("providers.custom.url")
                         .foregroundStyle(VeilTheme.secondaryText)

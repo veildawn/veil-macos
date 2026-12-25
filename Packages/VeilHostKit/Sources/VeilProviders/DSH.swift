@@ -56,7 +56,7 @@ public struct DSHDriver: ProviderDriver {
             let custom = try PiCustomProvider.take(from: &environment)
             officialEnabled = environment[key]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             providers = custom.filter { environment[$0.variable]?.isEmpty == false && !$0.modelIDs.isEmpty }
-            profile.modelProviders = [ModelProviderOption(id: official, displayName: "DeepSeek", apiKeyEnvVar: key)]
+            profile.modelProviders = [ModelProviderOption(id: official, displayName: "DeepSeek", apiKeyEnvVar: key, isOfficial: true)]
                 + custom.map(\.option)
             // The profile sends images only when a route declares a vision
             // model; DSH refuses them for a model that takes text alone.

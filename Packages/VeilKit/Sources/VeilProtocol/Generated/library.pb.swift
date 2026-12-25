@@ -262,29 +262,35 @@ public nonisolated struct VPAgentLibrary: Sendable {
   fileprivate var _builtinMcp: VPBuiltinMcpServer? = nil
 }
 
-public nonisolated struct VPSharedModelProvider: Sendable {
+public nonisolated struct VPSharedModelProvider: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var option: VPModelProviderOption {
-    get {_option ?? VPModelProviderOption()}
-    set {_option = newValue}
+    get {_storage._option ?? VPModelProviderOption()}
+    set {_uniqueStorage()._option = newValue}
   }
   /// Returns true if `option` has been explicitly set.
-  public var hasOption: Bool {self._option != nil}
+  public var hasOption: Bool {_storage._option != nil}
   /// Clears the value of `option`. Subsequent reads from it will return its default value.
-  public mutating func clearOption() {self._option = nil}
+  public mutating func clearOption() {_uniqueStorage()._option = nil}
 
-  public var modelIds: [String] = []
+  public var modelIds: [String] {
+    get {_storage._modelIds}
+    set {_uniqueStorage()._modelIds = newValue}
+  }
 
-  public var instanceIds: [String] = []
+  public var instanceIds: [String] {
+    get {_storage._instanceIds}
+    set {_uniqueStorage()._instanceIds = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _option: VPModelProviderOption? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 /// Local management only. The API key is write-only.
@@ -1164,41 +1170,81 @@ nonisolated extension VPSharedModelProvider: SwiftProtobuf.Message, SwiftProtobu
   public static let protoMessageName: String = _protobuf_package + ".SharedModelProvider"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}option\0\u{3}model_ids\0\u{3}instance_ids\0")
 
+  fileprivate class _StorageClass {
+    var _option: VPModelProviderOption? = nil
+    var _modelIds: [String] = []
+    var _instanceIds: [String] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _option = source._option
+      _modelIds = source._modelIds
+      _instanceIds = source._instanceIds
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._option) }()
-      case 2: try { try decoder.decodeRepeatedStringField(value: &self.modelIds) }()
-      case 3: try { try decoder.decodeRepeatedStringField(value: &self.instanceIds) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._option) }()
+        case 2: try { try decoder.decodeRepeatedStringField(value: &_storage._modelIds) }()
+        case 3: try { try decoder.decodeRepeatedStringField(value: &_storage._instanceIds) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._option {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    if !self.modelIds.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.modelIds, fieldNumber: 2)
-    }
-    if !self.instanceIds.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.instanceIds, fieldNumber: 3)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._option {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      if !_storage._modelIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._modelIds, fieldNumber: 2)
+      }
+      if !_storage._instanceIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._instanceIds, fieldNumber: 3)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPSharedModelProvider, rhs: VPSharedModelProvider) -> Bool {
-    if lhs._option != rhs._option {return false}
-    if lhs.modelIds != rhs.modelIds {return false}
-    if lhs.instanceIds != rhs.instanceIds {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._option != rhs_storage._option {return false}
+        if _storage._modelIds != rhs_storage._modelIds {return false}
+        if _storage._instanceIds != rhs_storage._instanceIds {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

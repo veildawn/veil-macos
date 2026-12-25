@@ -24,8 +24,8 @@ public enum OpenCodeProviders {
         ModelProviderOption(id: "gitlab", displayName: "GitLab", accountLogin: true, apiKeyEnvVar: nil),
 
         // API-key providers verified against `opencode 1.19.6` `/provider`
-        ModelProviderOption(id: "opencode", displayName: "OpenCode Zen", accountLogin: false, apiKeyEnvVar: "OPENCODE_API_KEY"),
-        ModelProviderOption(id: "opencode-go", displayName: "OpenCode Go", accountLogin: false, apiKeyEnvVar: "OPENCODE_API_KEY"),
+        ModelProviderOption(id: "opencode", displayName: "OpenCode Zen", accountLogin: false, apiKeyEnvVar: "OPENCODE_API_KEY", isOfficial: true),
+        ModelProviderOption(id: "opencode-go", displayName: "OpenCode Go", accountLogin: false, apiKeyEnvVar: "OPENCODE_API_KEY", isOfficial: true),
         ModelProviderOption(id: "anthropic", displayName: "Anthropic", accountLogin: false, apiKeyEnvVar: "ANTHROPIC_API_KEY"),
         ModelProviderOption(id: "google", displayName: "Google Gemini", accountLogin: false, apiKeyEnvVar: "GEMINI_API_KEY"),
         ModelProviderOption(id: "openrouter", displayName: "OpenRouter", accountLogin: false, apiKeyEnvVar: "OPENROUTER_API_KEY"),
@@ -101,8 +101,10 @@ extension OpenCodeProviders {
             }
             models[id] = row
         }
+        // OpenCode expands `{env:...}` and `{file:...}` before parsing JSON.
+        let safeName = provider.displayName.contains("{") ? provider.id : provider.displayName
         return [
-            "name": provider.id, "env": [provider.variable],
+            "name": safeName, "env": [provider.variable],
             "package": responses ? "@opencode/ai/providers/openai" : "@opencode/ai/providers/openai-compatible",
             "settings": ["baseURL": relay?.baseURL ?? provider.config.baseURL], "models": models,
         ]

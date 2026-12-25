@@ -22,6 +22,7 @@ import SwiftUI
 
         var item = VPItem()
         item.id = "plan-1"
+        item.turnID = "turn-1"
         item.kind = .plan
         item.status = itemStatus
         item.plan = plan
@@ -93,6 +94,37 @@ import SwiftUI
         #expect(pending.phase == .paused)
         #expect(pending.focusStepIndex == nil)
         #expect(pending.stepState(at: 1) == .pending)
+    }
+
+    @Test func planStoppedByAnEarlierTurnFollowsTheTurnThatTookOver() {
+        // Turn 1 was stopped with its plan unfinished. Turn 2, on another
+        // model, is running and has not published a plan of its own.
+        let stopped = makePlanItem(
+            steps: [("Step 1", .completed), ("Step 2", .inProgress), ("Step 3", .pending)],
+            itemStatus: .interrupted
+        )
+        let takenOver = PlanPresentation(item: stopped, threadStatus: .running)
+        #expect(takenOver.phase == .running)
+        #expect(takenOver.focusStepIndex == 1)
+        #expect(takenOver.stepState(at: 1) == .active(.running))
+
+        for waitingStatus: VPThreadStatus in [.waitingApproval, .waitingAnswer, .waitingGate, .waitingHandback] {
+            #expect(PlanPresentation(item: stopped, threadStatus: waitingStatus).phase == .waiting)
+        }
+
+        // Nothing ran after the stopped turn: its outcome still describes the plan.
+        #expect(PlanPresentation(item: stopped, threadStatus: .idle).phase == .interrupted)
+        #expect(PlanPresentation(item: stopped, threadStatus: .idle, currentTurnID: "turn-1").phase == .interrupted)
+
+        // The later turn finished without publishing a plan: the stopped
+        // turn no longer describes the thread, so the plan is merely unfinished.
+        let finished = PlanPresentation(item: stopped, threadStatus: .idle, currentTurnID: "turn-2")
+        #expect(finished.phase == .paused)
+        #expect(finished.focusStepIndex == 1)
+        #expect(finished.stepState(at: 1) == .active(.paused))
+
+        let failed = makePlanItem(steps: [("Step 1", .completed), ("Step 2", .pending)], itemStatus: .failed)
+        #expect(PlanPresentation(item: failed, threadStatus: .idle, currentTurnID: "turn-2").phase == .paused)
     }
 
     @Test func computesFoldingProgressAndPillPreview() {

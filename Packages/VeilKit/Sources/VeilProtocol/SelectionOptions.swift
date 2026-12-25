@@ -34,3 +34,39 @@ extension VPModelInfo {
         return model.hasPrefix(provider + "/") ? String(model.dropFirst(provider.count + 1)) : nil
     }
 }
+
+extension VPCustomModelProvider {
+    public static let idPrefix = "veil-"
+
+    /// Historical custom providers without a saved name use the slug after
+    /// `veil-` with its first letter capitalized.
+    public static func defaultDisplayName(for id: String) -> String {
+        let slug = id.hasPrefix(idPrefix) ? String(id.dropFirst(idPrefix.count)) : id
+        guard let first = slug.first else { return id }
+        return first.uppercased() + slug.dropFirst()
+    }
+
+    public static func validDisplayName(_ name: String) -> Bool {
+        !name.isEmpty && name.utf8.count <= 128 && name == name.trimmingCharacters(in: .whitespacesAndNewlines)
+            && name.unicodeScalars.allSatisfy {
+                !$0.properties.isBidiControl && !CharacterSet.controlCharacters.contains($0) && !CharacterSet.newlines.contains($0)
+            }
+    }
+
+    public static func resolvedDisplayName(_ raw: String?, id: String) -> String {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? defaultDisplayName(for: id) : trimmed
+    }
+}
+
+extension VPModelProviderOption {
+    /// User-facing name for this provider option, applying the historical slug
+    /// fallback for custom providers whose display name is missing.
+    public var resolvedDisplayName: String {
+        if hasCustom {
+            return VPCustomModelProvider.resolvedDisplayName(custom.displayName, id: id)
+        }
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? id : trimmed
+    }
+}

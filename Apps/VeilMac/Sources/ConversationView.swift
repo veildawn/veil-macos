@@ -73,6 +73,10 @@ struct ThreadPageContent: View, Equatable {
         }
         return thread?.status
     }
+    /// A prompt still queued, or cancelled before it started, has not taken over the plan.
+    private var currentTurnID: String? {
+        store.turns.values.filter { $0.startedAtMs > 0 }.max { $0.ordinal < $1.ordinal }?.id
+    }
     /// Finished file edits, commands, and tool calls so far; the review refreshes when this changes.
     private var settledEdits: Int { store.timeline.settledWorkCount }
     private var chatTerminalTasksLoadKey: String {
@@ -765,7 +769,7 @@ struct ThreadPageContent: View, Equatable {
                 VStack(spacing: 0) {
                     if let dockedPlan {
                         let maxPlanHeight = max(120, min(320, availableHeight - composerHeight - (hasRequestArea ? 200 : 120)))
-                        PlanPanel(item: dockedPlan, threadStatus: planThreadStatus,
+                        PlanPanel(item: dockedPlan, threadStatus: planThreadStatus, currentTurnID: currentTurnID,
                                   maxHeight: maxPlanHeight, expandedPlanID: $expandedPlanID)
                             .padding(.bottom, 10)
                             .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockedPlanHeight = $0 }

@@ -661,6 +661,8 @@ message CustomModelProvider {
   // models for a listed ID restores its preset.
   repeated string edited_model_ids = 9;
   bool skip_certificate_verification = 10;
+  // User-facing provider name. Empty falls back to the capitalized ID slug.
+  string display_name = 11;
 }
 
 message CustomModelPreset {
@@ -692,6 +694,7 @@ message ModelProviderOption {
   bool account_login = 3;
   string api_key_env_var = 4;
   CustomModelProvider custom = 5;
+  bool is_official = 6;
 }
 
 enum SessionBinding {

@@ -17,9 +17,10 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         return Self(id: id, config: config, modelIDs: modelIDs, usesKey: usesKey)
     }
 
+    public var displayName: String { VPCustomModelProvider.resolvedDisplayName(config.displayName, id: id) }
     public var variable: String { "VEIL_PI_" + id.uppercased().replacingOccurrences(of: "-", with: "_") + "_API_KEY" }
     public var option: ModelProviderOption {
-        var result = ModelProviderOption(id: id, displayName: id, apiKeyEnvVar: usesKey ? variable : nil)
+        var result = ModelProviderOption(id: id, displayName: displayName, apiKeyEnvVar: usesKey ? variable : nil)
         result.custom = config
         return result
     }
@@ -32,11 +33,20 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             throw invalid("model_provider")
         }
         guard ["openai-completions", "openai-responses"].contains(config.api) else { throw invalid("api") }
+        let rawName = config.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName: String?
+        if let rawName, !rawName.isEmpty {
+            guard VPCustomModelProvider.validDisplayName(rawName) else { throw invalid("display_name") }
+            displayName = rawName
+        } else {
+            displayName = nil
+        }
         let endpoint = try normalized(config.baseURL)
         return CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api,
                                    manualModelIDs: try validatedModelIDs(config.manualModelIDs),
                                    models: try validated(config.models),
-                                   skipCertificateVerification: endpoint.scheme == "https" && config.skipCertificateVerification)
+                                   skipCertificateVerification: endpoint.scheme == "https" && config.skipCertificateVerification,
+                                   displayName: displayName)
     }
 
     public static func validatedModelIDs(_ ids: [String]) throws -> [String] {

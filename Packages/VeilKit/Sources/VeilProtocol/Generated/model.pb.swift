@@ -2767,6 +2767,9 @@ public nonisolated struct VPCustomModelProvider: Sendable {
 
   public var skipCertificateVerification: Bool = false
 
+  /// User-facing provider name. Empty falls back to the capitalized ID slug.
+  public var displayName: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2848,6 +2851,8 @@ public nonisolated struct VPModelProviderOption: Sendable {
   public var hasCustom: Bool {self._custom != nil}
   /// Clears the value of `custom`. Subsequent reads from it will return its default value.
   public mutating func clearCustom() {self._custom = nil}
+
+  public var isOfficial: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6026,7 +6031,7 @@ nonisolated extension VPRuntimeModeSupport: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CustomModelProvider"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0\u{3}edited_model_ids\0\u{3}skip_certificate_verification\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0\u{3}edited_model_ids\0\u{3}skip_certificate_verification\0\u{3}display_name\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6044,6 +6049,7 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
       case 8: try { try decoder.decodeSingularBoolField(value: &self.supportsModelSettingsTarget) }()
       case 9: try { try decoder.decodeRepeatedStringField(value: &self.editedModelIds) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.skipCertificateVerification) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.displayName) }()
       default: break
       }
     }
@@ -6080,6 +6086,9 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if self.skipCertificateVerification != false {
       try visitor.visitSingularBoolField(value: self.skipCertificateVerification, fieldNumber: 10)
     }
+    if !self.displayName.isEmpty {
+      try visitor.visitSingularStringField(value: self.displayName, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6094,6 +6103,7 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if lhs.supportsModelSettingsTarget != rhs.supportsModelSettingsTarget {return false}
     if lhs.editedModelIds != rhs.editedModelIds {return false}
     if lhs.skipCertificateVerification != rhs.skipCertificateVerification {return false}
+    if lhs.displayName != rhs.displayName {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6200,7 +6210,7 @@ nonisolated extension VPCustomModelSettings: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ModelProviderOption"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}account_login\0\u{3}api_key_env_var\0\u{1}custom\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}account_login\0\u{3}api_key_env_var\0\u{1}custom\0\u{3}is_official\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6213,6 +6223,7 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
       case 3: try { try decoder.decodeSingularBoolField(value: &self.accountLogin) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.apiKeyEnvVar) }()
       case 5: try { try decoder.decodeSingularMessageField(value: &self._custom) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.isOfficial) }()
       default: break
       }
     }
@@ -6238,6 +6249,9 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
     try { if let v = self._custom {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     } }()
+    if self.isOfficial != false {
+      try visitor.visitSingularBoolField(value: self.isOfficial, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6247,6 +6261,7 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
     if lhs.accountLogin != rhs.accountLogin {return false}
     if lhs.apiKeyEnvVar != rhs.apiKeyEnvVar {return false}
     if lhs._custom != rhs._custom {return false}
+    if lhs.isOfficial != rhs.isOfficial {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

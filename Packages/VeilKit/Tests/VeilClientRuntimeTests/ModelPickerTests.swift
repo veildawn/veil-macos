@@ -191,6 +191,56 @@ private let tier = VPSelectionOption.serviceTier
         #expect(ModelPickerRows.of(agent, modelProviderID: "a").count == 2)
     }
 
+    @Test func officialProvidersComeFirstAndLegacyCustomIDsCapitalizeTheSlug() {
+        var thirdParty = model("veil-my-gateway/alpha")
+        thirdParty.providerID = "veil-my-gateway"
+        thirdParty.providerName = "veil-my-gateway"
+
+        var renamed = model("veil-acme/beta")
+        renamed.providerID = "veil-acme"
+        renamed.providerName = "veil-acme"
+
+        var official = model("opencode/zen")
+        official.providerID = "opencode"
+        official.providerName = "OpenCode Zen"
+
+        var planOfficial = model("account:bigmodel/glm")
+        planOfficial.providerID = "account:bigmodel"
+        planOfficial.providerName = "BigModel"
+        planOfficial.promptLoginTarget = "bigmodel"
+
+        let ungrouped = model("misc")
+
+        var agent = provider("pin_multi", driver: "opencode", models: [thirdParty, renamed, official, planOfficial, ungrouped])
+        agent.capabilities.modelProviders = [
+            .with { $0.id = "opencode"; $0.displayName = "OpenCode Zen"; $0.isOfficial = true },
+            .with { $0.id = "veil-my-gateway"; $0.custom.baseURL = "https://example.com/v1" },
+            .with {
+                $0.id = "veil-acme"
+                $0.custom.baseURL = "https://acme.example.com/v1"
+                $0.custom.displayName = "Acme Corp"
+            },
+        ]
+
+        let options = ModelPickerRows.modelProviders(of: agent)
+        #expect(options.map(\.id) == ["opencode", "account:bigmodel", "veil-my-gateway", "veil-acme"])
+        #expect(options.map(\.name) == ["OpenCode Zen", "BigModel", "My-gateway", "Acme Corp"])
+        #expect(options.map(\.isOfficial) == [true, true, false, false])
+
+        let rows = ModelPickerRows.of(agent)
+        #expect(rows.map(\.model?.id) == ["opencode/zen", "account:bigmodel/glm", "veil-my-gateway/alpha", "veil-acme/beta", "misc"])
+        let sections = ModelPickerRows.sections(for: rows, in: agent)
+        #expect(sections.map(\.name) == ["OpenCode Zen", "BigModel", "My-gateway", "Acme Corp", ""])
+        #expect(sections.map(\.isOfficial) == [true, true, false, false, false])
+        #expect(sections.flatMap(\.rows) == rows)
+
+        // Legacy custom provider without an option entry still capitalizes the slug.
+        var orphan = model("veil-relay/one")
+        orphan.providerID = "veil-relay"
+        let orphanAgent = provider("pin_orphan", models: [orphan])
+        #expect(ModelPickerRows.modelProviders(of: orphanAgent).map(\.name) == ["Relay"])
+    }
+
     @Test func hiddenModelsNeverAppear() {
         #expect(ModelPickerRows.of(codex).map(\.model?.id) == ["luna", "nova"])
         // An agent without a catalog still offers its default.

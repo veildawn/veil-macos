@@ -22,10 +22,14 @@ enum VPMap {
     static func modelProvider(_ option: ModelProviderOption, modelIDs: [String]) -> VPModelProviderOption {
         VPModelProviderOption.with {
             $0.id = option.id
-            $0.displayName = option.displayName
+            $0.displayName = option.custom == nil
+                ? option.displayName
+                : VPCustomModelProvider.resolvedDisplayName(option.custom?.displayName, id: option.id)
             $0.accountLogin = option.accountLogin
             $0.apiKeyEnvVar = option.apiKeyEnvVar ?? ""
+            $0.isOfficial = option.isOfficial
             if let custom = option.custom {
+                $0.custom.displayName = custom.displayName ?? ""
                 $0.custom.baseURL = custom.baseURL
                 $0.custom.api = custom.api
                 $0.custom.skipCertificateVerification = custom.skipCertificateVerification
@@ -36,6 +40,20 @@ enum VPMap {
                 $0.custom.presets = modelPresets(modelIDs)
             }
         }
+    }
+
+    static func resolvedModelProviderName(_ model: ModelInfo, options: [String: ModelProviderOption]) -> String {
+        let raw = model.providerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let providerID = model.providerID, !providerID.isEmpty, let option = options[providerID] {
+            if let custom = option.custom {
+                return VPCustomModelProvider.resolvedDisplayName(custom.displayName, id: option.id)
+            }
+            if raw.isEmpty || raw == providerID {
+                let optionName = option.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !optionName.isEmpty { return optionName }
+            }
+        }
+        return raw
     }
 
     static func modelPresets(_ ids: [String]) -> [VPCustomModelPreset] {
@@ -741,6 +759,10 @@ enum VPMap {
             case .partnerOAuth: .partnerOauth
             }
             $0.cloudProvider = record.cloudProvider ?? ""
+            let providerOptions = Dictionary(
+                record.capabilities.modelProviders.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
             $0.models = record.models.map { model in
                 .with {
                     $0.id = model.id
@@ -758,7 +780,7 @@ enum VPMap {
                     }
                     $0.defaultServiceTier = model.defaultServiceTier ?? ""
                     $0.providerID = model.providerID ?? ""
-                    $0.providerName = model.providerName ?? ""
+                    $0.providerName = Self.resolvedModelProviderName(model, options: providerOptions)
                     $0.promptLoginTarget = model.promptLoginTarget ?? ""
                     $0.sessionBinding = switch model.sessionBinding {
                     case .shared: .shared

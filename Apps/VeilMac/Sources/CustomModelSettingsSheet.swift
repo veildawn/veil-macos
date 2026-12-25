@@ -22,6 +22,7 @@ struct CustomModelSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     private let scope: ModelProviderScope
     private let providerID: String
+    private let providerName: String
     private let destination: Destination
     @State private var draft: ModelSettingsDraft
     @FocusState private var focusedLevel: String?
@@ -31,15 +32,17 @@ struct CustomModelSettingsSheet: View {
     init(scope: ModelProviderScope, option: VPModelProviderOption, modelID: String) {
         self.scope = scope
         providerID = option.id
+        providerName = option.resolvedDisplayName
         destination = .provider(option.custom)
         let model = ModelCapabilities(id: modelID, custom: option.custom)
         _draft = State(initialValue: ModelSettingsDraft(model))
     }
 
-    init(scope: ModelProviderScope, providerID: String, model: ModelCapabilities,
+    init(scope: ModelProviderScope, providerID: String, providerName: String? = nil, model: ModelCapabilities,
          onApply: @escaping (ModelSettingsDraft.Change) -> Void) {
         self.scope = scope
         self.providerID = providerID
+        self.providerName = VPCustomModelProvider.resolvedDisplayName(providerName, id: providerID)
         destination = .catalog(onApply)
         _draft = State(initialValue: ModelSettingsDraft(model))
     }
@@ -53,7 +56,7 @@ struct CustomModelSettingsSheet: View {
                     Text(verbatim: draft.model.id).font(.title3.weight(.semibold))
                         .lineLimit(1).truncationMode(.middle).help(draft.model.id).textSelection(.enabled)
                     HStack(spacing: 6) {
-                        Text(verbatim: providerID)
+                        Text(verbatim: providerName).help(providerID)
                         if case .shared = scope { Text("models.shared.badge") }
                     }
                     .foregroundStyle(.secondary)

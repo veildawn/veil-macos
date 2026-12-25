@@ -200,7 +200,7 @@ struct ModelProvidersPanel: View {
                     Menu("models.shared.link") {
                         ForEach(shared, id: \.option.id) { entry in
                             if !entry.instanceIds.contains(live.id), !options.contains(where: { $0.id == entry.option.id }) {
-                                Button(entry.option.id) { changeLink(.link, id: entry.option.id) }
+                                Button(entry.option.resolvedDisplayName) { changeLink(.link, id: entry.option.id) }
                             }
                         }
                         Divider()

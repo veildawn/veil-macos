@@ -509,13 +509,17 @@ struct MobileRemoteGateway: Sendable {
                     }
                 }
             }
+            let providerOptions = Dictionary(
+                provider.capabilities.modelProviders.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
             $0.models = provider.models.filter(selectable).map { model in
                 .with {
                     $0.id = model.id
                     $0.displayName = model.displayName ?? ""
                     $0.isDefault = model.isDefault
                     $0.providerID = model.providerID ?? ""
-                    $0.providerName = model.providerName ?? ""
+                    $0.providerName = VPMap.resolvedModelProviderName(model, options: providerOptions)
                     $0.efforts = model.efforts
                     $0.defaultEffort = model.defaultEffort ?? ""
                 }

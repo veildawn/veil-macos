@@ -122,30 +122,95 @@ public enum ModelPickerRows {
     public struct ModelProvider: Identifiable, Equatable, Sendable {
         public let id: String
         public let name: String
+        public let isOfficial: Bool
+
+        public init(id: String, name: String, isOfficial: Bool = false) {
+            self.id = id
+            self.name = name
+            self.isOfficial = isOfficial
+        }
     }
 
-    /// Upstream providers advertised by one agent, in catalog order. Their
-    /// labels are user-defined and may collide. Never parse a model's title.
-    public static func modelProviders(of provider: VPProviderInstance) -> [ModelProvider] {
-        var seen = Set<String>()
-        let options = provider.models.compactMap { model -> ModelProvider? in
-            guard !model.hidden, !model.providerID.isEmpty, seen.insert(model.providerID).inserted else { return nil }
-            return ModelProvider(id: model.providerID, name: model.providerName.isEmpty ? model.providerID : model.providerName)
+    public struct ModelProviderSection: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let name: String
+        public let isOfficial: Bool
+        public let rows: [ModelPickerRow]
+
+        public init(id: String, name: String, isOfficial: Bool = false, rows: [ModelPickerRow]) {
+            self.id = id
+            self.name = name
+            self.isOfficial = isOfficial
+            self.rows = rows
         }
-        let byName = Dictionary(grouping: options, by: \.name)
-        return options.map { option in
+    }
+
+    /// Upstream providers advertised by one agent, with official providers
+    /// first and remaining providers in catalog order. Their labels are
+    /// user-defined and may collide. Never parse a model's title.
+    public static func modelProviders(of provider: VPProviderInstance) -> [ModelProvider] {
+        let customNames = Dictionary(
+            provider.capabilities.modelProviders.compactMap { option -> (String, String)? in
+                guard option.hasCustom else { return nil }
+                return (option.id, VPCustomModelProvider.resolvedDisplayName(option.custom.displayName, id: option.id))
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var officialIDs = Set(provider.capabilities.modelProviders.filter(\.isOfficial).map(\.id))
+        for model in provider.models where !model.hidden && !model.providerID.isEmpty && !model.promptLoginTarget.isEmpty {
+            officialIDs.insert(model.providerID)
+        }
+        var seen = Set<String>()
+        let discovered = provider.models.compactMap { model -> ModelProvider? in
+            guard !model.hidden, !model.providerID.isEmpty, seen.insert(model.providerID).inserted else { return nil }
+            let resolvedName: String
+            if let customName = customNames[model.providerID] {
+                resolvedName = customName
+            } else if model.providerID.hasPrefix(VPCustomModelProvider.idPrefix),
+                      model.providerName.isEmpty || model.providerName == model.providerID {
+                resolvedName = VPCustomModelProvider.defaultDisplayName(for: model.providerID)
+            } else {
+                resolvedName = model.providerName.isEmpty ? model.providerID : model.providerName
+            }
+            return ModelProvider(id: model.providerID, name: resolvedName, isOfficial: officialIDs.contains(model.providerID))
+        }
+        let ordered = discovered.filter(\.isOfficial) + discovered.filter { !$0.isOfficial }
+        let byName = Dictionary(grouping: ordered, by: \.name)
+        return ordered.map { option in
             guard let matches = byName[option.name], matches.count > 1,
                   let index = matches.firstIndex(of: option) else { return option }
-            return ModelProvider(id: option.id, name: "\(option.name) (\(index + 1))")
+            return ModelProvider(id: option.id, name: "\(option.name) (\(index + 1))", isOfficial: option.isOfficial)
         }
+    }
+
+    /// Groups rows by upstream provider in `modelProviders(of:)` order so
+    /// official providers stay at the top and keyboard order matches display.
+    public static func sections(for rows: [ModelPickerRow], in provider: VPProviderInstance) -> [ModelProviderSection] {
+        let options = modelProviders(of: provider)
+        let byProvider = Dictionary(grouping: rows) { $0.model?.providerID ?? "" }
+        var result: [ModelProviderSection] = []
+        var consumed = Set<String>()
+        for option in options {
+            guard let grouped = byProvider[option.id], !grouped.isEmpty else { continue }
+            consumed.insert(option.id)
+            result.append(ModelProviderSection(id: option.id, name: option.name, isOfficial: option.isOfficial, rows: grouped))
+        }
+        let remaining = rows.filter { !consumed.contains($0.model?.providerID ?? "") }
+        if !remaining.isEmpty {
+            result.append(ModelProviderSection(id: "", name: "", isOfficial: false, rows: remaining))
+        }
+        return result
     }
 
     /// The agent's own default list: models it flags as hidden are internal or
     /// special-purpose (Codex's reserve and auto-review), so they never appear.
+    /// When browsing all upstream providers, official providers come first.
     public static func of(_ provider: VPProviderInstance, modelProviderID: String = "") -> [ModelPickerRow] {
         guard !provider.models.isEmpty else { return [ModelPickerRow(provider: provider, model: nil)] }
-        return provider.models.filter { !$0.hidden && (modelProviderID.isEmpty || $0.providerID == modelProviderID) }
+        let filtered = provider.models.filter { !$0.hidden && (modelProviderID.isEmpty || $0.providerID == modelProviderID) }
             .map { ModelPickerRow(provider: provider, model: $0) }
+        guard modelProviderID.isEmpty, modelProviders(of: provider).count > 1 else { return filtered }
+        return sections(for: filtered, in: provider).flatMap(\.rows)
     }
 
     /// Search words can span the agent, upstream provider and model, in any order.

@@ -56,7 +56,9 @@ public struct PlanPresentation: Equatable, Sendable {
     public let phase: PlanPhase
     public let focusStepIndex: Int?
 
-    public init(item: VPItem, threadStatus: VPThreadStatus? = nil) {
+    /// - Parameter currentTurnID: The thread's newest turn that has started.
+    ///   Without it only the thread status can tell that a later turn took over.
+    public init(item: VPItem, threadStatus: VPThreadStatus? = nil, currentTurnID: String? = nil) {
         let steps = item.plan.steps
         let completedCount = steps.filter { $0.status == .completed }.count
         let totalCount = steps.count
@@ -71,9 +73,7 @@ public struct PlanPresentation: Equatable, Sendable {
         if totalCount > 0, completedCount == totalCount {
             self.phase = .completed
             self.focusStepIndex = nil
-        } else if item.status == .interrupted
-            || item.status == .failed
-            || threadStatus.map({ [.interrupted, .failed, .limited, .cannotRun].contains($0) }) == true {
+        } else if Self.stopped(item, threadStatus: threadStatus, currentTurnID: currentTurnID) {
             self.phase = .interrupted
             self.focusStepIndex = inProgressIndex ?? firstUnfinishedIndex
         } else if threadStatus.map({ [.waitingApproval, .waitingAnswer, .waitingGate, .waitingHandback].contains($0) }) == true {
@@ -94,6 +94,21 @@ public struct PlanPresentation: Equatable, Sendable {
             self.phase = .pending
             self.focusStepIndex = nil
         }
+    }
+
+    /// A plan item is only settled together with its own turn, so an active
+    /// thread is already on a later turn: a resume or a model switch. An item
+    /// an earlier turn left stopped or failed must then follow the thread.
+    private static func stopped(_ item: VPItem, threadStatus: VPThreadStatus?, currentTurnID: String?) -> Bool {
+        if let threadStatus {
+            if [.interrupted, .failed, .limited, .cannotRun].contains(threadStatus) { return true }
+            if [.running, .starting, .preparing, .waitingApproval, .waitingAnswer, .waitingGate, .waitingHandback].contains(threadStatus) {
+                return false
+            }
+        }
+        guard item.status == .interrupted || item.status == .failed else { return false }
+        guard let currentTurnID, !item.turnID.isEmpty else { return true }
+        return currentTurnID == item.turnID
     }
 
     public var currentStep: VPPlanStep? {
