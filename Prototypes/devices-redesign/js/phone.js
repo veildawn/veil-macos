@@ -3,6 +3,12 @@
 function isAndroidDev(d) { return d.kind === 'android' || d.kind === 'emulator' || d.kind === 'avd'; }
 function isSimulatedDev(d) { return d.kind === 'simulator' || d.kind === 'emulator'; }
 
+function physicalDevice(d) { return d.kind==='android'||d.kind==='ios'; }
+function needsConsent(d) { return physicalDevice(d) && !d.privacyOk; }
+function framePixels(d) {
+  return logicalSize(d).land ? [d.frameH,d.frameW] : [d.frameW,d.frameH];
+}
+
 function logicalSize(d) {
   const isA = isAndroidDev(d);
   if (State.variant === 'A2') {
@@ -377,6 +383,7 @@ function phoneBezelHTML(d, opts = {}) {
 
 // Renders a phone slot with auto-fit scale into available width & height
 function phoneSlotHTML(d, opts = {}) {
+  if(needsConsent(d)) return '<div class="v2-empty">确认后查看真机画面</div>';
   return `<div class="phone-stage-slot ${opts.slotClass || ''}" data-phone-slot="${d.id}" data-bezel-buttons="${opts.bezelButtons ? 1 : 0}" data-touch-enabled="${opts.touch !== false ? 1 : 0}" style="${opts.style || ''}">
     ${phoneBezelHTML(d, opts)}
   </div>`;

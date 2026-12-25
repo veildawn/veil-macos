@@ -46,7 +46,8 @@ const VARIANT_META = {
 
 function devById(id) { return State.devices.find(d => d.id === id); }
 function currentDevice() { return devById(State.selectedId); }
-function canControl(d) { return d && d.state === 'ready' && !d.previewFailed && d.controller && !d.agentThreadID; }
+function markActive(d) { d.lastActive=Date.now(); d.idleUntil=0; }
+function canControl(d) { return d && !d.otherWindow && d.state === 'ready' && !needsConsent(d) && !d.previewFailed && d.controller && !d.agentThreadID; }
 function isViewingInPanel(d) { return d && !d.detached; }
 
 function fmtMem(bytes) {
@@ -200,7 +201,7 @@ function toggleInspectorWidth(forceW) {
 // ── Device lifecycle actions ──────────────────────────
 function bootDevice(id) {
   const d = devById(id);
-  if (!d || (d.state !== 'stopped')) return;
+  if (!d || physicalDevice(d) || d.state !== 'stopped') return;
   if (State.adbMissingScenario && isAndroidDev(d)) { toast('ADB 未安装，无法启动 Android 设备（可在场景面板恢复）', 'alert'); return; }
   pushLog('boot', d, {}, '启动设备');
   d.state = 'starting';
@@ -211,7 +212,7 @@ function bootDevice(id) {
     setTimeout(()=>{
       if(d.state!=='starting') return;
       Object.assign(d,{state:'ready',kind:d.kind==='avd'?'emulator':d.kind,owned:true,controller:true,
-        agentThreadID:'',memoryBytes:2.8e9,waiting:false,previewFailed:false,locked:false});
+        agentThreadID:'',memoryBytes:2.8e9,waiting:false,previewFailed:false,locked:false,lastActive:Date.now()});
       if(State.selectedId===id) Studio.entered(d);
       else toast(d.name+' 已就绪');
       renderAll();
@@ -219,7 +220,7 @@ function bootDevice(id) {
     return;
   }
   d.bootProgress = 8;
-  d.lastActive = Date.now();
+  markActive(d);
   renderAll();
   const timer = setInterval(() => {
     d.bootProgress = Math.min(100, d.bootProgress + 14 + Math.random() * 12);
@@ -232,7 +233,7 @@ function bootDevice(id) {
       d.agentThreadID = ''; d.agentName = '';
       d.memoryBytes = 2.6e9 + Math.random() * 1.6e9;
       d.locked = false;
-      d.lastActive = Date.now();
+      markActive(d);
       toast(`${d.name} 已就绪（Veil 托管，空闲 15 分钟自动关闭）`, 'phone');
     }
     renderAll();
@@ -242,6 +243,7 @@ function bootDevice(id) {
 function shutdownDevice(id) {
   const d = devById(id);
   if (!d || d.state !== 'ready') return;
+  if(physicalDevice(d)) return;
   pushLog('shutdown', d, {}, '关闭设备');
   if (d.detached) d.detached = false;
   Object.assign(d, { state: 'stopped', idleUntil:0, owned: false, controller: false, agentThreadID: '', agentName: '', memoryBytes: 0, portForwards: [], badges: {}, notifications: [], app: 'home', grantedUntil: 0 });
@@ -254,7 +256,7 @@ function openDevice(id) {
   if (!d) return;
   if (d.state !== 'ready') { toast(`${d.name} 当前${stateLabel(d)}，请先启动设备`, 'info'); return; }
   // Physical privacy confirmation (MobilePanel.confirming)
-  if (!isSimulatedDev(d) && !d.privacyOk) {
+  if (needsConsent(d)) {
     State.modal = { type: 'privacy', deviceId: id };
     renderModal();
     return;
@@ -263,6 +265,7 @@ function openDevice(id) {
 }
 
 function enterViewer(d) {
+  if (needsConsent(d) || d.state!=='ready') return;
   if(State.variant==='A2') Studio.entered(d);
   if (d.detached) {
     bringFloatToFront(d);
@@ -270,7 +273,7 @@ function enterViewer(d) {
     return;
   }
   State.selectedId = d.id;
-  d.lastActive = Date.now();
+  markActive(d);
   if (!d.agentThreadID && !d.previewFailed) d.controller = true;
   d.locked = false;
   if (State.variant === 'B') State.viewB = 'focus';
@@ -284,7 +287,7 @@ function takeoverDevice(id) {
   if (!d) return;
   pushLog('takeover', d, {}, '接管设备');
   d.grantedUntil=0; d.agentThreadID = ''; d.agentName = ''; d.controller = true; d.previewFailed = false;
-  d.lastActive = Date.now();
+  markActive(d);
   renderAll();
   toast('已接管设备，你现在可以控制', 'hand');
 }
@@ -296,7 +299,9 @@ function releaseViewer(d) {
 
 function detachDevice(id) {
   const d = devById(id);
+  if(d && needsConsent(d)) {openDevice(id);return;}
   if (!d || d.state !== 'ready') return;
+  d.otherWindow=false;
   d.detached = true;
   if (!d.floatPos) {
     const n = State.devices.filter(x => x.detached).length;
@@ -340,6 +345,7 @@ function confirmGrant(id) {
   const d = devById(id);
   const physical = !isSimulatedDev(d);
   pushLog('grant', d, { argument: physical ? 'physical_confirmed' : '' }, '授予当前线程 15 分钟控制权限');
+  markActive(d);
   d.grantedUntil = Date.now() + 15 * 60 * 1000;
   State.modal = null;
   renderAll();
@@ -355,7 +361,7 @@ function sendCommand(deviceId, op, argument, extra = {}, silent = false) {
     return false;
   }
   pushLog(op, d, { argument: argument || undefined, ...extra });
-  d.lastActive = Date.now();
+  markActive(d);
   applyPhoneEffect(d, op, argument, extra);
   return true;
 }
@@ -529,6 +535,10 @@ function bindTouchGestures() {
 
     // iOS (and all non-Android per MobileViewer line 43 & 83) -> no touch input
     if (!isAndroidDev(d)) {
+      if(State.variant==='A2') {
+        toast('iOS 画面仅供预览，可从「应用」发送指令','eye');
+        return;
+      }
       const now = Date.now();
       if (now - lastNoTouchToast > 2600) {
         lastNoTouchToast = now;
@@ -555,7 +565,7 @@ function bindTouchGestures() {
     }
 
     // Build exact MobileAction touch fields (MobileViewer.gesture)
-    const [width,height]=logicalSize(d).land?[d.frameH,d.frameW]:[d.frameW,d.frameH];
+    const [width,height]=framePixels(d);
     const pixel=(value,limit)=>Math.max(0, Math.min(limit-1,Math.round(value*limit)));
     const touch = {
       x: pixel(g.x,width), y: pixel(g.y,height),
@@ -564,7 +574,7 @@ function bindTouchGestures() {
     };
     const op = isTap ? 'tap' : 'swipe';
     pushLog(op, d, touch, isTap ? `点击 (${touch.x}, ${touch.y})` : `滑动 (${touch.x},${touch.y})→(${touch.end_x},${touch.end_y})`);
-    d.lastActive = Date.now();
+    markActive(d);
 
     // Logical UI response inside the simulated phone
     let rerender = true;
@@ -651,8 +661,11 @@ function openMenuFromEvent(e, itemsHTML, width = 224) {
   const r = (e.currentTarget || e.target).getBoundingClientRect();
   let x = r.left, y = r.bottom + 6;
   if (x + width > window.innerWidth - 12) x = window.innerWidth - width - 12;
-  if (y + 360 > window.innerHeight) y = Math.max(12, r.top - 360);
   openMenuAt(itemsHTML, x, y, width);
+  const menu=document.querySelector('#popover-root .menu');
+  if(menu instanceof HTMLElement && menu.getBoundingClientRect().bottom > window.innerHeight-46){
+    menu.style.top=Math.max(8,r.top-menu.offsetHeight-6)+'px';
+  }
 }
 
 function renderPopover() {
@@ -734,6 +747,11 @@ function chooseFileForDevice(deviceId) {
 function proposeFileForDevice(deviceId, filename, size) {
   const d = devById(deviceId);
   const ext = (filename.split('.').pop() || '').toLowerCase();
+  if(State.variant==='A2'){
+    const apps=isAndroidDev(d)?['apk']:['app','ipa'];
+    const media=['jpg','jpeg','png','heic','mp4','mov','webp'];
+    if(!apps.includes(ext) && (d.kind==='ios'||!media.includes(ext))) return toast('该设备不支持此文件类型','alert');
+  }
   const canInstall = ['app', 'ipa', 'apk'].includes(ext);
   State.modal = { type: 'fileConfirm', deviceId, filename, size, ext, canInstall };
   renderModal();

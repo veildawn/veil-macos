@@ -266,6 +266,7 @@ function downloadCanvas(c, filename) {
 }
 
 function saveScreenshot(devId) {
+  if(needsConsent(devById(devId))) return openDevice(devId);
   const d = devById(devId);
   const c = renderDeviceToCanvas(d, 2);
   downloadCanvas(c, `${d.name} ${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`);
@@ -276,6 +277,7 @@ function saveScreenshot(devId) {
 const Annot = { tool: 'pen', color: '#ff3b30', lines: [], drawing: false, current: null, text: '注意这里', img: null };
 
 function openAnnotate(devId) {
+  if(needsConsent(devById(devId))) return openDevice(devId);
   const d = devById(devId);
   Annot.lines = [];
   Annot.tool = 'pen';
@@ -419,8 +421,8 @@ function renderModal() {
       </div>
       <div class="sheet-foot">
         <button class="btn" ${closeAttr}>取消</button>
-        ${m.canInstall ? `<button class="btn primary" onclick="State.modal=null;uiAction('${d.id}','install','${esc(m.filename).replace(/'/g, '')}')">安装应用</button>` : ''}
-        ${(!m.canInstall && (d.kind === 'simulator' || d.kind === 'emulator' || d.kind === 'android')) ? `<button class="btn primary" onclick="State.modal=null;uiAction('${d.id}','media','/tmp/${esc(m.filename).replace(/'/g, '')}')">导入媒体</button>` : ''}
+        ${m.canInstall ? `<button class="btn primary" onclick="confirmImport('install')">安装应用</button>` : ''}
+        ${(!m.canInstall && (d.kind === 'simulator' || d.kind === 'emulator' || d.kind === 'android')) ? `<button class="btn primary" onclick="confirmImport('media')">导入媒体</button>` : ''}
         ${(!m.canInstall && !(d.kind === 'simulator' || d.kind === 'emulator' || d.kind === 'android')) ? `<span class="muted small">该文件类型不支持导入到此设备</span>` : ''}
       </div>
     </div>`;
@@ -596,16 +598,17 @@ function simScenarioPush() {
 function toggleAdbScenario() {
   State.adbMissingScenario = !State.adbMissingScenario;
   State.envIssues = State.adbMissingScenario ? ['adb', 'emulator'] : [];
-  if (State.adbMissingScenario) {
-    State.devices.filter(isAndroidDev).forEach(d => {
-      if (d.state === 'ready') {
-        if (d.detached) d.detached = false;
-        Object.assign(d, { state: 'stopped', controller: false, agentThreadID: '', memoryBytes: 0 });
-      }
-      d.issues = Array.from(new Set([...d.issues.filter(i => i !== 'adb'), 'adb']));
-    });
-  } else {
-    State.devices.filter(isAndroidDev).forEach(d => { d.issues = d.issues.filter(i => i !== 'adb'); });
+  for (const d of State.devices.filter(isAndroidDev)) {
+    if (State.adbMissingScenario) {
+      d.beforeAdb = d.state === 'starting' ? 'stopped' : d.state;
+      Object.assign(d, { state:'unavailable', controller:false, detached:false,
+        privacyOk:false, agentThreadID:'', agentName:'', grantedUntil:0, idleUntil:0 });
+      d.issues.push('adb');
+    } else {
+      d.state = d.beforeAdb;
+      d.controller = d.state==='ready' && !physicalDevice(d);
+      d.issues = d.issues.filter(i => i !== 'adb');
+    }
   }
   renderAll();
 }
@@ -616,7 +619,7 @@ function toggleLuoyuanPhone() {
     d.state = 'ready'; d.issues = []; d.memoryBytes = 0; d.dark = false;
     toast('罗渊的 iPhone 已连接并就绪（查看画面会弹出真机隐私确认）', 'phone');
   } else {
-    Object.assign(d, { state: 'unavailable', issues: ['offline', 'diskImage'], detached: false, controller: false });
+    Object.assign(d, { state: 'unavailable', issues: ['offline', 'diskImage'], detached: false, controller: false, privacyOk:false, agentThreadID:'',grantedUntil:0 });
     toast('已模拟真机断开连接', 'alert');
   }
   renderAll();
@@ -625,4 +628,11 @@ function toggleLuoyuanPhone() {
 function refreshDevices(fromDevice) {
   toast('正在刷新设备列表…', 'refresh', 1400);
   setTimeout(() => { renderAll(); toast('设备列表已更新', 'check', 1600); }, 450);
+}
+
+function confirmImport(operation) {
+  const {deviceId,filename}=State.modal;
+  State.modal=null;
+  renderModal();
+  uiAction(deviceId,operation,filename);
 }
