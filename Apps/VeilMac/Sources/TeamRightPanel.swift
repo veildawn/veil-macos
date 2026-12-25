@@ -45,6 +45,17 @@ extension TeamPlan.ChatTaskGroup {
     }
 }
 
+extension TeamPlan.RoleDisplay {
+    var text: String {
+        switch self {
+        case let .role(id): id
+        case let .member(name): name
+        case .formerMember: String(localized: "team.member.former")
+        case .fallbackMember: String(localized: "team.panel.member")
+        }
+    }
+}
+
 /// The right column of the chats page: the tasks members handed out, who is
 /// in the chat, its rules, and what each member is told and remembers.
 struct TeamRightPanel: View {

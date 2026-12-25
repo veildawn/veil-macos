@@ -73,13 +73,6 @@ struct ThreadPageContent: View, Equatable {
         }
         return thread?.status
     }
-    private var threadStatusLabel: String? {
-        guard let thread, thread.status.isActive || thread.status.needsAttention else { return nil }
-        if store.timeline.retryingTurnID != nil, !awaitingUser {
-            return VeilLabels.string("tool.retry.running")
-        }
-        return VeilLabels.status(thread.status)
-    }
     /// Finished file edits, commands, and tool calls so far; the review refreshes when this changes.
     private var settledEdits: Int { store.timeline.settledWorkCount }
     private var chatTerminalTasksLoadKey: String {
@@ -106,27 +99,15 @@ struct ThreadPageContent: View, Equatable {
                         TopBar(conversation: true) {
                             HStack(spacing: 7) {
                                 if let thread {
-                                    ThreadWorkspaceButton(thread: thread, project: project, missingPath: $missingWorkspacePath).id(thread.id)
-                                }
-                                Text(verbatim: thread.map(VeilLabels.title) ?? "")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(VeilTheme.primaryText)
-                                    .lineLimit(1)
-                                    .help(Text(verbatim: thread.map(VeilLabels.title) ?? ""))
-                                    .onTapGesture(count: 2) {
-                                        if let thread { window.renamingThread = .init(thread: thread) }
-                                    }
-                                if let threadStatusLabel {
-                                    Text(verbatim: threadStatusLabel)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(VeilTheme.secondaryText)
-                                        .fixedSize()
-                                }
-                                if let thread {
-                                    if host.isConnected {
-                                        OrchestrationMenu(thread: thread, config: orchestration)
-                                    }
-                                    ThreadActionsMenu(thread: thread)
+                                    Image(systemName: thread.workMode == .orchestrated ? "person.3.fill" : "person")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(thread.workMode == .orchestrated ? VeilTheme.link : VeilTheme.secondaryText)
+                                        .frame(width: 20, height: 26)
+                                        .help(Text(thread.workMode == .orchestrated ? "orchestration.mode" : "orchestration.direct"))
+                                        .accessibilityLabel(Text("orchestration.work_mode"))
+                                        .accessibilityValue(Text(thread.workMode == .orchestrated ? "orchestration.mode" : "orchestration.direct"))
+                                        .accessibilityIdentifier("thread.workMode")
+                                    ThreadTitleMenu(thread: thread, project: project, missingPath: $missingWorkspacePath).id(thread.id)
                                 }
                             }
                         } trailing: {

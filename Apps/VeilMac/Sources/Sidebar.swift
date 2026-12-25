@@ -796,6 +796,7 @@ struct ThreadActions: View {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
     let thread: VPThreadSummary
+    var showWorkspace: (() -> Void)? = nil
     /// A team chat cannot be forked, scheduled or promoted; the chats page manages it.
     private var chat: Bool { TeamPlan.isChat(thread) }
     private var isTaskThread: Bool { !thread.taskID.isEmpty }
@@ -807,44 +808,53 @@ struct ThreadActions: View {
     }
 
     var body: some View {
-        Button(thread.pinned ? "thread.action.unpin" : "thread.action.pin") {
-            Task { await host.setLifecycle(thread: thread.id, pinned: !thread.pinned, fallbackSummary: thread) }
+        if thread.pinned {
+            Button("thread.action.unpin", systemImage: "pin.slash") {
+                Task { await host.setLifecycle(thread: thread.id, pinned: false, fallbackSummary: thread) }
+            }
+            .keyboardShortcut("p", modifiers: [])
+        } else {
+            Button("thread.action.pin", systemImage: "pin") {
+                Task { await host.setLifecycle(thread: thread.id, pinned: true, fallbackSummary: thread) }
+            }
+            .keyboardShortcut("p", modifiers: [])
         }
         if !chat {
-            Button("thread.action.rename") {
+            Button("thread.action.rename", systemImage: "pencil") {
                 window.renamingThread = .init(thread: thread)
             }
+            .keyboardShortcut("r", modifiers: [])
         }
         if thread.canTrackAsTask {
-            Button("thread.action.convert_to_task") {
+            Button("thread.action.convert_to_task", systemImage: "checklist") {
                 window.convertingThreadToTask = .init(thread: thread)
             }
         }
         if isTaskThread {
             Divider()
-            Button("task.action.details") { window.presentedTaskID = thread.taskID }
+            Button("task.action.details", systemImage: "doc.text") { window.presentedTaskID = thread.taskID }
             if !isTaskTerminal {
-                Button("task.action.cancel") { Task { _ = await host.cancelTask(id: thread.taskID) } }
+                Button("task.action.cancel", systemImage: "xmark.circle") { Task { _ = await host.cancelTask(id: thread.taskID) } }
             }
-            Button("task.action.untrack") { Task { _ = await host.untrackTask(id: thread.taskID) } }
+            Button("task.action.untrack", systemImage: "bookmark.slash") { Task { _ = await host.untrackTask(id: thread.taskID) } }
             if isTaskTerminal {
-                Button("task.action.archive") { Task { _ = await host.archiveTask(id: thread.taskID) } }
+                Button("task.action.archive", systemImage: "archivebox") { Task { _ = await host.archiveTask(id: thread.taskID) } }
             }
         } else {
             if thread.lifecycle != .active {
-                Button("thread.action.reopen") {
+                Button("thread.action.reopen", systemImage: "arrow.uturn.backward") {
                     Task { await host.setLifecycle(thread: thread.id, lifecycle: .active, fallbackSummary: thread) }
                 }
             }
             if !chat, thread.lifecycle != .done {
-                Button("thread.action.done") { Task { await host.setLifecycle(thread: thread.id, lifecycle: .done, fallbackSummary: thread) } }
+                Button("thread.action.done", systemImage: "checkmark.circle") { Task { await host.setLifecycle(thread: thread.id, lifecycle: .done, fallbackSummary: thread) } }
             }
             if !chat, thread.lifecycle != .later {
-                Button("thread.action.later") { Task { await host.setLifecycle(thread: thread.id, lifecycle: .later, fallbackSummary: thread) } }
+                Button("thread.action.later", systemImage: "clock") { Task { await host.setLifecycle(thread: thread.id, lifecycle: .later, fallbackSummary: thread) } }
             }
         }
         if !chat && host.canFork(thread) {
-            Button("thread.action.fork") {
+            Button("thread.action.fork", systemImage: "arrow.triangle.branch") {
                 Task {
                     if let newID = await host.forkThread(sourceThreadID: thread.id), !newID.isEmpty {
                         window.go(.thread(newID))
@@ -853,7 +863,7 @@ struct ThreadActions: View {
             }
         }
         if !chat {
-            Button("thread.action.schedule") {
+            Button("thread.action.schedule", systemImage: "calendar.badge.clock") {
                 window.scheduledTaskEditor = .create(
                     threadID: thread.id,
                     projectID: thread.projectID.isEmpty ? nil : thread.projectID,
@@ -862,19 +872,25 @@ struct ThreadActions: View {
             }
         }
         if thread.canPromoteWorkspace {
-            Button("thread.action.promote") { Task { await host.promote(thread: thread.id) } }
+            Button("thread.action.promote", systemImage: "arrow.up.right.square") { Task { await host.promote(thread: thread.id) } }
         }
         Divider()
-        if !thread.workspacePath.isEmpty {
-            Button("topbar.reveal_workspace") { Finder.reveal(thread.workspacePath) }
+        if let showWorkspace {
+            Button("panel.workspace", systemImage: "folder", action: showWorkspace)
+                .accessibilityIdentifier("thread.workspace")
+        } else if !thread.workspacePath.isEmpty {
+            Button("topbar.reveal_workspace", systemImage: "folder") { Finder.reveal(thread.workspacePath) }
         }
-        Button("topbar.copy_id") {
+        Button("topbar.copy_id", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(thread.id, forType: .string)
         }
         if !chat, !isTaskThread, thread.lifecycle != .archived {
             Divider()
-            Button("thread.action.archive") { Task { await host.setLifecycle(thread: thread.id, lifecycle: .archived, fallbackSummary: thread) } }
+            Button("thread.action.archive", systemImage: "archivebox") {
+                Task { await host.setLifecycle(thread: thread.id, lifecycle: .archived, fallbackSummary: thread) }
+            }
+            .keyboardShortcut("a", modifiers: [])
         }
     }
 }

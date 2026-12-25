@@ -19,6 +19,8 @@ Say a search page drops its filters when you reload. Ask **Codex** to fix the UR
 | The fix is ready to try | Reload the page in the thread’s Chromium browser. Choose **Take Over** to sign in privately, then **Hand Back** to resume agent access. |
 | Both threads are ready for review | Review both diffs side by side. If the project defines `verify`, use the [Merge Queue](#merge-queue) to verify and merge in order. You can also run the tests manually in the terminal. |
 
+Choose **Direct** or **Orchestrated** when starting a thread. The mode stays fixed for that thread. The icon beside the title shows one person for Direct or a group for Orchestrated. Click the title to rename, pin, or archive the thread, or choose **Workspace** to see its directory and branch.
+
 Open **Overview** at the top right of a thread to see the selected model’s remaining quota and reset times. Shared account limits are labeled separately. Choose **Customize** to change the button label and show, hide, or reorder sections across all threads.
 
 ## Hand off work in the same thread

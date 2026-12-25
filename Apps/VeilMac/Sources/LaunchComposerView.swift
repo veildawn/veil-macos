@@ -489,7 +489,7 @@ struct LaunchComposerView: View {
     private var workModePicker: some View {
         WorkModePicker(mode: draft.orchestrated ? .orchestrated : .direct,
                        selection: currentSelection, config: orchestration,
-                       select: changeWorkMode) { _ in EmptyView() }
+                       select: changeWorkMode)
             .disabled(working)
     }
 

@@ -3,51 +3,30 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
-/// Shared by the launch composer and top-level threads. Inspecting roles never changes the selection.
-struct WorkModePicker<Actions: View>: View {
+/// Work-mode selector on the launch composer. Only new threads choose their mode;
+/// existing threads keep the mode they started with. Inspecting roles never changes the selection.
+struct WorkModePicker: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var presented = false
-    @State private var editor: Editor?
-
-    private struct Editor: Identifiable {
-        let id = UUID()
-        let threadID: String?
-    }
+    @State private var editing = false
 
     let mode: VPWorkMode
     let selection: VPModelSelection
     let config: VPOrchestratorState?
-    var threadID: String? = nil
-    var busy = false
-    var changing = false
-    var taskCount = 0
-    var needsAttention = false
     let select: (VPWorkMode) -> Void
-    @ViewBuilder var actions: (_ dismiss: @escaping () -> Void) -> Actions
 
     private var orchestrated: Bool { mode == .orchestrated }
     private var needsSetup: Bool { config?.effective.hasPrimary == false }
-    private var overrideID: String? { config?.effective.hasPrimary == true ? threadID : nil }
     private var tint: Color { orchestrated ? VeilTheme.link : VeilTheme.composerSecondaryText }
 
     var body: some View {
         Button { presented.toggle() } label: {
             HStack(spacing: 5) {
-                if changing {
-                    ProgressView().controlSize(.mini).frame(width: 16)
-                } else {
-                    Image(systemName: orchestrated ? "person.3.fill" : "person")
-                        .font(.system(size: 11, weight: .medium))
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                        .frame(width: 16)
-                }
+                Image(systemName: orchestrated ? "person.3.fill" : "person")
+                    .font(.system(size: 11, weight: .medium))
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .frame(width: 16)
                 Text(orchestrated ? "orchestration.mode" : "orchestration.direct")
-                if taskCount > 0 {
-                    Text(verbatim: taskCount.formatted()).monospacedDigit()
-                    if needsAttention {
-                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(VeilTheme.warning)
-                    }
-                }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .semibold))
                     .rotationEffect(.degrees(presented ? 180 : 0))
@@ -64,10 +43,9 @@ struct WorkModePicker<Actions: View>: View {
         }
         .buttonStyle(HoverHighlightStyle())
         .fixedSize()
-        .disabled(changing)
         .help(Text("orchestration.work_mode"))
         .accessibilityIdentifier("work-mode.picker")
-        .popover(isPresented: $presented, arrowEdge: threadID == nil ? .bottom : .top) {
+        .popover(isPresented: $presented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text("orchestration.work_mode")
@@ -76,8 +54,7 @@ struct WorkModePicker<Actions: View>: View {
                     Spacer()
                     if !needsSetup {
                         Button(action: configure) {
-                            Label(overrideID == nil ? "orchestration.configure" : "orchestration.override",
-                                  systemImage: "slider.horizontal.3")
+                            Label("orchestration.configure", systemImage: "slider.horizontal.3")
                                 .font(.system(size: 12))
                                 .foregroundStyle(VeilTheme.link)
                                 .padding(.horizontal, 6)
@@ -92,36 +69,26 @@ struct WorkModePicker<Actions: View>: View {
                 .padding(.leading, 10)
                 .padding(.trailing, 4)
 
-                WorkModeChoices(mode: mode, selection: selection, config: config, busy: busy,
+                WorkModeChoices(mode: mode, selection: selection, config: config,
                                 configure: configure) { target in
                     presented = false
                     // Reapplying an edited preset can change the primary without changing modes.
                     if target != mode || (orchestrated && config?.effective.primary != selection) { select(target) }
                 }
-                if busy {
-                    Label("orchestration.work_mode.busy", systemImage: "clock")
-                        .font(.system(size: 12))
-                        .foregroundStyle(VeilTheme.composerSecondaryText)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                }
-                if threadID != nil {
-                    Divider().padding(.vertical, 3)
-                    actions { presented = false }
-                }
             }
-            .lineLimit(nil) // The thread toolbar limits its labels to one line.
+            .lineLimit(nil)
             .padding(10)
             .frame(width: 360)
             .foregroundStyle(VeilTheme.primaryText)
             .background(VeilTheme.surfaceRaised)
             .onExitCommand { presented = false }
         }
-        .sheet(item: $editor) { OrchestrationEditor(threadID: $0.threadID) }
+        .sheet(isPresented: $editing) { OrchestrationEditor(threadID: nil) }
     }
 
     private func configure() {
         presented = false
-        editor = Editor(threadID: overrideID)
+        editing = true
     }
 }
 
@@ -133,7 +100,6 @@ private struct WorkModeChoices: View {
     let mode: VPWorkMode
     let selection: VPModelSelection
     let config: VPOrchestratorState?
-    let busy: Bool
     let configure: () -> Void
     let select: (VPWorkMode) -> Void
 
@@ -165,7 +131,7 @@ private struct WorkModeChoices: View {
         .focused($focused)
         .onAppear { focused = true }
         .onKeyPress(.upArrow) {
-            if !busy { highlighted = .direct }
+            highlighted = .direct
             return .handled
         }
         .onKeyPress(.downArrow) {
@@ -181,7 +147,7 @@ private struct WorkModeChoices: View {
 
     private func canChoose(_ target: VPWorkMode) -> Bool {
         if target == .orchestrated && needsSetup { return true }
-        return !busy && (target == .direct || primaryReady)
+        return target == .direct || primaryReady
     }
 
     private func activate(_ target: VPWorkMode) {

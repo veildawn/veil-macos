@@ -32,10 +32,9 @@ extension ThreadWorkspacePlan {
     }
 }
 
-struct ThreadWorkspaceButton: View {
+struct ThreadTitleMenu: View {
     @Environment(HostStore.self) private var host
     @Environment(\.appearsActive) private var active
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let thread: VPThreadSummary
     let project: VPProject?
     @Binding var missingPath: String?
@@ -52,22 +51,29 @@ struct ThreadWorkspaceButton: View {
         let branch = thread.branch.isEmpty ? "" : String(localized: "inspector.branch") + " " + thread.branch
         let summary = [name, plan.title, branch, plan.notice ?? "", path]
             .filter { !$0.isEmpty }.joined(separator: "\n")
-        let tint = plan.availability == .unavailable ? VeilTheme.warning
-            : (presented ? VeilTheme.link : VeilTheme.composerSecondaryText)
-        Button { presented.toggle() } label: {
-            Image(systemName: plan.symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(tint)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                .frame(width: 26, height: 26)
-                .background(presented ? VeilTheme.rowSelected : .clear, in: RoundedRectangle(cornerRadius: 7))
-                .contentShape(Rectangle())
+        Menu {
+            ThreadActions(thread: thread, showWorkspace: { presented = true })
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: VeilLabels.title(thread))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(VeilTheme.primaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(plan.availability == .unavailable ? VeilTheme.warning : VeilTheme.secondaryText)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(VeilTheme.rowHover, in: Capsule())
+            .contentShape(Capsule())
         }
-        .buttonStyle(HoverHighlightStyle())
-        .help(Text(verbatim: summary))
-        .accessibilityLabel(Text("panel.workspace"))
-        .accessibilityValue(Text(verbatim: summary))
-        .accessibilityIdentifier("thread.workspace")
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .help(Text(verbatim: VeilLabels.title(thread) + "\n" + summary))
+        .accessibilityIdentifier("thread.actions")
         .popover(isPresented: $presented, arrowEdge: .top) {
             ThreadWorkspaceDetails(thread: thread, plan: plan, projectName: name,
                                    canManage: project?.isGitRepo == true && project?.status != .unavailable) {
