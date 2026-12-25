@@ -39,6 +39,8 @@ Type `@` to choose another thread or paste its full `@thr_…` ID. The thread ti
 
 Track either conversation as a task on the **Board**. Its history and workspace stay with it, so you can ask for a revision right where the work happened.
 
+On the Board or in the task thread, **Pause** interrupts the current turn. **Continue** sends a follow-up in the same thread and starts another round in the existing workspace.
+
 ![The Atlas board shows both search tasks awaiting review and a separate task waiting for approval.](./Docs/screenshots/board-en.webp)
 
 Home and the Board show project verification results. If you see only turn commands or an agent’s report, open Task Details to check the latest delivery. The details also show when verification has expired. You can rerun project verification there before accepting the task.

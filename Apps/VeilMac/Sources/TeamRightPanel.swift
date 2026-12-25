@@ -303,47 +303,52 @@ struct TeamRightPanel: View {
         let assignee = TaskStageStyle.assigneeName(for: task, host: host)
         let status = TaskStageStyle.statusLabel(for: task)
         let detail = [assignee, status].filter { !$0.isEmpty }.joined(separator: " · ")
-        return Button {
-            if !task.threadID.isEmpty, host.shell.threads[task.threadID] != nil {
-                openTask(task.threadID)
-            } else {
-                window.presentedTaskID = task.id
-            }
-        } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: task.title)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(2)
-                        .foregroundStyle(group == .done ? VeilTheme.chatInk : VeilTheme.primaryText)
-                    HStack(spacing: 6) {
-                        Text(verbatim: detail)
-                        Spacer(minLength: 0)
-                        ChatStamp(ms: task.updatedAtMs, compact: true).fixedSize()
-                    }
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(VeilTheme.chatInk)
+        return HStack(spacing: 0) {
+            Button {
+                if !task.threadID.isEmpty, host.shell.threads[task.threadID] != nil {
+                    openTask(task.threadID)
+                } else {
+                    window.presentedTaskID = task.id
                 }
-                Image(systemName: "chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(VeilTheme.chatInk)
-                    .accessibilityHidden(true)
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: task.title)
+                            .font(.system(size: 13, weight: .medium))
+                            .lineLimit(2)
+                            .foregroundStyle(group == .done ? VeilTheme.chatInk : VeilTheme.primaryText)
+                        HStack(spacing: 6) {
+                            Text(verbatim: detail)
+                            Spacer(minLength: 0)
+                            ChatStamp(ms: task.updatedAtMs, compact: true).fixedSize()
+                        }
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(VeilTheme.chatInk)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(VeilTheme.chatInk)
+                        .accessibilityHidden(true)
+                }
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minHeight: 50)
+                .contentShape(Rectangle())
             }
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(minHeight: 50)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HoverHighlightStyle(cornerRadius: 0))
-        .contextMenu {
-            Button("task.action.details") { window.presentedTaskID = task.id }
-            if !task.threadID.isEmpty {
-                Button("launch.open_thread") { window.go(.thread(task.threadID)) }
+            .buttonStyle(HoverHighlightStyle(cornerRadius: 0))
+            .contextMenu {
+                Button("task.action.details") { window.presentedTaskID = task.id }
+                if !task.threadID.isEmpty {
+                    Button("launch.open_thread") { window.go(.thread(task.threadID)) }
+                }
             }
+            .help(Text(verbatim: task.title))
+            .accessibilityIdentifier("team.task.\(task.id)")
+            TaskExecutionButton(task: task)
+                .buttonStyle(.link)
+                .padding(.trailing, 10)
         }
-        .help(Text(verbatim: task.title))
-        .accessibilityIdentifier("team.task.\(task.id)")
     }
 
     private func taskIcon(_ group: TeamPlan.TaskGroup) -> some View {

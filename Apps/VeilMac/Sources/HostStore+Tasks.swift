@@ -11,6 +11,30 @@ struct UndoableTaskAccept: Identifiable, Equatable {
 
 /// Typed, idempotent VP task calls and task-detail loaders on `HostStore` (RT-02, RT-04, MA-73).
 extension HostStore {
+    func toggleTaskExecution(_ task: VPTaskSummary) async {
+        guard isConnected, let live = shell.tasks[task.id], live.stage == .inProgress,
+              live.threadID == task.threadID, !live.threadID.isEmpty,
+              live.substate == task.substate, live.roundCount == task.roundCount,
+              pendingTaskControls.insert(task.id).inserted else { return }
+        defer { pendingTaskControls.remove(task.id) }
+        switch live.substate {
+        case .running:
+            await interrupt(thread: live.threadID)
+        case .paused:
+            let request = VPTurnSendRequest.with {
+                $0.threadID = live.threadID
+                $0.delivery = .queue
+                $0.message = .with {
+                    $0.text = String(localized: "task.continue_message")
+                    $0.clientMessageID = UUID().uuidString
+                }
+            }
+            let _: VPTurnSendResponse? = await call(.turnSend, request)
+        default:
+            break
+        }
+    }
+
     @discardableResult
     func createTask(_ request: VPTaskCreateRequest, commandID: String? = nil) async -> VPTaskDetail? {
         let response: VPTaskResponse? = await call(.taskCreate, request, commandID: commandID)

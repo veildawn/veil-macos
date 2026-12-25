@@ -575,12 +575,13 @@ struct TaskDetailView: View {
                     if summary.substate == .paused {
                         Button("task.action.deliver_current") { deliverCurrent(summary) }
                             .buttonStyle(PrimaryCapsuleStyle())
-                    } else if !summary.threadID.isEmpty {
-                        Button("composer.stop") {
-                            Task { await host.interrupt(thread: summary.threadID) }
-                        }
-                        .buttonStyle(SecondaryCapsuleStyle())
                     }
+                    if summary.substate == .queued, !summary.threadID.isEmpty {
+                        Button("composer.stop") { Task { await host.interrupt(thread: summary.threadID) } }
+                            .buttonStyle(SecondaryCapsuleStyle())
+                    }
+                    TaskExecutionButton(task: summary)
+                        .buttonStyle(SecondaryCapsuleStyle())
                     Spacer()
                     Button("task.action.cancel") { Task { _ = await host.cancelTask(id: summary.id) } }
                         .buttonStyle(SecondaryCapsuleStyle())

@@ -203,7 +203,12 @@ struct TaskThreadBar: View {
             Button("task.action.accept") { accept(summary) }
                 .buttonStyle(PrimaryCapsuleStyle())
                 .disabled(submitting || host.connection != .connected)
+        case .inProgress where summary.substate == .running:
+            TaskExecutionButton(task: summary)
+                .buttonStyle(SecondaryCapsuleStyle())
         case .inProgress where summary.substate == .paused:
+            TaskExecutionButton(task: summary)
+                .buttonStyle(SecondaryCapsuleStyle())
             Button("task.action.deliver_current") {
                 Task {
                     if let updated = await host.deliverTask(id: summary.id) {

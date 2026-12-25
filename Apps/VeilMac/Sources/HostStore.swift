@@ -38,6 +38,7 @@ final class HostStore {
     var pendingTaskAcceptUndo: UndoableTaskAccept?
     var lifecycleRevision = 0
     var taskRevision = 0
+    var pendingTaskControls: Set<String> = []
     var droppedURLsByThread: [String: [URL]] = [:]
     @ObservationIgnored private var undoDismissTask: Task<Void, Never>?
     @ObservationIgnored var taskAcceptUndoTask: Task<Void, Never>?

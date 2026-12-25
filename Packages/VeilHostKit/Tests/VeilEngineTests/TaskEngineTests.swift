@@ -353,6 +353,16 @@ import VeilProtocol
         #expect(h.state.tasks[taskID]?.stage == .inProgress)
         #expect(h.state.tasks[taskID]?.substate == .paused)
 
+        // Continue on the original thread, leaving the manual delivery path below intact.
+        var continued = h
+        try continued.run(.sendMessage(threadID: threadID, message: MessageInput(text: "Continue"), delivery: .queue, route: nil))
+        let next = try #require(continued.state.tasks[taskID])
+        #expect(next.threadID == threadID)
+        #expect(next.roundCount == 2)
+        #expect(next.currentRound?.trigger == .continued)
+        #expect(next.substate == .running)
+        #expect(continued.thread(threadID).activeTurnID != nil)
+
         // Manual deliver from paused -> moves to awaitingReview!
         try h.run(.task(.deliver(taskID: taskID, checkpoint: "cp-manual", stats: ChangeStats(files: 1, additions: 2, deletions: 0),
                                  attributedPaths: ["x.swift"], summary: "Manual handoff",

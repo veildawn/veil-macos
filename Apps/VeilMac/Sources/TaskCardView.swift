@@ -3,6 +3,25 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+struct TaskExecutionButton: View {
+    @Environment(HostStore.self) private var host
+    let task: VPTaskSummary
+
+    var body: some View {
+        if task.stage == .inProgress, !task.threadID.isEmpty,
+           task.substate == .running || task.substate == .paused {
+            let paused = task.substate == .paused
+            Button {
+                Task { await host.toggleTaskExecution(task) }
+            } label: {
+                Label(paused ? LocalizedStringKey("task.action.continue") : LocalizedStringKey("task.action.pause"),
+                      systemImage: paused ? "play.fill" : "pause.fill")
+            }
+            .disabled(!host.isConnected || host.pendingTaskControls.contains(task.id))
+        }
+    }
+}
+
 /// Reusable live task card rendered on the Board Tasks view (MA-82) and in Team Chat timelines (MA-90).
 /// Shows title, assignee (+ fallback), project/branch, substate/block reason, timing,
 /// plus optional change stats, evidence badge, subtask progress, and one primary stage action.
@@ -217,6 +236,11 @@ struct TaskCardView: View {
                 .controlSize(.regular)
             }
 
+        case .inProgress:
+            TaskExecutionButton(task: task)
+                .buttonStyle(.link)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+
         case .done:
             if task.substate != .returned {
                 HStack(spacing: 6) {
@@ -315,7 +339,9 @@ struct TaskCardView: View {
         if task.stage == .inProgress {
             if task.substate == .paused {
                 Button("task.action.deliver_current") { Task { _ = await host.deliverTask(id: task.id) } }
-            } else if !task.threadID.isEmpty {
+            }
+            TaskExecutionButton(task: task)
+            if task.substate == .queued, !task.threadID.isEmpty {
                 Button("composer.stop") { Task { await host.interrupt(thread: task.threadID) } }
             }
         }
