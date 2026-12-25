@@ -114,11 +114,17 @@ import VeilProtocol
             if let match = view as? T { return [match] }
             return view.subviews.flatMap { descendants($0, of: type) }
         }
-        func visible(_ prefix: String) -> Bool {
+        func visible(_ part: String) -> Bool {
             host.layoutSubtreeIfNeeded()
-            return descendants(host, of: MarkdownTextView.self).contains {
-                $0.string.hasPrefix(prefix) && $0.convert($0.bounds, to: host).intersects(host.bounds)
-            }
+            let views = descendants(host, of: MarkdownTextView.self)
+            return views.contains(where: { text in
+                let start = (text.string as NSString).range(of: part).location
+                guard start != NSNotFound, let layout = text.layoutManager else { return false }
+                // List items share a text view, so measure this item's own line.
+                let glyph = layout.glyphIndexForCharacter(at: start)
+                let line = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                return text.convert(line, to: host).intersects(host.bounds)
+            })
         }
         try await settle { visible("Part 399 ") }
         #expect(descendants(host, of: MarkdownTextView.self).count < 100)
@@ -129,7 +135,7 @@ import VeilProtocol
         host.layoutSubtreeIfNeeded()
         document.scroll(.zero)
         try await settle { visible("Part 0 ") }
-        let first = try #require(descendants(host, of: MarkdownTextView.self).first { $0.string.hasPrefix("Part 0 ") })
+        let first = try #require(descendants(host, of: MarkdownTextView.self).first { $0.string.contains("Part 0 ") })
         first.setSelectedRange(NSRange(location: 0, length: 4))
         host.rootView = reply(source + " updated")
         try await Task.sleep(for: .milliseconds(100))

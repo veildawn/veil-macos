@@ -5,7 +5,6 @@ import VeilUI
 /// Menu bar status item preferences (MAC-02) and customizable keyboard shortcuts (MAC-04).
 struct SettingsShortcutsSection: View {
     @Environment(HostStore.self) private var host
-    @AppStorage(MenuBarPreferences.hideDockIconKey) private var hideDockIcon = false
     @AppStorage(MenuBarPreferences.showUsageAttentionKey) private var showUsageAttention = true
 
     private struct ShortcutItem: Identifiable {
@@ -90,15 +89,6 @@ struct SettingsShortcutsSection: View {
                 subtitle: "settings.menubar.explain",
                 scope: .device
             ) {
-                SettingsRow(
-                    "settings.menubar.hide_dock",
-                    description: "settings.menubar.hide_dock.desc"
-                ) {
-                    Toggle("settings.menubar.hide_dock", isOn: $hideDockIcon)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                }
-
                 SettingsRow(
                     "settings.menubar.show_usage",
                     description: "settings.menubar.show_usage.desc"

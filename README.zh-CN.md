@@ -83,8 +83,6 @@ Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作
 2. **连接智能体。** Veil 会检测已安装的命令行工具，并展示安装和登录命令。使用你已有的服务商账号或 API 密钥即可。
 3. **打开项目。** 添加 Git 仓库，从首页新建线程。需要同时处理几项独立改动时，为每条线程选择单独的工作树。
 
-在「设置 → 快捷键与菜单栏」中开启「隐藏 Dock 中的 Veil 图标」后，Veil 只在菜单栏显示。点按菜单栏图标可重新打开主窗口、进入设置或退出 Veil。
-
 「技能」页内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及改进界面设计的 [Unslop](https://github.com/heydamir/unslop)。内置技能默认停用。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
 
 在技能列表上方的「作用范围」中选择全局默认、某个项目或智能体。用左栏的开关调整当前范围内的技能。展开技能包可逐项调整，选中技能包可批量修改。改动即时保存。打开单个技能可设置项目覆盖和智能体分配。智能体分配对所有项目生效，使用时还需在对应项目中启用该技能。

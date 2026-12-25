@@ -6,14 +6,24 @@ struct SelectableMarkdown: NSViewRepresentable {
     @Environment(\.openURL) private var openURL
     @Environment(\.timelineFindQuery) private var query
 
-    fileprivate enum Source {
+    fileprivate enum Source: Equatable {
         case formatted(AttributedString)
         case plainCode(String)
+        case list(MarkdownListText)
 
         var attributed: AttributedString {
             switch self {
             case .formatted(let value): value
             case .plainCode(let text): AttributedString(text)
+            case .list: AttributedString()
+            }
+        }
+
+        var tracksGitHub: Bool {
+            switch self {
+            case let .formatted(value): value.runs.contains { GitHubLink.accepts($0.link) }
+            case .plainCode: false
+            case let .list(list): list.items.contains { $0.text.runs.contains { GitHubLink.accepts($0.link) } }
             }
         }
     }
@@ -45,6 +55,15 @@ struct SelectableMarkdown: NSViewRepresentable {
         format = wrap ? .wrappedCode : .unwrappedCode
     }
 
+    init(list: MarkdownListText, bubble: Bool = false) {
+        source = .list(list)
+        size = list.items.map(\.size).max() ?? 0
+        weight = .regular
+        muted = false
+        self.bubble = bubble
+        format = .prose
+    }
+
     func makeNSView(context: Context) -> MarkdownTextView {
         let view = MarkdownTextView()
         view.isEditable = false
@@ -74,7 +93,11 @@ struct SelectableMarkdown: NSViewRepresentable {
 
     func updateText(_ view: MarkdownTextView, query: String) {
         let style = Style(size: size, weight: weight, muted: muted, bubble: bubble, codeBlock: codeBlock, query: query)
-        if let previous = view.rendered, previous.style == style {
+        if let previous = view.rendered {
+            if previous.source == source, previous.style == style { return }
+            guard previous.style == style else {
+                return render(view, query: query, style: style)
+            }
             switch (previous.source, source) {
             case let (.plainCode(old), .plainCode(text)):
                 // Streaming code has no inline syntax. Compare the bytes before
@@ -90,7 +113,6 @@ struct SelectableMarkdown: NSViewRepresentable {
                     }
                 }
             case let (.formatted(old), .formatted(value)):
-                if old == value { return }
                 if query.isEmpty, let storage = view.textStorage, let suffix = appendedText(value, after: old) {
                     storage.append(attributedText(suffix, query: ""))
                     if !view.tracksGitHub { view.tracksGitHub = suffix.runs.contains { GitHubLink.accepts($0.link) } }
@@ -100,11 +122,43 @@ struct SelectableMarkdown: NSViewRepresentable {
             default: break
             }
         }
+        render(view, query: query, style: style)
+    }
+
+    private func render(_ view: MarkdownTextView, query: String, style: Style) {
         view.codeWidth = .init()
-        let value = source.attributed
-        view.tracksGitHub = value.runs.contains { GitHubLink.accepts($0.link) }
-        view.applyRenderedText(attributedText(value, query: query))
+        view.tracksGitHub = source.tracksGitHub
+        view.applyRenderedText(attributedText(query: query))
         view.rendered = (source, style)
+    }
+
+    /// One paragraph per item. When the list grows, the storage keeps the
+    /// items it already shows and only the tail is laid out again.
+    private func attributedList(_ list: MarkdownListText, query: String) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for (index, item) in list.items.enumerated() {
+            if index > 0 {
+                result.append(NSAttributedString(string: "\n", attributes: result.attributes(at: result.length - 1, effectiveRange: nil)))
+            }
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = MarkdownListText.lineSpacing(item.size)
+            if index > 0 {
+                paragraph.paragraphSpacingBefore = MarkdownListText.spaceBefore(spacing: list.spacing, size: item.size)
+            }
+            let indent = CGFloat(item.depth) * 18
+            paragraph.firstLineHeadIndent = indent
+            let font = NSFont.systemFont(ofSize: item.size)
+            let foreground = NSColor(item.muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText))
+            let marker = NSMutableAttributedString(attributedString: MarkdownListMarker.attachment(item.marker, size: item.size, font: font))
+            marker.addAttributes([.paragraphStyle: paragraph, .font: font, .foregroundColor: foreground],
+                                 range: NSRange(location: 0, length: marker.length))
+            // Wrapped lines begin under the item's text. TextKit lays a
+            // paragraph out from its first character, the marker.
+            paragraph.headIndent = indent + marker.size().width
+            result.append(marker)
+            appendRuns(of: item.text, to: result, paragraph: paragraph, size: item.size, weight: item.weight, foreground: foreground)
+        }
+        return highlighted(result, query: query)
     }
 
     // Check the styled prefix before creating fonts, badges and paragraph styles.
@@ -148,14 +202,44 @@ struct SelectableMarkdown: NSViewRepresentable {
         return measured
     }
 
-    func attributedText() -> NSAttributedString { attributedText(source.attributed, query: query) }
+    func attributedText() -> NSAttributedString { attributedText(query: query) }
+
+    private func attributedText(query: String) -> NSAttributedString {
+        switch source {
+        case let .list(list): return attributedList(list, query: query)
+        case .formatted, .plainCode: return attributedText(source.attributed, query: query)
+        }
+    }
 
     private func attributedText(_ value: AttributedString, query: String) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = codeBlock ? 2 : size >= 14 ? 5 : 3
         if codeBlock { paragraph.alignment = .left }
-        let foreground = NSColor(muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText))
+        appendRuns(of: value, to: result, paragraph: paragraph, size: size, weight: weight,
+                   foreground: NSColor(muted ? VeilTheme.secondaryText : (bubble ? VeilTheme.userBubbleText : VeilTheme.primaryText)))
+        // Preserve both newlines on copy, with the same 10 pt gap as the block stack.
+        let text = result.string
+        for gap in codeBlock ? [] : text.ranges(of: "\n\n") {
+            let spacer = NSMutableParagraphStyle()
+            spacer.maximumLineHeight = 10 - paragraph.lineSpacing
+            let index = NSRange(gap, in: text).location + 1
+            result.addAttribute(.paragraphStyle, value: spacer, range: NSRange(location: index, length: 1))
+        }
+        return highlighted(result, query: query)
+    }
+
+    private func highlighted(_ result: NSMutableAttributedString, query: String) -> NSAttributedString {
+        for range in TimelineHighlight.ranges(in: result.string, query: query) {
+            result.addAttribute(.backgroundColor, value: NSColor.systemOrange.withAlphaComponent(0.55),
+                                range: NSRange(range, in: result.string))
+        }
+        return result
+    }
+
+    /// The styled runs of one paragraph: fonts, code chips, emphasis and link badges.
+    private func appendRuns(of value: AttributedString, to result: NSMutableAttributedString, paragraph: NSParagraphStyle,
+                            size: CGFloat, weight: Font.Weight, foreground: NSColor) {
         let baseWeight: NSFont.Weight = weight == .semibold ? .semibold : weight == .medium ? .medium : .regular
         var previousLink: URL?
         for run in value.runs {
@@ -222,19 +306,6 @@ struct SelectableMarkdown: NSViewRepresentable {
             }
             result.append(NSAttributedString(string: display, attributes: attributes))
         }
-        // Preserve both newlines on copy, with the same 10 pt gap as the block stack.
-        let text = result.string
-        for gap in codeBlock ? [] : text.ranges(of: "\n\n") {
-            let spacer = NSMutableParagraphStyle()
-            spacer.maximumLineHeight = 10 - paragraph.lineSpacing
-            let index = NSRange(gap, in: text).location + 1
-            result.addAttribute(.paragraphStyle, value: spacer, range: NSRange(location: index, length: 1))
-        }
-        for range in TimelineHighlight.ranges(in: text, query: query) {
-            result.addAttribute(.backgroundColor, value: NSColor.systemOrange.withAlphaComponent(0.55),
-                                range: NSRange(range, in: text))
-        }
-        return result
     }
 }
 

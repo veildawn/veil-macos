@@ -19,7 +19,7 @@ extension HistoryCardKind {
     }
 }
 
-enum MarkdownStep {
+enum MarkdownStep: Hashable {
     case pending, active, done, skipped
 
     init?(_ item: MarkdownListItem) {

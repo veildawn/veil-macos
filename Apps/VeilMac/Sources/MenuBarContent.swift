@@ -7,30 +7,13 @@ import VeilUI
 /// MAC-02 / PRV-09. A read-only view of the same per-instance quotas as the usage page.
 struct MenuBarContent: View {
     @Environment(HostStore.self) private var host
-    @Environment(\.openSettings) private var openSettings
-    @AppStorage(MenuBarPreferences.hideDockIconKey) private var hideDockIcon = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            MenuBarQuotaList(
-                providers: host.connection == .connected ? AgentOrder.sorted(host.shell.providers.values) : [],
-                usage: host.usage
-            )
-            if hideDockIcon {
-                Divider()
-                HStack {
-                    Button("menubar.open") { host.show(thread: "") }
-                    Spacer()
-                    Button("rail.settings") {
-                        NSApp.activate()
-                        openSettings()
-                    }
-                    Button("menubar.quit") { NSApp.terminate(nil) }
-                }
-                .padding(12)
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
+        // Keep provider ordering independent of individual refresh completions.
+        MenuBarQuotaList(
+            providers: host.connection == .connected ? AgentOrder.sorted(host.shell.providers.values) : [],
+            usage: host.usage
+        )
     }
 }
 

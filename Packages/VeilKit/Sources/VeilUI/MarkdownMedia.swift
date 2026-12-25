@@ -98,6 +98,23 @@ enum MarkdownMedia: Equatable {
         return result
     }
 
+    /// Whether `source` lays out as one text run, with no preview or embed beside it.
+    /// It follows `MarkdownMediaContent`: an embed, then a media part, each alone and text.
+    static func rendersAsText(_ source: String, media: MarkdownMediaContext?, document: MarkdownDocumentAssets?) -> Bool {
+        if document != nil {
+            return isSoleText(documentParts(source)) { if case .text = $0 { true } else { false } }
+        }
+        // Embeds only render where a workspace can resolve them.
+        if media != nil, !isSoleText(HistoryEmbed.parts(source), isText: { if case .text = $0 { true } else { false } }) {
+            return false
+        }
+        return isSoleText(parts(source, context: media)) { if case .text = $0 { true } else { false } }
+    }
+
+    private static func isSoleText<Part>(_ parts: [Part], isText: (Part) -> Bool) -> Bool {
+        parts.count == 1 && isText(parts[0])
+    }
+
     private static func destination(_ value: String) -> String {
         var raw = value.trimmingCharacters(in: .whitespaces)
         if let suffix = title.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),

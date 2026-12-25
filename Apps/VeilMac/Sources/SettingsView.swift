@@ -120,7 +120,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
             ["settings.notifications.results", "settings.notifications.tasks", "settings.notifications.sound",
              "settings.notifications.dock_badge", "settings.notifications.status"]
         case .shortcuts:
-            ["quick.title", "quick.shortcut", "settings.menubar.hide_dock", "settings.menubar.show_usage", "menu.home", "palette.title",
+            ["quick.title", "quick.shortcut", "settings.menubar.show_usage", "menu.home", "palette.title",
              "menu.new_thread", "menu.new_window", "menu.find", "menu.toggle_sidebar", "menu.toggle_panel",
              "menu.toggle_terminal", "menu.board", "menu.scheduled", "menu.toggle_split"]
         case .updates:

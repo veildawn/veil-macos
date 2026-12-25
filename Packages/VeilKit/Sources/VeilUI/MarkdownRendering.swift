@@ -463,28 +463,7 @@ public struct MarkdownBlockView: View, Equatable {
                 CodeBlockView(language: language, code: code)
             }
         case let .list(items):
-            MarkdownStack(count: items.count, spacing: isChecklist ? 7 : 9) {
-                ForEach(items.indices, id: \.self) { index in
-                    let item = items[index]
-                    let step = isChecklist ? MarkdownStep(item) : nil
-                    let size = step == nil ? fontSize : fontSize - 1
-                    HStack(alignment: .top, spacing: 8) {
-                        if let step {
-                            Image(systemName: step.symbol)
-                                .font(.system(size: size))
-                                .foregroundStyle(step == .active || step == .done ? Color.teal : VeilTheme.tertiaryText)
-                                .frame(width: size + 2, height: ceil(size * 1.35))
-                        } else {
-                            marker(item).frame(height: ceil(size * 1.35))
-                        }
-                        MarkdownMediaContent(source: step?.title(item.text) ?? item.text) { segment in
-                            InlineText(segment, size: size, weight: step == .active ? .medium : .regular,
-                                       muted: muted || step == .done || step == .skipped).equatable()
-                        }
-                    }
-                    .padding(.leading, CGFloat(item.depth) * 18)
-                }
-            }
+            MarkdownListView(items: items, checklist: isChecklist, fontSize: fontSize, muted: muted)
         case let .quote(blocks):
             if let callout = MarkdownCallout(blocks) {
                 MarkdownCalloutView(callout: callout, size: fontSize, muted: muted)
@@ -505,24 +484,6 @@ public struct MarkdownBlockView: View, Equatable {
             Rectangle().fill(VeilTheme.separator).frame(height: 1).padding(.vertical, 4)
         case let .table(header, rows):
             TableBlockView(header: header, rows: rows, fontSize: fontSize, muted: muted)
-        }
-    }
-
-    @ViewBuilder private func marker(_ item: MarkdownListItem) -> some View {
-        if let checked = item.checked {
-            Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .font(.system(size: fontSize - 1))
-                .foregroundStyle(checked ? VeilTheme.accent : VeilTheme.secondaryText)
-        } else if item.isOrdered {
-            Text(verbatim: item.marker)
-                .font(.system(size: fontSize).monospacedDigit())
-                .foregroundStyle(VeilTheme.secondaryText)
-                .frame(minWidth: 16, alignment: .trailing)
-        } else {
-            Text(verbatim: item.depth == 0 ? "•" : "◦")
-                .font(.system(size: fontSize))
-                .foregroundStyle(VeilTheme.secondaryText)
-                .frame(minWidth: 10, alignment: .center)
         }
     }
 }
