@@ -99,7 +99,7 @@ extension BrowserService {
                         return .object(obj)
                     })]
                 }),
-            ])
+            ], untrusted: true)
         }
 
         _ = try await acquire(thread, deadline: .now + .seconds(15))

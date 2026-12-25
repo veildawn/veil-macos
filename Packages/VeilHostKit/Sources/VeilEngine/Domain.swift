@@ -317,6 +317,8 @@ public struct Capabilities: Codable, Sendable, Equatable {
     public var apiKeyEnvVar: String? = nil
     public var cloudProviders: [String]? = nil
     public var skillCommandPrefix: String? = nil
+    /// Skills are resolved per user input even when a separate handoff precedes it.
+    public var structuredSkillInput: Bool?
     public var declineFeedbackInApproval = false
     public var supportsCustomModelProviders: Bool?
     public var modelProviders: [ModelProviderOption] = []
@@ -585,7 +587,7 @@ public struct TurnRecord: Codable, Sendable, Equatable {
     public var pendingInput: [TurnInput] = []
     /// The thread switched agents with this turn (MA-21): its agent-switch item.
     public var handoffItemID: ItemID? = nil
-    /// Slash commands must reach the provider unprefixed. Keep any gap open.
+    /// Native commands must reach the provider unprefixed. Keep any gap open.
     public var handoffDeferred: Bool? = nil
     /// A maintenance turn compacting the session's context (THR-13): no
     /// steering in or out, same busy semantics as a normal turn.

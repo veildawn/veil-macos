@@ -25,6 +25,20 @@ final class SurfaceWindows: NSObject, NSWindowDelegate {
     func close(_ target: Target) { panels[target]?.close() }
     func show(_ target: Target) { panels[target]?.orderFront(nil) }
 
+    func pin(_ target: Target, _ pinned: Bool) {
+        if pinned { unpinnedTargets.remove(target) } else { unpinnedTargets.insert(target) }
+        guard let panel = panels[target] else { return }
+        applyPin(panel, pinned: pinned)
+    }
+
+    private var unpinnedTargets = Set<Target>()
+
+    private func applyPin(_ panel: NSPanel, pinned: Bool) {
+        panel.isFloatingPanel = pinned
+        panel.level = pinned ? .floating : .normal
+        panel.hidesOnDeactivate = pinned
+    }
+
     func discard(_ threadIDs: Set<String>) {
         for target in Array(panels.keys) where threadIDs.contains(target.thread) { close(target) }
     }
@@ -67,9 +81,7 @@ final class SurfaceWindows: NSObject, NSWindowDelegate {
                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         panel.title = title
         panel.isReleasedWhenClosed = false
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = true
-        panel.level = .floating
+        applyPin(panel, pinned: !unpinnedTargets.contains(target))
         panel.collectionBehavior = [.fullScreenAuxiliary]
         panel.isRestorable = false
         panel.contentMinSize = NSSize(width: 360, height: 340)

@@ -41,7 +41,7 @@ extension BrowserService {
                current.epoch != startEpoch || current.controller.isExplicitHuman || current.waitingHandback {
                 throw await refuse(thread, "browser.control_taken", current)
             }
-            return BrowserToolResult(formatInventoryJSON(inventory, pageLabel: record.label ?? ""))
+            return BrowserToolResult(formatInventoryJSON(inventory, pageLabel: record.label ?? ""), untrusted: true)
         }
 
         // Bundle exports selected assets to the thread's isolated artifact directory.
@@ -181,7 +181,7 @@ extension BrowserService {
             var out = manifest.object ?? [:]
             out["ok"] = true
             out["manifestPath"] = JSON(manifestPath)
-            return BrowserToolResult(.object(out))
+            return BrowserToolResult(.object(out), untrusted: true)
         } catch {
             try? FileManager.default.removeItem(atPath: bundleDir)
             throw error

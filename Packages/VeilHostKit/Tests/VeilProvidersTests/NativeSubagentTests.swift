@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import VeilEngine
 @testable import VeilProviders
@@ -184,5 +185,214 @@ import VeilEngine
         #expect(items.map(\.nativeID) == ["a", "a", "a"])
         #expect(items.last?.status == .completed && items.last?.toolCall?.resultSummary == "ok")
         #expect(items.last?.toolCall?.subagent?.progress == "Read")
+    }
+
+    @Test func openCodeChildrenKeepBackgroundAckOpenAndMergeFollowUps() {
+        var children = OpenCodeChildren()
+        let pending = children.launch(call: ["toolCallId": "tc1", "title": "subagent", "name": "subagent", "status": "pending",
+                                             "rawInput": [:]], turn: "t1", activeTurn: "t1")
+        #expect(pending.isEmpty)
+
+        // Child lifecycle can arrive before the tool acknowledgement.
+        #expect(children.receive(["type": "status", "childSessionId": "cs1", "status": "created"],
+                                 activeTurn: "t1").isEmpty)
+        let started = children.launch(call: [
+            "toolCallId": "tc1", "title": "subagent", "name": "subagent", "status": "in_progress",
+            "rawInput": ["agent": "explore", "description": "查资料", "prompt": "完整调研任务"],
+        ], turn: "t1", activeTurn: "t1")
+        #expect(started.count == 1 && started.first?.kind == .started)
+        #expect(started.first?.item.nativeID == "tc1" && started.first?.item.toolCall?.subagent?.name == "explore")
+
+        let ack = children.launch(call: [
+            "toolCallId": "tc1", "status": "completed",
+            "content": [["type": "content", "content": ["type": "text", "text": "The subagent is working in the background (sessionID: cs1)."]]],
+            "rawOutput": ["metadata": ["sessionID": "cs1", "status": "running"]],
+        ], turn: "t1", activeTurn: "t1")
+        #expect(ack.allSatisfy { $0.item.status == .inProgress && $0.item.toolCall?.resultSummary == nil })
+
+        let progress = children.receive(["type": "update", "childSessionId": "cs1", "update": [
+            "sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "正在阅读文档"],
+        ]], activeTurn: "t1")
+        #expect(progress.first?.item.toolCall?.subagent?.progress == "正在阅读文档")
+
+        // Parent turn is now over: in-progress deltas are held, not emitted early.
+        #expect(children.receive(["type": "update", "childSessionId": "cs1", "update": [
+            "sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "的最终结论"],
+        ]], activeTurn: nil).isEmpty)
+        let done = children.receive(["type": "status", "childSessionId": "cs1", "status": "completed"], activeTurn: nil)
+        #expect(done.count == 1 && done.first?.kind == .completed)
+        #expect(done.first?.turn == "t1" && done.first?.item.status == .completed)
+        #expect(done.first?.item.toolCall?.resultSummary == "正在阅读文档的最终结论")
+        #expect(done.first?.item.toolCall?.subagent?.reportedOutcome == true)
+        #expect(done.first?.item.subagentContext.contains { $0.kind == .result } == true)
+
+        // A follow-up call naming the same session reuses the original card and reopens it.
+        let follow = children.launch(call: [
+            "toolCallId": "tc2", "title": "subagent", "status": "in_progress",
+            "rawInput": ["sessionID": "cs1", "prompt": "再查一下性能"],
+        ], turn: "t2", activeTurn: "t2")
+        #expect(follow.isEmpty) // original item lives on t1; terminal update will land there
+        let round2 = children.receive(["type": "status", "childSessionId": "cs1", "status": "completed"], activeTurn: "t2")
+        #expect(round2.count == 1 && round2.first?.item.nativeID == "tc1" && round2.first?.turn == "t1")
+        #expect(round2.first?.item.subagentContext.contains { $0.kind == .task && $0.text == "再查一下性能" } == true)
+    }
+
+    @Test func openCodeACPEndsParentBeforeChildCompletionAndApprovesChildAfterTurn() async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentCapabilities": [:]],
+            "session/new": ["sessionId": "s"],
+        ])
+        let rpc = JSONRPCConnection(input: server.toClient, writer: { server.receive($0) }, includeVersion: true)
+        let instance = InstanceID.make()
+        let selection = ModelSelection(instance: instance)
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: instance, workspacePath: "/w",
+                                     selection: selection, runtimeMode: .fullAccess, environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: OpenCodeDriver.acp, request: request)
+        #expect(session.capabilities.nativeSubagents)
+        #expect(OpenCodeDriver.capabilities.nativeSubagents)
+
+        let items = OSAllocatedUnfairLock(initialState: [AgentItem]())
+        let finishedTurns = OSAllocatedUnfairLock(initialState: 0)
+        let collector = Task {
+            for await event in session.events {
+                switch event.event {
+                case let .itemStarted(item), let .itemUpdated(item), let .itemCompleted(item):
+                    items.withLock { $0.append(item) }
+                case .turnCompleted:
+                    finishedTurns.withLock { $0 += 1 }
+                default: break
+                }
+            }
+        }
+
+        func waitUntil(_ condition: @escaping () -> Bool) async -> Bool {
+            for _ in 0..<300 {
+                if condition() { return true }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            return condition()
+        }
+
+        try await session.startTurn(TurnStart(turnID: .make(), input: [], selection: selection, runtimeMode: .fullAccess))
+        let sent = await server.waitForRequests(3)
+        let initReq = try #require(sent.first)
+        #expect(initReq["params"]?["clientCapabilities"]?["_meta"]?["opencode/child-session-updates"]?.bool == true)
+        let promptReq = try #require(sent.last?["method"]?.string == "session/prompt" ? sent.last : nil)
+
+        server.update(["sessionUpdate": "tool_call", "toolCallId": "tc1", "name": "subagent", "title": "subagent",
+                       "kind": "think", "status": "in_progress",
+                       "rawInput": ["agent": "general", "description": "调研 Lody", "prompt": "调研 Lody 的功能和架构"]], session: "s")
+        server.update(["sessionUpdate": "tool_call_update", "toolCallId": "tc1", "status": "completed",
+                       "content": [["type": "content", "content": ["type": "text", "text": "The subagent is working in the background (sessionID: cs1)."]]],
+                       "rawOutput": ["metadata": ["sessionID": "cs1", "status": "running"]]], session: "s")
+
+        let launched = await waitUntil {
+            items.withLock { $0.last?.toolCall?.subagent != nil }
+        }
+        #expect(launched)
+        let initial = items.withLock { $0.filter { $0.nativeID == "tc1" } }
+        #expect(!initial.isEmpty && initial.allSatisfy { $0.toolCall?.subagent != nil && $0.status == .inProgress })
+
+        // Child finishes after the parent prompt has already returned.
+        server.reply(to: promptReq, result: ["stopReason": "end_turn"])
+        #expect(await waitUntil { finishedTurns.withLock { $0 } == 1 })
+
+        server.notify("opencode/session/child_update", [
+            "rootSessionId": "s", "childSessionId": "cs1", "parentSessionId": "s", "depth": 1,
+            "type": "update", "update": ["sessionUpdate": "agent_message_chunk",
+                                         "content": ["type": "text", "text": "子智能体最终报告"]],
+        ])
+        server.notify("opencode/session/child_update", [
+            "rootSessionId": "s", "childSessionId": "cs1", "parentSessionId": "s", "depth": 1,
+            "type": "status", "status": "completed",
+        ])
+        #expect(await waitUntil {
+            items.withLock { $0.last(where: { $0.nativeID == "tc1" })?.status == .completed }
+        })
+        let final = items.withLock { $0.last(where: { $0.nativeID == "tc1" }) }
+        #expect(final?.toolCall?.subagent?.reportedOutcome == true)
+        #expect(final?.toolCall?.resultSummary == "子智能体最终报告")
+        #expect(items.withLock { $0.filter { $0.nativeID == "tc1" && $0.toolCall?.subagent == nil }.isEmpty })
+
+        // A child permission request arriving after the parent turn still auto-approves in full access.
+        server.request("session/request_permission", id: 77, params: [
+            "sessionId": "s",
+            "toolCall": ["toolCallId": "cs1:inner", "title": "Fetch URL", "kind": "fetch",
+                         "rawInput": ["url": "https://example.com"],
+                         "_meta": ["opencode/child-session": ["id": "cs1", "parentID": "s", "depth": 1]]],
+            "options": [["optionId": "once", "kind": "allow_once", "name": "Allow once"]],
+        ])
+        #expect(await waitUntil {
+            server.requests.withLock { reqs in
+                reqs.contains { $0["method"] == nil && $0["id"] == 77 }
+            }
+        })
+        let response = server.requests.withLock { reqs in
+            reqs.first { $0["method"] == nil && $0["id"] == 77 }
+        }
+        #expect(response?["result"]?["outcome"]?["optionId"] == "once")
+
+        collector.cancel()
+        await session.close()
+        server.finish()
+    }
+
+    @Test func kimiChildrenTrackTasksRefsAndChildConversation() {
+        var children = KimiChildren()
+        let launch = children.mainTool(id: "tc1", patch: [
+            "type": "tool_call", "name": "Agent", "outcome": "running",
+            "input": ["subagent_type": "explore", "description": "核查远程", "prompt": "详细核查远程主机支持"],
+            "agent_refs": [["agent_id": "ka1", "role": "child"]],
+        ], failed: false, turn: "kt1", activeTurn: "kt1")
+        #expect(launch.subscribe == ["ka1"])
+        #expect(launch.changes.count == 1 && launch.changes.first?.item.nativeID == "ka1")
+        #expect(launch.changes.first?.item.toolCall?.subagent?.name == "explore")
+
+        let task = children.task([
+            "type": "task", "kind": "subagent", "task_id": "k_task1", "child_agent_id": "ka1",
+            "parent_tool_call_id": "tc1", "status": "running", "description": "核查远程", "model": "k3",
+        ], turn: "kt1", activeTurn: "kt1")
+        #expect(task.subscribe.isEmpty) // already subscribed via agent_refs
+
+        let toolProgress = children.childFrame(agentID: "ka1", frame: [
+            "type": "item.started", "agent_id": "ka1",
+            "item": ["type": "tool_call", "item_id": "kt_inner", "name": "Read"],
+        ], activeTurn: "kt1")
+        #expect(toolProgress.first?.item.toolCall?.subagent?.toolCount == 1)
+
+        _ = children.childFrame(agentID: "ka1", frame: [
+            "type": "item.started", "agent_id": "ka1",
+            "item": ["type": "assistant_message", "item_id": "km1", "text": ""],
+        ], activeTurn: "kt1")
+        let delta = children.childFrame(agentID: "ka1", frame: [
+            "type": "item.delta", "agent_id": "ka1", "item_id": "km1", "field": "text", "delta": "子流文本",
+        ], activeTurn: "kt1")
+        #expect(delta.first?.item.toolCall?.subagent?.progress == "子流文本")
+        // Tool output deltas never masquerade as the child's reply.
+        #expect(children.childFrame(agentID: "ka1", frame: [
+            "type": "item.delta", "agent_id": "ka1", "item_id": "km1", "field": "output", "delta": "噪音",
+        ], activeTurn: "kt1").isEmpty)
+
+        let ended = children.task([
+            "type": "task", "kind": "subagent", "task_id": "k_task1", "child_agent_id": "ka1",
+            "parent_tool_call_id": "tc1", "status": "ended", "outcome": "failed", "error": "超时了",
+        ], turn: "kt1", activeTurn: "kt1")
+        #expect(ended.changes.count == 1 && ended.changes.first?.kind == .completed)
+        #expect(ended.changes.first?.item.status == .failed)
+        #expect(ended.changes.first?.item.toolCall?.resultSummary == "超时了")
+
+        // Swarm references create one card per child agent with its own item task.
+        let swarm = children.mainTool(id: "tc_swarm", patch: [
+            "type": "tool_call", "name": "AgentSwarm",
+            "input": ["subagent_type": "coder", "description": "并行改造", "prompt_template": "改造 {{item}}",
+                      "items": ["模块A", "模块B"]],
+            "agent_refs": [
+                ["agent_id": "ks1", "role": "child", "swarm_index": 0],
+                ["agent_id": "ks2", "role": "child", "swarm_index": 1],
+            ],
+        ], failed: false, turn: "kt1", activeTurn: "kt1")
+        #expect(swarm.changes.map(\.item.nativeID) == ["ks1", "ks2"])
+        #expect(swarm.changes.compactMap(\.item.subagentContext.last?.text) == ["改造 模块A", "改造 模块B"])
+        #expect(swarm.subscribe.sorted() == ["ks1", "ks2"])
     }
 }

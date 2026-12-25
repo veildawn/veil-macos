@@ -56,7 +56,8 @@ extension OpenCodeDriver {
             resume: true, imageInput: true, usageReporting: true, compaction: true,
             usageFetcher: { try await OpenCodeAccountUsage.fetch($0) },
             accountLoginTargets: OpenCodeProviders.accountLoginTargets, loginTargetKind: .modelProvider,
-            probeModelOptions: true, isolation: isolation, apiKeySupport: descriptor.apiKeySupport)
+            probeModelOptions: true, subagentFormat: .opencode,
+            isolation: isolation, apiKeySupport: descriptor.apiKeySupport)
         profile.modelProviders = OpenCodeProviders.options
         return profile
     }()

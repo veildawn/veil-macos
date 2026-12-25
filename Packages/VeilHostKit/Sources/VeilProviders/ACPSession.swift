@@ -44,6 +44,7 @@ final class ACPSession: ProviderSession {
         // While Kimi owns the session, its updates and approvals are not ours.
         var receivingTurn: String? { busyWait == nil ? turn : nil }
         var children = ACPChildren()
+        var openCodeChildren = OpenCodeChildren()
         var segment = 0
         var messageID: String?
         var messageEndsBoundary = false
@@ -594,6 +595,10 @@ final class ACPSession: ProviderSession {
         switch message {
         case let .orderedReply(resolve): resolve()
         case let .notification(method, params):
+            if method == "opencode/session/child_update", profile.subagentFormat == .opencode {
+                handleOpenCodeChildUpdate(params)
+                return
+            }
             if profile.kind == "dsh", method == "_veil/steerResult" || method == "_veil/compactResult", let seq = params["seq"]?.int {
                 dshReplies.resolve(seq, returning: params)
                 return
@@ -750,6 +755,7 @@ final class ACPSession: ProviderSession {
             }
             finishThought(turn: turn)
             guard let call = merge(id, update) else { return }
+            if profile.subagentFormat == .opencode, handleOpenCodeToolCall(call: call, id: id, turn: turn) { return }
             let child: AgentItem?
             if let format = profile.subagentFormat {
                 child = state.withLock { $0.children.launch(call, update: update, format: format, driver: profile.kind, turn: turn) }
@@ -916,7 +922,7 @@ final class ACPSession: ProviderSession {
         }
         let options = params["options"]?.array ?? []
         let toolCall = params["toolCall"] ?? .null
-        let (mode, turn) = state.withLock { ($0.runtimeMode, $0.receivingTurn) }
+        let (mode, turn) = state.withLock { ($0.runtimeMode, $0.permissionTurn(subagentFormat: profile.subagentFormat)) }
         let effectiveMode = capabilities.effectiveMode(mode)
         guard let turn else {
             rpc.respond(id: id, result: ["outcome": ["outcome": "cancelled"]])
@@ -976,6 +982,7 @@ final class ACPSession: ProviderSession {
         }
         // Some ACP clients first supply the diff with the permission request.
         if request.kind == .fileChangeApproval,
+           toolCall["_meta"]?["opencode/child-session"] == nil,
            var proposal = ACPMapping.item(call, workspace: workspace, driver: profile.kind),
            proposal.kind == .fileChange, proposal.fileChanges?.contains(where: { $0.preview != nil }) == true {
             proposal.status = .inProgress

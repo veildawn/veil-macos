@@ -83,7 +83,7 @@ extension BrowserService {
         if properties.contains("allTexts") {
             result["allTexts"] = .array(allTexts.map { JSON.string($0) })
         }
-        return BrowserToolResult(.object(result))
+        return BrowserToolResult(.object(result), untrusted: true)
     }
 
     func readTool(_ thread: ThreadID, _ arguments: JSON) async throws -> BrowserToolResult {
@@ -123,7 +123,7 @@ extension BrowserService {
             "title": JSON(title),
             "url": JSON(url),
             "truncated": JSON(truncated),
-        ], text: fullText)
+        ], text: fullText, untrusted: true)
     }
 
     func console(_ thread: ThreadID, _ arguments: JSON) async throws -> BrowserToolResult {
@@ -180,6 +180,6 @@ extension BrowserService {
            current.epoch != startEpoch || current.controller.isExplicitHuman || current.waitingHandback {
             throw await refuse(thread, "browser.control_taken", current)
         }
-        return BrowserToolResult(["ok": true, "page": JSON(record.label ?? ""), "entries": .array(list), "cursor": JSON(live.driver.currentSeq)])
+        return BrowserToolResult(["ok": true, "page": JSON(record.label ?? ""), "entries": .array(list), "cursor": JSON(live.driver.currentSeq)], untrusted: true)
     }
 }

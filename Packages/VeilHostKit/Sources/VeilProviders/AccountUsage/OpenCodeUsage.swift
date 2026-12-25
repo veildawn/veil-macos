@@ -124,7 +124,7 @@ enum OpenCodeAccountUsage {
         )
     }
 
-    private static func readStoredKey(at dbURL: URL, integrationID: String) -> String? {
+    static func readStoredKey(at dbURL: URL, integrationID: String) -> String? {
         var st = stat()
         guard lstat(dbURL.path, &st) == 0,
               (st.st_mode & S_IFMT) == S_IFREG,

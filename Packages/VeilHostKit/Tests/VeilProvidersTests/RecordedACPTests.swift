@@ -1570,6 +1570,11 @@ final class ScriptedACPServer: Sendable {
         output.yield(try! frame.serialized() + Data([0x0A]))
     }
 
+    func notify(_ method: String, _ params: JSONValue) {
+        let frame: JSONValue = ["jsonrpc": "2.0", "method": .string(method), "params": params]
+        output.yield(try! frame.serialized() + Data([0x0A]))
+    }
+
     func finish() { output.finish() }
 
     /// All requests so far, once at least `count` have arrived.

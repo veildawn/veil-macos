@@ -442,6 +442,15 @@ final class HostStore {
         usage.sync(providers: Array(shell.providers.values)) { instanceID in
             try await client.call(.providerUsage, VPProviderUsageRequest.with { $0.instanceID = instanceID })
         }
+        syncProviderBalances(with: client)
+    }
+
+    func syncProviderBalances(with explicitClient: VPClient? = nil) {
+        guard let client = explicitClient ?? client, connection == .connected else { return }
+        let targets = ProviderBalanceTarget.discover(instances: AgentOrder.sorted(shell.providers.values))
+        usage.syncProviderBalances(targets) { requestID in
+            try await client.call(.providerUsage, VPProviderUsageRequest.with { $0.instanceID = requestID })
+        }
     }
 
     // MARK: Intents

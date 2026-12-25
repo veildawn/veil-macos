@@ -236,17 +236,94 @@ import VeilProtocol
         #expect(next?.handoff?.resumed == false)
     }
 
-    @Test func slashCommandsDeferTheHandoff() throws {
-        var (h, thread, _) = try threadOnCodex()
-        let (command, _, start) = try send(&h, thread, "/help", to: h.kiro)
-        #expect(start?.handoff == nil)
-        try h.agent(thread, command, .sessionReady(nativeSessionID: "kiro-1"), .turnStarted(nativeTurnID: "help"), .turnCompleted(.completed))
-        let (_, _, next) = try send(&h, thread, "Continue", to: h.kiro)
-        #expect(next?.handoff?.resumed == false)
+    @Test func leadingSkillCarriesTheHandoffOnTheSwitchingTurn() throws {
+        var h = Harness()
+        let source = InstanceID.make()
+        h.state.instances[source] = InstanceRecord(id: source, driver: "opencode", authMode: .vendorCLI, state: .ready,
+                                                   capabilities: Capabilities(), models: [ModelInfo(id: "k3.2-flash", isDefault: true)])
+        h.state.instances[h.codex]?.capabilities.structuredSkillInput = true
+        h.state.instances[h.codex]?.slashCommands = [.init(name: "grill-me", kind: .skill)]
+        h.state.instances[h.codex]?.models = [ModelInfo(id: "gpt-6.3-astra", isDefault: true)]
+        let project = try h.addProject(git: false)
+        let (thread, initial) = try h.createThread(project: project, instance: source)
+        try h.agent(thread, #require(initial), .sessionReady(nativeSessionID: "one"), .turnStarted(nativeTurnID: "first"),
+                    .textDelta(nativeItemID: "plan", kind: .assistantMessage, text: "Plan A"), .turnCompleted(.completed))
+        let text = "/grill-me Continue with plan A"
+        let (turn, message, start) = try send(&h, thread, text, to: h.codex)
+        #expect(h.turn(turn).handoffDeferred != true)
+        #expect(start?.input.first?.text == text)
+        let spec = try #require(start?.handoff)
+        let marker = try #require(h.state.items[spec.itemID])
+        #expect(marker.kind == .agentSwitch)
+        #expect(marker.notice?.code == "agent.switched")
+        #expect(marker.notice?.args["from_model"] == "k3.2-flash")
+        #expect(marker.notice?.args["to_model"] == "gpt-6.3-astra")
+        #expect(marker.ordinal + 1 == h.state.items[message]?.ordinal)
+        #expect(spec.fromDriver == "opencode" && spec.toDriver == "codex")
+        #expect(!spec.resumed)
+        try h.agent(thread, turn, .sessionReady(nativeSessionID: "two"), .turnStarted(nativeTurnID: "second"), .turnCompleted(.completed))
+        let (_, _, next) = try send(&h, thread, "Continue", to: h.codex)
+        #expect(next?.handoff == nil)
     }
 
-    @Test func automaticFollowUpSwitchesFromStreamingAntigravityToCodex() throws {
+    @Test(arguments: [false, true], ["/help", "/unknown"])
+    func slashCommandsDeferTheHandoff(structured: Bool, text: String) throws {
+        var (h, thread, _) = try threadOnCodex()
+        h.state.instances[h.kiro]?.capabilities.structuredSkillInput = structured
+        h.state.instances[h.kiro]?.slashCommands = [.init(name: "help", kind: .command)]
+        let (command, message, start) = try send(&h, thread, text, to: h.kiro)
+        #expect(start?.handoff == nil)
+        #expect(h.turn(command).handoffDeferred == true)
+        let deferredMarker = try #require(h.state.items.values.first { $0.kind == .agentSwitch })
+        #expect(deferredMarker.status == .completed)
+        #expect(deferredMarker.notice?.args["deferred"] == "1")
+        #expect(deferredMarker.textLength == 0)
+        let deferredUserItem = try #require(h.state.items[message])
+        #expect(deferredMarker.ordinal < deferredUserItem.ordinal)
+        try h.agent(thread, command, .sessionReady(nativeSessionID: "kiro-1"), .turnStarted(nativeTurnID: "help"), .turnCompleted(.completed))
+        let (nextID, _, next) = try send(&h, thread, "Continue", to: h.kiro)
+        #expect(h.turn(nextID).handoffDeferred != true)
+        #expect(next?.handoff?.resumed == false)
+        let spec = try #require(next?.handoff)
+        let catchUp = try #require(h.state.items[spec.itemID])
+        #expect(catchUp.id != deferredMarker.id)
+        #expect(catchUp.notice?.args["deferred"] == nil)
+    }
+
+    @Test func leadingSkillOnNonStructuredAgentCarriesTheHandoff() throws {
+        var (h, thread, _) = try threadOnCodex()
+        h.state.instances[h.kiro]?.capabilities.structuredSkillInput = nil
+        h.state.instances[h.kiro]?.slashCommands = [.init(name: "grill-me", kind: .skill)]
+        let text = "/grill-me Keep the leading position"
+        let (turn, message, start) = try send(&h, thread, text, to: h.kiro)
+        #expect(h.turn(turn).handoffDeferred != true)
+        #expect(start?.input.first?.skillInput == .leading)
+        #expect(start?.input.first?.text == text)
+        let spec = try #require(start?.handoff)
+        #expect(spec.itemID != message)
+        let leadingMarker = try #require(h.state.items[spec.itemID])
+        let leadingUserItem = try #require(h.state.items[message])
+        #expect(leadingMarker.ordinal < leadingUserItem.ordinal)
+    }
+
+    @Test func explicitPrefixSkillCarriesTheHandoffWithoutCatalogEntry() throws {
+        var (h, thread, _) = try threadOnCodex()
+        let pi = InstanceID.make()
+        var capabilities = Capabilities(permissionModes: [.supervised])
+        capabilities.skillCommandPrefix = "skill:"
+        h.state.instances[pi] = InstanceRecord(id: pi, driver: "pi", authMode: .vendorCLI, state: .ready,
+                                               capabilities: capabilities, models: [ModelInfo(id: "pi-model", isDefault: true)])
+        let (turn, _, start) = try send(&h, thread, "/skill:grill-me Review this", to: pi)
+        #expect(h.turn(turn).handoffDeferred != true)
+        #expect(start?.input.first?.skillInput == .leading)
+        #expect(start?.handoff != nil)
+    }
+
+    @Test(arguments: ["Continue", "/grill-me Continue"])
+    func automaticFollowUpSwitchesFromStreamingAntigravityToCodex(text: String) throws {
         var h = Harness()
+        h.state.instances[h.codex]?.capabilities.structuredSkillInput = true
+        h.state.instances[h.codex]?.slashCommands = [.init(name: "grill-me", kind: .skill)]
         let antigravity = InstanceID.make()
         var capabilities = Capabilities(permissionModes: [.supervised])
         capabilities.steer = true
@@ -260,7 +337,7 @@ import VeilProtocol
         _ = h.takeOutbox()
         #expect(h.state.canSteer(thread))
         try h.run(.setSelection(threadID: thread, selection: .init(instance: h.codex), runtimeMode: nil, workMode: nil))
-        let sent = try h.run(.sendMessage(threadID: thread, message: .init(text: "Continue"), delivery: .automatic, route: nil))
+        let sent = try h.run(.sendMessage(threadID: thread, message: .init(text: text), delivery: .automatic, route: nil))
         guard case let .sent(next, input, true) = sent.result else { Issue.record("expected queued switch"); return }
         #expect(h.thread(thread).activeTurnID == first)
         #expect(h.takeOutbox().isEmpty)
@@ -270,11 +347,13 @@ import VeilProtocol
         #expect(marker.notice?.args["to"] == "codex")
         let message = try #require(h.state.items[input])
         #expect(marker.ordinal < message.ordinal)
+        // A refresh can clear the catalog before the queued turn starts.
+        h.state.instances[h.codex]?.slashCommands = []
         try h.agent(thread, first, .textDelta(nativeItemID: "result", kind: .assistantMessage, text: " done"),
                     .turnCompleted(.completed))
         guard case let .startTurn(start)? = h.takeOutbox().last else { Issue.record("no start"); return }
         #expect(start.selection.instance == h.codex)
-        #expect(start.handoff != nil)
+        #expect(start.handoff?.itemID == marker.id)
     }
 
     @Test func rolledBackPromptsAndAnswersAreExcludedFromFreshHandoffs() throws {
@@ -403,13 +482,16 @@ import VeilProtocol
         #expect(effect.handoff == nil)
     }
 
-    @Test func anotherModelOfTheSameAgentIsMarkedWithoutAHandoff() throws {
+    @Test(arguments: ["Quicker now", "/grill-me Quicker now"])
+    func anotherModelOfTheSameAgentIsMarkedWithoutAHandoff(text: String) throws {
         var (h, thread, first) = try threadOnCodex()
         var codex = h.state.instances[h.codex]!
+        codex.capabilities.structuredSkillInput = true
+        codex.slashCommands = [.init(name: "grill-me", kind: .skill)]
         codex.models = [ModelInfo(id: "gpt-5", displayName: "GPT-5", isDefault: true), ModelInfo(id: "gpt-5-mini", displayName: "GPT-5 Mini")]
         try h.run(.upsertInstances([codex]), origin: .system)
         try h.run(.setSelection(threadID: thread, selection: ModelSelection(instance: h.codex, model: "gpt-5-mini"), runtimeMode: nil, workMode: nil))
-        let sent = try h.run(.sendMessage(threadID: thread, message: MessageInput(text: "Quicker now"), delivery: .queue, route: nil))
+        let sent = try h.run(.sendMessage(threadID: thread, message: MessageInput(text: text), delivery: .queue, route: nil))
         guard case let .sent(turn, _, _) = sent.result else { Issue.record("no turn"); return }
         let marker = try #require(h.state.items.values.first { $0.kind == .agentSwitch })
         #expect(marker.status == .completed)
@@ -481,12 +563,15 @@ import VeilProtocol
         #expect(h.turn(retryTurn).handoffItemID == marker.id)
     }
 
-    @Test func forkedThreadPlacesContextSyncBeforeFirstUserMessage() throws {
+    @Test(arguments: ["Forked branch", "  /GRILL-ME\nContinue"])
+    func forkedThreadPlacesContextSyncBeforeFirstUserMessage(text: String) throws {
         var (h, sourceThread, _) = try threadOnCodex()
+        h.state.instances[h.codex]?.capabilities.structuredSkillInput = true
+        h.state.instances[h.codex]?.slashCommands = [.init(name: "grill-me", kind: .skill)]
         let project = try #require(h.thread(sourceThread).projectID)
         let cutoff = h.thread(sourceThread).nextItemOrdinal - 1
         let create = try h.run(.createThread(NewThread(projectID: project, workspaceMode: .main, selection: ModelSelection(instance: h.codex),
-                                                       initialMessage: MessageInput(text: "Forked branch"),
+                                                       initialMessage: MessageInput(text: text),
                                                        forkedFromThreadID: sourceThread, forkedUpToOrdinal: cutoff)))
         guard case let .thread(forkThread, forkTurn?) = create.result else { Issue.record("no fork turn"); return }
         let userItemID = try #require(h.turn(forkTurn).inputItemIDs.first)
@@ -497,7 +582,9 @@ import VeilProtocol
         #expect(marker.notice?.code == "context.sync")
         #expect(marker.ordinal + 1 == userItem.ordinal)
         #expect(h.turn(forkTurn).handoffItemID == marker.id)
-        _ = forkThread
+        guard case let .startTurn(effect)? = h.takeOutbox().last else { Issue.record("no start"); return }
+        #expect(effect.threadID == forkThread)
+        #expect(effect.handoff?.sourceThreadID == sourceThread)
     }
 
     @Test func sameAgentModelSwitchWithIdleRecoveryUsesSingleMarkerBeforeUserMessage() throws {

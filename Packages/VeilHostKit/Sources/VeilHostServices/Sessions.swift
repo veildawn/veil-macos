@@ -118,7 +118,8 @@ actor SessionManager {
         let threadID: ThreadID
         let instanceID: InstanceID
         let driver: String
-        let revision: UInt64
+        let configuration: AgentLibrary.SessionConfiguration
+        var skillGeneration: UUID?
         let compactWindow: UInt32?
         let mcpTokens: [String]
         let usesStdioMCP: Bool
@@ -198,16 +199,21 @@ actor SessionManager {
         closedInstances.remove(effect.instanceID)
         // The effect worker serializes opens in the thread's lane. Only a
         // cache miss needs the environment, MCP endpoint or native resume id.
-        let revision = await library.revision(effect.instanceID)
-        let compactWindow = await instance(effect.instanceID)?.preferences.compactWindow
+        let configuration = await library.sessionConfiguration(effect.instanceID, driver: effect.driver, projectID: effect.projectID)
+        let record = await instance(effect.instanceID)
+        let compactWindow = record?.preferences.compactWindow
         // The lane is idle between turns. Never terminate a different thread
         // that still has a command, approval or stream in flight.
         // A native client may cache tools/list. Refresh its credential and
         // catalog when this session's member permissions change.
+        let replacingSkills = live[effect.sessionID].map {
+            $0.configuration.startupSkillIDs != configuration.startupSkillIDs
+        } ?? false
         let obsolete = live.filter { id, entry in
-            entry.threadID == effect.threadID && entry.instanceID == effect.instanceID &&
-                (entry.revision != revision || entry.compactWindow != compactWindow ||
-                 (id == effect.sessionID && entry.toolScope != toolScope))
+            guard entry.threadID == effect.threadID, entry.instanceID == effect.instanceID else { return false }
+            return entry.configuration.environmentRevision != configuration.environmentRevision ||
+                entry.compactWindow != compactWindow ||
+                (id == effect.sessionID && (entry.toolScope != toolScope || replacingSkills))
         }
         for (id, entry) in obsolete {
             live[id] = nil
@@ -220,15 +226,55 @@ actor SessionManager {
             guard existing.threadID == effect.threadID, existing.instanceID == effect.instanceID, existing.driver == effect.driver else {
                 throw ProviderFailure(VPErrorCode.providerSessionLost, ["driver": effect.driver])
             }
-            return existing
+            guard let record else { throw ProviderFailure(VPErrorCode.providerNotFound) }
+            return try await refreshSkills(for: existing, effect: effect, record: record)
         }
         if let task = inFlightEnsures[effect.sessionID] {
             return try await task.value
         }
-        let task = Task<Live, any Error> { try await openLiveSession(effect, toolScope: toolScope) }
+        let task = Task<Live, any Error> {
+            do { return try await openLiveSession(effect, toolScope: toolScope) }
+            catch let failure as ProviderFailure {
+                guard replacingSkills, let native = effect.resumeNativeSessionID, failure.isWriterConflict(for: native),
+                      !effect.compaction, !effect.input.isEmpty else { throw failure }
+                return try await retrySkillResume(effect, toolScope: toolScope, native: native, failure: failure)
+            }
+        }
         inFlightEnsures[effect.sessionID] = task
         defer { inFlightEnsures.removeValue(forKey: effect.sessionID) }
         return try await task.value
+    }
+
+    private func refreshSkills(for entry: Live, effect: StartTurnEffect, record: InstanceRecord) async throws -> Live {
+        guard let loaded = entry.skillGeneration else { return entry }
+        let generation: UUID
+        do { generation = try await library.refreshSkills(record, projectID: effect.projectID) }
+        catch let error as DomainError { throw ProviderFailure(error) }
+        if generation != loaded, drivers[entry.driver]?.descriptor.isolation?.supportsSkillReload == true {
+            try await entry.session.reloadSkills()
+        }
+        guard var current = live[effect.sessionID], current.tracker === entry.tracker else {
+            throw ProviderFailure(VPErrorCode.providerSessionLost, ["driver": effect.driver])
+        }
+        current.skillGeneration = generation
+        live[effect.sessionID] = current
+        return current
+    }
+
+    /// Only the open was refused. Give the previous process one chance to
+    /// release its writer. Never retry a turn whose input might have been sent.
+    private func retrySkillResume(_ effect: StartTurnEffect, toolScope: SessionToolScope,
+                                  native: String, failure: ProviderFailure) async throws -> Live {
+        try await Task.sleep(for: .milliseconds(200))
+        let state = await turnLaunchState(effect.turnID)
+        guard state.isActive, !state.isInterruptRequested, !closing, !closedInstances.contains(effect.instanceID) else {
+            throw failure
+        }
+        do { return try await openLiveSession(effect, toolScope: toolScope) }
+        catch let retry as ProviderFailure where retry.isWriterConflict(for: native) {
+            // Let the engine rebuild context once from the Veil history.
+            throw ProviderFailure(VPErrorCode.providerSessionLost, ["driver": effect.driver])
+        }
     }
 
     private func openLiveSession(_ effect: StartTurnEffect, toolScope: SessionToolScope) async throws -> Live {
@@ -236,7 +282,7 @@ actor SessionManager {
         guard let record = await instance(effect.instanceID) else { throw ProviderFailure(VPErrorCode.providerNotFound) }
         let selected = record.models.first { $0.id == effect.selection.model }
         let includeServers = effect.readOnlyRole != true && toolScope.context != .answer && (selected?.supportsExternalMCP ?? true)
-        let launch: (environment: [String: String], revision: UInt64, servers: [SessionMCPServer])
+        let launch: AgentLibrary.Launch
         let compatSpecs: [CompatServerSpec]
         do {
             try await library.verifyInstallation(record)
@@ -258,7 +304,8 @@ actor SessionManager {
                                      traceDirectory: (launch.servers.isEmpty && compatSpecs.isEmpty) ? traceDirectory : nil)
         request.diagnostics = diagnostics
         request.externalMCP = launch.servers
-        request.environmentRevision = launch.revision
+        request.environmentRevision = launch.configuration.environmentRevision
+        request.startupSkillIDs = launch.configuration.startupSkillIDs
         request.installedVersion = record.version.flatMap { SemanticVersion($0) }
         if record.capabilities.nativeCompactWindow == true { request.compactWindow = record.preferences.compactWindow }
         request.selectedModel = selected
@@ -381,8 +428,8 @@ actor SessionManager {
             }
             await self?.ended(sessionID, tracker: tracker, error: exitError)
         }
-        let entry = Live(session: session, threadID: threadID, instanceID: effect.instanceID, driver: effect.driver, revision: launch.revision,
-                         compactWindow: record.preferences.compactWindow, mcpTokens: issuedTokens,
+        let entry = Live(session: session, threadID: threadID, instanceID: effect.instanceID, driver: effect.driver, configuration: launch.configuration,
+                         skillGeneration: launch.skillGeneration, compactWindow: record.preferences.compactWindow, mcpTokens: issuedTokens,
                          usesStdioMCP: request.hasStdioMCP || (session.capabilities.mcp == .stdio && !issuedTokens.isEmpty),
                          toolScope: toolScope, tracker: tracker, reader: reader)
         live[effect.sessionID] = entry

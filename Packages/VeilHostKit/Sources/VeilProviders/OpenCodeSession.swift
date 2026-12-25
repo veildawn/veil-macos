@@ -149,7 +149,9 @@ final class OpenCodeSession: ProviderSession, @unchecked Sendable {
         if let commandJSON = try? await client.json(method: "GET", path: "/command", timeout: 10) {
             let commands = OpenCodeMapping.slashCommands(from: commandJSON)
             state.withLock {
-                $0.knownCommands = Set(commands.map(\.name))
+                // Skills use the regular prompt path, which carries the
+                // handoff and files without passing history as command arguments.
+                $0.knownCommands = Set(commands.filter { $0.kind == .command }.map(\.name))
             }
             if !commands.isEmpty {
                 emit(.slashCommandsPublished(commands))

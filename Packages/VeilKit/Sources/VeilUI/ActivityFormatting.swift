@@ -412,7 +412,7 @@ extension ActivityGroupView {
         let label = VeilLabels.status(.waitingApproval)
         let detail = item.kind == .command
             ? CommandPresentation.displayText(item.command.command, workspaceRoot: workspaceRoot)
-            : item.fileChanges.first.map { fileName($0.path) } ?? ""
+            : item.firstEditPath.map(fileName) ?? ""
         return detail.isEmpty ? label : label + " · " + detail
     }
 }
@@ -774,9 +774,8 @@ extension ActivityGroupView {
     /// Completed summaries can otherwise claim a search or read has finished.
     static func activeGroupTitle(_ group: ActivityGroup, workspaceRoot: String?) -> String? {
         guard let current = group.current else { return nil }
-        if current.kind == .fileChange {
-            if let path = current.fileChanges.first?.path, !path.isEmpty { return fileName(path) }
-            return running(current)
+        if current.kind == .fileChange, let path = current.firstEditPath {
+            return fileName(path)
         }
         guard !group.hasFailure, group.declinedCount == 0 else { return nil }
         if group.stepCount == 1 {
@@ -819,7 +818,8 @@ extension ActivityGroupView {
         case .command:
             return CommandPresentation.title(item, workspaceRoot: workspaceRoot)
         case .fileChange:
-            return VeilLabels.string("activity.running.edit \(item.fileChanges.first.map { Self.fileName($0.path) } ?? "")")
+            guard let path = item.firstEditPath else { return VeilLabels.string("activity.running.edit") }
+            return VeilLabels.string("activity.running.edit \(fileName(path))")
         case .toolCall:
             return ToolCallPresentation.label(for: item.toolCall, status: .inProgress, workspaceRoot: workspaceRoot)
         case .webSearch:

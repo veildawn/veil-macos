@@ -91,6 +91,13 @@ import VeilEngine
         async let b = pool.server(for: right)
         let (one, two) = try await (a, b)
         #expect(one === two)
+        // The shared pool also serves agents that read skills only on startup.
+        second.startupSkillIDs = ["demo"]
+        let withSkill = try await pool.server(for: second)
+        #expect(withSkill !== one)
+        #expect(try await pool.server(for: second) === withSkill)
+        #expect(!one.isClosed)
+        second.startupSkillIDs = []
         second.traceDirectory = directory
         #expect(try await pool.server(for: second) !== one)
         second.traceDirectory = nil

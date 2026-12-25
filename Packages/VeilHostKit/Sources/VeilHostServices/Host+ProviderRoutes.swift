@@ -126,7 +126,14 @@ extension HostContext {
     }
 
     func handleProviderUsage(_ request: VPProviderUsageRequest, _ call: CallContext) async throws -> VPProviderUsageResponse {
-        try await accountUsage(Self.id(request.instanceID, "instance_id"))
+        // Composite target: "<instanceID>#<modelProviderID>" queries one model provider's balance.
+        if let separator = request.instanceID.firstIndex(of: "#") {
+            let instancePart = String(request.instanceID[..<separator])
+            let providerPart = String(request.instanceID[request.instanceID.index(after: separator)...])
+            return try await accountModelProviderUsage(
+                instanceID: Self.id(instancePart, "instance_id"), modelProviderID: providerPart)
+        }
+        return try await accountUsage(Self.id(request.instanceID, "instance_id"))
     }
 
     func handleProviderRefresh(_ request: VPProviderRefreshRequest, _ call: CallContext) async throws -> VPProviderListResponse {

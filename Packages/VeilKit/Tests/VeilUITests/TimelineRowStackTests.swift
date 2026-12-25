@@ -668,4 +668,65 @@ import VeilProtocol
         proxy?.scrollTo("image", anchor: .center)
         try await settle { visible && !MediaThumbnail.isKnownUnavailable(missingURL) && (observedCardHeights.last ?? 0) > 180 }
     }
+
+    @Test func bottomAnchorInsideLazyTrailingVirtualizesWithStackAndReturnsToBottom() async throws {
+        // Enough rows (>256) that TimelineRowStack uses its LazyVStack branch.
+        var turns = [String: VPTurn]()
+        var items = [VPItem]()
+        for i in 0..<140 {
+            let turnID = "turn-\(i)"
+            turns[turnID] = .with { $0.id = turnID; $0.status = .completed }
+            items.append(.with { $0.id = "prompt-\(i)"; $0.kind = .userMessage; $0.status = .completed; $0.turnID = turnID; $0.ordinal = UInt64(i * 2); $0.text = "Question \(i)" })
+            items.append(.with { $0.id = "reply-\(i)"; $0.kind = .assistantMessage; $0.status = .completed; $0.turnID = turnID; $0.ordinal = UInt64(i * 2 + 1); $0.text = "Answer \(i)" })
+        }
+        let timeline = TimelinePresentation(items, turns: turns)
+        #expect(timeline.stackRows(expandedTurns: []).count > 256)
+        let positions = TimelineRowPositions()
+        final class StateBox { var tailMounted = false; var proxy: ScrollViewProxy? }
+        let box = StateBox()
+
+        func view() -> some View {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        TimelineRowStack(timeline, expandedTurns: [], spacing: 6, content: { row in
+                            Color.clear.frame(height: 200)
+                                .id(row.id)
+                                .trackTimelineRow(row.id, in: positions, isMessage: row.isUserMessage)
+                        }, trailing: {
+                            Color.clear.frame(height: 140)
+                                .id("bottom")
+                                .onAppear { box.tailMounted = true }
+                                .onDisappear { box.tailMounted = false }
+                        })
+                    }
+                    .frame(width: 480)
+                    .trackTimelineDocument(positions)
+                }
+                .onAppear { box.proxy = proxy }
+            }
+        }
+
+        let (window, scroll, _) = try mountScrollView(view())
+        defer { window.orderOut(nil) }
+        try await settle { box.proxy != nil }
+        for _ in 0..<20 where !box.tailMounted {
+            box.proxy?.scrollTo("bottom", anchor: .bottom)
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        try await settle { box.tailMounted && positions.readingAnchor != nil }
+
+        // The trailing bottom anchor is part of LazyVStack: far above the bottom
+        // it virtualizes like any other lazy child instead of staying mounted
+        // as a non-lazy sibling outside the stack.
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle { !box.tailMounted }
+        #expect(box.tailMounted == false)
+
+        // Jumping back to the bottom anchor inside LazyVStack mounts it and
+        // materializes nearby rows again.
+        box.proxy?.scrollTo("bottom", anchor: .bottom)
+        try await settle { box.tailMounted && positions.readingAnchor != nil }
+    }
 }

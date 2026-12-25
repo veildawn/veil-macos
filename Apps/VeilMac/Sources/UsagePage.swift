@@ -44,13 +44,23 @@ struct UsagePage: View {
         let active = queryable.filter { $0.isVisibleOnUsagePage(record: store.records[$0.id]) }
         let activeDriverCounts = Dictionary(grouping: active, by: \.driver).mapValues(\.count)
         let activeDrivers = orderedDrivers(in: active)
+        let discoveredBalances = ProviderUsageTarget.discover(instances: providers).filter { target in
+            target.isVisible(record: store.providerBalances[target.key])
+        }
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        let balanceTargets = query.isEmpty ? discoveredBalances : discoveredBalances.filter {
+            $0.modelProvider.displayName.localizedCaseInsensitiveContains(query)
+                || $0.modelProvider.id.localizedCaseInsensitiveContains(query)
+                || VeilLabels.instance($0.instance).localizedCaseInsensitiveContains(query)
+        }
         let visibleLoadingCount = active.filter { store.records[$0.id]?.loading == true }.count
+            + discoveredBalances.filter { store.providerBalances[$0.key]?.loading == true }.count
 
         VStack(spacing: 0) {
             TopBar {
                 HStack(spacing: 10) {
                     GlobalPageTitle(image: Image(systemName: NavigationSymbol.usage), title: "usage.title")
-                    if !active.isEmpty {
+                    if !active.isEmpty || !discoveredBalances.isEmpty {
                         Text("usage.auto_refresh")
                             .font(.system(size: 11.5))
                             .foregroundStyle(VeilTheme.secondaryText)
@@ -62,9 +72,10 @@ struct UsagePage: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(VeilTheme.link)
 
-                    if !active.isEmpty {
+                    if !active.isEmpty || !discoveredBalances.isEmpty {
                         Button {
                             store.refreshAll(queryable)
+                            store.refreshAllProviderBalances()
                         } label: {
                             HStack(spacing: 5) {
                                 if visibleLoadingCount > 0 {
@@ -84,7 +95,7 @@ struct UsagePage: View {
                 }
             }
 
-            if active.isEmpty {
+            if active.isEmpty && discoveredBalances.isEmpty {
                 ContentUnavailableView("usage.no_agents", systemImage: NavigationSymbol.usage)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -102,14 +113,21 @@ struct UsagePage: View {
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            kpiStrip(active: active, driverCount: activeDrivers.count, now: now)
-                            controlToolbar(active: active, activeDrivers: activeDrivers, activeDriverCounts: activeDriverCounts)
-                            activeContent(
-                                filtered: filtered,
-                                driverCounts: driverCounts,
-                                activeDriverCounts: activeDriverCounts,
-                                now: now
-                            )
+                            if !active.isEmpty {
+                                kpiStrip(active: active, driverCount: activeDrivers.count, now: now)
+                                controlToolbar(active: active, activeDrivers: activeDrivers, activeDriverCounts: activeDriverCounts)
+                            }
+                            if !balanceTargets.isEmpty {
+                                balanceSection(balanceTargets, now: now)
+                            }
+                            if !active.isEmpty {
+                                activeContent(
+                                    filtered: filtered,
+                                    driverCounts: driverCounts,
+                                    activeDriverCounts: activeDriverCounts,
+                                    now: now
+                                )
+                            }
                         }
                         .frame(maxWidth: 1120, alignment: .leading)
                         .padding(.horizontal, 24)
@@ -118,6 +136,9 @@ struct UsagePage: View {
                     }
                 }
             }
+        }
+        .task(id: host.connection) {
+            host.syncProviderBalances()
         }
         .onChange(of: activeDrivers) { _, drivers in
             if let driverFilter, !drivers.contains(driverFilter) {
@@ -574,6 +595,31 @@ struct UsagePage: View {
     }
 
     // MARK: - Helpers
+
+    private func balanceSection(_ targets: [ProviderUsageTarget], now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("usage.providerBalances.title")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(VeilTheme.primaryText)
+                Text(verbatim: "\(targets.count)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(VeilTheme.secondaryText)
+                Spacer()
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: 12, alignment: .top)], spacing: 12) {
+                ForEach(targets) { target in
+                    ModelProviderUsageCard(
+                        target: target,
+                        record: store.providerBalances[target.key],
+                        now: now,
+                        connected: host.connection == .connected,
+                        onRefresh: { store.refreshProviderBalance(target) }
+                    )
+                }
+            }
+        }
+    }
 
     private func orderedDrivers(in providers: [VPProviderInstance]) -> [String] {
         var seen: Set<String> = []

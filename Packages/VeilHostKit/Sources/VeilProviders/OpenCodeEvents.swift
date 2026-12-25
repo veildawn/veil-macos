@@ -362,22 +362,27 @@ extension OpenCodeSession {
             }
             turn.toolNamesByCallID[callID] = toolName
 
-            if toolName.lowercased() == "task" {
+            let lowerTool = toolName.lowercased()
+            if lowerTool == "task" || lowerTool == "subagent" {
                 let statusText = part["state"]?["status"]?.string ?? "pending"
                 let input = part["state"]?["input"]
-                let childSessID = part["state"]?["metadata"]?["sessionId"]?.string
-                    ?? part["state"]?["metadata"]?["sessionID"]?.string
+                let metadata = part["state"]?["metadata"]
+                let childSessID = metadata?["sessionId"]?.string
+                    ?? metadata?["sessionID"]?.string
                 if let childSessID, !childSessID.isEmpty {
                     state.childSessionToCallID[childSessID] = callID
                     state.childSessionOwners.insert(childSessID)
                 }
-                var child = state.children[callID] ?? NativeChild(id: callID, tool: "Task", driver: "opencode")
+                var child = state.children[callID] ?? NativeChild(id: callID, tool: "subagent", driver: "opencode")
                 child.describe(
-                    name: input?["subagent_type"]?.string ?? input?["agent"]?.string,
-                    task: input?["description"]?.string ?? input?["prompt"]?.string
+                    name: input?["agent"]?.string ?? input?["subagent_type"]?.string,
+                    task: input?["prompt"]?.string ?? input?["description"]?.string
                 )
                 let wasStarted = turn.openPartIDs.contains(callID)
-                if statusText == "completed" {
+                if statusText == "completed", metadata?["status"]?.string == "running" {
+                    // Background subagent acknowledgement: child session still runs.
+                    turn.openPartIDs.insert(callID)
+                } else if statusText == "completed" {
                     let output = part["state"]?["output"]?.string
                     child.finish(.completed, result: output)
                     turn.openPartIDs.remove(callID)

@@ -50,6 +50,9 @@ actor AgentLibrary {
         var catalog = Data()
         var keys: [String: String] = [:]
         var revisions: [String: UInt64] = [:]
+        // Older stores include skill edits in revisions. They remain a valid
+        // baseline because no live processes survive a host restart.
+        var skillRevisions: [String: UInt64]?
         var commands: [String] = []
         var cloudConfigs: [String: CloudCredentialConfig]? = nil
         var piProviders: [String: [PiCustomProvider]]?
@@ -65,8 +68,11 @@ actor AgentLibrary {
     var changingSkillToken = false
     var skillMarket: SkillMarket
     private let apiKeys: any SecretVault
-    private var state: State
-    private var catalog: VPAgentLibrary
+    private(set) var state: State
+    private(set) var catalog: VPAgentLibrary
+    // The isolated home is shared by projects, each of which may enable
+    // different skills. A package refresh assigns a new ID even for the same name.
+    var projectedSkills: [InstanceID: (ids: [String], generation: UUID)] = [:]
 
     init(store: EngineStore, environment: AgentEnvironment, drivers: DriverRegistry = DriverRegistry([]),
          secrets: any MCPSecretStore = KeychainMCPSecrets(),
@@ -85,14 +91,16 @@ actor AgentLibrary {
         catalog = try VPAgentLibrary(serializedBytes: state.catalog)
     }
 
-    private func isolation(for driver: String) -> AgentIsolation? {
+    func isolation(for driver: String) -> AgentIsolation? {
         drivers[driver]?.descriptor.isolation
     }
 
     func revisions(_ records: [InstanceRecord]) -> [InstanceID: UInt64] {
         Dictionary(uniqueKeysWithValues: records.map { ($0.id, revision($0.id)) })
     }
-    func revision(_ id: InstanceID) -> UInt64 { state.revisions[id.rawValue] ?? 0 }
+    func revision(_ id: InstanceID) -> UInt64 {
+        max(state.revisions[id.rawValue] ?? 0, state.skillRevisions?[id.rawValue] ?? 0)
+    }
 
     private func apiKeyEntryName(for id: InstanceID, environmentVariable: String? = nil) -> String {
         environmentVariable.map { "\(id.rawValue)/\($0)" } ?? id.rawValue
@@ -204,9 +212,11 @@ actor AgentLibrary {
     }
 
     func removeInstance(_ id: InstanceID) throws {
+        projectedSkills[id] = nil
         let raw = id.rawValue
         var next = state, lib = catalog
         var changed = next.revisions.removeValue(forKey: raw) != nil
+        if next.skillRevisions?.removeValue(forKey: raw) != nil { changed = true }
         if next.piProviders?.removeValue(forKey: raw) != nil { changed = true }
         for entry in linkedProviders(id) {
             next.sharedProviders?[entry.provider.id]?.instances.remove(raw)
@@ -252,10 +262,11 @@ actor AgentLibrary {
     func removeProject(_ id: ProjectID) throws {
         let raw = id.rawValue
         var next = state, lib = catalog
-        var changed = false
+        var skillsChanged = false
         for index in lib.skills.indices where lib.skills[index].projectOverrides.removeValue(forKey: raw) != nil {
-            changed = true
+            skillsChanged = true
         }
+        var changed = false
         for index in lib.servers.indices where lib.servers[index].projectOverrides.removeValue(forKey: raw) != nil {
             changed = true
         }
@@ -263,10 +274,14 @@ actor AgentLibrary {
             changed = true
         }
         lib.builtinPolicies.removeAll { Self.isDefaultBuiltinPolicy($0) }
-        guard changed else { return }
+        guard skillsChanged || changed else { return }
         lib.revision += 1
-        for instanceID in next.revisions.keys {
-            next.revisions[instanceID] = lib.revision
+        // Removing a skill override for a deleted project leaves every
+        // remaining project's launch configuration intact.
+        if changed {
+            for instanceID in Set(next.revisions.keys).union((next.skillRevisions ?? [:]).keys) {
+                next.revisions[instanceID] = lib.revision
+            }
         }
         next.catalog = try lib.serializedData()
         try store.setSetting(Self.key, next)
@@ -292,7 +307,7 @@ actor AgentLibrary {
         return (env.isolated, env.gitConfig, env.sshAgent, env.npmConfig, providers.first { $0.id == provider }?.config)
     }
 
-    private func settings(_ record: InstanceRecord) -> VPAgentEnvironment {
+    func settings(_ record: InstanceRecord) -> VPAgentEnvironment {
         let id = record.id.rawValue
         let profile = isolation(for: record.driver)
         var row = catalog.environments.first { $0.instanceID == id } ?? VPAgentEnvironment.with {
@@ -329,16 +344,7 @@ actor AgentLibrary {
         return result
     }
 
-    func activeSkills(instanceID: String, project: ProjectID?) -> [VPSkill] {
-        catalog.skills.filter { isEnabled($0, forProject: project) && !$0.excludedInstances.contains(instanceID) }
-    }
-
-    private func isEnabled(_ skill: VPSkill, forProject projectID: ProjectID?) -> Bool {
-        if let pid = projectID?.rawValue, let override = skill.projectOverrides[pid] { return override }
-        return skill.enabled
-    }
-
-    private func isEnabled(_ server: VPMcpServer, forProject projectID: ProjectID?) -> Bool {
+    func isEnabled(_ server: VPMcpServer, forProject projectID: ProjectID?) -> Bool {
         if let pid = projectID?.rawValue, let override = server.projectOverrides[pid] { return override }
         return server.enabled
     }
@@ -482,11 +488,7 @@ actor AgentLibrary {
                 break
             }
         }
-        if projectSkills, let profile {
-            guard row.isolated else { throw DomainError(VPErrorCode.isolationUnsupported) }
-            let active = activeSkills(instanceID: row.instanceID, project: projectID)
-            try packages.project(active, into: environment.home(record.id).appendingPathComponent(profile.skillDirectory))
-        }
+        if projectSkills, profile != nil { try refreshSkills(record, projectID: projectID, force: true) }
         return env
     }
 
@@ -503,16 +505,6 @@ actor AgentLibrary {
         return try environment.make(fallback, isolation: nil, grants: .init())
     }
 
-    func launch(_ record: InstanceRecord, projectID: ProjectID? = nil, includeServers: Bool = true) throws -> (environment: [String: String], revision: UInt64, servers: [SessionMCPServer]) {
-        let env = try variables(record, projectID: projectID, projectSkills: true)
-        if !includeServers { return (env, revision(record.id), []) }
-        let row = settings(record)
-        let active = catalog.servers.filter {
-            isEnabled($0, forProject: projectID) && !$0.excludedInstances.contains(row.instanceID) && $0.compatID.isEmpty && ($0.url.isEmpty ? row.stdio : row.http)
-        }
-        return (env, revision(record.id), try active.map(resolve))
-    }
-
     func compatServers(for record: InstanceRecord, projectID: ProjectID? = nil) throws -> [CompatServerSpec] {
         let row = settings(record)
         guard row.stdio || row.http else { return [] }
@@ -520,12 +512,6 @@ actor AgentLibrary {
             isEnabled($0, forProject: projectID) && !$0.excludedInstances.contains(row.instanceID) && !$0.compatID.isEmpty
         }
         return try active.map(resolveCompat)
-    }
-
-    func preview(_ id: String) throws -> VPSkillPreview {
-        guard catalog.skills.contains(where: { $0.id == id }) else { throw DomainError(VPErrorCode.invalidSkill) }
-        let markdown = try packages.markdown(id)
-        return .with { $0.markdown = markdown }
     }
 
     func test(_ id: String, mcp: HostMCPServer? = nil, observer: any ProcessObserver) async throws -> VPMcpTestResult {
@@ -551,7 +537,7 @@ actor AgentLibrary {
         } catch { throw DomainError(VPErrorCode.mcpConnection) }
     }
 
-    private func resolve(_ server: VPMcpServer) throws -> SessionMCPServer {
+    func resolve(_ server: VPMcpServer) throws -> SessionMCPServer {
         let fields = try state.keys[server.id].map(secrets.read) ?? [:]
         guard Set(server.secretKeys) == Set(fields.keys) else { throw DomainError(VPErrorCode.secretUnavailable) }
         let transport: SessionMCPServer.Transport = server.url.isEmpty
@@ -879,7 +865,12 @@ actor AgentLibrary {
             }
             if op == .environmentPut || effective(lib) != effective(catalog) ||
                 (newKey != nil && lib.servers.contains(where: { $0.id == r.id && applies($0) })) {
-                next.revisions[id] = lib.revision
+                if op == .skillPut || op == .skillDelete {
+                    if next.skillRevisions == nil { next.skillRevisions = [:] }
+                    next.skillRevisions?[id] = lib.revision
+                } else {
+                    next.revisions[id] = lib.revision
+                }
             }
         }
         lib.skills.sort {

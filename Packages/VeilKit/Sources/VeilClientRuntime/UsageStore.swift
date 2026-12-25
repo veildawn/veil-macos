@@ -141,6 +141,58 @@ public struct AccountUsageOverview: Equatable, Sendable {
     }
 }
 
+/// One configured model provider whose prepaid balance can be shown as a card.
+public struct ProviderUsageTarget: Identifiable, Equatable, Sendable {
+    public let key: String
+    public let instance: VPProviderInstance
+    public let modelProvider: VPModelProviderOption
+    public let kind: ModelProviderQuotaKind
+
+    public var id: String { key }
+
+    public init(key: String, instance: VPProviderInstance,
+                modelProvider: VPModelProviderOption, kind: ModelProviderQuotaKind) {
+        self.key = key
+        self.instance = instance
+        self.modelProvider = modelProvider
+        self.kind = kind
+    }
+
+    public static func requestKey(instanceID: String, modelProviderID: String) -> String {
+        "\(instanceID)#\(modelProviderID)"
+    }
+
+    /// Balance-capable providers that already have models connected on a ready harness instance.
+    public static func discover(instances: [VPProviderInstance]) -> [ProviderUsageTarget] {
+        var result: [ProviderUsageTarget] = []
+        for instance in instances where !instance.isSynthetic && instance.isReady {
+            var seen = Set<String>()
+            for option in instance.capabilities.modelProviders {
+                guard seen.insert(option.id).inserted else { continue }
+                let kind: ModelProviderQuotaKind?
+                if option.hasCustom {
+                    kind = ModelProviderQuotaKind(baseURL: option.custom.baseURL)
+                } else {
+                    kind = ModelProviderQuotaKind(builtInProviderID: option.id)
+                }
+                guard let kind else { continue }
+                guard instance.models.contains(where: { $0.providerID == option.id }) else { continue }
+                result.append(ProviderUsageTarget(
+                    key: requestKey(instanceID: instance.id, modelProviderID: option.id),
+                    instance: instance, modelProvider: option, kind: kind))
+            }
+        }
+        return result
+    }
+
+    /// Whether a target should still be shown after its latest query settles.
+    public func isVisible(record: UsageRecord?) -> Bool {
+        if record?.failure != nil { return true }
+        if record?.response?.hasAccount == true { return true }
+        return record?.fetchedAt == nil || record?.loading == true
+    }
+}
+
 /// Failure category for a `provider.usage` query, mapped to localized copy in the UI layer.
 public enum UsageFailure: Equatable, Sendable {
     case notLoggedIn
@@ -185,6 +237,8 @@ public final class UsageStore {
     public typealias Sleeper = @Sendable (TimeInterval) async throws -> Void
 
     public private(set) var records: [String: UsageRecord] = [:]
+    /// Cached model-provider balance queries keyed by composite target key.
+    public private(set) var providerBalances: [String: UsageRecord] = [:]
 
     public var loadingCount: Int {
         records.values.filter(\.loading).count
@@ -209,6 +263,9 @@ public final class UsageStore {
     @ObservationIgnored private var fetcher: Fetcher?
     @ObservationIgnored private var trackedProviders: [VPProviderInstance] = []
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var balanceFetcher: Fetcher?
+    @ObservationIgnored private var trackedBalanceTargets: [ProviderUsageTarget] = []
+    @ObservationIgnored private var balanceTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var schedulerTask: Task<Void, Never>?
     @ObservationIgnored private var scheduledTargetDate: Date?
 
@@ -277,6 +334,8 @@ public final class UsageStore {
 
     public func detach() {
         fetcher = nil
+        balanceFetcher = nil
+        trackedBalanceTargets = []
         schedulerTask?.cancel()
         schedulerTask = nil
         scheduledTargetDate = nil
@@ -285,6 +344,10 @@ public final class UsageStore {
             task.cancel()
         }
         tasks.removeAll()
+        for task in balanceTasks.values {
+            task.cancel()
+        }
+        balanceTasks.removeAll()
 
         for id in Array(records.keys) {
             guard var record = records[id], record.loading else { continue }
@@ -293,6 +356,106 @@ public final class UsageStore {
             } else {
                 record.loading = false
                 records[id] = record
+            }
+        }
+        for key in Array(providerBalances.keys) {
+            guard var record = providerBalances[key], record.loading else { continue }
+            if record.response == nil && record.failure == nil {
+                providerBalances.removeValue(forKey: key)
+            } else {
+                record.loading = false
+                providerBalances[key] = record
+            }
+        }
+    }
+
+    // MARK: - Model provider balance queries
+
+    public func syncProviderBalances(_ targets: [ProviderUsageTarget], fetcher: @escaping Fetcher) {
+        balanceFetcher = fetcher
+        trackedBalanceTargets = targets
+        let validKeys = Set(targets.map(\.key))
+        for existingKey in Array(providerBalances.keys) where !validKeys.contains(existingKey) {
+            balanceTasks[existingKey]?.cancel()
+            balanceTasks.removeValue(forKey: existingKey)
+            providerBalances.removeValue(forKey: existingKey)
+        }
+        let currentTime = now()
+        for target in targets {
+            if let existing = providerBalances[target.key] {
+                if !existing.loading && isDue(existing, at: currentTime) {
+                    startBalanceRefresh(target, clearExisting: false, startedAt: currentTime)
+                }
+            } else {
+                startBalanceRefresh(target, clearExisting: true, startedAt: currentTime)
+            }
+        }
+        reschedule(at: currentTime)
+    }
+
+    public func refreshProviderBalance(_ target: ProviderUsageTarget, clearExisting: Bool = false) {
+        guard balanceFetcher != nil else { return }
+        if !trackedBalanceTargets.contains(where: { $0.key == target.key }) {
+            trackedBalanceTargets.append(target)
+        }
+        let currentTime = now()
+        startBalanceRefresh(target, clearExisting: clearExisting, startedAt: currentTime)
+        reschedule(at: currentTime)
+    }
+
+    public func refreshAllProviderBalances() {
+        guard balanceFetcher != nil else { return }
+        let currentTime = now()
+        for target in trackedBalanceTargets {
+            startBalanceRefresh(target, clearExisting: false, startedAt: currentTime)
+        }
+        reschedule(at: currentTime)
+    }
+
+    private func startBalanceRefresh(_ target: ProviderUsageTarget, clearExisting: Bool, startedAt: Date) {
+        guard let balanceFetcher else { return }
+        let key = target.key
+        let authMode = target.instance.authMode
+
+        balanceTasks[key]?.cancel()
+        let existing = providerBalances[key]
+        let clearExisting = clearExisting || existing?.authMode != authMode
+        let previousResponse = clearExisting ? nil : existing?.response
+        let previousFetchedAt = clearExisting ? nil : existing?.fetchedAt
+        let previousFailure: UsageFailure? = (!clearExisting && existing?.failure == .notLoggedIn) ? .notLoggedIn : nil
+        providerBalances[key] = UsageRecord(
+            authMode: authMode, fetchedAt: previousFetchedAt,
+            response: previousResponse, failure: previousFailure, loading: true
+        )
+
+        balanceTasks[key] = Task { [weak self] in
+            do {
+                let value = try await balanceFetcher(key)
+                guard !Task.isCancelled, let self else { return }
+                let finishedAt = self.now()
+                let stamp = finishedAt.timeIntervalSince(startedAt) >= self.refreshInterval ? finishedAt : startedAt
+                self.providerBalances[key] = UsageRecord(
+                    authMode: authMode, fetchedAt: stamp, response: value, failure: nil, loading: false
+                )
+                self.balanceTasks.removeValue(forKey: key)
+                self.reschedule(at: finishedAt)
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                let finishedAt = self.now()
+                let stamp = finishedAt.timeIntervalSince(startedAt) >= self.refreshInterval ? finishedAt : startedAt
+                let remote = error as? VPRemoteError
+                let failure: UsageFailure = switch remote?.code {
+                case VPErrorCode.providerVerificationRequired:
+                    .verificationRequired(VPAccountVerification.googleURL(remote?.error.args["verification_url"]))
+                case VPErrorCode.providerNotLoggedIn: .notLoggedIn
+                case VPErrorCode.providerUsageNetwork: .network
+                default: .failed
+                }
+                self.providerBalances[key] = UsageRecord(
+                    authMode: authMode, fetchedAt: stamp, response: nil, failure: failure, loading: false
+                )
+                self.balanceTasks.removeValue(forKey: key)
+                self.reschedule(at: finishedAt)
             }
         }
     }
@@ -371,7 +534,9 @@ public final class UsageStore {
     }
 
     private func reschedule(at currentTime: Date) {
-        guard fetcher != nil, !trackedProviders.isEmpty else {
+        let hasInstanceSchedule = fetcher != nil && !trackedProviders.isEmpty
+        let hasBalanceSchedule = balanceFetcher != nil && !trackedBalanceTargets.isEmpty
+        guard hasInstanceSchedule || hasBalanceSchedule else {
             schedulerTask?.cancel()
             schedulerTask = nil
             scheduledTargetDate = nil
@@ -379,9 +544,9 @@ public final class UsageStore {
         }
 
         var earliestDue: Date?
-        for provider in trackedProviders {
-            if let existing = records[provider.id] {
-                guard !existing.loading else { continue }
+        func consider(_ existing: UsageRecord?) {
+            if let existing {
+                guard !existing.loading else { return }
                 let due = nextDueDate(for: existing, at: currentTime)
                 if let currentEarliest = earliestDue {
                     if due < currentEarliest { earliestDue = due }
@@ -390,9 +555,15 @@ public final class UsageStore {
                 }
             } else {
                 earliestDue = currentTime
-                break
             }
         }
+        if hasInstanceSchedule {
+            for provider in trackedProviders { consider(records[provider.id]) }
+        }
+        if hasBalanceSchedule {
+            for target in trackedBalanceTargets { consider(providerBalances[target.key]) }
+        }
+
 
         guard let targetDate = earliestDue else {
             schedulerTask?.cancel()
@@ -426,15 +597,27 @@ public final class UsageStore {
     }
 
     private func refreshDue() {
-        guard fetcher != nil else { return }
         let currentTime = now()
-        for provider in trackedProviders {
-            if let existing = records[provider.id] {
-                if !existing.loading && isDue(existing, at: currentTime) {
-                    startRefresh(provider: provider, clearExisting: false, startedAt: currentTime)
+        if fetcher != nil {
+            for provider in trackedProviders {
+                if let existing = records[provider.id] {
+                    if !existing.loading && isDue(existing, at: currentTime) {
+                        startRefresh(provider: provider, clearExisting: false, startedAt: currentTime)
+                    }
+                } else {
+                    startRefresh(provider: provider, clearExisting: true, startedAt: currentTime)
                 }
-            } else {
-                startRefresh(provider: provider, clearExisting: true, startedAt: currentTime)
+            }
+        }
+        if balanceFetcher != nil {
+            for target in trackedBalanceTargets {
+                if let existing = providerBalances[target.key] {
+                    if !existing.loading && isDue(existing, at: currentTime) {
+                        startBalanceRefresh(target, clearExisting: false, startedAt: currentTime)
+                    }
+                } else {
+                    startBalanceRefresh(target, clearExisting: true, startedAt: currentTime)
+                }
             }
         }
         reschedule(at: currentTime)

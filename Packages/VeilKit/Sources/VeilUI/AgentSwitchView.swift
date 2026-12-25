@@ -125,7 +125,7 @@ public struct AgentSwitchRowView: View {
     /// handoff only when the host actually prepared one.
     private var summary: String? {
         guard ["agent.switched", "model.switched", "context.sync"].contains(item.notice.code) else { return nil }
-        guard item.status != .completed || args["mode"] != nil else { return nil }
+        guard item.status != .completed || args["mode"] != nil || args["deferred"] == "1" else { return nil }
         switch item.status {
         case .inProgress: return VeilLabels.string("switch.preparing")
         case .completed: break
@@ -135,6 +135,7 @@ public struct AgentSwitchRowView: View {
     }
 
     nonisolated static func handoffSummary(_ args: [String: String]) -> String {
+        if args["deferred"] == "1" { return VeilLabels.string("switch.deferred") }
         func count(_ key: String) -> Int? { Int(args[key] ?? "").flatMap { $0 > 0 ? $0 : nil } }
         var parts: [String] = []
         if args["request"] == "1" { parts.append(VeilLabels.string("switch.part.request")) }

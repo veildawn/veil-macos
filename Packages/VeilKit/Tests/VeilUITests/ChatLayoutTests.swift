@@ -104,4 +104,38 @@ import VeilTestSupport
         try await waitUntil { jump.fittingSize.height == 0 && hint.fittingSize.height == 0 }
         #expect(follow.followsSizeChanges && follow.isFollowing)
     }
+
+    @Test func jumpButtonGlowAnimatesOnGPUAndRespectsReduceMotion() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let glow = JumpGlowLayerView()
+        glow.frame = NSRect(x: 85, y: 85, width: 30, height: 30)
+        window.contentView?.addSubview(glow)
+        glow.layoutSubtreeIfNeeded()
+        defer { window.orderOut(nil) }
+
+        let layers = try #require(glow.hostLayer.sublayers)
+        #expect(layers.count == 3)
+        let sonar = layers[0]
+        let rim = layers[2]
+        let rimGradient = try #require(rim.sublayers?.first)
+
+        let turn = try #require(rimGradient.animation(forKey: "turn") as? CABasicAnimation)
+        #expect(turn.duration == JumpGlowLayerView.idlePeriod)
+        #expect(turn.preferredFrameRateRange == DecorationFrameRate.range)
+        #expect(sonar.animation(forKey: "sonar") != nil)
+
+        glow.hovering = true
+        #expect(rim.opacity == 1)
+
+        glow.animated = false
+        #expect(rimGradient.animation(forKey: "turn") == nil)
+        #expect(sonar.animation(forKey: "sonar") == nil)
+        #expect(sonar.opacity == 0)
+
+        glow.animated = true
+        #expect(rimGradient.animation(forKey: "turn") != nil)
+        #expect(sonar.animation(forKey: "sonar") != nil)
+    }
 }

@@ -278,6 +278,8 @@ public struct SessionRequest: Sendable {
     public var mcp: McpEndpoint?
     public var externalMCP: [SessionMCPServer] = []
     public var environmentRevision: UInt64 = 0
+    /// Skill packages that this process must discover at startup.
+    package var startupSkillIDs: [String] = []
     package var installedVersion: SemanticVersion?
     public var compactWindow: UInt32?
     /// Metadata for the selected model when known at session-open time.
@@ -387,6 +389,7 @@ public protocol ProviderSession: AnyObject, Sendable {
 
     /// Returns once the agent accepted the turn (not when it finishes).
     func startTurn(_ turn: TurnStart) async throws
+    func reloadSkills() async throws
     func setRuntimeMode(_ mode: RuntimeMode) async throws
     func steer(_ input: TurnInput) async throws
     func steer(_ input: TurnInput, issued: TurnInput) async throws
@@ -417,6 +420,8 @@ public enum SteeringError: Error, Sendable {
 }
 
 public extension ProviderSession {
+    func reloadSkills() async throws { throw ProviderFailure(VPErrorCode.providerUnsupported) }
+
     func steer(_ input: TurnInput, issued: TurnInput) async throws { try await steer(input) }
 
     /// One-way protocols can prove a write, not receipt by the agent.

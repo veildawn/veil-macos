@@ -383,6 +383,10 @@ public struct TimelineJumpButton: View {
     let hint: Text?
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hovering = false
+
     public init(follow: AutoScrollBox, title: Text, hint: Text? = nil, action: @escaping () -> Void) {
         self.follow = follow
         self.title = title
@@ -390,28 +394,83 @@ public struct TimelineJumpButton: View {
         self.action = action
     }
 
+    private var isVisible: Bool { follow.showsJump || (hint != nil && !follow.isFollowing) }
+
     public var body: some View {
-        if follow.showsJump || (hint != nil && !follow.isFollowing) {
-            Button(action: action) {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 12, weight: .semibold))
-                    if let hint {
-                        hint.font(.system(size: 12, weight: .medium)).lineLimit(1)
+        Group {
+            if isVisible {
+                Button(action: action) {
+                    HStack(spacing: 5) {
+                        arrowIcon
+                        if let hint {
+                            hint.font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        }
                     }
+                    .foregroundStyle(VeilTheme.primaryText)
+                    .padding(.horizontal, hint == nil ? 0 : 12)
+                    .frame(minWidth: 30, minHeight: 30)
+                    .background(VeilTheme.surfaceRaised, in: Capsule())
+                    .overlay {
+                        Capsule()
+                            .fill(VeilTheme.badge.opacity(hovering ? 0.09 : 0))
+                            .allowsHitTesting(false)
+                    }
+                    .overlay(Capsule().strokeBorder(VeilTheme.border))
+                    .overlay {
+                        JumpButtonGlow(animated: !reduceMotion, hovering: hovering)
+                    }
+                    .shadow(color: VeilTheme.badge.opacity(glowAlpha), radius: hovering ? 13 : 8, y: 3)
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.18 : 0.12), radius: 5, y: 2)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovering)
                 }
-                .foregroundStyle(VeilTheme.primaryText)
-                .padding(.horizontal, hint == nil ? 0 : 12)
-                .frame(minWidth: 30, minHeight: 30)
-                .background(VeilTheme.surfaceRaised, in: Capsule())
-                .overlay(Capsule().strokeBorder(VeilTheme.border))
-                .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+                .buttonStyle(JumpButtonStyle(hovering: hovering, reduceMotion: reduceMotion))
+                .onHover { hovering = $0 }
+                .help(title)
+                .accessibilityLabel(hint ?? title)
+                .transition(reduceMotion
+                    ? .opacity
+                    : .opacity.combined(with: .scale(scale: 0.84)).combined(with: .offset(y: 6)))
             }
-            .buttonStyle(.plain)
-            .help(title)
-            .accessibilityLabel(hint ?? title)
-            .transition(.opacity.combined(with: .scale(scale: 0.9)))
         }
+        .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.38, bounce: 0.2), value: isVisible)
+    }
+
+    private var glowAlpha: Double {
+        let base = colorScheme == .dark ? 0.26 : 0.16
+        return hovering ? base + 0.14 : base
+    }
+
+    @ViewBuilder private var arrowIcon: some View {
+        let icon = Image(systemName: "arrow.down")
+            .font(.system(size: 12, weight: .semibold))
+            .shadow(color: VeilTheme.badge.opacity(hovering ? 0.45 : 0), radius: 3)
+            .offset(y: hovering && !reduceMotion ? 1.2 : 0)
+        if reduceMotion {
+            icon
+        } else {
+            // A brief downward nudge every ~2.8s; phase 0 holds still at offset 0.
+            icon.phaseAnimator([0, 1, 2]) { content, phase in
+                content.offset(y: phase == 1 ? 2.4 : 0)
+            } animation: { phase in
+                switch phase {
+                case 1: .easeIn(duration: 0.28)
+                case 2: .easeOut(duration: 0.42)
+                default: .linear(duration: 2.1)
+                }
+            }
+        }
+    }
+}
+
+private struct JumpButtonStyle: ButtonStyle {
+    let hovering: Bool
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.92 : (hovering ? 1.05 : 1)))
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovering)
     }
 }
 

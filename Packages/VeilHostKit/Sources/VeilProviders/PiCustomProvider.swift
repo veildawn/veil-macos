@@ -229,7 +229,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
 
     // Internal transport from the isolated host environment builder to the
     // driver. Remove this value before spawning Pi, including during probes.
-    static let catalogVariable = "VEIL_PI_CUSTOM_CATALOG"
+    public static let catalogVariable = "VEIL_PI_CUSTOM_CATALOG"
 
     public static func inject(_ providers: [Self], into env: inout [String: String], driver: String = "pi") throws {
         env[catalogVariable] = nil

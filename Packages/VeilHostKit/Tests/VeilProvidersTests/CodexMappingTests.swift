@@ -334,6 +334,13 @@ private let instance = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bd")
             ["type": "skill", "name": "imagegen", "path": "/home/.codex/skills/.system/imagegen/SKILL.md"],
         ]))
 
+        let background = TurnInput(itemID: .make(), text: "/custom-skill old request", handoffFrom: "opencode")
+        #expect(CodexMapping.input([background, slashInput], skills: byName) == .array([
+            ["type": "text", "text": "/custom-skill old request"],
+            ["type": "text", "text": "$imagegen draw a cat"],
+            ["type": "skill", "name": "imagegen", "path": "/home/.codex/skills/.system/imagegen/SKILL.md"],
+        ]))
+
         let dollarInput = TurnInput(itemID: ItemID("itm_01jf3q6z9ve2s8x4tqk5m7c0bg"), text: "$custom-skill check repo")
         #expect(CodexMapping.input([dollarInput], skills: byName) == .array([
             ["type": "text", "text": "$custom-skill check repo"],

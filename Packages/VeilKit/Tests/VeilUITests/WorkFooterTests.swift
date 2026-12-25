@@ -81,8 +81,51 @@ import VeilProtocol
         #expect(title([read]) == "Example.swift")
         #expect(title([search]) == "SwiftUI")
         #expect(title([thought, read, command]) == VeilLabels.string("activity.step_total \(2)"))
+        let edit = VPItem.with { $0.kind = .fileChange; $0.status = .inProgress }
+        #expect(title([edit]) == nil)
+        #expect(title([read, edit]) == VeilLabels.string("activity.step_total \(2)"))
         search.status = .completed
         #expect(title([search]) == nil)
+    }
+
+    @Test func editWaitsForAPathBeforeShowingDetails() throws {
+        _ = NSApplication.shared
+        var edit = VPItem.with {
+            $0.id = "edit"; $0.turnID = "turn"; $0.kind = .fileChange; $0.status = .inProgress
+        }
+        let timeline = TimelinePresentation([edit], activeTurnID: edit.turnID)
+        let row = try #require(timeline.rows.first)
+        func height(footer: Bool = true, expanded: Bool = true, approving: Bool = false) -> CGFloat {
+            let view = TimelineRowView(row.value, turnActive: true, isActivityExpanded: expanded)
+                .environment(\.veilFooterActivity, footer)
+                .environment(\.timelineApprovalItemIDs, approving ? [edit.id] : [])
+                .frame(width: 420)
+            return NSHostingView(rootView: view).fittingSize.height
+        }
+        #expect(timeline.runningActivity(in: edit.turnID) == .tool(VeilLabels.string("activity.running.edit")))
+        #expect(height() == 0)
+        #expect(height(approving: true) > 0)
+        #expect(height(footer: false) > 0)
+        #expect(height(footer: false) == height(footer: false, expanded: false))
+
+        func update() throws {
+            let delta = VPThreadDelta.with { $0.items = [edit] }
+            try #require(timeline.patch(delta, items: [edit.id: edit]))
+        }
+        edit.fileChanges = [.with { $0.path = "  " }]
+        try update()
+        #expect(height() == 0)
+        edit.fileChanges.append(.with { $0.path = "/repo/Example.swift" })
+        try update()
+        #expect(height(expanded: false) > 0)
+        #expect(height() > height(expanded: false))
+        #expect(timeline.runningActivity(in: edit.turnID) == .tool(VeilLabels.string("activity.running.edit \("Example.swift")")))
+
+        edit.fileChanges = []
+        edit.status = .failed
+        try update()
+        #expect(height() > 0)
+        #expect(height() == height(expanded: false))
     }
 
     @Test func onlyReadableThoughtsExpandInPlace() async throws {

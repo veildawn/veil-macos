@@ -253,7 +253,7 @@ struct ModelProvidersPanel: View {
 
     private func connectedRow(_ option: VPModelProviderOption, modelCount: Int) -> some View {
         HStack(spacing: 12) {
-            if option.hasCustom { CustomProviderIcon(size: 30) }
+            ModelProviderIcon(id: option.id, size: 30)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: option.displayName)
@@ -315,6 +315,7 @@ struct ModelProvidersPanel: View {
                 ForEach(Array(subscriptionOptions.enumerated()), id: \.element.id) { index, option in
                     if index > 0 { Divider() }
                     HStack(spacing: 12) {
+                        ModelProviderIcon(id: option.id, size: 30)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: option.displayName)
                                 .font(.system(size: 13, weight: .medium))
@@ -382,6 +383,7 @@ struct ModelProvidersPanel: View {
 
     private func apiKeyRow(_ option: VPModelProviderOption) -> some View {
         HStack(spacing: 12) {
+            ModelProviderIcon(id: option.id, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(verbatim: option.displayName)

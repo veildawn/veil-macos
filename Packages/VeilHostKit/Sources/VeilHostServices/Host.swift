@@ -340,10 +340,10 @@ final class HostContext: Sendable {
     func workspace() -> WorkspaceService { WorkspaceService(git: GitClient(environment: environment.current)) }
 
     func submit(_ command: Command, commandID: String, origin: Origin, entryPoint: LocalEntryPoint = .local) async throws -> CommandReceipt {
+        let command = await withLocalSkillDiscovery(command)
         let quota = await initialQuota(for: command)
         return try await processor.submit(command, commandID: commandID, origin: origin, entryPoint: entryPoint, initialQuota: quota)
     }
-
     static func id<Kind>(_ raw: String, _ field: String) throws -> EntityID<Kind> {
         guard let id = EntityID<Kind>(validating: raw) else { throw DomainError(VPErrorCode.invalidArgument, ["field": field]) }
         return id

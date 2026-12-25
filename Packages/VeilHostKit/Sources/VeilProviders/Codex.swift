@@ -11,7 +11,7 @@ public struct CodexDriver: ProviderDriver {
     /// Oldest CLI whose app-server surface this adapter was verified against.
     public static let minimumVersion = SemanticVersion("0.147.0")!
     public static let defaultDirectories = ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin"]
-    public static let isolation = AgentIsolation("0.175.0", ".agents/skills",
+    public static let isolation = AgentIsolation("0.175.0", ".agents/skills", supportsSkillReload: true,
                                                  homeDirectories: [".codex"],
                                                  homePathVariables: ["CODEX_HOME": ".codex"])
     public static let descriptor = DriverDescriptor(sharesSessionProcess: true, receivesBuiltinMCP: true,
@@ -46,6 +46,7 @@ public struct CodexDriver: ProviderDriver {
         capabilities.usageReporting = true
         capabilities.accountUsage = true
         capabilities.compaction = true
+        capabilities.structuredSkillInput = true
         capabilities.imageInput = true
         capabilities.nativeSubagents = true
         capabilities.apiKeyEnvVar = Self.descriptor.apiKeySupport?.environmentVariableLabel
@@ -488,6 +489,12 @@ final class CodexSession: ProviderSession {
         if !commands.isEmpty { continuation.yield(SessionEvent(.slashCommandsPublished(commands))) }
     }
 
+    func reloadSkills() async throws {
+        // A skills/changed notification can arrive after the next turn's input
+        // has already been mapped. Await the forced reload before accepting it.
+        updateSkills(try await CodexDriver.fetchSkills(server.rpc, cwd: workspacePath))
+    }
+
     func updateSkills(_ skills: [CodexSkillEntry]) {
         let mapped = Dictionary(skills.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         let closed = state.withLock { state -> Bool in
@@ -507,6 +514,13 @@ final class CodexSession: ProviderSession {
     func startTurn(_ turn: TurnStart) async throws {
         state.withLock { $0.runtimeMode = turn.runtimeMode }
         let policy = CodexMapping.policy(turn.runtimeMode)
+        // Project skills can appear after a live session opened. Resolve a
+        // catalog miss in this workspace before constructing SkillUserInput.
+        if let user = turn.input.first(where: { $0.handoffFrom == nil }), user.skillInput != nil,
+           let name = SlashCommandInfo.name(in: user.text)?.lowercased(),
+           state.withLock({ $0.skillsByName[name] == nil }) {
+            try await reloadSkills()
+        }
         let skills = state.withLock(\.skillsByName)
         var params: [String: JSONValue] = [
             "threadId": .string(nativeThreadID), "input": await CodexMapping.mediaInput(turn.input, skills: skills), "approvalPolicy": policy.approvalPolicy,

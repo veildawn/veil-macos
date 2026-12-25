@@ -56,7 +56,7 @@ extension BrowserService {
             throw await refuse(thread, "browser.control_taken", current)
         }
         return BrowserToolResult(["ok": true, "page": JSON(record.label ?? ""), "x": JSON(x), "y": JSON(y), "elements": .array(elements)],
-                                 image: annotatedImage)
+                                 image: annotatedImage, untrusted: true)
     }
 
     public func inspectPointForPerson(_ surface: SurfaceID, normalizedX: Double, normalizedY: Double, includeCrop: Bool) async throws -> InspectedPointElement {

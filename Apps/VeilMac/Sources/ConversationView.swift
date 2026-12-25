@@ -25,6 +25,7 @@ struct ThreadPageContent: View, Equatable {
     @State private var missingWorkspacePath: String?
     @State var viewport = ConversationViewport()
     @State private var scrollToBottomToken = 0
+    @State private var loadingEarlierPage = false
     @State private var requestHeight: CGFloat = 0
     @State private var composerHeight: CGFloat = 0
     @State private var dockedPlanHeight: CGFloat = 0
@@ -212,6 +213,7 @@ struct ThreadPageContent: View, Equatable {
         }
         .onDisappear {
             saveViewState(for: store.threadID)
+            viewport.cancelPendingPrepend()
             viewport.navigationEpoch &+= 1
             detachFindObserver()
         }
@@ -321,6 +323,7 @@ struct ThreadPageContent: View, Equatable {
             expandedActivityGroups = saved.expandedActivityGroups
             viewport.follow.reset(following: saved.atBottom)
             if !saved.atBottom, let anchor = saved.anchor {
+                viewport.cancelPendingPrepend()
                 viewport.pendingRestore = anchor
             } else {
                 viewport.jumpToBottom(proxy: proxy, animated: false)
@@ -431,13 +434,24 @@ struct ThreadPageContent: View, Equatable {
         return ScrollView {
                 VStack(alignment: .leading, spacing: rowSpacing) {
                     if store.hasMoreBefore {
-                        Button("conversation.load_earlier") {
-                            Task { await viewport.loadEarlier(store: store, expandedTurns: expandedTurns, proxy: proxy) }
+                        // Scrolling upward prefetches automatically; keep a fixed
+                        // height header with a quiet spinner/fallback button so
+                        // manual retry (and VoiceOver) still works at a short top.
+                        ZStack {
+                            if loadingEarlierPage {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Button("conversation.load_earlier") {
+                                    Task { await viewport.loadEarlier(store: store, expandedTurns: expandedTurns, proxy: proxy) }
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 12))
+                                .foregroundStyle(VeilTheme.secondaryText)
+                            }
                         }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                            .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 20)
                     }
                     TimelineRowStack(store.timeline, expandedTurns: expandedTurns, spacing: rowSpacing,
                                      measurements: historyMeasurements) { row in
@@ -542,26 +556,29 @@ struct ThreadPageContent: View, Equatable {
                             .id(row.id)
                             .trackTimelineRow(row.id, in: viewport.positions, isMessage: row.isUserMessage)
                         }
+                    } trailing: {
+                        // Rendered inside the lazy stack so scrollTo("bottom")
+                        // targets a child of LazyVStack rather than a sibling.
+                        if store.timeline.workingAnchorRowID == nil, let workingTurn {
+                            WorkingHeaderRowView(startedAtMs: workingTurn.startedAtMs)
+                                .id("working-header")
+                        }
+                        ConversationWorkFooter(
+                            store: store, thread: thread, workspaceRoot: workspaceRoot,
+                            awaitingUser: awaitingUser, offline: host.networkOffline
+                        )
+                        ForEach(store.resolvedQuestions, id: \.id) { questionRequest in
+                            ResolvedQuestionReceiptView(questionRequest)
+                        }
+                        if let thread, !thread.pipelineTemplate.isEmpty {
+                            PipelineResults(thread: thread).id(thread.id)
+                        }
+                        if !store.recentDecisions.isEmpty {
+                            DecisionReceiptsView(store.recentDecisions)
+                        }
+                        // Keep the last row above the floating dock.
+                        Color.clear.frame(height: dockHeight + 6).id("bottom")
                     }
-                    if store.timeline.workingAnchorRowID == nil, let workingTurn {
-                        WorkingHeaderRowView(startedAtMs: workingTurn.startedAtMs)
-                            .id("working-header")
-                    }
-                    ConversationWorkFooter(
-                        store: store, thread: thread, workspaceRoot: workspaceRoot,
-                        awaitingUser: awaitingUser, offline: host.networkOffline
-                    )
-                    ForEach(store.resolvedQuestions, id: \.id) { questionRequest in
-                        ResolvedQuestionReceiptView(questionRequest)
-                    }
-                    if let thread, !thread.pipelineTemplate.isEmpty {
-                        PipelineResults(thread: thread).id(thread.id)
-                    }
-                    if !store.recentDecisions.isEmpty {
-                        DecisionReceiptsView(store.recentDecisions)
-                    }
-                    // Keep the last row above the floating dock.
-                    Color.clear.frame(height: dockHeight + 6).id("bottom")
                 }
                 // The split layout already knows the viewport. Avoid probing
                 // every message at other widths when a thumbnail changes.
@@ -578,6 +595,9 @@ struct ThreadPageContent: View, Equatable {
                 })
                 .trackTimelineDocument(viewport.positions) { metrics in
                     viewport.syncMetrics(metrics, proxy: proxy)
+                    viewport.loadEarlierIfNeeded(metrics: metrics, store: store, expandedTurns: expandedTurns, proxy: proxy) { loading in
+                        loadingEarlierPage = loading
+                    }
                 }
             }
     }

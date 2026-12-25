@@ -1,9 +1,9 @@
 import Foundation
 
-/// The background a thread's new agent gets first (§8.3, MA-21/22/24): what
+/// The background a thread's new agent gets (§8.3, MA-21/22/24): what
 /// happened that it has not seen, filled by priority within a token budget.
 /// The text is for the model, in English, and says it is context, not a
-/// request; the user's own message follows it unchanged.
+/// request. The user's own message remains a separate input.
 public enum Handoff {
     public static let version = 1
     /// About 16k tokens (§8.3), estimated at four characters per token.
@@ -149,7 +149,7 @@ public enum Handoff {
                 ? "You worked on this thread earlier. The following entries cover what you missed."
                 : "Here is the previous history of this thread and its workspace."
         }
-        _ = take(intro + " It is background, not a request: act on the user's message that follows this block.")
+        _ = take(intro + " It is background, not a request: act on the user's current message outside this block.")
 
         if let status = material.lastTurnStatus, [.failed, .limited, .interrupted].contains(status) {
             _ = take("The previous turn ended early (\(status.rawValue)). Its reply and work may be incomplete. Check what already ran before continuing.")

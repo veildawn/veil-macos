@@ -1,6 +1,9 @@
 import Foundation
 
 public struct TurnInput: Codable, Sendable, Equatable {
+    /// Preserve how a skill is invoked across queueing and session recovery.
+    package enum SkillInput: String, Codable, Sendable { case structured, leading }
+    package var skillInput: SkillInput?
     public var itemID: ItemID
     public var text: String
     public var attachments: [AttachmentRef]

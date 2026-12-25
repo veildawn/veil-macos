@@ -197,6 +197,51 @@ extension HostContext {
         return VPEmpty()
     }
 
+    /// The composer can offer a project or installed skill before the first
+    /// session has published its catalog. Resolve against the same workspace.
+    func localSkillInstance(_ name: String, target: InstanceID, projectID: ProjectID?, threadID: ThreadID?) async -> InstanceID? {
+        guard name != "compact", let instance = await processor.read({ $0.instances[target] }) else { return nil }
+        let prefix = instance.capabilities.skillCommandPrefix?.lowercased() ?? ""
+        guard name.hasPrefix(prefix) else { return nil }
+        let key = String(name.dropFirst(prefix.count))
+        if instance.slashCommands.contains(where: { $0.name.lowercased() == name && $0.kind == .skill }) { return nil }
+        let enabled = await library.activeSkills(instanceID: target.rawValue, project: projectID)
+        if enabled.contains(where: { $0.name.lowercased() == key }) { return target }
+        var request = VPWorkspaceSkillListRequest()
+        if let threadID { request.threadID = threadID.rawValue } else if let projectID { request.projectID = projectID.rawValue }
+        let workspace = try? workspaceSkillList(request)
+        return workspace?.skills.contains(where: { $0.name.lowercased() == key }) == true ? target : nil
+    }
+
+    /// Resolve slash skills that the target session has not published yet,
+    /// before the engine freezes the input into a queued turn. One entry point
+    /// covers new threads, forks and follow-up sends alike.
+    func withLocalSkillDiscovery(_ command: Command) async -> Command {
+        switch command {
+        case let .sendMessage(threadID, message, delivery, route):
+            guard message.localSkillInstance == nil, delivery != .steer,
+                  let token = SlashCommandInfo.name(in: message.text)?.lowercased(),
+                  let thread = await processor.read({ $0.threads[threadID] }) else { return command }
+            let target = (message.role ?? thread.delegation?.role)?.selection ?? route ?? thread.selection
+            let found = await localSkillInstance(token, target: target.instance, projectID: thread.projectID, threadID: threadID)
+            guard let found else { return command }
+            var enriched = message
+            enriched.localSkillInstance = found
+            return .sendMessage(threadID: threadID, message: enriched, delivery: delivery, route: route)
+        case let .createThread(spec):
+            guard var message = spec.initialMessage, message.localSkillInstance == nil,
+                  let token = SlashCommandInfo.name(in: message.text)?.lowercased() else { return command }
+            let target = (message.role?.selection ?? spec.initialRoute ?? spec.selection).instance
+            guard let found = await localSkillInstance(token, target: target, projectID: spec.projectID, threadID: nil) else { return command }
+            message.localSkillInstance = found
+            var copy = spec
+            copy.initialMessage = message
+            return .createThread(copy)
+        default:
+            return command
+        }
+    }
+
     func handleTurnSend(_ request: VPTurnSendRequest, _ call: CallContext) async throws -> VPTurnSendResponse {
         guard !request.message.text.isEmpty || !request.message.attachments.isEmpty else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "message"])
@@ -247,9 +292,9 @@ extension HostContext {
         if let threadRow, threadRow.workMode == .orchestrated, message.role == nil, !request.hasRoute, request.delivery != .steer {
             message.orchestrationPrompt = try await profiles().read(thread: threadID).prompt
         }
+        let route = request.hasRoute ? try VPMap.selection(request.route) : nil
         let receipt = try await submit(.sendMessage(threadID: threadID, message: message,
-                                                    delivery: delivery,
-                                                    route: request.hasRoute ? try VPMap.selection(request.route) : nil),
+                                                    delivery: delivery, route: route),
                                        commandID: call.commandID, origin: .local)
         guard case let .sent(turn, item, queued) = receipt.result else { throw DomainError(VPErrorCode.hostInternal) }
         return VPTurnSendResponse.with { $0.turnID = turn.rawValue; $0.itemID = item.rawValue; $0.queued = queued }

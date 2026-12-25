@@ -22,13 +22,19 @@ public struct BrowserToolResult: Sendable {
     public var image: Data?
     public var resource: EmbeddedResource?
     public var isError: Bool
+    /// Marks a page-derived payload that contains no host guidance: the whole
+    /// serialized payload goes below the untrusted-input banner. Results that
+    /// pair guidance with a snapshot carry the snapshot in `json["snapshot"]`
+    /// instead, so guidance stays outside the banner.
+    public var untrusted: Bool
 
-    public init(_ json: JSON, text: String? = nil, image: Data? = nil, resource: EmbeddedResource? = nil, isError: Bool = false) {
+    public init(_ json: JSON, text: String? = nil, image: Data? = nil, resource: EmbeddedResource? = nil, isError: Bool = false, untrusted: Bool = false) {
         self.json = json
         self.text = text
         self.image = image
         self.resource = resource
         self.isError = isError
+        self.untrusted = untrusted
     }
 
     static func failure(_ code: String, _ details: [String: JSON] = [:], snapshot: String? = nil) -> BrowserToolResult {
@@ -36,7 +42,8 @@ public struct BrowserToolResult: Sendable {
         error["code"] = JSON(code)
         var body: [String: JSON] = ["ok": false, "error": .object(error)]
         if let snapshot { body["snapshot"] = JSON(snapshot) }
-        return BrowserToolResult(.object(body), text: BrowserCatalog.guidance(code, details: details), isError: true)
+        let text = BrowserCatalog.guidance(code, details: details, snapshotIncluded: snapshot != nil) + (snapshot.map { "\n\n" + $0 } ?? "")
+        return BrowserToolResult(.object(body), text: text, isError: true)
     }
 }
 
@@ -485,7 +492,7 @@ extension BrowserService {
         if let latest = await processor.read({ $0.browserSpaces[thread] }) {
             live.broadcast(.overlay(overlay(latest, acting: false, page: live)))
         }
-        return BrowserToolResult(.object(body), text: failure.map { BrowserCatalog.guidance($0.1.code) + (snap.map { "\n\n" + $0.text } ?? "") } ?? snap?.text,
+        return BrowserToolResult(.object(body), text: failure.map { BrowserCatalog.guidance($0.1.code, details: $0.1.details, snapshotIncluded: snap != nil) + (snap.map { "\n\n" + $0.text } ?? "") } ?? snap?.text,
                                  image: imageData, resource: recordedVideo?.resource, isError: failure != nil)
     }
 

@@ -151,8 +151,8 @@ private actor CountingReplayDriver: ProviderDriver {
         #expect(items.contains { $0.item.kind == .userMessage && $0.text == correction })
     }
 
-    @Test(arguments: [false, true])
-    func anotherAgentPicksUpTheThreadWithItsHistory(midTurn: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func anotherAgentPicksUpTheThreadWithItsHistory(midTurn: Bool, skill: Bool) async throws {
         let fixture = Fixture()
         let script = ReplayScript(turns: [[
             .message(id: "initial", text: "Found the README."),
@@ -166,6 +166,13 @@ private actor CountingReplayDriver: ProviderDriver {
         let first = try #require(providers.providers.first { $0.driver == "replay" }).id
         let second = try #require(providers.providers.first { $0.driver == "replay2" }).id
 
+        let followUp = skill ? "/grill-me Now add a changelog" : "Now add a changelog"
+        if skill {
+            var target = try #require(await host.context.processor.read { $0.instances[InstanceID(second)] })
+            target.capabilities.structuredSkillInput = CodexDriver.capabilities.structuredSkillInput
+            target.slashCommands = [.init(name: "grill-me", kind: .skill)]
+            try await host.context.processor.submit(.updateInstances([target]))
+        }
         if midTurn {
             // Advertise steering on the source so automatic delivery must check its target.
             var source = try #require(await host.context.processor.read { $0.instances[InstanceID(first)] })
@@ -197,7 +204,7 @@ private actor CountingReplayDriver: ProviderDriver {
         let sent: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
             $0.threadID = created.threadID
             $0.delivery = .automatic
-            $0.message = .with { $0.text = "Now add a changelog"; $0.clientMessageID = "local-2" }
+            $0.message = .with { $0.text = followUp; $0.clientMessageID = "local-2" }
         })
         if midTurn {
             try #require(sent.queued && sent.turnID != created.turnID)
@@ -214,7 +221,7 @@ private actor CountingReplayDriver: ProviderDriver {
 
         let timeline = model.timeline
         let marker = try #require(timeline.first { $0.kind == .agentSwitch })
-        let message = try #require(timeline.first { $0.kind == .userMessage && $0.text == "Now add a changelog" })
+        let message = try #require(timeline.first { $0.kind == .userMessage && $0.text == followUp })
         #expect(marker.ordinal + 1 == message.ordinal)
         #expect(marker.notice.code == "agent.switched")
         #expect(marker.notice.args["from"] == "replay")
@@ -236,7 +243,7 @@ private actor CountingReplayDriver: ProviderDriver {
         let stored = try host.context.store.items(in: ThreadID(created.threadID), before: nil, limit: 50, maxTextBytes: 10_000).items
         #expect(stored.contains { $0.item.kind == .reasoning && $0.text.contains("background from replay") })
         #expect(!timeline.contains { $0.kind == .reasoning })
-        #expect(timeline.contains { $0.kind == .assistantMessage && $0.text.contains("Looking into: Now add a changelog") })
+        #expect(timeline.contains { $0.kind == .assistantMessage && $0.text.contains("Looking into: \(followUp)") })
         client.close()
     }
 }

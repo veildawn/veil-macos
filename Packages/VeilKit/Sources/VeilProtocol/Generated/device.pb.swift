@@ -248,6 +248,13 @@ public nonisolated struct VPMobileDevice: Sendable {
 
   public var memoryBytes: UInt64 = 0
 
+  public var agentThreadID: String = String()
+
+  /// Opaque handle of the AVD that started this emulator.
+  public var bootDeviceID: String = String()
+
+  public var idleDeadlineMs: Int64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -298,6 +305,41 @@ public nonisolated struct VPMobileFrame: Sendable {
 
   /// A nonempty value means the viewer is watching an agent, not sending input.
   public var agentThreadID: String = String()
+
+  public var grantDeadlineMs: Int64 = 0
+
+  public var recent: [VPMobileActivity] = []
+
+  public var mappedPorts: [UInt32] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Local preview only. Never include text, clipboard, file paths or command arguments.
+public nonisolated struct VPMobileActivity: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var timestampMs: Int64 = 0
+
+  public var operation: VPMobileOperation = .unspecified
+
+  public var agent: Bool = false
+
+  public var x: UInt32 = 0
+
+  public var y: UInt32 = 0
+
+  public var endX: UInt32 = 0
+
+  public var endY: UInt32 = 0
+
+  public var width: UInt32 = 0
+
+  public var height: UInt32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -356,7 +398,7 @@ nonisolated extension VPMobileOperation: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension VPMobileDevice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileDevice"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}name\0\u{1}version\0\u{1}state\0\u{1}owned\0\u{1}issues\0\u{3}memory_bytes\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}name\0\u{1}version\0\u{1}state\0\u{1}owned\0\u{1}issues\0\u{3}memory_bytes\0\u{3}agent_thread_id\0\u{3}boot_device_id\0\u{3}idle_deadline_ms\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -372,6 +414,9 @@ nonisolated extension VPMobileDevice: SwiftProtobuf.Message, SwiftProtobuf._Mess
       case 6: try { try decoder.decodeSingularBoolField(value: &self.owned) }()
       case 7: try { try decoder.decodeRepeatedStringField(value: &self.issues) }()
       case 8: try { try decoder.decodeSingularUInt64Field(value: &self.memoryBytes) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.agentThreadID) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.bootDeviceID) }()
+      case 11: try { try decoder.decodeSingularInt64Field(value: &self.idleDeadlineMs) }()
       default: break
       }
     }
@@ -402,6 +447,15 @@ nonisolated extension VPMobileDevice: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if self.memoryBytes != 0 {
       try visitor.visitSingularUInt64Field(value: self.memoryBytes, fieldNumber: 8)
     }
+    if !self.agentThreadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.agentThreadID, fieldNumber: 9)
+    }
+    if !self.bootDeviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.bootDeviceID, fieldNumber: 10)
+    }
+    if self.idleDeadlineMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.idleDeadlineMs, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -414,6 +468,9 @@ nonisolated extension VPMobileDevice: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if lhs.owned != rhs.owned {return false}
     if lhs.issues != rhs.issues {return false}
     if lhs.memoryBytes != rhs.memoryBytes {return false}
+    if lhs.agentThreadID != rhs.agentThreadID {return false}
+    if lhs.bootDeviceID != rhs.bootDeviceID {return false}
+    if lhs.idleDeadlineMs != rhs.idleDeadlineMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -491,7 +548,7 @@ nonisolated extension VPMobileWatch: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileFrame"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}png\0\u{1}controller\0\u{1}width\0\u{1}height\0\u{3}frame_id\0\u{3}agent_thread_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}png\0\u{1}controller\0\u{1}width\0\u{1}height\0\u{3}frame_id\0\u{3}agent_thread_id\0\u{3}grant_deadline_ms\0\u{1}recent\0\u{3}mapped_ports\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -505,6 +562,9 @@ nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._Messa
       case 4: try { try decoder.decodeSingularUInt32Field(value: &self.height) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.frameID) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.agentThreadID) }()
+      case 7: try { try decoder.decodeSingularInt64Field(value: &self.grantDeadlineMs) }()
+      case 8: try { try decoder.decodeRepeatedMessageField(value: &self.recent) }()
+      case 9: try { try decoder.decodeRepeatedUInt32Field(value: &self.mappedPorts) }()
       default: break
       }
     }
@@ -529,6 +589,15 @@ nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._Messa
     if !self.agentThreadID.isEmpty {
       try visitor.visitSingularStringField(value: self.agentThreadID, fieldNumber: 6)
     }
+    if self.grantDeadlineMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.grantDeadlineMs, fieldNumber: 7)
+    }
+    if !self.recent.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.recent, fieldNumber: 8)
+    }
+    if !self.mappedPorts.isEmpty {
+      try visitor.visitPackedUInt32Field(value: self.mappedPorts, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -539,6 +608,79 @@ nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._Messa
     if lhs.height != rhs.height {return false}
     if lhs.frameID != rhs.frameID {return false}
     if lhs.agentThreadID != rhs.agentThreadID {return false}
+    if lhs.grantDeadlineMs != rhs.grantDeadlineMs {return false}
+    if lhs.recent != rhs.recent {return false}
+    if lhs.mappedPorts != rhs.mappedPorts {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPMobileActivity: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MobileActivity"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}timestamp_ms\0\u{1}operation\0\u{1}agent\0\u{1}x\0\u{1}y\0\u{3}end_x\0\u{3}end_y\0\u{1}width\0\u{1}height\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt64Field(value: &self.timestampMs) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.operation) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.agent) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.x) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.y) }()
+      case 6: try { try decoder.decodeSingularUInt32Field(value: &self.endX) }()
+      case 7: try { try decoder.decodeSingularUInt32Field(value: &self.endY) }()
+      case 8: try { try decoder.decodeSingularUInt32Field(value: &self.width) }()
+      case 9: try { try decoder.decodeSingularUInt32Field(value: &self.height) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.timestampMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.timestampMs, fieldNumber: 1)
+    }
+    if self.operation != .unspecified {
+      try visitor.visitSingularEnumField(value: self.operation, fieldNumber: 2)
+    }
+    if self.agent != false {
+      try visitor.visitSingularBoolField(value: self.agent, fieldNumber: 3)
+    }
+    if self.x != 0 {
+      try visitor.visitSingularUInt32Field(value: self.x, fieldNumber: 4)
+    }
+    if self.y != 0 {
+      try visitor.visitSingularUInt32Field(value: self.y, fieldNumber: 5)
+    }
+    if self.endX != 0 {
+      try visitor.visitSingularUInt32Field(value: self.endX, fieldNumber: 6)
+    }
+    if self.endY != 0 {
+      try visitor.visitSingularUInt32Field(value: self.endY, fieldNumber: 7)
+    }
+    if self.width != 0 {
+      try visitor.visitSingularUInt32Field(value: self.width, fieldNumber: 8)
+    }
+    if self.height != 0 {
+      try visitor.visitSingularUInt32Field(value: self.height, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPMobileActivity, rhs: VPMobileActivity) -> Bool {
+    if lhs.timestampMs != rhs.timestampMs {return false}
+    if lhs.operation != rhs.operation {return false}
+    if lhs.agent != rhs.agent {return false}
+    if lhs.x != rhs.x {return false}
+    if lhs.y != rhs.y {return false}
+    if lhs.endX != rhs.endX {return false}
+    if lhs.endY != rhs.endY {return false}
+    if lhs.width != rhs.width {return false}
+    if lhs.height != rhs.height {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

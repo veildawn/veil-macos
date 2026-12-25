@@ -7,6 +7,12 @@ public struct SlashCommandInfo: Codable, Sendable, Equatable {
         case skill
     }
 
+    package static func name(in text: String) -> Substring? {
+        guard let token = text.split(maxSplits: 1, whereSeparator: \.isWhitespace).first,
+              token.first == "/", token.count > 1, !token.dropFirst().contains("/") else { return nil }
+        return token.dropFirst()
+    }
+
     public var name: String
     public var description: String?
     public var inputHint: String?

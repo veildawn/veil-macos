@@ -219,7 +219,7 @@ struct SettingsModelsSection: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    CustomProviderIcon(size: 24)
+                    ModelProviderIcon(id: id, size: 24)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: entry.option.resolvedDisplayName)
                             .font(.system(size: 12.5, weight: .semibold))
@@ -413,7 +413,7 @@ struct SettingsModelsSection: View {
             // Provider Header + One-Click Instance Strip
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
-                    CustomProviderIcon(size: 38)
+                    ModelProviderIcon(id: id, size: 38)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 7) {
                             Text(verbatim: entry.option.resolvedDisplayName)

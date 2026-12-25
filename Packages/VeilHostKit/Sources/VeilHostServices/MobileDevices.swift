@@ -27,6 +27,27 @@ actor MobileDevices {
     private var reversing = [String: Set<UInt32>]()
     private var refreshing: Task<VPMobileInventory, Never>?
     private var stopped = false
+    private var activity = [String: [VPMobileActivity]]()
+
+    private func deadline(_ instant: ContinuousClock.Instant) -> Int64 {
+        let remaining = ContinuousClock.now.duration(to: instant).components
+        return Int64(Date().timeIntervalSince1970 * 1000) + remaining.seconds * 1000
+            + remaining.attoseconds / 1_000_000_000_000_000
+    }
+
+    private func record(_ input: VPMobileAction, id: String, agent: Bool = false, lease: MobileLease? = nil) {
+        let event = VPMobileActivity.with {
+            $0.timestampMs = Int64(Date().timeIntervalSince1970 * 1000)
+            $0.operation = input.operation
+            $0.agent = agent
+            if agent, let lease, input.operation == .tap || input.operation == .swipe {
+                $0.width = lease.width; $0.height = lease.height
+                $0.x = input.x; $0.y = input.y
+                $0.endX = input.endX; $0.endY = input.endY
+            }
+        }
+        activity[id] = [event] + (activity[id] ?? []).prefix(11)
+    }
     private let tools: @Sendable () -> MobileTools
 
     init(tools: @escaping @Sendable () -> MobileTools) {
@@ -73,12 +94,20 @@ actor MobileDevices {
                     }
                 }
             }
+            if target.info.owned, let item = owned[key] {
+                target.info.bootDeviceID = item.target.info.id
+                target.info.idleDeadlineMs = deadline(item.touched + .seconds(900))
+            }
+            if let grant = agents[target.info.id], grant.expires > .now, target.info.state == "ready" {
+                target.info.agentThreadID = grant.permission.thread.rawValue
+            }
             current[target.info.id] = target
             result.devices.append(target.info)
         }
         targets = current
         leases = leases.filter { current[$0.key]?.info.state == "ready" && $0.value.expires > .now }
         agents = agents.filter { current[$0.key]?.info.state == "ready" && $0.value.expires > .now }
+        activity = activity.filter { current[$0.key]?.info.state == "ready" }
         reversing = reversing.filter { current[$0.key] != nil }
         return result
     }
@@ -103,7 +132,10 @@ actor MobileDevices {
         leases[input.id] = MobileLease.claim(leases[input.id], viewer: input.viewer, image: &image)
         if let grant = agents[input.id], grant.expires > .now {
             image.agentThreadID = grant.permission.thread.rawValue
+            image.grantDeadlineMs = deadline(grant.expires)
         }
+        image.recent = activity[input.id] ?? []
+        image.mappedPorts = reversing[input.id]?.sorted() ?? []
         return image
     }
 
@@ -130,6 +162,7 @@ actor MobileDevices {
         // Takeover is synchronous, even during a capture. The in-flight
         // operation keeps its lock until it has discarded any result.
         if input.operation == .takeover {
+            record(input, id: input.id)
             let priorAgent = agents[input.id]
             let hadHuman = leases[input.id] != nil
             agents[input.id] = nil
@@ -179,6 +212,7 @@ actor MobileDevices {
             }
             guard leases[input.id]?.authorizes(input) == true else { throw DomainError(VPErrorCode.notAuthorized) }
             let previous = (agents[input.id].map { $0.expires > .now } ?? false) ? "agent" : "human"
+            record(input, id: input.id)
             agents[input.id] = MobileGrant(permission: grant, isPhysical: physical)
             return ControlTransition(threadID: grant.thread, previous: previous, outcome: "agent")
         }
@@ -197,6 +231,7 @@ actor MobileDevices {
         let needsStdin = input.operation == .testPush || input.operation == .pasteText
         _ = try await sdk.run(executable, args, timeout: input.operation == .install ? .seconds(90) : .seconds(10),
                               standardInput: needsStdin ? Data(input.argument.utf8) : nil)
+        record(input, id: input.id)
         if input.operation == .reverse { reversing[input.id, default: []].insert(input.port) }
         if input.operation == .reverseRemove { reversing[input.id]?.remove(input.port) }
         return nil
@@ -298,6 +333,8 @@ actor MobileDevices {
             agents[id]?.lastFrame = nil
             let executable = [.simulator, .ios].contains(target.info.kind) ? MobileTools.xcrun : sdk.adb
             _ = try await sdk.run(executable, args)
+            guard current(id: id, token: grant.id, caller: caller) else { throw denied }
+            record(input, id: id, agent: true, lease: lease)
         default: throw denied
         }
         guard current(id: id, token: grant.id, caller: caller) else { throw denied }

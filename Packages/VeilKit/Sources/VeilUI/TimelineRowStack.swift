@@ -3,13 +3,14 @@ import SwiftUI
 /// Keep short conversations fully measured when a turn folds. In a long
 /// conversation the visible rows must share a lazy stack with the history
 /// so SwiftUI can preserve their position as it revises earlier row heights.
-public struct TimelineRowStack<Content: View>: View {
+public struct TimelineRowStack<Content: View, Trailing: View>: View {
     private let rows: [TimelinePresentation.Row]
     private let usesLazyStack: Bool
     private let measurements: TimelineHistoryMeasurements?
     private let folds: [String: TurnFold]
     private let expandedTurns: Set<String>
     private let spacing: CGFloat
+    private let trailing: () -> Trailing
     private let content: (TimelinePresentation.Row) -> Content
 
     public init(
@@ -17,7 +18,8 @@ public struct TimelineRowStack<Content: View>: View {
         expandedTurns: Set<String>,
         spacing: CGFloat,
         measurements: TimelineHistoryMeasurements? = nil,
-        @ViewBuilder content: @escaping (TimelinePresentation.Row) -> Content
+        @ViewBuilder content: @escaping (TimelinePresentation.Row) -> Content,
+        @ViewBuilder trailing: @escaping () -> Trailing
     ) {
         // Remove folded rows before virtualization. A lazy ForEach whose items
         // emit zero or several siblings can retain blank space after a fold.
@@ -33,6 +35,7 @@ public struct TimelineRowStack<Content: View>: View {
         self.folds = timeline.turnFoldsByAnchor
         usesLazyStack = !bounded || (!compactHistory && Self.needsLazyLayout(rows))
         self.spacing = spacing
+        self.trailing = trailing
         self.content = content
     }
 
@@ -65,6 +68,11 @@ public struct TimelineRowStack<Content: View>: View {
                     // stable layout child, even as the turn changes state.
                     VStack(alignment: .leading, spacing: spacing) { content(row) }
                 }
+                // Keep the bottom anchor inside the lazy stack. When `"bottom"`
+                // is a non-lazy sibling of LazyVStack, jumping to it after folds
+                // or a new turn can leave LazyVStack with zero materialized
+                // children (a blank transcript) that never recovers on its own.
+                trailing()
             }
         } else if let measurements {
             ForEach(rows) { row in
@@ -74,8 +82,23 @@ public struct TimelineRowStack<Content: View>: View {
                                    target: collapsed ? fold?.id ?? row.id : row.id,
                                    spacing: spacing, content: content)
             }
+            trailing()
         } else {
             ForEach(rows, content: content)
+            trailing()
         }
+    }
+}
+
+public extension TimelineRowStack where Trailing == EmptyView {
+    init(
+        _ timeline: TimelinePresentation,
+        expandedTurns: Set<String>,
+        spacing: CGFloat,
+        measurements: TimelineHistoryMeasurements? = nil,
+        @ViewBuilder content: @escaping (TimelinePresentation.Row) -> Content
+    ) {
+        self.init(timeline, expandedTurns: expandedTurns, spacing: spacing, measurements: measurements,
+                  content: content, trailing: { EmptyView() })
     }
 }

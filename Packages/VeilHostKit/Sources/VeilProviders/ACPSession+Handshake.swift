@@ -11,6 +11,11 @@ extension ACPSession {
         if profile.kind == "kiro" {
             clientCapabilities["_meta"] = ["kiro": ["hooks": ["enabled": true, "v2": true]]]
         }
+        if profile.subagentFormat == .opencode {
+            // Ask OpenCode 2.x to stream child lifecycle/progress via ext notifications
+            // instead of dropping background child turns outside the active prompt.
+            clientCapabilities["_meta"] = ["opencode/child-session-updates": true]
+        }
         let initialize: JSONValue
         do {
             initialize = try await rpc.request("initialize", [

@@ -39,6 +39,10 @@ public enum TimelineRow: Identifiable, Equatable, Sendable {
     }
 }
 
+extension VPFileChange {
+    var hasVisiblePath: Bool { path.contains { !$0.isWhitespace } }
+}
+
 extension VPItem {
     /// Providers can attach proposed paths and line counts before approval.
     /// Keep them on the activity for inspection, but only report applied changes.
@@ -52,10 +56,12 @@ extension VPItem {
         return detail.isEmpty ? nil : detail
     }
 
-    /// Only group completed, unnamed web calls; skip completed whitespace-only reasoning.
-    /// Live and unsuccessful steps still have an outcome or indicator to show.
+    var firstEditPath: String? { fileChanges.first(where: \.hasVisiblePath)?.path }
+
+    /// An edit can start before the provider sends any files to display.
     var hasActivityDetail: Bool {
         switch kind {
+        case .fileChange: firstEditPath != nil
         case .webSearch: status != .completed || webSearchDetail != nil
         case .reasoning: status == .inProgress || textTruncated || text.contains(where: { !$0.isWhitespace })
         default: true
@@ -163,7 +169,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
                 case .fileChange:
                     resultCardItems.append(item)
                     if item.isAppliedFileChange {
-                        for change in item.fileChanges where !change.path.isEmpty && seenEdited.insert(change.path).inserted {
+                        for change in item.fileChanges where change.hasVisiblePath && seenEdited.insert(change.path).inserted {
                             editedPaths.append(change.path)
                         }
                     } else if item.status == .interrupted || item.status == .failed {
@@ -355,6 +361,9 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         return singleGeneratedImage.map { ToolCallPresentation.icon(for: $0) } ?? digest.summaryIcon
     }
     var hasDetails: Bool { digest.detailCount > 0 }
+    var isWaitingForEditPaths: Bool {
+        !hasDetails && isInProgress && items.allSatisfy { $0.kind == .fileChange && $0.status == .inProgress }
+    }
     var detailItems: [VPItem] { digest.detailCount == items.count ? items : items.filter(\.hasActivityDetail) }
     public var latestThoughtLine: String? {
         for item in items.reversed() where item.kind == .reasoning {

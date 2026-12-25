@@ -80,6 +80,14 @@ struct NativeChild: Sendable {
         }
     }
 
+    /// A follow-up or a later background round reuses the same child card.
+    mutating func reopen() {
+        status = .inProgress
+        result = nil
+        reply = ""
+        info.reportedOutcome = false
+    }
+
     var item: AgentItem {
         var details = ToolCallDetails(tool: tool, argumentsSummary: Self.summary(task, limit: 512), resultSummary: result)
         details.subagent = info
@@ -91,7 +99,7 @@ struct NativeChild: Sendable {
 
 /// ACP flavors identify the native launch. Ordinary MCP calls remain tools.
 public enum ACPSubagentFormat: Sendable {
-    case kiro, antigravity, kimi, grok
+    case kiro, antigravity, kimi, grok, opencode
 
     func nestedTask(_ update: JSONValue) -> String? {
         guard self == .kiro, let meta = update["_meta"]?["kiro"], meta["kind"] != "agent-subtask" else { return nil }
@@ -100,6 +108,16 @@ public enum ACPSubagentFormat: Sendable {
 
     func isLaunch(_ call: JSONValue) -> Bool {
         guard call["_meta"]?["is_mcp_tool_call"]?.bool != true else { return false }
+        if self == .opencode {
+            // OpenCode 2.x ACP sends tool name `subagent` (legacy `task`), kind `think`.
+            if call["_meta"]?["opencode/child-session"] != nil { return false }
+            if let rawName = call["name"]?.string, !rawName.isEmpty {
+                let name = rawName.lowercased()
+                return name == "subagent" || name == "task"
+            }
+            let title = call["title"]?.string?.lowercased()
+            return title == "subagent" || title == "task"
+        }
         if self == .kiro {
             if call["_meta"]?["kiro"]?["serverName"] != nil { return false }
             if call["_meta"]?["kiro"]?["kind"] == "agent-subtask" { return true }
@@ -107,6 +125,8 @@ public enum ACPSubagentFormat: Sendable {
         guard call["kind"] == nil || call["kind"] == "other" else { return false }
         let title = call["title"]?.string ?? ""
         switch self {
+        case .opencode:
+            return false
         case .kiro:
             return title == "Sub-agent execution" || title.hasPrefix("Sub-agent: ")
         case .antigravity:
@@ -190,6 +210,9 @@ struct ACPChildren: Sendable {
         var name = input?["name"]?.string ?? input?["subagent_type"]?.string
         var task = input?["prompt"]?.string ?? input?["description"]?.string
         switch format {
+        case .opencode:
+            // Routed to OpenCodeChildren by ACPSession; never generic ACP launch handling.
+            return nil
         case .kiro:
             if let key = call["_meta"]?["kiro"]?["agentSubtaskId"]?.string { launchByTask[key] = id }
             if name == nil, title.hasPrefix("Sub-agent: ") { name = String(title.dropFirst("Sub-agent: ".count)) }
@@ -495,5 +518,381 @@ struct AgentTools: Sendable {
                        toolID: payload["childToolCallId"]?.string ?? payload["toolCallId"]?.string)
         children[id] = child.settled
         return child.item
+    }
+}
+
+struct SubagentChange: Sendable {
+    enum Kind: Sendable { case started, updated, completed }
+    let item: AgentItem
+    let turn: String
+    let kind: Kind
+}
+
+/// Decider drops started/updated items once their turn is terminal and only
+/// accepts a completion for an item that already landed in the store. Hold
+/// in-progress context while the launch turn is closed and flush it with the
+/// final completion. A completion for an already emitted item keeps its kind.
+private func flushSubagent(child: inout NativeChild, turn: String?, emitted: inout Bool,
+                           activeTurn: String?, changed: Bool) -> SubagentChange? {
+    guard let turn else { return nil }
+    let wasEmitted = emitted
+    if wasEmitted && !changed { return nil }
+    let turnActive = turn == activeTurn
+    if child.status != .inProgress {
+        guard turnActive || wasEmitted else {
+            emitted = true
+            return nil
+        }
+        let item = child.item
+        child = child.settled
+        emitted = true
+        return SubagentChange(item: item, turn: turn, kind: .completed)
+    }
+    guard turnActive else { return nil }
+    let kind: SubagentChange.Kind = wasEmitted ? .updated : .started
+    let item = child.item
+    child = child.settled
+    emitted = true
+    return SubagentChange(item: item, turn: turn, kind: kind)
+}
+
+/// OpenCode 2.x `subagent` always launches a child session in the background:
+/// the tool call itself finishes immediately with an acknowledgement carrying
+/// `metadata.sessionID` and `metadata.status == "running"`, while child progress
+/// and lifecycle arrive via the `opencode/session/child_update` notification.
+/// Follow-up calls pass `sessionID` and continue the same child card.
+struct OpenCodeChildren: Sendable {
+    private struct Entry: Sendable {
+        var child: NativeChild
+        let turn: String
+        var currentReply = ""
+        var emitted = false
+        var sessions: Set<String> = []
+    }
+
+    private var entries: [String: Entry] = [:]
+    private var callKey: [String: String] = [:]
+    private var sessionKey: [String: String] = [:]
+    private var early: [String: [JSONValue]] = [:]
+
+    func owns(callID: String) -> Bool { callKey[callID] != nil }
+
+    mutating func launch(call: JSONValue, turn: String, activeTurn: String?) -> [SubagentChange] {
+        guard let callID = call["toolCallId"]?.string, !callID.isEmpty else { return [] }
+        let input = call["rawInput"]
+        let metadata = call["rawOutput"]?["metadata"] ?? call["metadata"]
+        let ackText = ACPMapping.text(call["content"])
+        let sid = Self.nonEmpty(metadata?["sessionID"]?.string)
+            ?? Self.nonEmpty(metadata?["sessionId"]?.string)
+            ?? Self.nonEmpty(call["rawOutput"]?["sessionID"]?.string)
+            ?? Self.nonEmpty(input?["sessionID"]?.string)
+            ?? Self.sessionIDInText(ackText)
+
+        let priorCallKey = callKey[callID]
+        let priorSessionKey = (input?["sessionID"]?.string).flatMap { sessionKey[$0] }
+            ?? sid.flatMap { sessionKey[$0] }
+        let key = priorCallKey ?? priorSessionKey ?? callID
+        let isNewCall = priorCallKey == nil
+        callKey[callID] = key
+
+        var entry = entries[key] ?? Entry(
+            child: NativeChild(id: key, tool: "subagent", driver: "opencode"), turn: turn
+        )
+        let previousInfo = entry.child.info
+        let previousStatus = entry.child.status
+        let statusText = call["status"]?.string
+
+        if entry.child.status != .inProgress && isNewCall {
+            entry.child.reopen()
+        }
+        let name = input?["agent"]?.string ?? input?["subagent_type"]?.string ?? input?["name"]?.string
+        let task = input?["prompt"]?.string ?? input?["description"]?.string
+        entry.child.describe(name: name, task: task, model: input?["model"]?.string)
+
+        if let sid {
+            sessionKey[sid] = key
+            entry.sessions.insert(sid)
+        }
+
+        if statusText == "failed", entry.child.status == .inProgress {
+            let errorText = call["rawOutput"]?["error"]?.string
+                ?? call["rawOutput"]?["error"]?["message"]?.string ?? ackText
+            entry.child.finish(.failed, result: errorText)
+        } else if statusText == "completed" {
+            let metaStatus = metadata?["status"]?.string
+            let isAsync = metaStatus == "running" || (ackText?.contains("(sessionID:") ?? false)
+            if !isAsync, entry.child.status == .inProgress {
+                entry.child.finish(.completed, result: ackText)
+            }
+        }
+
+        for bound in entry.sessions.sorted() {
+            guard let payloads = early.removeValue(forKey: bound) else { continue }
+            for payload in payloads { Self.apply(payload, to: &entry) }
+        }
+
+        // Avoid a blank card from a bare `tool_call` before arguments stream in.
+        if !entry.emitted && entry.child.task == nil && sid == nil { return [] }
+        let changed = previousInfo != entry.child.info || previousStatus != entry.child.status || !entry.child.changes.isEmpty
+        let change = flushSubagent(child: &entry.child, turn: entry.turn, emitted: &entry.emitted,
+                                   activeTurn: activeTurn, changed: changed)
+        entries[key] = entry
+        return change.map { [$0] } ?? []
+    }
+
+    mutating func receive(_ params: JSONValue, activeTurn: String?) -> [SubagentChange] {
+        guard let sid = params["childSessionId"]?.string, !sid.isEmpty,
+              params["type"]?.string != nil else { return [] }
+        guard let key = sessionKey[sid], var entry = entries[key] else {
+            if early.count < 32 || early[sid] != nil {
+                var queue = early[sid] ?? []
+                if queue.count < 64 { queue.append(params); early[sid] = queue }
+            }
+            return []
+        }
+        let previousInfo = entry.child.info
+        let previousStatus = entry.child.status
+        Self.apply(params, to: &entry)
+        let changed = previousInfo != entry.child.info || previousStatus != entry.child.status || !entry.child.changes.isEmpty
+        let change = flushSubagent(child: &entry.child, turn: entry.turn, emitted: &entry.emitted,
+                                   activeTurn: activeTurn, changed: changed)
+        entries[key] = entry
+        return change.map { [$0] } ?? []
+    }
+
+    private static func apply(_ payload: JSONValue, to entry: inout Entry) {
+        switch payload["type"]?.string {
+        case "status":
+            switch payload["status"]?.string {
+            case "running":
+                if entry.child.status != .inProgress { entry.child.reopen() }
+            case "completed":
+                if entry.child.status == .inProgress {
+                    entry.child.finish(.completed, result: entry.currentReply.isEmpty ? nil : entry.currentReply)
+                }
+            case "interrupted":
+                if entry.child.status == .inProgress { entry.child.finish(.interrupted, result: nil) }
+            case "failed":
+                if entry.child.status == .inProgress {
+                    let message = payload["error"]?["message"]?.string ?? payload["error"]?.string
+                    entry.child.finish(.failed, result: message)
+                }
+            default: break
+            }
+        case "update":
+            guard entry.child.status == .inProgress, let update = payload["update"] else { return }
+            switch update["sessionUpdate"]?.string {
+            case "agent_message_chunk":
+                guard let text = update["content"]?["text"]?.string, !text.isEmpty else { return }
+                entry.child.append(text)
+                entry.currentReply = String((entry.currentReply + text).suffix(16384))
+            case "tool_call":
+                entry.currentReply = ""
+                entry.child.activity(update["title"]?.string, toolID: update["toolCallId"]?.string)
+            case "tool_call_update":
+                entry.child.activity(update["title"]?.string, toolID: update["toolCallId"]?.string)
+            default: break
+            }
+        default: break
+        }
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value, !value.isEmpty else { return nil }
+        return value
+    }
+
+    private static func sessionIDInText(_ text: String?) -> String? {
+        guard let text, let match = text.firstMatch(of: /sessionID:\s*([A-Za-z0-9_]+)/) else { return nil }
+        return String(match.1)
+    }
+}
+
+/// Kimi local server emits `task` frames (`kind == "subagent"`, `child_agent_id`,
+/// `parent_tool_call_id`, status/outcome/result_summary) plus `agent_refs` on the
+/// launching `Agent`/`AgentSwarm` tool item, and per-child conversation frames
+/// keyed by top-level `agent_id` when that child agent is subscribed.
+struct KimiChildren: Sendable {
+    private struct Entry: Sendable {
+        var child: NativeChild
+        var turn: String?
+        var currentReply = ""
+        var emitted = false
+    }
+
+    private var entries: [String: Entry] = [:]
+    private var byAgentID: [String: String] = [:]
+    private var byTaskID: [String: String] = [:]
+    private var toolFields: [String: [String: JSONValue]] = [:]
+    private var parentChildren: [String: [String]] = [:]
+    private var subscribedAgents: Set<String> = []
+    private var openMessages: Set<String> = []
+
+    static func isLaunchTool(_ name: String) -> Bool { name == "Agent" || name == "AgentSwarm" }
+
+    mutating func mainTool(id: String, patch: JSONValue, failed: Bool,
+                           turn: String?, activeTurn: String?) -> (changes: [SubagentChange], subscribe: [String]) {
+        var fields = toolFields[id] ?? [:]
+        for (key, value) in patch.object ?? [:] where !value.isNull {
+            switch value {
+            case .string(let s) where s.isEmpty: continue
+            case .object(let o) where o.isEmpty: continue
+            case .array(let a) where a.isEmpty: continue
+            default: break
+            }
+            fields[key] = value
+        }
+        toolFields[id] = fields
+        let merged = JSONValue.object(fields)
+        let input = KimiSession.toolInput(merged)
+        let refs = merged["agent_refs"]?.array ?? []
+
+        var changes: [SubagentChange] = []
+        var subscriptions: [String] = []
+        for ref in refs {
+            guard let agentID = Self.nonEmpty(ref["agent_id"]?.string) else { continue }
+            let key = agentID
+            byAgentID[agentID] = key
+            if let taskID = Self.nonEmpty(ref["task_id"]?.string) { byTaskID[taskID] = key }
+            var known = parentChildren[id] ?? []
+            if !known.contains(key) { known.append(key); parentChildren[id] = known }
+            if subscribedAgents.insert(agentID).inserted { subscriptions.append(agentID) }
+            upsertFromTool(key: key, input: input, swarmIndex: ref["swarm_index"]?.int,
+                           turn: turn, activeTurn: activeTurn, changes: &changes)
+        }
+
+        if failed {
+            for key in parentChildren[id] ?? [] {
+                guard var entry = entries[key], entry.child.status == .inProgress else { continue }
+                entry.child.finish(.failed, result: merged["error"]?.string ?? merged["output"]?.string)
+                if let change = flushSubagent(child: &entry.child, turn: entry.turn, emitted: &entry.emitted,
+                                              activeTurn: activeTurn, changed: true) {
+                    changes.append(change)
+                }
+                entries[key] = entry
+            }
+        }
+        return (changes, subscriptions)
+    }
+
+    mutating func task(_ frame: JSONValue, turn: String?, activeTurn: String?) -> (changes: [SubagentChange], subscribe: [String]) {
+        guard frame["kind"]?.string == "subagent" else { return ([], []) }
+        let childAgentID = Self.nonEmpty(frame["child_agent_id"]?.string)
+        let taskID = Self.nonEmpty(frame["task_id"]?.string)
+        let parentCallID = Self.nonEmpty(frame["parent_tool_call_id"]?.string)
+        guard let key = childAgentID.flatMap({ byAgentID[$0] }) ?? taskID.flatMap({ byTaskID[$0] })
+            ?? childAgentID ?? taskID else { return ([], []) }
+
+        if let childAgentID { byAgentID[childAgentID] = key }
+        if let taskID { byTaskID[taskID] = key }
+        if let parentCallID {
+            var known = parentChildren[parentCallID] ?? []
+            if !known.contains(key) { known.append(key); parentChildren[parentCallID] = known }
+        }
+        var subscriptions: [String] = []
+        if let childAgentID, subscribedAgents.insert(childAgentID).inserted {
+            subscriptions.append(childAgentID)
+        }
+
+        var entry = entries[key] ?? Entry(child: NativeChild(id: key, tool: "Agent", driver: "kimi"), turn: turn ?? activeTurn)
+        if entry.turn == nil { entry.turn = turn ?? activeTurn }
+        let previousInfo = entry.child.info
+        let previousStatus = entry.child.status
+
+        let parentFields = parentCallID.flatMap { toolFields[$0] } ?? [:]
+        let parentInput = KimiSession.toolInput(.object(parentFields))
+        let name = parentInput?["subagent_type"]?.string
+        let task: String? = entry.child.task == nil ? (parentInput?["prompt"]?.string ?? frame["description"]?.string) : nil
+        entry.child.describe(name: name, task: task, model: frame["model"]?.string)
+
+        if frame["status"]?.string == "ended", entry.child.status == .inProgress {
+            let outcome: ItemStatus = switch frame["outcome"]?.string {
+            case "completed", nil: .completed
+            case "killed": .interrupted
+            default: .failed
+            }
+            let result = frame["result_summary"]?.string ?? frame["error"]?.string
+                ?? (entry.currentReply.isEmpty ? nil : entry.currentReply)
+            entry.child.finish(outcome, result: result)
+        } else if frame["status"]?.string == "running", entry.child.status != .inProgress {
+            entry.child.reopen()
+        }
+
+        let changed = previousInfo != entry.child.info || previousStatus != entry.child.status || !entry.child.changes.isEmpty
+        let change = flushSubagent(child: &entry.child, turn: entry.turn, emitted: &entry.emitted,
+                                   activeTurn: activeTurn, changed: changed)
+        entries[key] = entry
+        return (change.map { [$0] } ?? [], subscriptions)
+    }
+
+    mutating func childFrame(agentID: String, frame: JSONValue, activeTurn: String?) -> [SubagentChange] {
+        guard let key = byAgentID[agentID], var entry = entries[key],
+              entry.child.status == .inProgress else { return [] }
+        let previousInfo = entry.child.info
+        switch frame["type"]?.string {
+        case "item.started", "item.ended":
+            guard let item = frame["item"] else { return [] }
+            let ended = frame["type"]?.string == "item.ended"
+            switch item["type"]?.string {
+            case "tool_call":
+                entry.currentReply = ""
+                entry.child.activity(item["name"]?.string, toolID: item["item_id"]?.string)
+            case "assistant_message":
+                if ended {
+                    if let text = Self.nonEmpty(item["text"]?.string) {
+                        entry.child.message(text)
+                        entry.currentReply = text
+                    }
+                    if let itemID = item["item_id"]?.string { openMessages.remove(itemID) }
+                } else if let itemID = item["item_id"]?.string {
+                    openMessages.insert(itemID)
+                    return []
+                } else {
+                    return []
+                }
+            default: return []
+            }
+        case "item.delta":
+            guard frame["field"]?.string == "text",
+                  let itemID = frame["item_id"]?.string, openMessages.contains(itemID),
+                  let delta = frame["delta"]?.string, !delta.isEmpty else { return [] }
+            entry.child.append(delta)
+            entry.currentReply = String((entry.currentReply + delta).suffix(16384))
+        default: return []
+        }
+        let changed = previousInfo != entry.child.info || !entry.child.changes.isEmpty
+        let change = flushSubagent(child: &entry.child, turn: entry.turn, emitted: &entry.emitted,
+                                   activeTurn: activeTurn, changed: changed)
+        entries[key] = entry
+        return change.map { [$0] } ?? []
+    }
+
+    private mutating func upsertFromTool(key: String, input: JSONValue?, swarmIndex: Int64?,
+                                         turn: String?, activeTurn: String?,
+                                         changes: inout [SubagentChange]) {
+        var entry = entries[key] ?? Entry(child: NativeChild(id: key, tool: "Agent", driver: "kimi"), turn: turn ?? activeTurn)
+        if entry.turn == nil { entry.turn = turn ?? activeTurn }
+        let previousInfo = entry.child.info
+        var task = input?["prompt"]?.string ?? input?["description"]?.string
+        if let index = swarmIndex, let items = input?["items"]?.array, index >= 0, index < Int64(items.count),
+           let itemText = items[Int(index)].string {
+            if let template = input?["prompt_template"]?.string {
+                task = template.replacingOccurrences(of: "{{item}}", with: itemText)
+            } else {
+                task = itemText
+            }
+        }
+        entry.child.describe(name: input?["subagent_type"]?.string, task: task, model: input?["model"]?.string)
+        let changed = previousInfo != entry.child.info || !entry.child.changes.isEmpty
+        if let change = flushSubagent(child: &entry.child, turn: entry.turn, emitted: &entry.emitted,
+                                      activeTurn: activeTurn, changed: changed) {
+            changes.append(change)
+        }
+        entries[key] = entry
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value, !value.isEmpty else { return nil }
+        return value
     }
 }

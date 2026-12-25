@@ -157,6 +157,19 @@ final class KimiTransport: Sendable {
         return result
     }
 
+    /// Subscribes extra child agents without reading from the socket; the
+    /// session's single read loop consumes the response and child frames.
+    func subscribeAgents(_ sessionID: String, agentIDs: [String]) async throws {
+        guard !agentIDs.isEmpty else { return }
+        let frame: JSONValue = [
+            "type": "subscribe",
+            "session_id": .string(sessionID),
+            "agent_ids": .array(agentIDs.map { .string($0) }),
+            "request_id": .string("veil-sub-" + UUID().uuidString),
+        ]
+        try await socket.send(.string(String(decoding: try frame.serialized(), as: UTF8.self)))
+    }
+
     func subscribe(_ id: String) async throws {
         socket.resume()
         let timeout = Task { [socket] in

@@ -1,5 +1,21 @@
 import Foundation
 import VeilEngine
+import VeilProtocol
+
+extension ProviderFailure {
+    /// Match a refusal for this exact native session. A generic "busy", a
+    /// database lock or a failed transport says nothing about writer ownership.
+    package func isWriterConflict(for id: String) -> Bool {
+        guard !id.isEmpty, error.code == VPErrorCode.providerProtocolError || error.code == VPErrorCode.providerTurnFailed else {
+            return false
+        }
+        return [error.args["message"], error.args["detail"]].compactMap { $0 }.contains { text in
+            ["thread", "session", "conversation"].contains { kind in
+                text.localizedCaseInsensitiveContains("\(kind) \(id) already has an active writer")
+            }
+        }
+    }
+}
 
 /// One vocabulary for provider failures that arrive as free text. Adapters with
 /// a structured signal (an HTTP status, a typed error name) use that first and

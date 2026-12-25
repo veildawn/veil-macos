@@ -123,6 +123,6 @@ extension BrowserService {
         let epoch = await processor.read { $0.browserSpaces[thread]?.epoch } ?? 1
         try await assertAgentMayReturn(thread, requireAgent: changesPages)
         return BrowserToolResult(["ok": true, "epoch": JSON(Int(epoch)), "pages": pageList(pages, active: active?.id),
-                                  "closed": .array(closing.compactMap(\.label).map(JSON.string)), "budget": JSON(Self.pageBudget)])
+                                  "closed": .array(closing.compactMap(\.label).map(JSON.string)), "budget": JSON(Self.pageBudget)], untrusted: true)
     }
 }

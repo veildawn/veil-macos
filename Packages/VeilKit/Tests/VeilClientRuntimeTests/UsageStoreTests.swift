@@ -634,6 +634,67 @@ import VeilProtocol
         #expect(store.records["pin_unauth"]?.response?.account.usage.first?.usedPercent == 25)
     }
 
+    @Test func providerBalanceDiscoveryMatchesConnectedBuiltInAndCustomProviders() {
+        var instance = makeProvider(id: "pi_1", driver: "pi", accountUsage: false)
+        instance.capabilities.modelProviders = [
+            .with { $0.id = "deepseek"; $0.displayName = "DeepSeek" },
+            .with {
+                $0.id = "veil-kimi"
+                $0.custom = .with { $0.baseURL = "https://api.moonshot.cn/v1" }
+            },
+            .with {
+                $0.id = "veil-custom"
+                $0.custom = .with { $0.baseURL = "https://api.example.com/v1" }
+            },
+            .with { $0.id = "openai" },
+        ]
+        instance.models = [
+            .with { $0.id = "deepseek/deepseek-chat"; $0.providerID = "deepseek" },
+            .with { $0.id = "veil-kimi/k2"; $0.providerID = "veil-kimi" },
+        ]
+
+        let targets = ProviderUsageTarget.discover(instances: [instance])
+        #expect(targets.map(\.modelProvider.id) == ["deepseek", "veil-kimi"])
+        #expect(targets.first?.kind == .deepseekAPI)
+        #expect(targets.last?.kind == .moonshotAPICN)
+
+        // Disconnected or not-ready instances produce no cards.
+        var offline = instance
+        offline.state = .notLoggedIn
+        #expect(ProviderUsageTarget.discover(instances: [offline]).isEmpty)
+    }
+
+    @Test func providerBalanceRecordsAreStoredSeparatelyAndPrunedWithTargets() async throws {
+        let store = UsageStore(refreshInterval: 300)
+        defer { store.detach() }
+        let calls = OSAllocatedUnfairLock(initialState: [String]())
+
+        var instance = makeProvider(id: "pi_1", driver: "pi", accountUsage: false)
+        instance.capabilities.modelProviders = [.with { $0.id = "deepseek"; $0.displayName = "DeepSeek" }]
+        instance.models = [.with { $0.id = "deepseek/deepseek-chat"; $0.providerID = "deepseek" }]
+        let target = try #require(ProviderUsageTarget.discover(instances: [instance]).first)
+
+        store.syncProviderBalances([target]) { key in
+            calls.withLock { $0.append(key) }
+            return .with {
+                $0.account = .with {
+                    $0.plan = "CNY"
+                    $0.credits = .with { $0.amount = "88.50"; $0.available = true }
+                }
+            }
+        }
+        try await waitUntil { store.providerBalances[target.key]?.loading == false }
+
+        #expect(calls.withLock { $0 } == [target.key])
+        #expect(store.records.isEmpty)
+        #expect(store.providerBalances[target.key]?.response?.account.credits.amount == "88.50")
+        #expect(target.isVisible(record: store.providerBalances[target.key]))
+
+        // Removing the target prunes its cached balance card.
+        store.syncProviderBalances([]) { _ in VPProviderUsageResponse() }
+        #expect(store.providerBalances.isEmpty)
+    }
+
     // MARK: - Helpers
 
     private func makeProvider(

@@ -92,6 +92,17 @@ struct LostSessionMappingTests {
         peer.finish()
     }
 
+    @Test func writerRefusalOnlyMatchesTheNamedSessionAndDoesNotOverrideAuthentication() {
+        let text = "thread native already has an active writer"
+        let error = JSONRPCConnection.RemoteError(code: -32000, message: "Rejected", data: ["details": .string(text)])
+        let refusal = ProviderFailure(ACPMapping.setupFailure(error, driver: "grok", instance: instance, attemptedResume: true))
+        #expect(refusal.isWriterConflict(for: "native"))
+        #expect(!refusal.isWriterConflict(for: "other"))
+        #expect(!ProviderFailure(VPErrorCode.providerProtocolError, ["message": "database is locked"]).isWriterConflict(for: "native"))
+        let auth = JSONRPCConnection.RemoteError(code: -32000, message: text, data: ["kind": "unauthenticated"])
+        #expect(ACPMapping.setupFailure(auth, driver: "grok", instance: instance, attemptedResume: true).code == VPErrorCode.providerNotLoggedIn)
+    }
+
     @Test func acpSetupFailuresKeepTheirMeaning() {
         func code(_ message: String, data: JSONValue? = nil, rpcCode: Int64 = -32000, resume: Bool) -> String {
             ACPMapping.setupFailure(.init(code: rpcCode, message: message, data: data), driver: "grok", instance: instance,

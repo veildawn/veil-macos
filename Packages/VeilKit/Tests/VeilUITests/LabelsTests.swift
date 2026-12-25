@@ -48,6 +48,12 @@ import VeilProtocol
         #expect(preview.contains(VeilLabels.string("switch.part.omitted \(1)")))
     }
 
+    @Test func deferredHandoffSummaryExplainsTheNextMessage() {
+        let text = AgentSwitchRowView.handoffSummary(["deferred": "1"])
+        #expect(text == VeilLabels.string("switch.deferred"))
+        #expect(!text.isEmpty && !text.contains("switch.deferred"))
+    }
+
     @Test func everyThreadStatusHasALabel() {
         let unknown = VeilLabels.string("thread.status.unknown")
         for status in VPThreadStatus.allCases where status != .unspecified {

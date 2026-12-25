@@ -5,6 +5,32 @@ import VeilProtocol
 @testable import VeilUI
 
 @Suite @MainActor struct TimelinePagingTests {
+    @Test func historyPrefetchLoadsBeforeTopWithoutFightingBottomOrRestore() {
+        let metrics = ScrollViewportMetrics(contentHeight: 4_000, viewportHeight: 800, visibleMinY: 500, visibleMaxY: 1_300)
+        #expect(HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false))
+
+        // Still well above the prefetch window: nothing to do yet.
+        let farFromTop = ScrollViewportMetrics(contentHeight: 8_000, viewportHeight: 800, visibleMinY: 3_000, visibleMaxY: 3_800)
+        #expect(!HistoryPrefetch.shouldLoad(metrics: farFromTop, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false))
+
+        // Never auto-page when following the bottom, restoring an anchor, already
+        // paging, at the end of history, or when content fits on one screen.
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false, isLoading: false))
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: true, isLoading: false))
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: true))
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: false, isFollowingBottom: false, isRestoring: false, isLoading: false))
+        let fitsScreen = ScrollViewportMetrics(contentHeight: 700, viewportHeight: 800, visibleMinY: 0, visibleMaxY: 700)
+        #expect(!HistoryPrefetch.shouldLoad(metrics: fitsScreen, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false))
+
+        // Retry backoff blocks automatic retries until its deadline expires.
+        let now = ContinuousClock.now
+        let backoff = now + HistoryPrefetch.retryDelay(consecutiveFailures: 1)
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false, backoffUntil: backoff, now: now))
+        #expect(HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false, backoffUntil: backoff, now: backoff))
+        #expect(HistoryPrefetch.retryDelay(consecutiveFailures: 1) < HistoryPrefetch.retryDelay(consecutiveFailures: 3))
+        #expect(HistoryPrefetch.retryDelay(consecutiveFailures: 9) == HistoryPrefetch.retryDelay(consecutiveFailures: 4))
+    }
+
     @Test func growingActivityMatchesFreshLayoutAcrossBatchesAndPages() throws {
         func step(_ ordinal: UInt64, _ kind: VPItemKind) -> VPItem {
             .with {

@@ -17,10 +17,6 @@ struct LaunchPage: View {
                                 title: isTask ? "palette.action.new_task" : "sidebar.new_thread")
             } trailing: { EmptyView() }
 
-            // Keep the form's top edge tied to the available window height. The
-            // previous pair of Spacers centered the whole form, so async agent
-            // and project state could make the composer visibly move as its
-            // height changed during launch.
             GeometryReader { geometry in
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -49,22 +45,14 @@ struct LaunchPage: View {
                         }
                     }
                     .frame(maxWidth: VeilTheme.Metrics.conversationMaxWidth)
-                    .frame(maxWidth: .infinity, alignment: .top)
-                    .padding(.top, formTopInset(for: geometry.size.height))
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 32)
-                    .padding(.bottom, 40)
-                    .frame(minHeight: max(0, geometry.size.height - 40), alignment: .top)
+                    .padding(.vertical, 24)
+                    .frame(minHeight: geometry.size.height, alignment: .center)
                 }
                 .scrollIndicators(.automatic)
             }
         }
-    }
-
-    /// A stable anchor keeps async validation and option rows from shifting the
-    /// input box. It still gives a tall window a comfortable, centered start
-    /// without depending on the form's current content height.
-    private func formTopInset(for height: CGFloat) -> CGFloat {
-        min(180, max(40, (height - 360) * 0.30))
     }
 }
 

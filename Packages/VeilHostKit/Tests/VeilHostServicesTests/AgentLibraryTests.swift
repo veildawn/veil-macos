@@ -669,6 +669,21 @@ struct AgentLibraryTests {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_GITHUB_SKILLS"] == "1"))
+    func gitHubCommitPinnedBuiltinUpdates() async throws {
+        let version = try await AnthropicDocuments.latestVersion()
+        #expect(version.wholeMatch(of: /[0-9a-f]{40}/) != nil)
+        let docs = try await AnthropicDocuments.download(version: version)
+        defer { docs.discard() }
+        #expect(docs.version == version)
+        #expect(Set(docs.folders.map(\.lastPathComponent)) == ["docx", "pdf", "pptx", "xlsx"])
+        for folder in docs.folders {
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("SKILL.md").path))
+        }
+        let unslopVersion = try await Unslop.latestVersion()
+        #expect(unslopVersion.wholeMatch(of: /[0-9a-f]{40}/) != nil)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_GITHUB_SKILLS"] == "1"))
     func gitHubPonytailReleaseUpgrade() async throws {
         let t = try TestLibrary()
         defer { t.clean() }

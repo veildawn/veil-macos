@@ -125,16 +125,15 @@ extension DecisionContext {
         // switch before the message, naming both sides. Actual context
         // coverage is determined separately when the turn starts (MA-21, MA-24).
         let targetInstance = state.instances[selection.instance]
-        let slashCommand = Self.isSlashCommand(message.text)
         let idleRecoveryNeeded: Bool = {
             guard let to = targetInstance, thread.nextTurnOrdinal > 1,
                   thread.activeTurnID == nil, thread.settlingTurnID == nil, thread.queuedTurnIDs.isEmpty,
-                  !compaction, !slashCommand else { return false }
+                  !compaction else { return false }
             let seen = thread.seenTurns(existingSession(for: thread, instance: to, selection: selection, role: role, routed: routed))
             return seen < thread.nextTurnOrdinal - 1
         }()
         var switchItemID: ItemID?
-        if !compaction, !slashCommand, route == nil, let previous = previousSelection(thread), let from = state.instances[previous.instance],
+        if !compaction, route == nil, let previous = previousSelection(thread), let from = state.instances[previous.instance],
            let to = targetInstance {
             let fromModel = Self.model(previous, on: from), toModel = Self.model(selection, on: to)
             let agentChanged = previous.instance != selection.instance
@@ -162,7 +161,7 @@ extension DecisionContext {
         }
         let forkContextSynced = state.sessions.values.contains { $0.threadID == threadID && $0.lastSyncedTurnOrdinal > 0 }
         if switchItemID == nil, let sourceID = thread.forkedFromThreadID, !forkContextSynced,
-           !compaction, !slashCommand, let to = targetInstance {
+           !compaction, let to = targetInstance {
             let sourceDriver = state.threads[sourceID].flatMap { state.instances[$0.selection.instance]?.driver } ?? to.driver
             var marker = newItem(thread: threadID, turn: turnID, kind: .agentSwitch, status: .inProgress)
             marker.notice = NoticeRecord(code: "context.sync", args: ["from": sourceDriver, "to": to.driver])
@@ -197,9 +196,11 @@ extension DecisionContext {
         put(item)
 
         thread = state.threads[threadID]!
+        var input = TurnInput(itemID: item.id, text: message.text, attachments: message.attachments, threadRefs: message.threadRefs)
+        input.skillInput = Self.skillInput(message.text, on: targetInstance, local: message.localSkillInstance)
         var turn = TurnRecord(id: turnID, threadID: threadID, ordinal: thread.nextTurnOrdinal, status: .queued, selection: selection,
                               isRouted: routed, role: role, inputItemIDs: [item.id], queuedAt: now,
-                              pendingInput: [TurnInput(itemID: item.id, text: message.text, attachments: message.attachments, threadRefs: message.threadRefs)])
+                              pendingInput: [input])
         turn.handoffItemID = switchItemID
         turn.compaction = compaction
         turn.cause = message.cause
@@ -345,7 +346,7 @@ extension DecisionContext {
         turn.blockedBy = nil
         turn.sessionID = session.id
         turn.startedAt = now
-        let input = turn.pendingInput
+        var input = turn.pendingInput
         turn.pendingInput = []
         thread.queuedTurnIDs.removeFirst()
         thread.activeTurnID = turnID
@@ -371,49 +372,47 @@ extension DecisionContext {
         var handoff: HandoffSpec?
         let seen = thread.seenTurns(session)
         let forkContextSynced = state.sessions.values.contains { $0.threadID == threadID && $0.lastSyncedTurnOrdinal > 0 }
-        // After a failed first open the local request is part of the gap too.
-        // The regular full handoff reads both the fork prefix and local turns.
-        if turn.ordinal == 1, let sourceID = thread.forkedFromThreadID, !forkContextSynced, thread.importedThroughOrdinal == nil {
-            if turn.compaction || Self.isSlashCommand(input.first?.text ?? "") {
-                turn.handoffDeferred = true
-            } else {
-                let sourceDriver = state.threads[sourceID].flatMap { state.instances[$0.selection.instance]?.driver } ?? instance.driver
-                let marker: ItemRecord
-                if let existing = turn.handoffItemID.flatMap({ state.items[$0] }) {
-                    marker = existing
-                } else {
-                    var created = newItem(thread: threadID, turn: turnID, kind: .agentSwitch, status: .inProgress)
-                    created.notice = NoticeRecord(code: "context.sync", args: ["from": sourceDriver, "to": instance.driver])
-                    put(created)
-                    marker = created
-                    turn.handoffItemID = marker.id
-                }
-                let cutoff = thread.forkedUpToOrdinal.map { $0 == UInt64.max ? UInt64.max : $0 + 1 } ?? UInt64(Int64.max)
-                handoff = HandoffSpec(itemID: marker.id, afterOrdinal: 0, beforeOrdinal: cutoff,
-                                      fromDriver: marker.notice?.args["from"] ?? sourceDriver, toDriver: instance.driver,
-                                      resumed: false, sourceThreadID: sourceID)
+        // After a failed first open the regular handoff includes the local request too.
+        let source = turn.ordinal == 1 && !forkContextSynced && thread.importedThroughOrdinal == nil ? thread.forkedFromThreadID : nil
+        let gap = (turn.ordinal > 1 && seen < turn.ordinal - 1) || (seen == 0 && thread.importedThroughOrdinal != nil)
+        if source != nil || gap {
+            // A provider may first publish its catalog while this turn is queued.
+            if let first = input.first, first.skillInput == nil {
+                input[0].skillInput = Self.skillInput(first.text, on: instance)
             }
-        } else if (turn.ordinal > 1 && seen < turn.ordinal - 1) || (seen == 0 && thread.importedThroughOrdinal != nil) {
-            if turn.compaction || Self.isSlashCommand(input.first?.text ?? "") {
-                turn.handoffDeferred = true
+            let deferred = turn.compaction || (input.first?.skillInput == nil && Self.isSlashCommand(input.first?.text ?? ""))
+            let sourceDriver = source.flatMap { state.threads[$0] }.flatMap { state.instances[$0.selection.instance]?.driver }
+            let from = sourceDriver ?? previousDriver ?? instance.driver
+            var marker: ItemRecord
+            if let existing = turn.handoffItemID.flatMap({ state.items[$0] }) {
+                marker = existing
             } else {
-                let marker: ItemRecord
-                if let existing = turn.handoffItemID.flatMap({ state.items[$0] }) {
-                    marker = existing
-                } else {
-                    var recovery = newItem(thread: threadID, turn: turnID, kind: .agentSwitch, status: .inProgress)
-                    var args = ["from": previousDriver ?? instance.driver, "to": instance.driver]
-                    if let name = previousInstance?.displayName, !name.isEmpty { args["from_name"] = name }
-                    if let name = instance.displayName, !name.isEmpty { args["to_name"] = name }
-                    recovery.notice = NoticeRecord(code: "context.sync", args: args)
-                    put(recovery)
-                    marker = recovery
-                    turn.handoffItemID = marker.id
-                }
-                handoff = HandoffSpec(itemID: marker.id, afterOrdinal: thread.seenItems(session), beforeOrdinal: thread.nextItemOrdinal,
-                                      fromDriver: marker.notice?.args["from"] ?? instance.driver, toDriver: instance.driver,
-                                      resumed: session.lastSyncedTurnOrdinal > 0, afterTurnOrdinal: seen)
+                marker = newItem(thread: threadID, turn: turnID, kind: .agentSwitch, status: .inProgress)
+                var args = ["from": from, "to": instance.driver]
+                if source == nil, let name = previousInstance?.displayName, !name.isEmpty { args["from_name"] = name }
+                if let name = instance.displayName, !name.isEmpty { args["to_name"] = name }
+                marker.notice = NoticeRecord(code: "context.sync", args: args)
+                turn.handoffItemID = marker.id
             }
+            turn.handoffDeferred = deferred ? true : nil
+            if deferred {
+                marker.status = .completed
+                marker.notice?.args["deferred"] = "1"
+            } else {
+                marker.status = .inProgress
+                marker.notice?.args.removeValue(forKey: "deferred")
+                if let source {
+                    let cutoff = thread.forkedUpToOrdinal.map { $0 == UInt64.max ? UInt64.max : $0 + 1 } ?? UInt64(Int64.max)
+                    handoff = HandoffSpec(itemID: marker.id, afterOrdinal: 0, beforeOrdinal: cutoff,
+                                          fromDriver: marker.notice?.args["from"] ?? from, toDriver: instance.driver,
+                                          resumed: false, sourceThreadID: source)
+                } else {
+                    handoff = HandoffSpec(itemID: marker.id, afterOrdinal: thread.seenItems(session), beforeOrdinal: thread.nextItemOrdinal,
+                                          fromDriver: marker.notice?.args["from"] ?? from, toDriver: instance.driver,
+                                          resumed: session.lastSyncedTurnOrdinal > 0, afterTurnOrdinal: seen)
+                }
+            }
+            put(marker)
         }
         put(turn)
 
@@ -532,8 +531,19 @@ extension DecisionContext {
     }
 
     static func isSlashCommand(_ text: String) -> Bool {
-        let token = text.split(maxSplits: 1, whereSeparator: \.isWhitespace).first ?? ""
-        return token.hasPrefix("/") && token.count > 1 && !token.dropFirst().contains("/")
+        SlashCommandInfo.name(in: text) != nil
+    }
+
+    private static func skillInput(_ text: String, on instance: InstanceRecord?, local: InstanceID? = nil) -> TurnInput.SkillInput? {
+        guard let instance, let name = SlashCommandInfo.name(in: text) else { return nil }
+        let key = name.lowercased()
+        guard key != "compact" else { return nil }
+        let prefix = instance.capabilities.skillCommandPrefix?.lowercased() ?? ""
+        let explicit = !prefix.isEmpty && key.hasPrefix(prefix) && key.count > prefix.count
+        guard local == instance.id || explicit || instance.slashCommands.contains(where: {
+            $0.kind == .skill && $0.name.lowercased() == key
+        }) else { return nil }
+        return instance.capabilities.structuredSkillInput == true ? .structured : .leading
     }
 
     /// Use the same binding rules when choosing a session and showing its window.

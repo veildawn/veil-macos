@@ -360,7 +360,7 @@ struct ComposerCard<Accessory: View>: View {
 
     // Pasted and restored drafts can bypass the completion panel entirely.
     private var commandWorkspaceKey: String? {
-        guard draft.first == "/" || draft.first == "$" || completion.trigger == .dollar else { return nil }
+        guard draft.first == "/" || draft.first == "$" || completion.trigger == .slash || completion.trigger == .dollar else { return nil }
         return "\(fileThreadID ?? "")|\(projectID ?? "")|\(workspace ?? "")|\(host.connection == .connected)"
     }
 

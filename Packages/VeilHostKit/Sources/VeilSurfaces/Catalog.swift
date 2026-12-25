@@ -183,11 +183,23 @@ public enum BrowserCatalog {
     ]
 
     /// Give the agent a concrete next step for the failure (§7.2.5).
-    public static func guidance(_ code: String, details: [String: JSON] = [:]) -> String {
+    public static func guidance(_ code: String, details: [String: JSON] = [:], snapshotIncluded: Bool = false) -> String {
         if code == "navigation_failed", details["reason"] == "net::ERR_CONNECTION_REFUSED",
            let raw = details["url"]?.string, let url = URL(string: raw),
            let host = url.host, BrowserService.isLoopbackHost(host) {
             return "For static HTML use veil_browser_preview(path=workspaceRelativePath). Otherwise check the server and port."
+        }
+        if code == "stale_snapshot" {
+            let cause = "Browser control changed since your snapshot (a person used the browser or the task restarted; ordinary page updates do not change epoch). No steps were executed."
+            if snapshotIncluded, let epoch = details["epoch"]?.int {
+                return cause + " Plan again from the snapshot below and pass epoch \(epoch)."
+            } else if snapshotIncluded {
+                return cause + " Plan again from the snapshot below and pass its epoch."
+            } else if let epoch = details["epoch"]?.int {
+                return cause + " Retry css=, role= or text= locators with epoch \(epoch), or take a fresh snapshot for @refs."
+            } else {
+                return cause + " Take a fresh snapshot with veil_browser_snapshot and pass its epoch."
+            }
         }
         return switch code {
         case "control_taken":
@@ -195,7 +207,6 @@ public enum BrowserCatalog {
         case "space_ended":
             "This browser task has ended for this turn. This is a hard stop: do not retry and do not open another browser to get around it. Finish without the browser."
         case "human_active": "A person is using the page right now. Retry shortly."
-        case "stale_snapshot": "Someone else changed the page since your snapshot. Plan again from the snapshot included here and pass its epoch."
         case "stale_ref": "That ref belongs to an old document or a removed node. Take a new snapshot and use its refs."
         case "no_match": "No element matched. Check the snapshot; if the element appears later, add a wait step first."
         case "ambiguous_match": "Several elements matched. Use one of the candidate refs or a more specific locator."

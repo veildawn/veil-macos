@@ -114,10 +114,12 @@ extension ThreadRecord {
 }
 
 extension StartTurnEffect {
-    /// Slash commands and compaction must reach the provider unprefixed, so
-    /// the host adds no background of its own ahead of them.
+    /// Native slash commands and compaction must reach the provider unprefixed.
+    /// A recognized skill carries extra context after its own text instead.
     public var acceptsBackground: Bool {
-        !compaction && !DecisionContext.isSlashCommand(input.first { $0.handoffFrom == nil }?.text ?? "")
+        guard !compaction else { return false }
+        let userInput = input.first { $0.handoffFrom == nil }
+        return userInput?.skillInput != nil || !DecisionContext.isSlashCommand(userInput?.text ?? "")
     }
 }
 

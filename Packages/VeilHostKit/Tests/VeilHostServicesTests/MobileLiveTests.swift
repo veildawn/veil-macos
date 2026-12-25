@@ -40,6 +40,13 @@ import VeilSurfaces
             let (_, nodes) = try await mobile.agentCall(caller, id: id, tool: "veil_device_snapshot", arguments: [:])
             #expect(nodes.json["untrusted_nodes"]?.array != nil)
         }
+        let watched: VPMobileFrame = try await client.call(.mobilePreview, VPMobileWatch.with {
+            $0.id = id; $0.viewer = viewer
+        })
+        #expect(watched.agentThreadID == created.threadID)
+        #expect(watched.grantDeadlineMs > Int64(Date().timeIntervalSince1970 * 1000))
+        #expect(watched.recent.contains { $0.operation == .grant })
+        if android { #expect(watched.recent.contains { $0.agent && $0.operation == .home }) }
         try await control(.takeover)
         #expect(!(await mobile.current(id: id, token: token, caller: caller)))
         await #expect(throws: DomainError.self) {
@@ -106,7 +113,7 @@ import VeilSurfaces
         let name = "Veil-Test-" + UUID().uuidString
         let create = try await CommandRunner.run("/usr/bin/xcrun", [
             "simctl", "create", name, "com.apple.CoreSimulator.SimDeviceType.iPhone-16",
-            "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+            env["VEIL_SIM_RUNTIME"] ?? "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
         ], environment: env)
         let id = try #require(UUID(uuidString: create.trimmedStdout)).uuidString
         let f = Fixture()
@@ -141,6 +148,7 @@ import VeilSurfaces
                     $0.id = initial.id; $0.viewer = viewer
                 })
                 #expect(image.width > 0 && image.height > 0 && image.controller && !image.png.isEmpty)
+                #expect(ready.idleDeadlineMs > 0)
                 try await perform(.appearanceDark, frame: image.frameID)
                 try await perform(.fontSize, frame: image.frameID, argument: "large")
                 try await perform(.setLocation, frame: image.frameID, argument: "25.04,121.56")

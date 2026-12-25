@@ -22,47 +22,30 @@ enum SlashEntrySource: Equatable {
 enum CompletionTokenScanner {
     static func scan(string: NSString, cursor: Int) -> (trigger: CompletionTrigger, token: NSRange, query: String)? {
         guard cursor <= string.length else { return nil }
-        // `/` slash command at offset 0 before any whitespace (THR-10).
-        if cursor > 0, string.character(at: 0) == 47 {
-            var hasSpace = false
-            for i in 1..<cursor {
-                if let scalar = UnicodeScalar(string.character(at: i)), CharacterSet.whitespacesAndNewlines.contains(scalar) {
-                    hasSpace = true
-                    break
-                }
-            }
-            if !hasSpace {
-                let token = NSRange(location: 0, length: cursor)
-                let query = string.substring(with: NSRange(location: 1, length: cursor - 1))
-                return (.slash, token, query)
-            }
-        }
         var index = cursor
         while index > 0 {
             let char = string.character(at: index - 1)
-            if char == 64 || char == 36 { // '@' or '$'
-                let atStart = index - 1 == 0
-                let previous = atStart ? nil : UnicodeScalar(string.character(at: index - 2)).map { Character($0) }
-                let boundary = previous.map { char == 64 ? TeamPlan.isMentionBoundary($0) || !$0.isASCII : $0.isWhitespace } ?? false
-                if atStart || boundary {
-                    let trigger: CompletionTrigger = char == 64 ? .at : .dollar
-                    if trigger == .dollar {
-                        // Structured skill invocation is leading-only in the provider
-                        // input mapping; a mid-sentence `$name` is ordinary text.
-                        var before = index - 1
-                        var leadingOnly = true
-                        while before > 0 {
-                            guard let scalar = UnicodeScalar(string.character(at: before - 1)),
-                                  CharacterSet.whitespacesAndNewlines.contains(scalar) else {
-                                leadingOnly = false
-                                break
-                            }
-                            before -= 1
-                        }
-                        guard leadingOnly else { break }
+            if char == 64 || char == 36 || char == 47 { // '@', '$', or '/'
+                let location = index - 1
+                let atStart = location == 0
+                let previous = atStart ? nil : UnicodeScalar(string.character(at: location - 1)).map { Character($0) }
+                let trigger: CompletionTrigger = char == 64 ? .at : (char == 36 ? .dollar : .slash)
+                let boundary = previous.map { charValue in
+                    switch trigger {
+                    case .at, .dollar:
+                        TeamPlan.isMentionBoundary(charValue) || !charValue.isASCII
+                    case .slash:
+                        // Mid-text `/` only after whitespace or CJK text so paths
+                        // (`src/a`), `./x` and URLs (`https://`) don't open the menu.
+                        charValue.isWhitespace || (!charValue.isASCII && !charValue.isPunctuation)
                     }
-                    let token = NSRange(location: index - 1, length: cursor - index + 1)
-                    let query = string.substring(with: NSRange(location: token.location + 1, length: token.length - 1))
+                } ?? false
+                if atStart || boundary {
+                    // `${name}` is shell parameter syntax, not a skill mention.
+                    if trigger == .dollar, cursor > location + 1,
+                       string.character(at: location + 1) == 123 { return nil }
+                    let token = NSRange(location: location, length: cursor - location)
+                    let query = string.substring(with: NSRange(location: location + 1, length: token.length - 1))
                     // A complete ID resolves separately. Unknown IDs stay ordinary text.
                     if trigger == .at, TypeID.isValid(query, prefix: "thr") { return nil }
                     return (trigger, token, query)

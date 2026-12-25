@@ -305,20 +305,25 @@ public enum ToolCallPresentation {
         case "veil_browser_navigate":
             switch args?["action"] as? String {
             case "back":
+                if failed { return browserGenericFailedLabel() }
                 return VeilLabels.string(running ? "tool.browser.navigate.back.running" : "tool.browser.navigate.back")
             case "forward":
+                if failed { return browserGenericFailedLabel() }
                 return VeilLabels.string(running ? "tool.browser.navigate.forward.running" : "tool.browser.navigate.forward")
             case "reload":
+                if failed { return browserGenericFailedLabel() }
                 return VeilLabels.string(running ? "tool.browser.navigate.reload.running" : "tool.browser.navigate.reload")
             default:
-                if let host = extractHost(args?["url"] as? String) {
+                if let host = extractHost(args?["url"] as? String), !failed {
                     return running
                         ? VeilLabels.string("tool.browser.navigate.host.running \(host)")
                         : VeilLabels.string("tool.browser.navigate.host \(host)")
                 }
+                if failed { return browserGenericFailedLabel() }
                 return VeilLabels.string(running ? "tool.browser.navigate.running" : "tool.browser.navigate")
             }
         case "veil_browser_snapshot":
+            if failed { return VeilLabels.string("tool.browser.snapshot.failed") }
             let isDiff = (args?["diff"] as? Bool) == true
             if isDiff {
                 return VeilLabels.string(running ? "tool.browser.snapshot.diff.running" : "tool.browser.snapshot.diff")
@@ -328,42 +333,64 @@ public enum ToolCallPresentation {
             return browserActLabel(args: args, rawArguments: argumentsSummary, resultSummary: resultSummary,
                                    running: running, failed: failed)
         case "veil_browser_pages":
+            if failed { return VeilLabels.string("tool.browser.pages.failed") }
             return VeilLabels.string(running ? "tool.browser.pages.running" : "tool.browser.pages")
         case "veil_browser_screenshot":
+            if failed { return VeilLabels.string("tool.browser.screenshot.failed") }
             return VeilLabels.string(running ? "tool.browser.screenshot.running" : "tool.browser.screenshot")
+        case "veil_browser_query":
+            if failed { return VeilLabels.string("tool.browser.query.failed") }
+            return VeilLabels.string(running ? "tool.browser.query.running" : "tool.browser.query")
+        case "veil_browser_read":
+            if failed { return VeilLabels.string("tool.browser.read.failed") }
+            return VeilLabels.string(running ? "tool.browser.read.running" : "tool.browser.read")
+        case "veil_browser_eval":
+            if failed { return VeilLabels.string("tool.browser.eval.failed") }
+            return VeilLabels.string(running ? "tool.browser.eval.running" : "tool.browser.eval")
         case "veil_browser_record":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.record.running" : "tool.browser.record")
         case "veil_browser_console":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.console.running" : "tool.browser.console")
         case "veil_browser_handoff":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.handoff.running" : "tool.browser.handoff")
         case "veil_browser_finish":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.finish.running" : "tool.browser.finish")
-        case "veil_browser_query":
-            return VeilLabels.string(running ? "tool.browser.query.running" : "tool.browser.query")
         case "veil_browser_inspect":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.inspect.running" : "tool.browser.inspect")
         case "veil_browser_viewport":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.viewport.running" : "tool.browser.viewport")
         case "veil_browser_present":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.present.running" : "tool.browser.present")
         case "veil_browser_clipboard":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.clipboard.running" : "tool.browser.clipboard")
         case "veil_browser_assets":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.assets.running" : "tool.browser.assets")
-        case "veil_browser_read":
-            return VeilLabels.string(running ? "tool.browser.read.running" : "tool.browser.read")
         case "veil_browser_webmcp":
+            if failed { return browserGenericFailedLabel() }
             return VeilLabels.string(running ? "tool.browser.webmcp.running" : "tool.browser.webmcp")
-        case "veil_browser_eval":
-            return VeilLabels.string(running ? "tool.browser.eval.running" : "tool.browser.eval")
         default:
             return running ? VeilLabels.string("activity.running.tool \(name)") : name
         }
     }
 
+    private static func browserGenericFailedLabel() -> String {
+        VeilLabels.string("tool.browser.act.failed")
+    }
+
     private static func browserActLabel(args: [String: Any]?, rawArguments: String, resultSummary: String,
                                         running: Bool, failed: Bool) -> String {
+        if failed, extractFailureCode(from: resultSummary) == "stale_snapshot" {
+            return VeilLabels.string("tool.browser.act.stale")
+        }
         let stepKeys = extractActStepKeys(args: args, rawArguments: rawArguments)
         guard !stepKeys.isEmpty else {
             if running { return VeilLabels.string("tool.browser.act.running") }
@@ -509,6 +536,18 @@ struct ToolCallDetailView: View {
         }
     }
 
+    private var stepSummaries: [String] {
+        guard ToolCallPresentation.canonicalVeilTool(server: item.toolCall.server, tool: item.toolCall.tool) == "veil_browser_act" else { return [] }
+        return ToolCallPresentation.actStepSummaries(argumentsSummary: item.toolCall.argumentsSummary)
+    }
+
+    private var failedStepIndex: Int? {
+        guard item.isEffectivelyFailed, !stepSummaries.isEmpty,
+              let index = ToolCallPresentation.extractFailedActStep(from: item.toolCall.resultSummary),
+              stepSummaries.indices.contains(index) else { return nil }
+        return index
+    }
+
     private var payload: some View {
         VStack(alignment: .leading, spacing: 8) {
             if showRawID, !rawID.isEmpty {
@@ -517,8 +556,33 @@ struct ToolCallDetailView: View {
                     .foregroundStyle(VeilTheme.tertiaryText)
                     .textSelection(.enabled)
             }
-            Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 6) {
+            if !stepSummaries.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(stepSummaries.enumerated()), id: \.offset) { index, summary in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(verbatim: "\(index + 1).")
+                                .foregroundStyle(VeilTheme.tertiaryText)
+                                .frame(minWidth: 14, alignment: .trailing)
+                            Text(verbatim: summary)
+                                .foregroundStyle(index == failedStepIndex ? VeilTheme.danger : VeilTheme.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.system(size: 12))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if !argumentsText.isEmpty {
+                    DisclosureGroup {
+                        payloadText(argumentsText, color: VeilTheme.secondaryText)
+                    } label: {
+                        Text("item.tool.arguments", bundle: .module)
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(VeilTheme.tertiaryText)
+                }
+            }
+            Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 6) {
+                if stepSummaries.isEmpty, !argumentsText.isEmpty {
                     GridRow {
                         Text("item.tool.arguments", bundle: .module)
                             .fixedSize()
@@ -531,11 +595,34 @@ struct ToolCallDetailView: View {
                         Text(item.isEffectivelyFailed ? "item.tool.error" : "item.tool.result", bundle: .module)
                             .fixedSize()
                             .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
-                        payloadText(resultText, color: item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.secondaryText)
+                        resultContent
                     }
                 }
             }
             .font(.system(size: 11, weight: .medium))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var resultContent: some View {
+        let parts = ToolCallPresentation.splitResultPayload(item.toolCall.resultSummary)
+        return VStack(alignment: .leading, spacing: 6) {
+            if item.isEffectivelyFailed, let code = ToolCallPresentation.extractFailureCode(from: item.toolCall.resultSummary) {
+                Text(verbatim: code)
+                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(VeilTheme.danger)
+                    .textSelection(.enabled)
+            }
+            if !parts.formatted.isEmpty {
+                payloadText(parts.formatted, color: VeilTheme.secondaryText)
+            }
+            if !parts.note.isEmpty {
+                Text(verbatim: parts.note)
+                    .font(.system(size: 12))
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

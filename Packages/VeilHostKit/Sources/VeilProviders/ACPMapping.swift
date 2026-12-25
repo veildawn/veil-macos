@@ -189,6 +189,15 @@ enum ACPMapping {
     /// not a reason to send the user to sign in again.
     static func setupFailure(_ error: JSONRPCConnection.RemoteError, driver: String, instance: InstanceID,
                              attemptedResume: Bool) -> DomainError {
+        // Preserve the refusal for the host's skill refresh. Some ACP peers
+        // also use -32000 for sign-in errors, which would drop this detail.
+        if attemptedResume, error.code == -32000,
+           ProviderFailureClassifier.classify(message: error.message, data: error.data, attemptedResume: true) == .unknown {
+            let text = ProviderFailureClassifier.text(message: error.message, data: error.data)
+            if text.localizedCaseInsensitiveContains("already has an active writer") {
+                return DomainError(VPErrorCode.providerProtocolError, ["driver": driver, "message": text])
+            }
+        }
         if attemptedResume,
            ProviderFailureClassifier.classify(message: error.message, data: error.data, attemptedResume: true) == .sessionNotFound {
             return DomainError(VPErrorCode.providerSessionLost, [
@@ -236,7 +245,7 @@ enum ACPMapping {
     /// Text first, then images (when the agent takes them) and links to files.
     static func prompt(_ inputs: [TurnInput], images: Bool, instructions: String? = nil) -> JSONValue {
         let prefix: [JSONValue] = instructions.map { [["type": "text", "text": .string(ProviderMapping.annotatedInstructions($0))]] } ?? []
-        return .array(prefix + inputs.flatMap { input -> [JSONValue] in
+        let blocks = inputs.flatMap { input -> [JSONValue] in
             let text: [JSONValue] = input.text.isEmpty ? [] : [["type": "text", "text": .string(input.text)]]
             return text + input.attachments.compactMap { attachment -> JSONValue? in
                 guard let path = attachment.path else { return nil }
@@ -249,7 +258,8 @@ enum ACPMapping {
                 }
                 return ["type": "resource_link", "name": .string(attachment.fileName), "uri": .string(URL(fileURLWithPath: path).absoluteString)]
             }
-        })
+        }
+        return .array(inputs.first(where: { $0.handoffFrom == nil })?.skillInput == .leading ? blocks + prefix : prefix + blocks)
     }
 
     static func option(_ options: [JSONValue], kinds: [String]) -> JSONValue? {

@@ -28,6 +28,39 @@ public struct TimelineScale: Sendable {
     }
 }
 
+/// Pure policy for imperceptible upward paging: fetch the next history page well
+/// before the reader reaches the top of loaded rows, and pause while a prepend or
+/// an initial restore owns the scroll position.
+public enum HistoryPrefetch {
+    /// Points of history above the viewport top that should stay loaded ahead of the reader.
+    public static func threshold(viewportHeight: CGFloat) -> CGFloat {
+        max(560, viewportHeight * 1.2)
+    }
+
+    public static func shouldLoad(
+        metrics: ScrollViewportMetrics,
+        hasMoreBefore: Bool,
+        isFollowingBottom: Bool,
+        isRestoring: Bool,
+        isLoading: Bool,
+        backoffUntil: ContinuousClock.Instant? = nil,
+        now: ContinuousClock.Instant = .now
+    ) -> Bool {
+        guard hasMoreBefore, !isFollowingBottom, !isRestoring, !isLoading else { return false }
+        guard metrics.scrollRange > 1 else { return false }
+        guard metrics.visibleMinY < threshold(viewportHeight: metrics.viewportHeight) else { return false }
+        if let backoffUntil, now < backoffUntil { return false }
+        return true
+    }
+
+    /// Exponential retry delay after failed or contended automatic pages (1s … 8s).
+    public static func retryDelay(consecutiveFailures: Int) -> Duration {
+        let delays: [Double] = [1, 2, 4, 8]
+        let index = max(0, min(consecutiveFailures - 1, delays.count - 1))
+        return .seconds(delays[index])
+    }
+}
+
 extension TimelinePresentation {
     public func isHistoryStep(_ rowID: String) -> Bool {
         foldTurnID(for: rowID)?.hasPrefix("history:") == true

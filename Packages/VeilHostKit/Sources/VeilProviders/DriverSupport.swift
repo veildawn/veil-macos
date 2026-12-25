@@ -64,11 +64,13 @@ extension ProviderDriver {
 /// Process-wide launch settings must be independent of the first thread.
 /// Different trace policies must never share a writer with a credentialed session.
 struct AppServerLaunch: Sendable {
+    let startupSkillIDs: [String]
     let environment: [String: String]
     let traceDirectory: String?
     let workspace: String?
 
     init(_ request: SessionRequest, workspace: String? = nil) {
+        startupSkillIDs = request.startupSkillIDs
         self.workspace = workspace
         var environment = request.environment
         for key in ["VEIL_THREAD_ID", "VEIL_MODEL", "PWD", "OLDPWD"] { environment[key] = nil }
@@ -91,6 +93,7 @@ actor AppServerPool<Server: PooledServer> {
         var instance: InstanceID
         var stamp: String
         var revision: UInt64
+        var startupSkillIDs: [String]
         // Do not retain credentials from the launch environment in the pool.
         var workspace: String?
         var environmentDigest: SHA256.Digest
@@ -122,7 +125,7 @@ actor AppServerPool<Server: PooledServer> {
     func server(instance: InstanceID, stamp: String, revision: UInt64, settings: AppServerLaunch,
                 launch: @Sendable @escaping () async throws -> Server) async throws -> Server {
         let bytes = try JSONSerialization.data(withJSONObject: settings.environment, options: [.sortedKeys])
-        let key = Key(instance: instance, stamp: stamp, revision: revision, workspace: settings.workspace,
+        let key = Key(instance: instance, stamp: stamp, revision: revision, startupSkillIDs: settings.startupSkillIDs, workspace: settings.workspace,
                       environmentDigest: SHA256.hash(data: bytes), traceDirectory: settings.traceDirectory)
         servers = servers.filter { !$0.value.isClosed }
         let epoch = closeEpochs[instance, default: 0]

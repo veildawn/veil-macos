@@ -53,6 +53,85 @@ private struct OverrideTestLibrary {
 }
 
 struct AgentLibraryProjectOverridesTests {
+    @Test func codexReloadsSkillsBeforeTheNextTurnWithoutReopeningTheThread() async throws {
+        let t = try OverrideTestLibrary()
+        defer { t.clean() }
+        // Codex 0.180 keeps the writer after thread/unsubscribe. A new
+        // app-server cannot resume this thread immediately after a skill edit.
+        let executable = t.root.appendingPathComponent("codex")
+        try #"""
+        #!/usr/bin/python3
+        import json, os, sys
+        if "--version" in sys.argv:
+            print("codex-cli 0.180.0")
+            sys.exit()
+        path = os.path.expanduser("~/.agents/skills/demo/SKILL.md")
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg: continue
+            method = msg["method"]
+            result = {}
+            if method == "thread/start":
+                result = {"thread": {"id": "native"}}
+            elif method == "thread/resume":
+                print(json.dumps({"id": msg["id"], "error": {"code": -32600,
+                      "message": "thread native already has an active writer"}}), flush=True)
+                continue
+            elif method == "skills/list":
+                skills = [{"name": "demo", "path": path}] if os.path.isfile(path) else []
+                result = {"data": [{"skills": skills}]}
+            elif method == "turn/start":
+                inputs = msg["params"]["input"]
+                with open("turns", "a") as log:
+                    types = [i["type"] for i in inputs]
+                    if "skill" in types and not os.path.isfile(path): types.append("missing")
+                    print(msg["params"]["threadId"], *types, file=log)
+                result = {"turn": {"id": msg["params"]["clientUserMessageId"]}}
+            print(json.dumps({"id": msg["id"], "result": result}), flush=True)
+        """#.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        var codex = t.codex
+        codex.capabilities = CodexDriver.capabilities
+        codex.executablePath = executable.path
+        let folder = try t.writeSkill()
+        let saved = try await t.change(.skillPut, .with { $0.importPath = folder.path })
+        let skill = try #require(saved.skills.first)
+        let disabled = try await t.change(.skillPut, .with {
+            $0.revision = saved.revision; $0.id = skill.id; $0.skill = skill; $0.skill.enabled = false
+        })
+        let project = ProjectID.make()
+        let pump = EventPump { _ in }
+        let manager = SessionManager(drivers: t.drivers, pump: pump, library: t.library, instance: { [codex] _ in codex },
+                                     observer: TeamNoopObserver(), traceDirectory: nil)
+        var turn = StartTurnEffect(threadID: .make(), turnID: .make(), sessionID: .make(), instanceID: codex.id,
+                                   driver: codex.driver, selection: .init(instance: codex.id), runtimeMode: .supervised,
+                                   workspacePath: t.root.path, input: [.init(itemID: .make(), text: "first")], projectID: project)
+        #expect(await manager.startTurn(turn).outcome == .delivered)
+        let changed = try await t.change(.skillPut, .with {
+            $0.revision = disabled.revision; $0.id = skill.id; $0.skill = skill
+            $0.skill.enabled = false; $0.skill.projectOverrides[project.rawValue] = true
+        })
+        turn.resumeNativeSessionID = "native"
+        turn.turnID = .make()
+        turn.input = [.init(itemID: .make(), text: "/demo")]
+        let enabled = await manager.startTurn(turn)
+        #expect(enabled.outcome == .delivered, "\(enabled.command)")
+        // Another project's launch replaces the files in the same isolated home.
+        _ = try await t.library.launch(codex, projectID: .make())
+        turn.turnID = .make()
+        turn.input = [.init(itemID: .make(), text: "/demo")]
+        #expect(await manager.startTurn(turn).outcome == .delivered)
+        try await t.change(.skillDelete, .with { $0.id = skill.id; $0.revision = changed.revision })
+        turn.turnID = .make()
+        turn.input = [.init(itemID: .make(), text: "/demo")]
+        #expect(await manager.startTurn(turn).outcome == .delivered)
+        await manager.closeAll()
+        await t.drivers[codex.driver]?.closeInstance(codex.id)
+        await pump.stop()
+        let log = t.environment.home(codex.id).appendingPathComponent("turns")
+        #expect(try String(contentsOf: log, encoding: .utf8) == "native text\nnative text skill\nnative text skill\nnative text\n")
+    }
+
     @Test func perProjectOverridesControlLaunchAndRevisions() async throws {
         let t = try OverrideTestLibrary()
         defer { t.clean() }

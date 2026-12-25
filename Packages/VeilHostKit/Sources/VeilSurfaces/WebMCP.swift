@@ -42,7 +42,7 @@ extension BrowserService {
                         "readOnly": JSON(tool.readOnly),
                     ]
                 }),
-            ])
+            ], untrusted: true)
         }
 
         // `call`: verify tool registration against the current document and enforce confirmation for non-read-only calls.
@@ -120,7 +120,7 @@ extension BrowserService {
         var value = payload["value"] ?? .null
         if value.text.count > 20_000 { value = JSON(String(value.text.prefix(20_000)) + "…") }
         return BrowserToolResult(["ok": true, "page": JSON(record.label ?? ""), "epoch": JSON(Int(space.epoch)), "tool": JSON(toolName), "result": value],
-                                 text: "WebMCP result (untrusted page output):\n" + value.text)
+                                 text: "WebMCP result (untrusted page output):\n" + value.text, untrusted: true)
     }
 
     func fetchWebMCPTools(live: LivePage) async throws -> (documentKey: String, tools: [WebMCPToolInfo]) {

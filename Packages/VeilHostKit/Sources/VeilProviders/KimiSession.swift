@@ -19,6 +19,9 @@ actor KimiSession: ProviderSession {
     private var idle = false
     private var todos = TodoUpdates()
     private var streaming: [String: ItemKind] = [:]
+    private var kimiChildren = KimiChildren()
+    private var agentToolIDs = Set<String>()
+    private var lastActiveTurn: String?
     private var requests: [String: JSONValue] = [:]
     private var outcome: TurnOutcome = .completed
     private var compacting = false
@@ -79,8 +82,8 @@ actor KimiSession: ProviderSession {
                 let frame = try await transport.read()
                 if frame["type"] == "ping" {
                     try await transport.socket.send(.string(#"{"type":"pong"}"#))
-                } else if frame["session_id"]?.string == id, (frame["agent_id"]?.string ?? "main") == "main" {
-                    receive(frame)
+                } else if frame["session_id"]?.string == id {
+                    await receive(frame)
                 }
             }
         } catch {
@@ -97,6 +100,7 @@ actor KimiSession: ProviderSession {
         ])
         let key = start.input.last?.itemID.rawValue ?? start.turnID.rawValue
         turn = start.turnID.rawValue
+        lastActiveTurn = turn
         do {
             try await submit(start.input, key: key, steer: false)
             instructions = nil
@@ -113,9 +117,10 @@ actor KimiSession: ProviderSession {
 
     private func submit(_ inputs: [TurnInput], key: String, steer: Bool) async throws {
         var content: [JSONValue] = []
-        if !steer, let instructions, !instructions.isEmpty {
-            content.append(["type": "text", "text": .string(ProviderMapping.annotatedInstructions(instructions))])
-        }
+        let skillLeads = !steer && inputs.first(where: { $0.handoffFrom == nil })?.skillInput == .leading
+        let instructionBlock: JSONValue? = (!steer && instructions?.isEmpty == false)
+            ? ["type": "text", "text": .string(ProviderMapping.annotatedInstructions(instructions!))] : nil
+        if !skillLeads, let instructionBlock { content.append(instructionBlock) }
         for input in inputs {
             if !input.text.isEmpty { content.append(["type": "text", "text": .string(input.text)]) }
             for file in input.attachments {
@@ -127,6 +132,7 @@ actor KimiSession: ProviderSession {
                 }
             }
         }
+        if skillLeads, let instructionBlock { content.append(instructionBlock) }
         pending.insert(key)
         do {
             let result = try await transport.call("/" + id + "/prompts/" + key, [
@@ -205,9 +211,53 @@ actor KimiSession: ProviderSession {
         todos = TodoUpdates()
     }
 
-    private func receive(_ frame: JSONValue) {
-        if frame["type"] == "context", let used = frame["context_tokens"]?.tokenCount {
-            emit(.contextUpdated(ContextUsage(usedTokens: used, windowTokens: frame["max_context_tokens"]?.tokenCount)))
+    private func emitChildChanges(_ changes: [SubagentChange]) {
+        for change in changes {
+            let event: AgentEvent
+            switch change.kind {
+            case .started: event = .itemStarted(change.item)
+            case .updated: event = .itemUpdated(change.item)
+            case .completed: event = .itemCompleted(change.item)
+            }
+            output.yield(SessionEvent(event, nativeTurnID: change.turn))
+        }
+    }
+
+    private func subscribeChildAgents(_ agentIDs: [String]) async {
+        guard !agentIDs.isEmpty else { return }
+        try? await transport.subscribeAgents(id, agentIDs: agentIDs)
+    }
+
+    private func receive(_ frame: JSONValue) async {
+        let agentID = frame["agent_id"]?.string ?? "main"
+        let isMain = agentID == "main"
+        if frame["type"] == "context" {
+            if isMain, let used = frame["context_tokens"]?.tokenCount {
+                emit(.contextUpdated(ContextUsage(usedTokens: used, windowTokens: frame["max_context_tokens"]?.tokenCount)))
+            }
+            return
+        }
+        if frame["type"]?.string == "task" {
+            let result = kimiChildren.task(frame, turn: turn ?? lastActiveTurn, activeTurn: turn)
+            emitChildChanges(result.changes)
+            await subscribeChildAgents(result.subscribe)
+            return
+        }
+        if !isMain {
+            switch frame["type"]?.string {
+            case "item.started", "item.ended", "item.delta":
+                emitChildChanges(kimiChildren.childFrame(agentID: agentID, frame: frame, activeTurn: turn))
+            case "interaction":
+                if let key = frame["interaction_id"]?.string {
+                    if frame["status"] == "pending", let request = Self.interaction(frame, id: key) {
+                        requests[key] = frame
+                        emit(.requestOpened(request))
+                    } else if requests.removeValue(forKey: key) != nil {
+                        emit(.requestWithdrawn(nativeRequestID: key))
+                    }
+                }
+            default: break
+            }
             return
         }
         guard turn != nil else { return }
@@ -227,6 +277,13 @@ actor KimiSession: ProviderSession {
                         }
                     }
                 }
+            } else if item["type"] == "tool_call", let toolName = item["name"]?.string,
+                      KimiChildren.isLaunchTool(toolName) || agentToolIDs.contains(key) {
+                agentToolIDs.insert(key)
+                let failed = item["outcome"]?.string == "failed" || item["error"]?.string != nil
+                let result = kimiChildren.mainTool(id: key, patch: item, failed: failed, turn: turn, activeTurn: turn)
+                emitChildChanges(result.changes)
+                await subscribeChildAgents(result.subscribe)
             } else if item["kind"] == "compaction", frame["type"] == "item.ended" {
                 emit(.compaction(.init(item["outcome"] == "completed" ? .completed : .failed,
                                        beforeTokens: item["tokens_before"]?.tokenCount, afterTokens: item["tokens_after"]?.tokenCount)))
@@ -237,6 +294,12 @@ actor KimiSession: ProviderSession {
                 }
                 if let plan = todos.receive(item, ended: ended) { emit(.planUpdated(plan)) }
                 emit(ended ? .itemCompleted(value) : .itemStarted(value))
+            }
+        case "item.updated":
+            if let key = frame["item_id"]?.string, agentToolIDs.contains(key), let set = frame["set"] {
+                let result = kimiChildren.mainTool(id: key, patch: set, failed: false, turn: turn, activeTurn: turn)
+                emitChildChanges(result.changes)
+                await subscribeChildAgents(result.subscribe)
             }
         case "item.delta":
             guard let key = frame["item_id"]?.string, let kind = streaming[key],

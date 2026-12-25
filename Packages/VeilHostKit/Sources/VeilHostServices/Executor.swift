@@ -106,7 +106,11 @@ struct HostEffectExecutor: EffectExecutor {
             let brief = try await threadRefs.briefs(for: input.threadRefs, from: thread)
             guard !brief.isEmpty else { return input }
             var copy = input
-            copy.text = input.text.isEmpty ? brief : brief + "\n\n" + input.text
+            if input.skillInput != nil {
+                copy.text = input.text + "\n\n" + brief
+            } else {
+                copy.text = input.text.isEmpty ? brief : brief + "\n\n" + input.text
+            }
             return copy
         } catch {
             log.error("thread references unreadable: \(String(describing: error), privacy: .public)")
@@ -151,7 +155,11 @@ struct HostEffectExecutor: EffectExecutor {
         }
         let handoff = Handoff.compose(material, currentAttachments: effect.input.flatMap(\.attachments))
         var turn = effect
-        turn.input.insert(TurnInput(itemID: spec.itemID, text: handoff.text, attachments: handoff.attachments, handoffFrom: spec.fromDriver), at: 0)
+        // Text-based skills must stay first. Keep their history a separate
+        // block, with the same attachment accounting and receipt as ordinary turns.
+        let background = TurnInput(itemID: spec.itemID, text: handoff.text, attachments: handoff.attachments, handoffFrom: spec.fromDriver)
+        let position = turn.input.first?.skillInput == .leading ? turn.input.endIndex : 0
+        turn.input.insert(background, at: position)
         let (result, outcome) = await sessions.startTurn(turn)
         await note(briefed.told, on: effect.sessionID, outcome)
         guard outcome == .delivered, case .effectCompleted = result else { return (result, outcome) }
@@ -201,7 +209,7 @@ struct HostEffectExecutor: EffectExecutor {
             // Background blocks (a handoff) keep their place; the update leads the message itself.
             guard input.handoffFrom == nil else { return input }
             var copy = input
-            copy.text = update + "\n\n" + input.text
+            copy.text = input.skillInput != nil ? input.text + "\n\n" + update : update + "\n\n" + input.text
             return copy
         }
         return (nil, brief.digest)

@@ -411,7 +411,7 @@ enum OpenCodeMapping {
         var result: [SlashCommandInfo] = []
         var seen: Set<String> = ["compact"]
         for entry in commandJSON.array ?? [] {
-            if entry["source"]?.string == "skill" { continue }
+            let isSkill = entry["source"]?.string == "skill"
             guard let rawName = entry["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !rawName.isEmpty else {
                 continue
@@ -428,7 +428,7 @@ enum OpenCodeMapping {
                 name: name,
                 description: description,
                 inputHint: hints.isEmpty ? nil : hints,
-                kind: .command
+                kind: isSkill ? .skill : .command
             ))
         }
         return result

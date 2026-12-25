@@ -425,6 +425,9 @@ enum ZCodeMapping {
     static func content(_ inputs: [TurnInput], instructions: String?) -> String {
         let body = inputs.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
         guard let instructions, !instructions.isEmpty else { return body }
+        if inputs.first(where: { $0.handoffFrom == nil })?.skillInput == .leading {
+            return body + "\n\n" + ProviderMapping.annotatedInstructions(instructions)
+        }
         return ProviderMapping.annotatedInstructions(instructions) + (body.isEmpty ? "" : "\n\n" + body)
     }
 

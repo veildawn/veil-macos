@@ -74,6 +74,7 @@ import VeilToolchain
         #expect(descriptor.additiveLogin)
         #expect(descriptor.supportsCustomModelProviders)
         #expect(OpenCodeDriver.capabilities.supportsCustomModelProviders == true)
+        #expect(OpenCodeDriver.capabilities.nativeSubagents)
         #expect(descriptor.receivesBuiltinMCP)
         #expect(descriptor.supportsCatalogHarvest)
         #expect(descriptor.harvestsSlashCommands)

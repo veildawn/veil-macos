@@ -8,7 +8,14 @@ struct SimulatorTools: View {
     let device: VPMobileDevice
     let canSend: Bool
     let submit: (VPMobileAction) -> Void
-    @State private var operation = VPMobileOperation.fontSize
+    @State private var operation: VPMobileOperation
+
+    init(device: VPMobileDevice, canSend: Bool, initial: VPMobileOperation = .fontSize, submit: @escaping (VPMobileAction) -> Void) {
+        self.device = device
+        self.canSend = canSend
+        self.submit = submit
+        self._operation = State(initialValue: initial)
+    }
     @State private var size = "normal"
     @State private var orientation = "free"
     @State private var network = "wifiOn"

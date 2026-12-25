@@ -356,7 +356,7 @@ public struct ActivityGroupView: View {
     }
 
     public var body: some View {
-        if footerActivity, group.onlyReasoning {
+        if footerActivity, group.onlyReasoning || (group.isWaitingForEditPaths && pending == nil) {
             EmptyView()
         } else if !group.turnID.isEmpty, group.items.count == 1,
            let item = group.items.first, item.kind == .reasoning {
@@ -681,7 +681,7 @@ struct ActivityEntryView: View {
             }
         case .fileChange:
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(item.fileChanges.enumerated()), id: \.offset) { _, change in
+                ForEach(Array(item.fileChanges.filter(\.hasVisiblePath).enumerated()), id: \.offset) { _, change in
                     let shortPath = ActivityPathFormatter.relative(change.path, workspaceRoot: workspaceRoot)
                     let row = HStack(spacing: 7) {
                         Image(systemName: item.isAppliedFileChange ? icon(change.kind) : "doc")

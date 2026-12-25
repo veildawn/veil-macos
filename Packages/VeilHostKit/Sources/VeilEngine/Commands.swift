@@ -36,6 +36,9 @@ public struct MessageInput: Codable, Sendable, Equatable {
     public var notice: NoticeRecord?
     public var orchestrationPrompt: String?
     public var role: RoleAssignment?
+    /// Host discovery is scoped to the destination. A concurrent selection
+    /// change must not turn a native command on another agent into a skill.
+    package var localSkillInstance: InstanceID?
     /// Why a team chat turn starts (MA-56). The host sets it for the timeline.
     public var cause: TurnCause?
     public var clientMessageID: String?

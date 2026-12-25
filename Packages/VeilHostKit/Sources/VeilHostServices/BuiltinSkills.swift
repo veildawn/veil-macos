@@ -30,15 +30,13 @@ struct BuiltinSkillPackage: Sendable {
         return file
     }
 
-    private struct Commit: Decodable {
-        let sha: String
-    }
-
     static func latestCommit(repo: String, access: SkillGitHubAccess? = nil) async throws -> String {
-        let data = try await GitHubSkillSource.fetch("https://api.github.com/repos/\(repo)/commits/main", limit: 1 << 20, access: access)
-        let commit = try JSONDecoder().decode(Commit.self, from: data)
-        guard commit.sha.wholeMatch(of: /[0-9a-f]{40}/) != nil else { throw invalid }
-        return commit.sha
+        // Full commit JSON embeds file patches and can exceed 1 MiB; ask GitHub for the SHA only.
+        let data = try await GitHubSkillSource.fetch("https://api.github.com/repos/\(repo)/commits/main",
+                                                     limit: 128, sha: true, access: access)
+        let sha = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard sha.wholeMatch(of: /[0-9a-f]{40}/) != nil else { throw invalid }
+        return sha
     }
 
     static func unpackArchive(_ archive: URL, into directory: URL, paths: [String]) async throws {

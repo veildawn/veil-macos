@@ -42,6 +42,35 @@ public final class TimelineRowPositions {
         return row.top - viewport.visibleMinY
     }
 
+    /// Offset from the viewport top for any still-mounted row, including one
+    /// nudged just past an edge while lazy rows above it finish measuring.
+    public func rowOffset(for id: String) -> CGFloat? {
+        guard let row = rows[id], let viewport else { return nil }
+        return row.top - viewport.visibleMinY
+    }
+
+    #if os(macOS)
+    /// Pin a still-mounted row's top to `screenOffset` points below the top of
+    /// `clip`, using live AppKit clip coordinates rather than a cached geometry
+    /// snapshot. Lazy stacks can revise offscreen row heights (changing total
+    /// bottom distance) without moving the pinned row on screen.
+    /// Returns false when the row is not currently mounted/measured.
+    @discardableResult
+    public func pinRow(_ id: String, screenOffset: CGFloat, in clip: NSClipView) -> Bool {
+        guard let row = rows[id] else { return false }
+        let delta = (row.top - clip.bounds.minY) - screenOffset
+        guard abs(delta) > 0.5 else { return true }
+        var bounds = clip.bounds
+        bounds.origin.y += delta
+        let origin = clip.constrainBoundsRect(bounds).origin
+        if abs(origin.y - bounds.origin.y) <= 1, abs(origin.y - clip.bounds.minY) > 0.5 {
+            clip.scroll(to: origin)
+            clip.enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+        return true
+    }
+    #endif
+
     func scroll(to metrics: ScrollViewportMetrics) {
         let sameHeight = viewport.map { $0.visibleMaxY - $0.visibleMinY } == metrics.visibleMaxY - metrics.visibleMinY
         viewport = metrics

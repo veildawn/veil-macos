@@ -22,6 +22,10 @@ message MobileDevice {
   bool owned = 6;
   repeated string issues = 7;
   uint64 memory_bytes = 8;
+  string agent_thread_id = 9;
+  // Opaque handle of the AVD that started this emulator.
+  string boot_device_id = 10;
+  int64 idle_deadline_ms = 11;
 }
 message MobileInventory {
   repeated MobileDevice devices = 1;
@@ -40,6 +44,22 @@ message MobileFrame {
   string frame_id = 5;
   // A nonempty value means the viewer is watching an agent, not sending input.
   string agent_thread_id = 6;
+  int64 grant_deadline_ms = 7;
+  repeated MobileActivity recent = 8;
+  repeated uint32 mapped_ports = 9;
+}
+
+// Local preview only. Never include text, clipboard, file paths or command arguments.
+message MobileActivity {
+  int64 timestamp_ms = 1;
+  MobileOperation operation = 2;
+  bool agent = 3;
+  uint32 x = 4;
+  uint32 y = 5;
+  uint32 end_x = 6;
+  uint32 end_y = 7;
+  uint32 width = 8;
+  uint32 height = 9;
 }
 
 enum MobileOperation {
