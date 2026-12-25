@@ -3,6 +3,23 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+struct UsageVerificationButton: View {
+    let failure: UsageFailure
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if case let .verificationRequired(url?) = failure {
+            Button {
+                openURL(url)
+            } label: {
+                Label("usage.action.verify", systemImage: "arrow.up.right.square")
+            }
+            .buttonStyle(PrimaryCapsuleStyle())
+            .fixedSize()
+        }
+    }
+}
+
 /// Collapsible engine group header showing multi-account headroom and batch refresh.
 struct UsageGroupHeader: View {
     let driver: String
@@ -245,9 +262,12 @@ struct UsageAccountCard: View {
                     Image(systemName: "exclamationmark.triangle")
                         .foregroundStyle(VeilTheme.danger)
                 }
-                Button("usage.action.retry", action: onRefresh)
-                    .buttonStyle(SecondaryCapsuleStyle())
-                    .disabled(!connected || isLoading)
+                HStack(spacing: 8) {
+                    UsageVerificationButton(failure: failure)
+                    Button("usage.action.retry", action: onRefresh)
+                        .buttonStyle(SecondaryCapsuleStyle())
+                        .disabled(!connected || isLoading)
+                }
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -364,13 +384,24 @@ struct UsageAccountListRow: View {
                 HStack(spacing: 12) {
                     accountColumn
                     quotaOverviewColumn
-                    resetColumn
-                    balanceColumn
+                    if record?.failure == nil {
+                        resetColumn
+                        balanceColumn
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
+            if let failure = record?.failure {
+                if case .verificationRequired(.some) = failure {
+                    UsageVerificationButton(failure: failure)
+                } else {
+                    Button("usage.action.retry", action: onRefresh)
+                        .buttonStyle(SecondaryCapsuleStyle())
+                        .disabled(!connected || isLoading)
+                }
+            }
             actionsColumn
         }
         .padding(.horizontal, 12)
@@ -432,15 +463,10 @@ struct UsageAccountListRow: View {
                         .foregroundStyle(VeilTheme.secondaryText)
                 }
             } else if let failure = record?.failure {
-                HStack(spacing: 8) {
-                    Text(verbatim: failure.localizedMessage)
-                        .font(.system(size: 12))
-                        .foregroundStyle(VeilTheme.danger)
-                        .lineLimit(1)
-                    Button("usage.action.retry", action: onRefresh)
-                        .buttonStyle(SecondaryCapsuleStyle())
-                        .disabled(!connected || isLoading)
-                }
+                Text(verbatim: failure.localizedMessage)
+                    .font(.system(size: 12))
+                    .foregroundStyle(VeilTheme.danger)
+                    .lineLimit(2)
             } else if let account {
                 if account.usage.isEmpty {
                     Text(account.hasCredits ? "agents.account.no_quota_windows" : "usage.unavailable")

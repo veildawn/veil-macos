@@ -1,3 +1,5 @@
+import Foundation
+
 /// Stable error codes (§18.3). Clients map them to localized text; the host
 /// never sends sentences.
 public enum VPErrorCode {
@@ -69,6 +71,7 @@ public enum VPErrorCode {
     public static let providerNotFound = "provider.not_found"
     public static let providerNotInstalled = "provider.not_installed"
     public static let providerNotLoggedIn = "provider.not_logged_in"
+    public static let providerVerificationRequired = "provider.verification_required"
     public static let providerUsageNetwork = "provider.usage_network"
     public static let providerVersionTooLow = "provider.version_too_low"
     public static let providerInstanceNameTaken = "provider.instance_name_taken"
@@ -165,6 +168,18 @@ extension VPRecoveryAction {
     }
 }
 
+public enum VPAccountVerification {
+    // Only accept the Google challenge endpoint observed in agy eligibility errors.
+    public static func googleURL(_ value: String?) -> URL? {
+        guard let value, value.utf8.count <= 16384,
+              value.hasPrefix("https://accounts.google.com/v3/signin/continue?"),
+              let url = URL(string: value, encodingInvalidCharacters: false),
+              url.host == "accounts.google.com", url.fragment == nil,
+              url.query?.isEmpty == false else { return nil }
+        return url
+    }
+}
+
 /// A thrown VP error, carrying the wire representation.
 public struct VPRemoteError: Error, Sendable, Equatable, CustomStringConvertible {
     public let error: VPVeilError
@@ -174,6 +189,6 @@ public struct VPRemoteError: Error, Sendable, Equatable, CustomStringConvertible
 
     public var code: String { error.code }
     public var description: String {
-        error.args.isEmpty ? error.code : "\(error.code) \(error.args.sorted { $0.key < $1.key })"
+        error.code == VPErrorCode.providerVerificationRequired || error.args.isEmpty ? error.code : "\(error.code) \(error.args.sorted { $0.key < $1.key })"
     }
 }

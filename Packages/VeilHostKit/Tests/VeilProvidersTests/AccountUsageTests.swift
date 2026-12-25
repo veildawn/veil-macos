@@ -119,6 +119,22 @@ import VeilProtocol
         }
     }
 
+    @Test func antigravityVerificationOnlyForGoogleChallenge() throws {
+        let url = "https://accounts.google.com/v3/signin/continue?plt=example&flowName=example"
+        let diagnostic = #"""
+        "validation_url": "https://accounts.google.com/v3/signin/continue?plt=example\u0026flowName=example",
+        "validation_error_message": "Verify your account to continue."
+        """#
+        let failure = try #require(AntigravityAccountUsage.usageFailure(diagnostic))
+        #expect(failure == ProviderFailure(VPErrorCode.providerVerificationRequired, ["verification_url": url]))
+        #expect(!failure.error.description.contains("plt"))
+        #expect(AntigravityAccountUsage.usageFailure("PERMISSION_DENIED (code 403)") == nil)
+        for invalid in ["http://accounts.google.com", "https://accounts.google.com.example.org", "https://accounts.google.com@example.org"] {
+            let unsafe = diagnostic.replacingOccurrences(of: "https://accounts.google.com", with: invalid)
+            #expect(AntigravityAccountUsage.usageFailure(unsafe) == ProviderFailure(VPErrorCode.providerVerificationRequired))
+        }
+    }
+
     @Test func antigravityConvertsRemainingFractionsAndEnrichesTierAndEmail() async throws {
         let json: JSONValue = ["command": ["name": "usage", "data": ["groups": [
             ["name": "Gemini", "description": "Gemini 4 Neon, Carbon", "buckets": [

@@ -229,6 +229,7 @@ struct OverviewQuotaSection: View {
             .font(.system(size: 12))
             if let failure = usage.record?.failure {
                 Text(verbatim: failure.localizedMessage).foregroundStyle(.secondary)
+                UsageVerificationButton(failure: failure)
             } else if usage.record?.loading == true && usage.record?.response == nil {
                 Text("usage.loading").foregroundStyle(.secondary)
             } else if usage.quota.windows.isEmpty {

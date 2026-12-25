@@ -8543,6 +8543,41 @@
         }
       }
     },
+    "error.provider.verification_required" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google requires account verification. Refresh usage after verifying."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google アカウントの確認が必要です。確認後に使用状況を更新してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 계정 인증이 필요합니다. 인증 후 사용량을 새로고침하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 要求验证账号，完成后请刷新用量。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 要求驗證帳號，完成後請重新整理用量。"
+          }
+        }
+      }
+    },
     "error.provider.version_known_bad" : {
       "extractionState" : "manual",
       "localizations" : {

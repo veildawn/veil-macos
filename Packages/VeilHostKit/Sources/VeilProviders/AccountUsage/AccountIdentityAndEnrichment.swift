@@ -54,15 +54,31 @@ enum AntigravityAccountUsage {
     private static let loadCodeAssistURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
     private static let fallbackLoadCodeAssistURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
 
+    static func usageFailure(_ diagnostics: String) -> ProviderFailure? {
+        if diagnostics.contains("Verify your account to continue") {
+            // agy logs a JSON error among other diagnostics. Decode just the challenge,
+            // including escaped query delimiters, without forwarding the log.
+            var args: [String: String] = [:]
+            if let match = diagnostics.firstMatch(of: #/"validation_url"\s*:\s*("[^"\r\n]+")/#),
+               let value = try? JSONDecoder().decode(String.self, from: Data(match.1.utf8)),
+               let url = VPAccountVerification.googleURL(value) {
+                args["verification_url"] = url.absoluteString
+            }
+            return ProviderFailure(VPErrorCode.providerVerificationRequired, args)
+        }
+        // Unrelated requests (e.g. telemetry) can time out even when signed out.
+        if diagnostics.contains("token refresh failed due to network error") ||
+            diagnostics.contains("token validation failed due to network error") {
+            return ProviderFailure(VPErrorCode.providerUsageNetwork)
+        }
+        return nil
+    }
+
     static func fetch(
         _ context: ProbeContext,
         httpFetch: UsageHTTPFetch = UsageHTTP.live
     ) async throws -> AccountInfo? {
-        var account = try await ACPDriver.runUsageCommand(command, context: context) { diagnostics in
-            // Unrelated requests (e.g. telemetry) can time out even when signed out.
-            diagnostics.contains("token refresh failed due to network error") ||
-                diagnostics.contains("token validation failed due to network error")
-        } ?? AccountInfo(kind: "", layout: .poolMatrix, accent: .indigo)
+        var account = try await ACPDriver.runUsageCommand(command, context: context, diagnose: usageFailure) ?? AccountInfo(kind: "", layout: .poolMatrix, accent: .indigo)
 
         guard let homeURL = try? IsolatedStorage.verifiedHome(in: context.environment) else {
             return account

@@ -340,6 +340,29 @@ import VeilProtocol
         #expect(store.records["pin_auth"]?.response != nil)
     }
 
+    @Test func verificationIsPerAccountAndClearsAfterRefresh() async throws {
+        let store = UsageStore()
+        defer { store.detach() }
+        let provider = makeProvider(id: "pin_verify", driver: "antigravity")
+        let other = makeProvider(id: "pin_other", driver: "antigravity")
+        let fetcher = TestFetcher()
+        let url = try #require(URL(string: "https://accounts.google.com/v3/signin/continue?plt=example"))
+        fetcher.errorsByID[provider.id] = VPRemoteError(code: VPErrorCode.providerVerificationRequired,
+                                                       args: ["verification_url": url.absoluteString])
+        fetcher.errorsByID[other.id] = VPRemoteError(code: VPErrorCode.providerVerificationRequired,
+                                                    args: ["verification_url": "https://example.org/"])
+        store.sync(providers: [provider, other], fetcher: fetcher.fetch)
+        try await waitUntil { !store.isAnyLoading }
+        #expect(store.record(for: provider)?.failure == .verificationRequired(url))
+        #expect(store.record(for: other)?.failure == .verificationRequired(nil))
+        #expect(provider.isVisibleOnUsagePage(record: store.record(for: provider)))
+        fetcher.errorsByID.removeAll()
+        store.refresh(provider: provider)
+        try await waitUntil { !store.isAnyLoading }
+        #expect(store.record(for: provider)?.failure == nil)
+        #expect(store.record(for: provider)?.response != nil)
+    }
+
     @Test func networkFailureKeepsAccountVisibleAndClearsOnRefresh() async throws {
         let store = UsageStore()
         defer { store.detach() }

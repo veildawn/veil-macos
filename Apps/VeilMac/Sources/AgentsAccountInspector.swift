@@ -30,7 +30,7 @@ struct AgentAccountInspector: View {
     private var usageRecord: UsageRecord? { host.usage.record(for: provider) }
     private var liveUsage: VPProviderUsageResponse? { usageRecord?.response }
     private var loadingUsage: Bool { usageRecord?.loading == true }
-    private var usageError: String? { usageRecord?.failure?.localizedMessage }
+    private var usageError: UsageFailure? { usageRecord?.failure }
     private var pendingUsageLabel: LocalizedStringKey {
         switch host.connection {
         case .connecting: "host.connecting"
@@ -819,7 +819,8 @@ struct AgentAccountInspector: View {
                     UsageResetCreditsStrip(resetCredits: account.resetCredits, accent: UsageAccentPalette.color(for: account.accent))
                 }
                 if let usageError {
-                    Text(verbatim: usageError).font(.system(size: 12)).foregroundStyle(VeilTheme.warning)
+                    Text(verbatim: usageError.localizedMessage).font(.system(size: 12)).foregroundStyle(VeilTheme.warning)
+                    UsageVerificationButton(failure: usageError)
                 } else if provider.canQueryUsage && liveUsage == nil {
                     Text(pendingUsageLabel).font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
                 } else if account.usage.isEmpty && !account.hasCredits {

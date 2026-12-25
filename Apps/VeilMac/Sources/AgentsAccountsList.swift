@@ -126,6 +126,10 @@ private struct AgentAccountCard: View {
     private var visibleModelsCount: Int { provider.models.filter { !$0.hidden }.count }
     private var usageRecord: UsageRecord? { host.usage.record(for: provider) }
     private var account: VPAccountInfo { usageRecord?.response?.account ?? provider.account }
+    private var verificationFailure: UsageFailure? {
+        guard !setup.isRunning, case .verificationRequired(.some) = usageRecord?.failure else { return nil }
+        return usageRecord?.failure
+    }
     private var pendingUsageLabel: LocalizedStringKey {
         switch host.connection {
         case .connecting: "host.connecting"
@@ -148,6 +152,7 @@ private struct AgentAccountCard: View {
                 middleInfo
                 Divider()
                 footerRow
+                    .padding(.bottom, verificationFailure == nil ? 0 : 36)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -163,6 +168,11 @@ private struct AgentAccountCard: View {
         .onHover { hovering = $0 }
         .onKeyPress(.return) { onSelect(); return .handled }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .overlay(alignment: .bottomLeading) {
+            if let verificationFailure {
+                UsageVerificationButton(failure: verificationFailure).padding(14)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if supportsAccounts {
                 AgentAccountMenu(provider: provider, setup: setup, siblingCount: siblingCount)

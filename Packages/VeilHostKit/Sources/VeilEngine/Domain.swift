@@ -325,7 +325,7 @@ public struct DomainError: Error, Codable, Sendable, Equatable, CustomStringConv
         self.recovery = recovery
     }
 
-    public var description: String { args.isEmpty ? code : "\(code) \(args.sorted { $0.key < $1.key })" }
+    public var description: String { code == VPErrorCode.providerVerificationRequired || args.isEmpty ? code : "\(code) \(args.sorted { $0.key < $1.key })" }
 }
 
 public struct ModelSelection: Codable, Sendable, Hashable {

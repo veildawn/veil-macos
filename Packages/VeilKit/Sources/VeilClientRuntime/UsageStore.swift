@@ -145,6 +145,7 @@ public struct AccountUsageOverview: Equatable, Sendable {
 public enum UsageFailure: Equatable, Sendable {
     case notLoggedIn
     case network
+    case verificationRequired(URL?)
     case failed
 }
 
@@ -335,7 +336,10 @@ public final class UsageStore {
                 guard !Task.isCancelled, let self else { return }
                 let finishedAt = self.now()
                 let stamp = finishedAt.timeIntervalSince(startedAt) >= self.refreshInterval ? finishedAt : startedAt
-                let failure: UsageFailure = switch (error as? VPRemoteError)?.code {
+                let remote = error as? VPRemoteError
+                let failure: UsageFailure = switch remote?.code {
+                case VPErrorCode.providerVerificationRequired:
+                    .verificationRequired(VPAccountVerification.googleURL(remote?.error.args["verification_url"]))
                 case VPErrorCode.providerNotLoggedIn: .notLoggedIn
                 case VPErrorCode.providerUsageNetwork: .network
                 default: .failed
