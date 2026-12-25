@@ -135,6 +135,8 @@ Run `veil status` to see live sessions, process counts and memory by instance. T
 
 Paste a video file into the composer to send it or steer with it. Keep the local file in place until the agent finishes. Kimi accepts video on compatible models. Codex receives the file path and up to four sampled frames per video (eight per message), without audio. Other agents receive a file reference. Kiro, Grok and ZCode also use file references for image guidance. The agent needs permission to read referenced files.
 
+Use `/compact` in a conversation with existing messages to summarize older context. Veil uses the agent’s native compaction and keeps the visible conversation history. Grok and Devin must advertise the command in the current session.
+
 Codex, Kimi Code and Pi (1.10.0 or later) support rollback. Use the rollback button below a reply or right-click the original prompt to undo that turn and all later turns. In a Git project you can also restore files. Rollback appears only for identifiable turns in the current session. Kimi cannot undo turns across a context compaction.
 
 **Fork from here** starts a new thread with context through the selected message. Veil passes this context to the agent on the first ordinary prompt. **Retry** regenerates a reply with its original model after rollback. If rollback is unavailable, **Ask another model** sends a new message and keeps the earlier reply. A failed prompt can be retried directly if the agent never accepted it.

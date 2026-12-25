@@ -418,6 +418,11 @@ final class ScriptedZCodeServer: Sendable {
         self.answers = answers
     }
 
+    func event(_ params: JSONValue) {
+        let frame: JSONValue = ["method": "session/event", "params": params]
+        output.yield(try! frame.serialized() + Data([0x0A]))
+    }
+
     func receive(_ data: Data) -> Bool {
         guard let message = try? JSONValue.parse(Data(data.dropLast())) else { return false }
         requests.withLock { $0.append(message) }

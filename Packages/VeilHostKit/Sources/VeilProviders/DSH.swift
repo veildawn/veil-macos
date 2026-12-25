@@ -15,7 +15,7 @@ extension ACPProfile {
                                        // permission requests for the supervised mode and lets DSH run
                                        // without its sandbox in full access mode.
                                        sessionModes: [:], approvesEverything: [.fullAccess], resume: true, imageInput: false,
-                                       usageReporting: true, loginTargetKind: .modelProvider, probeModelOptions: true,
+                                       usageReporting: true, compaction: true, loginTargetKind: .modelProvider, probeModelOptions: true,
                                        isolation: AgentIsolation("0.3.0-rc.2", ".dsh/skills", homeDirectories: [".dsh"],
                                                                  homePathVariables: ["DSH_HOME": ".dsh"]),
                                        apiKeySupport: .modelProviders(environmentVariables: [DSHDriver.official: DSHDriver.key], logoutArguments: []))
@@ -98,7 +98,7 @@ public struct DSHDriver: ProviderDriver {
             defer { try? FileManager.default.removeItem(at: directory) }
             let file = directory.appendingPathComponent("routes.yml")
             if steering {
-                try DSHDriver.steeringPlugin.write(to: directory.appendingPathComponent("steer.mjs"), atomically: true, encoding: .utf8)
+                try DSHDriver.sessionPlugin.write(to: directory.appendingPathComponent("steer.mjs"), atomically: true, encoding: .utf8)
             }
             try patch(steering: steering).write(to: file, options: .withoutOverwriting)
             var launch = profile

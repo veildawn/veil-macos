@@ -52,7 +52,7 @@ extension ACPSession {
         case "dsh":
             let text = try ProviderMapping.textWithFiles([input])
             let (caption, images) = try ProviderMapping.prompt([input], imageLimit: capabilities.imageInput ? 6 * 1024 * 1024 : 0)
-            let result = try await steeringReplies.send(timeout: .seconds(5), timedOutError: { SteeringError.unconfirmed }) { [self] seq in
+            let result = try await dshReplies.send(timeout: .seconds(5), timedOutError: { SteeringError.unconfirmed }) { [self] seq in
                 rpc.notify("_veil/steer", ["sessionId": sessionID, "seq": .int(seq),
                                             "messageId": .string(issued.itemID.rawValue), "text": .string(text),
                                             "caption": .string(caption), "images": .array(images)])

@@ -18,6 +18,7 @@ enum ACPMapping {
         features.midTurnPrompts = capabilities?["_meta"]?["cognition.ai/midTurnPrompts"]?.bool == true
         // Kiro v3 accepts _session/steer but omits it from extensionMethods.
         features.kiroSteering = capabilities?["_meta"]?["kiro"]?.object != nil
+        features.kiroCompaction = capabilities?["_meta"]?["kiro"]?["extensionMethods"]?.array?.contains("_kiro/session/compact") == true
         features.agentVersion = initialize["agentInfo"]?["version"]?.string.flatMap(SemanticVersion.init)
         features.load = either("loadSession", "load_session")?.bool == true
         let sessions = either("sessionCapabilities", "session_capabilities")
@@ -171,6 +172,9 @@ enum ACPMapping {
             return DomainError(VPErrorCode.providerNotLoggedIn, ["driver": driver], recovery: [.runSetup(instance: instance, driver: driver)])
         case .contextOverflow, .sessionNotFound, .unknown:
             break
+        }
+        if driver == "grok", error.data?["kind"] == "compact_failed" {
+            return DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "compact_failed", "message": message])
         }
         // Recorded on grok 1.0.92: `session/new` → -32000 "Authentication required".
         if isSessionSetup && error.code == -32000 {

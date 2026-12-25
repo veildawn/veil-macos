@@ -72,8 +72,7 @@ public struct ACPProfile: Sendable {
     public var longRunningGoal: Bool
     /// Token usage arrives with the prompt response.
     public var usageReporting: Bool
-    /// The agent compacts its session when sent its advertised `compact` command
-    /// as a prompt (measured per agent, §7.6/§8.7). Never declared untested.
+    /// The driver supports a native compaction operation or an advertised command.
     public var compaction: Bool
     /// A passive catalog command replaces session-based harvesting when present.
     public var catalogCommand: ACPCatalogCommand?
@@ -167,7 +166,7 @@ public struct ACPProfile: Sendable {
     public static let kiro = ACPProfile(kind: "kiro", executable: "kiro-cli", arguments: ["acp", "--agent-engine=v3", "--auth-method=cli"],
                                         defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
                                         minimumVersion: SemanticVersion("3.13.0")!, loginCheck: ACPLoginCheck(["whoami", "--format", "json"]), sessionModes: [:],
-                                        approvesEverything: [.fullAccess], resume: true, imageInput: true,
+                                        approvesEverything: [.fullAccess], resume: true, imageInput: true, compaction: true,
                                         catalogCommand: ACPCatalogCommand(["chat", "--list-models", "--format", "json"], map: KiroCatalog.models),
                                         usageFetcher: { try await KiroAccountUsage.fetch($0) },
                                         deferredSelection: .kiro, subagentFormat: .kiro,
@@ -180,7 +179,7 @@ public struct ACPProfile: Sendable {
     public static let grok = ACPProfile(kind: "grok", executable: "grok", arguments: ["--no-auto-update", "agent", "stdio"],
                                         defaultDirectories: ["~/.grok/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"], minimumVersion: SemanticVersion("1.0.116")!,
                                         loginCheck: ACPLoginCheck(["--no-auto-update", "models"], unauthenticatedOutput: "not authenticated"),
-                                        sessionModes: [:], approvesEverything: [.fullAccess], resume: true, imageInput: true, usageReporting: true,
+                                        sessionModes: [:], approvesEverything: [.fullAccess], resume: true, imageInput: true, usageReporting: true, compaction: true,
                                         usageCommand: .init(arguments: ["--no-auto-update", "usage", "--json"], map: UsageMapping.grok),
                                         usageFetcher: {
                                             try await GrokAccountUsage.fetch($0, cliFallback: .init(arguments: ["--no-auto-update", "usage", "--json"],
@@ -219,7 +218,7 @@ public struct ACPProfile: Sendable {
                                          loginCheck: ACPLoginCheck(["--process-model", "in-process", "auth", "status"], unauthenticatedOutput: "Not logged in.", bypassWithAPIKey: true),
                                          sessionModes: [.autoAcceptEdits: "accept-edits", .auto: "smart", .fullAccess: "bypass"],
                                          modeFallbacks: [.supervised: .autoAcceptEdits],
-                                         approvesEverything: [], resume: true, imageInput: true,
+                                         approvesEverything: [], resume: true, imageInput: true, compaction: true,
                                          usageFetcher: { try await DevinAccountUsage.fetch($0) },
                                          probeModelOptions: true,
                                          isolation: AgentIsolation("3000.16.16", ".agents/skills",
@@ -386,6 +385,7 @@ struct ACPFeatures: Sendable {
     var steering = false
     var midTurnPrompts = false
     var kiroSteering = false
+    var kiroCompaction = false
     var agentVersion: SemanticVersion?
     var load = false
     var resume = false

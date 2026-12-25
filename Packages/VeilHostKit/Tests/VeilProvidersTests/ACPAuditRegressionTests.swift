@@ -5,6 +5,42 @@ import VeilProtocol
 @testable import VeilProviders
 
 @Suite struct ACPAuditRegressionTests {
+    @Test(arguments: [false, true])
+    func antigravityCompactWaitsForSessionCommands(resume: Bool) async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentCapabilities": ["sessionCapabilities": ["resume": [:]]]],
+            "session/new": ["sessionId": "s"],
+            "session/resume": ["sessionId": "s"],
+            "session/prompt": ["stopReason": "end_turn"],
+        ])
+        defer { server.finish() }
+        let rpc = JSONRPCConnection(input: server.toClient, writer: { server.receive($0) }, includeVersion: true)
+        let selection = ModelSelection(instance: .make())
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: selection.instance, workspacePath: "/w",
+                                     selection: selection, runtimeMode: .supervised,
+                                     resumeNativeSessionID: resume ? "s" : nil, environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: .antigravity, request: request)
+        let announcement = Task {
+            try await Task.sleep(for: .milliseconds(60))
+            server.update(["sessionUpdate": "available_commands_update", "availableCommands": [["name": "compact"]]], session: "s")
+        }
+        defer { announcement.cancel() }
+        try await session.compact()
+        for await event in session.events {
+            if case .turnCompleted = event.event { break }
+        }
+        session.handle(.notification(method: "session/update", params: ["sessionId": "s", "update": [
+            "sessionUpdate": "available_commands_update", "availableCommands": []
+        ]]))
+        await #expect(throws: ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": "antigravity"])) {
+            try await session.compact()
+        }
+        await session.close()
+        let prompts = server.requests.withLock { $0.filter { $0["method"] == "session/prompt" } }
+        #expect(prompts.count == 1)
+        #expect(prompts.first?["params"] == ["sessionId": "s", "prompt": [["type": "text", "text": "/compact"]]])
+    }
+
     @Test func grokKeepsNativeToolKindsFromFirstUpdate() throws {
         let shell: JSONValue = [
             "toolCallId": "shell", "title": "run_terminal_command",

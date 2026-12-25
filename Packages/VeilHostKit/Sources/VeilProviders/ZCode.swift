@@ -50,6 +50,7 @@ public struct ZCodeDriver: ProviderDriver {
         capabilities.resume = true
         capabilities.modelSwitchInSession = true
         capabilities.usageReporting = true
+        capabilities.compaction = true
         capabilities.accountUsage = true
         capabilities.imageInput = true
         capabilities.nativeSubagents = true
@@ -601,6 +602,22 @@ final class ZCodeSession: ProviderSession {
         }
         // No synthetic turnStarted here: the stage comes from the real
         // `turn.started` event only (§7.10).
+    }
+
+    func compact() async throws {
+        // Acceptance only queues the operation. The live subscription supplies
+        // the actual turn outcome, which may even arrive before the RPC reply.
+        do {
+            let result = try await server.rpc.request("session/compact", [
+                "sessionId": .string(nativeSessionID), "inputId": .string(UUID().uuidString),
+            ])
+            guard result["compact"]?["state"] == "accepted" else {
+                if result["compact"]?["state"] == "already_running" { throw ProviderFailure(VPErrorCode.threadBusy) }
+                throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": "zcode", "step": "compact"])
+            }
+        } catch let error as JSONRPCConnection.RemoteError {
+            throw ProviderFailure(VPErrorCode.turnStartFailed, ["driver": "zcode", "step": "compact", "message": error.message])
+        }
     }
 
     func setRuntimeMode(_ mode: RuntimeMode) async throws {

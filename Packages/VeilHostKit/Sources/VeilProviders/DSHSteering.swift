@@ -1,26 +1,50 @@
 import Foundation
 
 extension DSHDriver {
-    /// DSH's ACP endpoint allows one prompt per session. Mount a per-process
-    /// Cordis plugin that hands a private notification to the running agent's
-    /// next-step inbox. It never opens a port or changes the installed profile.
-    static let steeringPlugin = #"""
+    /// DSH's ACP endpoint exposes neither steering nor manual compaction.
+    /// This per-process Cordis plugin uses the session's own agent for both.
+    static let sessionPlugin = #"""
     import { StringDecoder } from "node:string_decoder"
     export const inject = ["agents"]
     export function apply(ctx) {
       const decoder = new StringDecoder("utf8")
       let buffer = ""
+      let compacting = null
       function read(chunk) {
         buffer += typeof chunk === "string" ? chunk : decoder.write(chunk)
         let end
         while ((end = buffer.indexOf("\n")) >= 0) {
           const line = buffer.slice(0, end)
           buffer = buffer.slice(end + 1)
-          if (!line.includes("_veil/steer")) continue
+          if (!line.includes("_veil/") && !compacting) continue
           let request
           try { request = JSON.parse(line) } catch { continue }
-          if (request.method !== "_veil/steer" || !request.params) continue
-          void deliver(request.params)
+          if (!request?.params) continue
+          if (request.method === "_veil/steer") void deliver(request.params)
+          if (request.method === "_veil/compact") void compact(request.params)
+          if (request.method === "session/cancel" && compacting?.sessionId === request.params.sessionId) {
+            compacting?.controller.abort()
+          }
+        }
+      }
+      // The ACP profile has no slash-command adapter. Use the same service
+      // as DSH's manual compact command, which saves the replacement history.
+      async function compact({ sessionId, seq }) {
+        const controller = new AbortController()
+        const params = { seq, success: false }
+        try {
+          const agent = ctx.agents.get(sessionId)
+          if (!compacting && agent?.session.id === sessionId && agent.status === "idle") {
+            compacting = { sessionId, controller }
+            const result = await ctx.get("compaction").compactNow(agent, controller.signal)
+            params.success = result != null
+            params.empty = result === null
+          }
+        } catch {
+          params.cancelled = controller.signal.aborted
+        } finally {
+          if (compacting?.controller === controller) compacting = null
+          process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "_veil/compactResult", params }) + "\n")
         }
       }
       async function deliver({ sessionId, seq, messageId, text, caption, images }) {
@@ -61,7 +85,10 @@ extension DSHDriver {
         listening = true
         process.stdin.on("data", read)
       }, { global: true })
-      ctx.on("dispose", () => process.stdin.off("data", read))
+      ctx.on("dispose", () => {
+        compacting?.controller.abort()
+        process.stdin.off("data", read)
+      })
     }
     """#
 }

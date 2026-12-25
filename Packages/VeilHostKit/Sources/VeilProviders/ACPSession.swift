@@ -15,7 +15,7 @@ final class ACPSession: ProviderSession {
     let instanceID: InstanceID
     private let workspace: String
     let features: ACPFeatures
-    let steeringReplies = PendingRequestTable<Int64>(makeID: { $0 }, closedError: { SteeringError.unconfirmed })
+    let dshReplies = PendingRequestTable<Int64>(makeID: { $0 }, closedError: { SteeringError.unconfirmed })
     private let builtinTools: Set<String>
     private let collaborationTools: Set<String>
     let accountDefault: String?
@@ -76,7 +76,7 @@ final class ACPSession: ProviderSession {
         /// Host instructions to prepend to the first turn when the agent has no system prompt channel.
         var instructionsPending: String?
         /// Slash commands the session advertises, by name (`available_commands_update`).
-        var commands: Set<String> = []
+        var commands: Set<String>? // nil until the first list, which may be empty
         var opened = false
         var advertisedCommands: [SlashCommandInfo] = []
         var publishedCommands: [SlashCommandInfo] = []
@@ -155,7 +155,7 @@ final class ACPSession: ProviderSession {
         guard sharedServer == nil else { return }
         Task.detached { [self] in
             for await message in rpc.incoming { handle(message) }
-            steeringReplies.closeAll()
+            dshReplies.closeAll()
             // A dropped connection answers every pending prompt with `.closed`,
             // so these tasks finish promptly either way.
             state.withLock { $0.busyWait }?.cancel()
@@ -327,22 +327,65 @@ final class ACPSession: ProviderSession {
         await runPrompt(params)
     }
 
-    /// THR-13: compaction is the agent's own advertised `compact` command sent
-    /// as a bare prompt (measured on agy 1.5.27 and kimi 2.9.1; kimi compacts in
-    /// the background after the turn, agy inside it). The command must actually
-    /// be advertised — sending it to a session that never offered it is a guess.
     func compact() async throws {
-        guard profile.compaction, state.withLock({ $0.commands.contains("compact") }) else {
+        guard profile.compaction else { throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind]) }
+        guard !rpc.isClosed, !state.withLock(\.closed) else { throw ProviderFailure(VPErrorCode.providerSessionLost) }
+        guard state.withLock(\.turn) == nil else { throw ProviderFailure(VPErrorCode.threadBusy) }
+        if (profile.kind == "kiro" && features.kiroCompaction) || profile.kind == "dsh" {
+            return await runTurn { [self] _, queued in
+                try await nativeCompaction(onQueued: queued)
+            }
+        }
+        // agy can advertise commands after session/new or session/resume replies.
+        // Match the catalog probe's grace period only when compaction needs it.
+        let deadline = ContinuousClock.now + .milliseconds(1500)
+        while state.withLock({ $0.commands == nil && !$0.closed }),
+              !rpc.isClosed, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try Task.checkCancellation()
+        guard state.withLock({ !$0.closed && $0.commands?.contains("compact") == true }) else {
             throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind])
         }
         let params: JSONValue = ["sessionId": sessionID, "prompt": [["type": "text", "text": "/compact"]]]
         await runPrompt(params)
     }
 
-    /// A prompt's full lifecycle: allocate the native turn id, announce the
-    /// turn, write `session/prompt` before returning (so a rapid interrupt
-    /// cannot overtake it), and complete when the prompt's answer arrives.
+    private func nativeCompaction(onQueued: @escaping @Sendable () -> Void) async throws -> TurnOutcome {
+        let result: JSONValue
+        do {
+            if profile.kind == "kiro" {
+                result = try await rpc.request("_kiro/session/compact", ["sessionId": sessionID], timeout: .seconds(600),
+                                               orderedReply: true, onQueued: onQueued)
+            } else {
+                result = try await dshReplies.send(timeout: .seconds(600), timedOutError: {
+                    JSONRPCConnection.Failure.timedOut("_veil/compact")
+                }) { [self] seq in
+                    rpc.notify("_veil/compact", ["sessionId": sessionID, "seq": .int(seq)])
+                    onQueued()
+                    return true
+                }
+            }
+        } catch JSONRPCConnection.Failure.timedOut {
+            rpc.notify("session/cancel", ["sessionId": sessionID])
+            return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
+        }
+        if result["cancelled"] == true { return .interrupted }
+        if result["success"] == true { return .completed }
+        if result["empty"] == true { return .failed(DomainError(VPErrorCode.turnNothingToCompact)) }
+        return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
+    }
+
     private func runPrompt(_ params: JSONValue) async {
+        await runTurn { [self] native, queued in
+            let result = try await requestPrompt(params, turn: native, onQueued: queued)
+            return promptOutcome(result, turn: native)
+        }
+    }
+
+    /// Announce the turn, wait for the write so cancellation cannot overtake
+    /// it, and settle only after receiving the agent's result.
+    private func runTurn(_ operation: @escaping @Sendable (String, @escaping @Sendable () -> Void) async throws -> TurnOutcome) async {
         let native = state.withLock { state -> String in
             state.followUps = []
             state.turnCount += 1
@@ -354,8 +397,6 @@ final class ACPSession: ProviderSession {
             return "turn-\(state.turnCount)"
         }
         emit(.turnStarted(nativeTurnID: native), turn: native)
-        // Wait until `session/prompt` is written to the pipe before returning so an
-        // immediate `session/cancel` arrives after the prompt (§7.10).
         await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
             let box = OSAllocatedUnfairLock<CheckedContinuation<Void, Never>?>(initialState: queued)
             @Sendable func markQueued() {
@@ -367,9 +408,8 @@ final class ACPSession: ProviderSession {
             let prompt = Task.detached { [self] in
                 var outcome: TurnOutcome
                 do {
-                    let result = try await requestPrompt(params, turn: native, onQueued: markQueued)
+                    outcome = try await operation(native, markQueued)
                     markQueued()
-                    outcome = promptOutcome(result, turn: native)
                 } catch is CancellationError {
                     markQueued()
                     outcome = .interrupted
@@ -554,8 +594,8 @@ final class ACPSession: ProviderSession {
         switch message {
         case let .orderedReply(resolve): resolve()
         case let .notification(method, params):
-            if method == "_veil/steerResult", profile.kind == "dsh", let seq = params["seq"]?.int {
-                steeringReplies.resolve(seq, returning: params)
+            if profile.kind == "dsh", method == "_veil/steerResult" || method == "_veil/compactResult", let seq = params["seq"]?.int {
+                dshReplies.resolve(seq, returning: params)
                 return
             }
             if method == profile.modelMetadataUpdate {
@@ -606,14 +646,17 @@ final class ACPSession: ProviderSession {
                 if publish { publishCatalog() }
                 return
             }
-            if state.withLock({ $0.sessionID.isEmpty }) {
+            // Buffer under the same lock that begin() uses to consume early updates.
+            let opening = state.withLock { state in
+                guard state.sessionID.isEmpty else { return false }
                 if sessionUpdate == "available_commands_update", let raw = params["update"]?["availableCommands"] {
-                    state.withLock { $0.earlyCommands = (session, raw) }
+                    state.earlyCommands = (session, raw)
                 } else if sessionUpdate == "current_mode_update", let mode = params["update"]?["currentModeId"]?.string {
-                    state.withLock { $0.earlyMode = (session, mode) }
+                    state.earlyMode = (session, mode)
                 }
-                return
+                return true
             }
+            if opening { return }
             let allowedWhileLoading = sessionUpdate == "available_commands_update" || sessionUpdate == "current_mode_update"
             guard state.withLock({ session == $0.sessionID && (!$0.loading || allowedWhileLoading) }) else { return }
             update(params["update"] ?? .null)
