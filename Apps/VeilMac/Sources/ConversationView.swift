@@ -564,9 +564,7 @@ struct ThreadPageContent: View, Equatable {
                     }
                     ConversationWorkFooter(
                         store: store, thread: thread, workspaceRoot: workspaceRoot,
-                        awaitingUser: awaitingUser, offline: host.networkOffline,
-                        isExpanded: isActivityExpanded, toggle: toggleActivityExpanded,
-                        reveal: { revealMatchedRow($0, proxy: proxy) }
+                        awaitingUser: awaitingUser, offline: host.networkOffline
                     )
                     ForEach(store.resolvedQuestions, id: \.id) { questionRequest in
                         ResolvedQuestionReceiptView(questionRequest)
@@ -921,16 +919,15 @@ private struct ConversationWorkFooter: View {
     let workspaceRoot: String?
     let awaitingUser: Bool
     let offline: Bool
-    let isExpanded: (String) -> Bool
-    let toggle: (String) -> Void
-    let reveal: (String) -> Void
 
     var body: some View {
         if let footer = store.timeline.workFooter(
             thread: thread, turn: store.activeTurn, workspaceRoot: workspaceRoot,
             awaitingUser: awaitingUser, offline: offline, activeSubagentCount: activeSubagentCount
         ) {
-            footerView(footer)
+            BottomLiveStatusView(footer.status) { id in
+                Task { await store.loadFullText(itemID: id) }
+            }
             if footer.offline { BottomLiveStatusView(.offline) }
         }
     }
@@ -940,23 +937,5 @@ private struct ConversationWorkFooter: View {
         return store.nativeSubagents.filter {
             $0.status == .inProgress && ($0.turnID.isEmpty || $0.turnID == activeTurn)
         }.count
-    }
-
-    private func footerView(_ footer: TimelinePresentation.WorkFooter) -> some View {
-        var action: (() -> Void)?
-        var expanded = false
-        if let rowID = footer.rowID {
-            if case let .thinking(item) = footer.status {
-                if item.textTruncated || !item.text.isEmpty {
-                    expanded = isExpanded(item.id)
-                    action = { toggle(item.id) }
-                }
-            } else {
-                action = { reveal(rowID) }
-            }
-        }
-        return BottomLiveStatusView(footer.status,
-                                    expanded: expanded, action: action,
-                                    loadFullText: { id in Task { await store.loadFullText(itemID: id) } })
     }
 }

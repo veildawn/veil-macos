@@ -148,7 +148,6 @@ public enum BottomLiveStatus: Equatable, Sendable {
 extension TimelinePresentation {
     public struct WorkFooter {
         public let status: BottomLiveStatus
-        public fileprivate(set) var rowID: String?
         public fileprivate(set) var offline = false
     }
 
@@ -172,8 +171,8 @@ extension TimelinePresentation {
         if activeCompactionTurns.contains(turn.id) {
             return WorkFooter(status: .compacting, offline: offline)
         }
-        if let step = runningActivity(in: turn.id, workspaceRoot: workspaceRoot) {
-            return WorkFooter(status: step.status, rowID: step.rowID, offline: offline)
+        if let status = runningActivity(in: turn.id, workspaceRoot: workspaceRoot) {
+            return WorkFooter(status: status, offline: offline)
         }
         if let fallback { return fallback }
         if let thread, thread.status == .starting {
@@ -206,16 +205,22 @@ extension TimelinePresentation {
 
 public struct BottomLiveStatusView: View {
     let status: BottomLiveStatus
-    let expanded: Bool
-    let action: (() -> Void)?
     let loadFullText: ((String) -> Void)?
+    @Environment(\.veilToolDensity) private var toolDensity
+    // The first thought can share its ID with the following command group.
+    // Opening it here must never expand that group.
+    @State private var toggledThoughtID: String?
 
-    public init(_ status: BottomLiveStatus, expanded: Bool = false,
-                action: (() -> Void)? = nil, loadFullText: ((String) -> Void)? = nil) {
+    public init(_ status: BottomLiveStatus, loadFullText: ((String) -> Void)? = nil) {
         self.status = status
-        self.expanded = expanded
-        self.action = action
         self.loadFullText = loadFullText
+    }
+
+    private var expandableThought: VPItem? {
+        guard case let .thinking(item) = status,
+              (item.textTruncated && loadFullText != nil) || item.text.contains(where: { !$0.isWhitespace })
+        else { return nil }
+        return item
     }
 
     private func processingLabel(_ subject: BottomLiveStatus.Subject?) -> String {
@@ -259,6 +264,8 @@ public struct BottomLiveStatusView: View {
     }
 
     public var body: some View {
+        let thought = expandableThought
+        let expanded = thought.map { (toolDensity == .detailed) != (toggledThoughtID == $0.id) } ?? false
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 // Keep the same AppKit layer and display link when only the
@@ -267,14 +274,18 @@ public struct BottomLiveStatusView: View {
                     ThinkingOrbView(size: 18).frame(width: 16, height: 16)
                         .accessibilityHidden(true)
                 }
-                if let action {
-                    Button(action: action) {
+                if let thought {
+                    Button {
+                        toggledThoughtID = toggledThoughtID == thought.id ? nil : thought.id
+                    } label: {
                         HStack(spacing: 6) {
                             label
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 10, weight: .medium))
                                 .rotationEffect(.degrees(expanded ? 90 : 0))
+                                .accessibilityHidden(true)
                         }
+                        .frame(height: 24)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -287,8 +298,8 @@ public struct BottomLiveStatusView: View {
             .font(.system(size: 13))
             .foregroundStyle(VeilTheme.primaryText.opacity(0.8))
             .frame(height: 24)
-            if expanded, case let .thinking(item) = status {
-                ReasoningDetail(item: item, live: true, loadFullText: loadFullText)
+            if expanded, let thought {
+                ReasoningDetail(item: thought, live: true, loadFullText: loadFullText)
             }
         }
         .padding(.horizontal, 4)
@@ -555,9 +566,8 @@ public struct ActivityGroupView: View {
         if isLive {
             return Self.liveHeadline(for: group, trailing: isLiveTrailing, workspaceRoot: workspaceRoot)
         }
-        if footerActivity, let edit = group.current, edit.kind == .fileChange {
-            if let path = edit.fileChanges.first?.path, !path.isEmpty { return Self.fileName(path) }
-            return Self.running(edit)
+        if footerActivity, let title = Self.activeGroupTitle(group, workspaceRoot: workspaceRoot) {
+            return title
         }
         if !group.turnID.isEmpty, group.summaryIcon == "terminal",
            !group.hasFailure, group.declinedCount == 0,
@@ -583,6 +593,7 @@ struct ActivityEntryView: View {
     var onToggle: (() -> Void)? = nil
     @State private var expanded = false
     @Environment(\.timelineDetails) private var details
+    @Environment(\.veilFooterActivity) private var footerActivity
     @Environment(\.veilMarkdownMedia) private var media
     private var showOutput: Bool { directExpansion ?? details?.isExpanded(item.id) ?? expanded }
 
@@ -704,12 +715,14 @@ struct ActivityEntryView: View {
             let expandable = !item.toolCall.argumentsSummary.isEmpty || !item.toolCall.resultSummary.isEmpty
                 || media.flatMap { ToolCallPresentation.viewedImageURL(for: item, context: $0) } != nil
             let isBuiltIn = ToolCallPresentation.category(for: item.toolCall) != .external
+            let target = footerActivity && directExpansion != nil && item.status == .inProgress
+                ? ToolCallPresentation.target(for: item.toolCall, workspaceRoot: workspaceRoot) : nil
             let label = HStack(spacing: 7) {
                 Image(systemName: ToolCallPresentation.icon(for: item.toolCall))
                     .font(.system(size: 12))
                     .frame(width: 16)
                     .foregroundStyle(item.isEffectivelyFailed ? VeilTheme.danger : VeilTheme.tertiaryText)
-                TimelineText(ToolCallPresentation.label(for: item.toolCall, status: item.status, workspaceRoot: workspaceRoot))
+                TimelineText(target ?? ToolCallPresentation.label(for: item.toolCall, status: item.status, workspaceRoot: workspaceRoot))
                     .font(.system(size: 13, design: isBuiltIn ? .default : .monospaced))
                     .foregroundStyle(directExpansion == nil ? VeilTheme.primaryText : VeilTheme.secondaryText)
                     .multilineTextAlignment(.leading)

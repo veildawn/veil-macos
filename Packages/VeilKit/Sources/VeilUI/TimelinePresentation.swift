@@ -143,7 +143,7 @@ public final class TimelinePresentation {
     @ObservationIgnored private var listIndices: [String: Int] = [:]
     @ObservationIgnored private var streams: [String: (row: Row, offset: Int?)] = [:]
     // Only unfinished steps, so streaming updates never scan the history.
-    private var runningSteps: [String: (turn: String, row: String, ordinal: UInt64, kind: VPItemKind)] = [:]
+    private var runningSteps: [String: (turn: String, ordinal: UInt64, kind: VPItemKind)] = [:]
 
     /// Provider retries can reuse an item earlier in the turn. Show one live
     /// status at the end even after new steps or a follow-up have arrived.
@@ -162,24 +162,23 @@ public final class TimelinePresentation {
                 || (turnID == layoutActiveTurnID && liveTrailingActivityRowID != nil)))
     }
 
-    /// Both timelines use the same target. A running command takes precedence
-    /// over other work, even if the user has since sent another message.
-    public func runningActivity(in turnID: String, workspaceRoot: String? = nil) -> (rowID: String, status: BottomLiveStatus)? {
-        let steps = runningSteps.filter { $0.value.turn == turnID }
-        let commands = steps.filter { $0.value.kind == .command }
-        let targets = commands.isEmpty ? steps : commands
-        guard let latest = targets.max(by: { $0.value.ordinal < $1.value.ordinal }) else { return nil }
-        if !commands.isEmpty { return (latest.value.row, .runningCommands(commands.count)) }
-        guard let slot = streams[latest.key], let offset = slot.offset,
+    /// Commands can span multiple activity groups, even after a follow-up.
+    /// Count them across the turn before falling back to the latest other step.
+    func runningActivity(in turnID: String, workspaceRoot: String? = nil) -> BottomLiveStatus? {
+        let steps = runningSteps.lazy.filter { $0.value.turn == turnID }
+        let commands = steps.count { $0.value.kind == .command }
+        if commands > 0 { return .runningCommands(commands) }
+        guard let latest = steps.max(by: { $0.value.ordinal < $1.value.ordinal }),
+              let slot = streams[latest.key], let offset = slot.offset,
               case let .activity(group) = slot.row.value else { return nil }
         let item = group.items[offset]
-        if item.kind == .reasoning { return (slot.row.id, .thinking(item)) }
-        return (slot.row.id, .tool(ActivityGroupView.running(item, workspaceRoot: workspaceRoot)))
+        if item.kind == .reasoning { return .thinking(item) }
+        return .tool(ActivityGroupView.running(item, workspaceRoot: workspaceRoot))
     }
 
-    private func indexRunningStep(_ item: VPItem, rowID: String) {
+    private func indexRunningStep(_ item: VPItem) {
         if item.status == .inProgress {
-            runningSteps[item.id] = (item.turnID, rowID, item.ordinal, item.kind)
+            runningSteps[item.id] = (item.turnID, item.ordinal, item.kind)
         } else {
             runningSteps.removeValue(forKey: item.id)
         }
@@ -385,7 +384,7 @@ public final class TimelinePresentation {
             }
         }
 
-        var initialSteps: [String: (turn: String, row: String, ordinal: UInt64, kind: VPItemKind)] = [:]
+        var initialSteps: [String: (turn: String, ordinal: UInt64, kind: VPItemKind)] = [:]
         var counts: [String: Int] = [:]
         var streamingReplies = Set<String>()
         var retry: VPItem?
@@ -407,7 +406,7 @@ public final class TimelinePresentation {
                 for (index, item) in group.items.enumerated() {
                     if item.status == .inProgress {
                         counts[item.turnID, default: 0] += 1
-                        initialSteps[item.id] = (item.turnID, row.id, item.ordinal, item.kind)
+                        initialSteps[item.id] = (item.turnID, item.ordinal, item.kind)
                     }
                     positions[item.id] = (row, index)
                 }
@@ -683,7 +682,7 @@ public final class TimelinePresentation {
                 let previous = group.items[offset]
                 let change = (item.status == .inProgress ? 1 : 0) - (previous.status == .inProgress ? 1 : 0)
                 if change != 0 {
-                    indexRunningStep(item, rowID: row.id)
+                    indexRunningStep(item)
                     runningChanges[item.turnID, default: 0] += change
                     if item.kind != .webSearch { settledChange -= change }
                 }
@@ -763,10 +762,10 @@ public final class TimelinePresentation {
 
         // updateTail implicitly settles a thought when another step follows.
         for (offset, _) in changes where old.items[offset].status != next.items[offset].status {
-            indexRunningStep(next.items[offset], rowID: row.id)
+            indexRunningStep(next.items[offset])
         }
         for (index, item) in steps.enumerated() {
-            indexRunningStep(next.items[old.items.count + index], rowID: row.id)
+            indexRunningStep(next.items[old.items.count + index])
             streams[item.id] = (row, old.items.count + index)
             if item.kind == .toolCall || item.kind == .webSearch {
                 sources.append(item)

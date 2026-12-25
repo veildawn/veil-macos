@@ -42,7 +42,7 @@ import VeilProtocol
         }
         let rules: ChatTimelineRules? = chat ? .init() : nil
         var timeline = TimelinePresentation([thought], activeTurnID: "turn", chat: rules)
-        #expect(timeline.runningActivity(in: "turn")?.status == .thinking(thought))
+        #expect(timeline.runningActivity(in: "turn") == .thinking(thought))
         for status in [VPItemStatus.inProgress, .completed] {
             command.status = status
             let fresh = TimelinePresentation([thought, command], activeTurnID: "turn", chat: rules)
@@ -52,9 +52,9 @@ import VeilProtocol
                 #expect(chat && status == .inProgress)
                 timeline = fresh
             }
-            #expect(timeline.runningActivity(in: "turn")?.status == fresh.runningActivity(in: "turn")?.status)
+            #expect(timeline.runningActivity(in: "turn") == fresh.runningActivity(in: "turn"))
             if status == .inProgress {
-                #expect(timeline.runningActivity(in: "turn")?.status == .runningCommands(1))
+                #expect(timeline.runningActivity(in: "turn") == .runningCommands(1))
             } else {
                 #expect(timeline.runningActivity(in: "turn") == nil)
                 #expect(timeline.processingStatus(in: "turn") == .reviewing(.commands))
@@ -62,16 +62,85 @@ import VeilProtocol
         }
     }
 
+    @Test func runningRowsIdentifyTheirContentsWithoutReportingCompletion() {
+        let thought = VPItem.with { $0.kind = .reasoning; $0.status = .completed }
+        let command = VPItem.with {
+            $0.kind = .command; $0.status = .inProgress; $0.command.command = "swift build"
+        }
+        let read = VPItem.with {
+            $0.kind = .toolCall; $0.status = .inProgress; $0.toolCall.tool = "Read"
+            $0.toolCall.argumentsSummary = #"{"path":"/repo/Example.swift"}"#
+        }
+        var search = VPItem.with {
+            $0.kind = .webSearch; $0.status = .inProgress; $0.text = "SwiftUI"
+        }
+        func title(_ items: [VPItem]) -> String? {
+            ActivityGroupView.activeGroupTitle(ActivityGroup(items: items), workspaceRoot: "/repo")
+        }
+        #expect(title([thought, command]) == VeilLabels.string("activity.command.build"))
+        #expect(title([read]) == "Example.swift")
+        #expect(title([search]) == "SwiftUI")
+        #expect(title([thought, read, command]) == VeilLabels.string("activity.step_total \(2)"))
+        search.status = .completed
+        #expect(title([search]) == nil)
+    }
+
+    @Test func onlyReadableThoughtsExpandInPlace() async throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: BottomLiveStatusView(.runningCommands(1)))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let closed = host.fittingSize.height
+        func clickLabel() async throws {
+            host.layoutSubtreeIfNeeded()
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try #require(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: 40, y: host.bounds.height - 12), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                window.sendEvent(event)
+            }
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+        }
+        var thought = VPItem.with { $0.id = "first"; $0.kind = .reasoning; $0.text = "  \n" }
+        for status in [BottomLiveStatus.runningCommands(1), .runningCommands(3), .tool("Reading"), .thinking(thought)] {
+            host.rootView = BottomLiveStatusView(status)
+            try await clickLabel()
+            #expect(host.fittingSize.height == closed)
+        }
+        thought.text = "Checking the layout"
+        host.rootView = BottomLiveStatusView(.thinking(thought))
+        try await clickLabel()
+        #expect(host.fittingSize.height > closed)
+        thought.text += " again"
+        host.rootView = BottomLiveStatusView(.thinking(thought))
+        host.layoutSubtreeIfNeeded()
+        #expect(host.fittingSize.height > closed)
+        thought.id = "next"
+        host.rootView = BottomLiveStatusView(.thinking(thought))
+        host.layoutSubtreeIfNeeded()
+        #expect(host.fittingSize.height == closed)
+        try await clickLabel()
+        #expect(host.fittingSize.height > closed)
+        try await clickLabel()
+        #expect(host.fittingSize.height == closed)
+    }
+
     @Test func statusChangesKeepOrbAndFrame() async throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 100),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
-        func view(_ status: BottomLiveStatus, interactive: Bool) -> some View {
-            BottomLiveStatusView(status, action: interactive ? {} : nil)
+        func view(_ status: BottomLiveStatus) -> some View {
+            BottomLiveStatusView(status)
                 .frame(width: 480, height: 100, alignment: .topLeading)
         }
-        let host = NSHostingView(rootView: view(.queued, interactive: false))
+        let host = NSHostingView(rootView: view(.queued))
         window.contentView = host
         window.orderBack(nil)
         func orbs(_ root: NSView) -> [OrbLayerView] {
@@ -84,12 +153,12 @@ import VeilProtocol
         #expect(frame.width > 0)
         let states: [BottomLiveStatus] = [
             .preparing, .startingAgent(driver: "example"), .reviewing(.request),
-            .thinking(.init()), .runningCommands(2), .tool("Reading"), .processing,
+            .thinking(.with { $0.text = "Checking" }), .runningCommands(2), .tool("Reading"), .processing,
             .waitingSubagents(count: 2), .compacting, .retrying(.init(), offline: true),
             .retrying(.init(), offline: false), .reviewing(.commands)
         ]
-        for (i, state) in states.enumerated() {
-            host.rootView = view(state, interactive: i % 2 == 1)
+        for state in states {
+            host.rootView = view(state)
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(25))
             let current = orbs(host)
@@ -97,7 +166,7 @@ import VeilProtocol
             #expect(current.first === original)
             #expect(original.convert(original.bounds, to: host) == frame)
         }
-        host.rootView = view(.offline, interactive: false)
+        host.rootView = view(.offline)
         host.layoutSubtreeIfNeeded()
         #expect(orbs(host).isEmpty)
     }

@@ -111,12 +111,11 @@ import VeilProtocol
         last.ordinal = 3
         let view = TimelinePresentation([first, reply, last], activeTurnID: "t1", chat: .init())
         #expect(!view.showsInlineProgress(in: "t1"))
-        #expect(view.runningActivity(in: "t1")?.status == .runningCommands(2))
+        #expect(view.runningActivity(in: "t1") == .runningCommands(2))
         #expect(view.runningActivity(in: "t2") == nil)
         last.status = .completed
         #expect(view.patch(.with { $0.items = [last] }, items: [last.id: last]))
-        #expect(view.runningActivity(in: "t1")?.rowID == first.id)
-        #expect(view.runningActivity(in: "t1")?.status == .runningCommands(1))
+        #expect(view.runningActivity(in: "t1") == .runningCommands(1))
         first.status = .completed
         #expect(view.patch(.with { $0.items = [first] }, items: [first.id: first]))
         #expect(view.runningActivity(in: "t1") == nil)

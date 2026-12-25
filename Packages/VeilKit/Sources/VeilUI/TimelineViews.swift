@@ -314,7 +314,8 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         return changed
     }
 
-    var onlyReasoning: Bool { digest.reasoningCount == items.count }
+    var stepCount: Int { items.count - digest.reasoningCount }
+    var onlyReasoning: Bool { stepCount == 0 }
     var isHiddenReasoning: Bool { onlyReasoning && !hasDetails }
 
     public var id: String { items.first?.id ?? "" }

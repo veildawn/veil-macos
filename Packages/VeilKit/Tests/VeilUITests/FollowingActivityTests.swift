@@ -267,8 +267,8 @@ import VeilProtocol
                         .environment(\.veilFooterActivity, isLiveTurn)
                     }
                 }
-                if let step = presentation.runningActivity(in: "t-live") {
-                    BottomLiveStatusView(step.status, expanded: true, action: {})
+                if let status = presentation.runningActivity(in: "t-live") {
+                    BottomLiveStatusView(status).environment(\.veilToolDensity, .detailed)
                 }
             }
             .padding(24)

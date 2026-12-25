@@ -133,6 +133,26 @@ public enum ToolCallPresentation {
         }
     }
 
+    static func target(for tool: VPToolCallInfo, workspaceRoot: String?) -> String? {
+        let target: String?
+        switch category(for: tool) {
+        case .read:
+            target = readFilePath(for: tool).map { ActivityPathFormatter.relative($0, workspaceRoot: workspaceRoot) }
+        case .fileSearch:
+            target = extractFileSearchArgument(from: tool.argumentsSummary, workspaceRoot: workspaceRoot)
+        case .codeSearch:
+            target = extractCodeSearchArgument(from: tool.argumentsSummary) ?? titleEmbeddedSearchQuery(tool.tool)
+        case .webSearch:
+            target = webSearchQuery(for: tool)
+        case .external:
+            target = nil
+        default: return nil
+        }
+        if let target, !target.isEmpty { return target }
+        let name = externalDisplayName(tool)
+        return name.isEmpty ? nil : name
+    }
+
     public static func label(for tool: VPToolCallInfo, status: VPItemStatus, workspaceRoot: String? = nil) -> String {
         let running = status == .inProgress
         let failed = !running && (status == .failed || (status == .completed && resultIndicatesFailure(tool.resultSummary)))

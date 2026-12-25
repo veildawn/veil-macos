@@ -770,6 +770,31 @@ private struct RollbackTurnShape: Shape {
 }
 
 extension ActivityGroupView {
+    /// While the footer reports progress, identify what the row opens.
+    /// Completed summaries can otherwise claim a search or read has finished.
+    static func activeGroupTitle(_ group: ActivityGroup, workspaceRoot: String?) -> String? {
+        guard let current = group.current else { return nil }
+        if current.kind == .fileChange {
+            if let path = current.fileChanges.first?.path, !path.isEmpty { return fileName(path) }
+            return running(current)
+        }
+        guard !group.hasFailure, group.declinedCount == 0 else { return nil }
+        if group.stepCount == 1 {
+            switch current.kind {
+            case .command: return CommandPresentation.title(current, workspaceRoot: workspaceRoot)
+            case .webSearch: return current.webSearchDetail ?? VeilLabels.string("item.webTool")
+            case .toolCall:
+                return ToolCallPresentation.target(for: current.toolCall, workspaceRoot: workspaceRoot)
+                    ?? running(current, workspaceRoot: workspaceRoot)
+            default: return nil
+            }
+        }
+        // Only the trailing item can be a live thought in a native turn.
+        let thoughts = current.kind == .reasoning ? 1 : 0
+        guard group.runningCount > group.runningCommandCount + thoughts else { return nil }
+        return VeilLabels.string("activity.step_total \(group.stepCount)")
+    }
+
     static func liveHeadline(for group: ActivityGroup, trailing: Bool = false, workspaceRoot: String? = nil) -> String {
         if group.runningCommandCount > 0 {
             let running = VeilLabels.string("activity.running.commands \(group.runningCommandCount)")
@@ -813,7 +838,7 @@ extension ActivityGroupView {
         var parts: [String] = []
         if group.historyFailureCount > 0 { parts.append(VeilLabels.string("activity.failures \(group.historyFailureCount)")) }
         if group.commandCount > 0 {
-            parts.append(group.runningCommandCount > 0
+            parts.append(group.runningCommandCount > 0 || group.declinedCount > 0
                 ? VeilLabels.string("activity.command_total \(group.commandCount)")
                 : VeilLabels.string("activity.commands \(group.commandCount)"))
         }
