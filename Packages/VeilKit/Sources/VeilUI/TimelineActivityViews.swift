@@ -512,6 +512,7 @@ public struct ActivityGroupView: View {
                     .foregroundStyle(!isLive && group.latestToolFailed ? VeilTheme.danger : VeilTheme.secondaryText)
             }
             headingText
+                .foregroundStyle(hovered && native ? VeilTheme.primaryText : VeilTheme.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .modifier(LiveShimmer(active: isLive))
@@ -534,7 +535,6 @@ public struct ActivityGroupView: View {
         .foregroundStyle(VeilTheme.secondaryText)
         .padding(.horizontal, native ? 4 : 0)
         .frame(minHeight: native ? 24 : nil)
-        .background(hovered && native ? VeilTheme.rowHover : .clear, in: RoundedRectangle(cornerRadius: 5))
         .contentShape(Rectangle())
     }
 
