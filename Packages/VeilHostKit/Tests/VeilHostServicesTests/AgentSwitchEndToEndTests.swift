@@ -240,7 +240,7 @@ private actor CountingReplayDriver: ProviderDriver {
 
 extension AgentSwitchEndToEndTests {
     @Test(arguments: [false, true])
-    func automaticSwitchCarriesImageOnlyRequestAndAnswers(limited: Bool) async throws {
+    func manualSwitchAfterFailureCarriesImageOnlyRequestAndAnswers(limited: Bool) async throws {
         let fixture = Fixture()
         let target = ForgetfulDriver(kind: "backup", isSynthetic: false)
         let script = ReplayScript(turns: [[
@@ -255,13 +255,6 @@ extension AgentSwitchEndToEndTests {
         let providers: VPProviderListResponse = try await client.call(.providerList)
         let main = try #require(providers.providers.first { $0.driver == source.kind })
         let backup = try #require(providers.providers.first { $0.driver == target.kind })
-        let _: VPProviderUpdateResponse = try await client.call(.providerUpdate, VPProviderUpdateRequest.with {
-            $0.instanceID = main.id
-            $0.preferences = main.preferences
-            $0.preferences.fallbackInstanceID = backup.id
-            $0.preferences.autoSwitchAfterFailures = 1
-            $0.preferences.autoSwitchOnLimit = true
-        })
         let png = Data([137, 80, 78, 71, 13, 10, 26, 10])
         let uploaded: VPAttachment = try await client.call(.blobPut, VPBlobPutRequest.with {
             $0.fileName = "design.png"
@@ -284,6 +277,14 @@ extension AgentSwitchEndToEndTests {
             $0.requestID = question.id
             $0.decision.kind = .answer
             $0.decision.answers = [.with { $0.questionID = "color"; $0.values = ["Green"] }]
+        })
+        model = try await follow(stream.items, into: model, apply: apply, until: {
+            $0.turns[created.turnID]?.status == (limited ? .limited : .failed)
+        })
+        #expect(model.thread?.selection.instanceID == main.id)
+        let _: VPEmpty = try await client.call(.threadSetSelection, VPThreadSetSelectionRequest.with {
+            $0.threadID = created.threadID
+            $0.selection.instanceID = backup.id
         })
         model = try await follow(stream.items, into: model, apply: apply, until: { $0.thread?.selection.instanceID == backup.id })
         #expect(target.snapshot.delivered.isEmpty)

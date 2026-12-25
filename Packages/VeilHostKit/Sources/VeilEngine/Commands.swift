@@ -193,7 +193,7 @@ public enum Command: Sendable {
     /// Host settings (I18N-08): preferred agent reply language.
     case updateReplyLanguage(ReplyLanguagePreference)
     /// Atomic host settings update (OPS-01).
-    case updateHostSettings(globalConcurrency: Int?, perProjectConcurrency: Int?, replyLanguage: ReplyLanguagePreference?)
+    case updateHostSettings(globalConcurrency: Int?, perProjectConcurrency: Int?, replyLanguage: ReplyLanguagePreference?, autoSwitchAccount: Bool? = nil)
     /// Loaded declarative command guardrails (APR-04).
     case updateGuardrails(global: GuardrailPolicy?, projects: [ProjectID: GuardrailPolicy?])
     /// Loaded declarative project defaults from `.veil/project.json` (THR-01).

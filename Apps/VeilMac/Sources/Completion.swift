@@ -423,7 +423,9 @@ private struct CompletionRow: View {
             row("@\(member.name)", member.duty) { MemberAvatarView(member.author, size: 18) }
         case let .model(model):
             let provider = VeilLabels.instance(model.provider)
-            row(model.model?.displayName ?? provider, model.model == nil ? "" : provider) { Image(systemName: "cpu") }
+            row(model.model.map(VeilLabels.modelWithProvider) ?? provider, model.model == nil ? "" : provider) {
+                AgentLogo(model.provider.driver, size: 15)
+            }
         case let .command(name, detail, inputHint, _, source):
             commandRow("\(commandPrefix)\(name)", detail.isEmpty ? inputHint : detail, name: name,
                        isSkill: source != .builtinCommand)

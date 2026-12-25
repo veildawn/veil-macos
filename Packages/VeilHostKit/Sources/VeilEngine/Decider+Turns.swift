@@ -22,7 +22,8 @@ enum MediaPresentation {
 extension DecisionContext {
     // MARK: Turns
 
-    mutating func send(_ threadID: ThreadID, _ message: MessageInput, delivery: Delivery, route: ModelSelection?) throws -> (turn: TurnID, item: ItemID, queued: Bool) {
+    mutating func send(_ threadID: ThreadID, _ message: MessageInput, delivery: Delivery, route: ModelSelection?,
+                       quotaAttempts: [InstanceID]? = nil) throws -> (turn: TurnID, item: ItemID, queued: Bool) {
         var thread = try thread(threadID)
         var message = message
         if thread.pipeline != nil { throw DomainError(VPErrorCode.threadCannotRun) }
@@ -199,11 +200,13 @@ extension DecisionContext {
         turn.handoffItemID = switchItemID
         turn.compaction = compaction
         turn.cause = message.cause
+        turn.quotaAttempts = quotaAttempts
         thread.nextTurnOrdinal += 1
         thread.queuedTurnIDs.append(turnID)
         put(thread)
         put(turn)
-        schedule()
+        // Automatic continuation waits for the entire completion batch to settle.
+        if quotaAttempts == nil { schedule() }
         return (turnID, item.id, state.turns[turnID]?.status == .queued)
     }
 
@@ -325,10 +328,6 @@ extension DecisionContext {
         let previousTurn = thread.lastTurnID.flatMap { state.turns[$0] }
         let previousDriver = previousTurn.flatMap { $0.sessionID.flatMap { state.sessions[$0]?.driver } ?? $0.driver }
         let previousInstance = previousTurn.flatMap { state.instances[$0.selection.instance] }
-        if let previousTurn, previousTurn.status == .failed, !previousTurn.isRouted, !turn.isRouted,
-           previousTurn.selection.instance == turn.selection.instance {
-            turn.priorFailures = min(previousTurn.priorFailures ?? 0, Int.max - 2) + 1
-        }
         if !turn.isRouted {
             thread.lastUnroutedSelection = turn.selection
             if let previousID = thread.activeSessionID, previousID != session.id, var previous = state.sessions[previousID], previous.status == .active {
@@ -715,8 +714,9 @@ extension DecisionContext {
     /// Ends a turn and settles everything still open on it (§5.2): items,
     /// requests, the concurrency slot, and the post-turn checkpoint.
     mutating func complete(_ turnID: TurnID, _ outcome: TurnOutcome, requestCancelReason: String = "turn_ended", interruptionError: DomainError? = nil,
-                           startFailed: Bool = false) {
+                           startFailed: Bool = false, quotaChecks: [InstanceID: QuotaCheck]? = nil) {
         guard var turn = state.turns[turnID], !turn.status.isTerminal, var thread = state.threads[turn.threadID] else { return }
+        let wasStopping = turn.interruptRequested || turn.stopRequested == true
         let acknowledged = turn.status == .running || turn.status == .waitingRequest
         if startFailed { turn.providerAccepted = false }
         let itemStatus: ItemStatus
@@ -732,7 +732,7 @@ extension DecisionContext {
             turn.status = .failed
             turn.error = error
             itemStatus = .failed
-        case let .limited(resetAt):
+        case let .limited(resetAt), let .quotaExhausted(resetAt):
             turn.status = .limited
             turn.limitResetAt = resetAt
             turn.error = DomainError(VPErrorCode.providerRateLimited)
@@ -757,7 +757,7 @@ extension DecisionContext {
             resolvedBrowserRequest(request, RequestDecision(kind: .cancel))
         }
         if case .failed = outcome { wake(&thread) }
-        if case .limited = outcome { wake(&thread) }
+        if turn.status == .limited { wake(&thread) }
 
         if thread.activeTurnID == turnID { thread.activeTurnID = nil }
         if turn.compaction, turn.status == .completed, thread.activeSessionID == turn.sessionID,
@@ -809,8 +809,14 @@ extension DecisionContext {
                                                                driver: driver, model: model, promptItemID: turn.inputItemIDs.first)),
                     lane: thread.id)
         }
-        evaluateSwitchPolicy(thread: &thread, completedTurn: turn)
+        let originalAccount = thread.selection.instance
+        if turn.status == .limited, config.autoSwitchAccount, !wasStopping, thread.lifecycle == .active {
+            rotateExhaustedAccount(thread: &thread, turn: turn, outcome: outcome, checks: quotaChecks)
+        }
         put(thread)
+        if thread.selection.instance != originalAccount, thread.queuedTurnIDs.isEmpty {
+            continueAfterAccountSwitch(thread.id, previous: turn)
+        }
         if turn.status == .limited, thread.chat?.kind == .group {
             releaseQueuedReviews(Set(thread.queuedTurnIDs.filter { state.turns[$0]?.selection.instance == turn.selection.instance }))
         }

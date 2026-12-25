@@ -304,3 +304,33 @@ enum UsageMapping {
         }
     }
 }
+
+extension InstanceRecord {
+    package func canCheckQuota(for model: ModelInfo?) -> Bool {
+        capabilities.accountUsage && (driver != "opencode" || model?.providerID == "opencode-go")
+    }
+}
+
+extension AccountInfo {
+    /// Select only windows that constrain the requested model. Paid overage
+    /// and unrelated model pools cannot substitute for subscription quota.
+    package func quotaForModel(driver: String, model: ModelInfo?) -> AccountInfo {
+        var result = self
+        if driver == "opencode", kind == "opencode_go", model?.providerID != "opencode-go" { result.usage = []; return result }
+        let names = [model?.id, model?.displayName].compactMap { $0?.lowercased() }
+        result.usage = usage.filter { window in
+            if window.isBonus { return driver == "kiro" || driver == "zcode" }
+            if window.kind == .spending { return driver == "devin" && usage.count == 1 }
+            guard let scope = window.scope?.lowercased(), !scope.isEmpty else { return true }
+            switch driver {
+            case "zcode": return scope != "mcp"
+            case "kiro", "grok", "devin": return true
+            default:
+                return names.contains { name in
+                    name == scope || name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(Substring(scope))
+                }
+            }
+        }
+        return result
+    }
+}

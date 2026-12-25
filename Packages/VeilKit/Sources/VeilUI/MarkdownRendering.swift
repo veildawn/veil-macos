@@ -353,12 +353,14 @@ public struct MarkdownView: View, Equatable {
     }
 
     private func rendered(_ blocks: [MarkdownBlock]) -> some View {
-        MarkdownStack(count: blocks.count, spacing: 10) {
-            if let prose = continuousProse(blocks) {
-                InlineText(prose, size: effectiveFontSize, muted: muted).equatable()
-            } else {
-                ForEach(blocks.indices, id: \.self) { index in
-                    MarkdownBlockView(block: blocks[index], fontSize: effectiveFontSize, muted: muted)
+        let segments = Self.proseSegments(blocks)
+        return MarkdownStack(count: segments.count, spacing: 10) {
+            ForEach(segments.indices, id: \.self) { index in
+                switch segments[index] {
+                case let .prose(prose):
+                    InlineText(prose, size: effectiveFontSize, muted: muted).equatable()
+                case let .block(block):
+                    MarkdownBlockView(block: block, fontSize: effectiveFontSize, muted: muted)
                         .equatable()
                 }
             }
@@ -366,16 +368,43 @@ public struct MarkdownView: View, Equatable {
         .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
     }
 
-    // Keep short replies in one selection, without bypassing media previews
-    // or re-rendering long, streaming documents on every token.
-    private func continuousProse(_ blocks: [MarkdownBlock]) -> String? {
-        guard blocks.count > 1, text.utf8.count < 1024, !text.contains("](") else { return nil }
-        var paragraphs: [String] = []
-        for block in blocks {
-            guard case let .paragraph(paragraph) = block else { return nil }
-            paragraphs.append(paragraph)
+    enum ProseSegment {
+        case prose(String)
+        case block(MarkdownBlock)
+    }
+
+    /// Every run of text is an AppKit text view to build, lay out and measure,
+    /// and a lazy timeline mounts whole messages while the reader scrolls.
+    /// Adjacent paragraphs share one view, which keeps short replies in a
+    /// single selection and renders the same 10 pt gap between the lines.
+    /// Media previews and embeds are all written as Markdown links, and long
+    /// runs still stream through the deferred renderer.
+    static func proseSegments(_ blocks: [MarkdownBlock]) -> [ProseSegment] {
+        var segments: [ProseSegment] = []
+        var run: [String] = []
+        func flush() {
+            defer { run.removeAll() }
+            guard run.count > 1 else {
+                segments.append(contentsOf: run.map { .block(.paragraph($0)) })
+                return
+            }
+            let joined = run.joined(separator: "\n\n")
+            guard joined.utf8.count < 1024, !joined.contains("](") else {
+                segments.append(contentsOf: run.map { .block(.paragraph($0)) })
+                return
+            }
+            segments.append(.prose(joined))
         }
-        return paragraphs.joined(separator: "\n\n")
+        for block in blocks {
+            if case let .paragraph(paragraph) = block {
+                run.append(paragraph)
+            } else {
+                flush()
+                segments.append(.block(block))
+            }
+        }
+        flush()
+        return segments
     }
 }
 

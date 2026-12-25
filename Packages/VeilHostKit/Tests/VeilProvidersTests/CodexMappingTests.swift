@@ -113,7 +113,7 @@ private let instance = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bd")
         #expect(CodexMapping.outcome(["status": "completed"], instance: instance) == .completed)
         #expect(CodexMapping.outcome(["status": "interrupted"], instance: instance) == .interrupted)
         #expect(CodexMapping.outcome(["status": "failed", "error": ["message": "x", "codexErrorInfo": "usageLimitExceeded"]], instance: instance)
-                == .limited(resetAt: nil))
+                == .quotaExhausted(resetAt: nil))
         #expect(CodexMapping.outcome(["status": "failed", "error": ["message": "x", "codexErrorInfo": "unauthorized"]], instance: instance)
                 == .failed(DomainError(VPErrorCode.providerNotLoggedIn, ["driver": "codex"], recovery: [.runSetup(instance: instance, driver: "codex")])))
         #expect(CodexMapping.outcome(["status": "failed", "error": ["message": "boom", "codexErrorInfo": ["httpConnectionFailed": ["httpStatusCode": 502]]]],

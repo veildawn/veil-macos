@@ -286,6 +286,12 @@ actor AgentLibrary {
                                             isolation: profile)
     }
 
+    func switchProfile(_ record: InstanceRecord, provider: String?) -> (Bool, Bool, Bool, Bool, CustomModelProvider?) {
+        let env = settings(record)
+        let providers = piProviders(for: record.id) + linkedProviders(record.id).map(\.provider)
+        return (env.isolated, env.gitConfig, env.sshAgent, env.npmConfig, providers.first { $0.id == provider }?.config)
+    }
+
     private func settings(_ record: InstanceRecord) -> VPAgentEnvironment {
         let id = record.id.rawValue
         let profile = isolation(for: record.driver)

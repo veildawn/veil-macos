@@ -198,12 +198,12 @@ enum ACPMapping {
         return failure(error, driver: driver, instance: instance, isSessionSetup: true)
     }
 
-    /// A prompt the provider refused for quota is `.limited`, so the reset
-    /// time, resume-on-reset and switch-on-limit all apply (PRV-09, MA-26).
     static func promptOutcome(_ error: JSONRPCConnection.RemoteError, driver: String, instance: InstanceID) -> TurnOutcome {
         let failure = failure(error, driver: driver, instance: instance, isSessionSetup: false)
         guard failure.code == VPErrorCode.providerRateLimited else { return .failed(failure) }
-        return .limited(resetAt: RateLimitResetParser.parseResetAt(from: failure.args["message"]))
+        let message = failure.args["message"]
+        let confirmed = ["code", "kind", "errorKind", "cognition.ai/errorKind"].contains { error.data?[$0]?.string == "quota_exhausted" }
+        return ProviderFailureClassifier.limitOutcome(message, resetAt: RateLimitResetParser.parseResetAt(from: message), confirmed: confirmed)
     }
 
     static func outcome(_ stopReason: String?, driver: String) -> TurnOutcome {

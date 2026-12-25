@@ -11,6 +11,7 @@ public struct EngineConfig: Sendable, Equatable {
     public var perProjectConcurrency: Int
     public var replyLanguage: ReplyLanguagePreference
     public var globalGuardrails: GuardrailPolicy?
+    public var autoSwitchAccount = true
     public var summaryEffects = false
 
     public init(worktreesRoot: String, scratchRoot: String, globalConcurrency: Int = 8, perProjectConcurrency: Int = 4,
@@ -44,6 +45,8 @@ public struct EngineState: Sendable, Equatable {
     public var items: TreeDictionary<ItemID, ItemRecord> = [:]
     public var requests: TreeDictionary<RequestID, RequestRecord> = [:]
     public var sessions: [SessionID: SessionRecord] = [:]
+    /// Recent quota refusals by instance and model, scoped to this host process.
+    var accountCooldowns: [InstanceID: [String: AccountCooldown]] = [:]
     /// Confirmed by the adapter in this host process. A parked session can
     /// still be live, and a persisted native id alone never proves liveness.
     package internal(set) var liveSessions: Set<SessionID> = []

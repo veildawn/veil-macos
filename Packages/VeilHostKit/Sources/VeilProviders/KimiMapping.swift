@@ -8,6 +8,11 @@ extension KimiSession {
         case "cancelled", "interrupted": return .interrupted
         case "failed":
             let error = turn?["error"]
+            let detail = error?["message"]?.string ?? error?.string ?? ""
+            if ProviderFailureClassifier.classify(message: detail, data: error) == .rateLimited {
+                return ProviderFailureClassifier.limitOutcome(detail, resetAt: RateLimitResetParser.parseResetAt(from: detail),
+                                                              confirmed: error?["code"] == "quota_exhausted")
+            }
             var args = ["driver": "kimi"]
             // Kimi can keep working after a filtered tool step. Use the
             // terminal error or end_reason to explain why the turn stopped.

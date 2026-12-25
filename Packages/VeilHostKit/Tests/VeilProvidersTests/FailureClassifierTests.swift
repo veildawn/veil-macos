@@ -8,6 +8,12 @@ import VeilProtocol
 struct FailureClassifierTests {
     private let instance = InstanceID("pin_acp")
 
+    @Test func quotaRefusalIsDistinctFromRequestThrottling() {
+        #expect(ProviderFailureClassifier.limitOutcome("Quota exceeded for requests per minute", resetAt: nil) == .limited(resetAt: nil))
+        #expect(ProviderFailureClassifier.limitOutcome("额度已耗尽", resetAt: nil) == .quotaExhausted(resetAt: nil))
+        #expect(ProviderFailureClassifier.limitOutcome("HTTP 429", resetAt: nil) == .limited(resetAt: nil))
+    }
+
     @Test func ratesAreRecognisedFromWording() {
         let limited = [
             "Rate limit exceeded. Please wait a moment before trying again.",
@@ -112,13 +118,13 @@ struct FailureClassifierTests {
 
         let devin = JSONRPCConnection.RemoteError(code: -32011, message: "Quota exhausted.",
                                                   data: ["cognition.ai/errorKind": "resource_exhausted"])
-        #expect(ACPMapping.promptOutcome(devin, driver: "devin", instance: instance) == .limited(resetAt: nil))
+        #expect(ACPMapping.promptOutcome(devin, driver: "devin", instance: instance) == .quotaExhausted(resetAt: nil))
 
         let kiro = JSONRPCConnection.RemoteError(code: -32603, message: "Rate limit exceeded. Please wait a moment before trying again.")
         #expect(ACPMapping.promptOutcome(kiro, driver: "kiro", instance: instance) == .limited(resetAt: nil))
 
         let timed = JSONRPCConnection.RemoteError(code: -32603, message: "Usage limit reached. Try again in 1h 30m.")
-        guard case let .limited(resetAt) = ACPMapping.promptOutcome(timed, driver: "grok", instance: instance), let resetAt else {
+        guard case let .quotaExhausted(resetAt) = ACPMapping.promptOutcome(timed, driver: "grok", instance: instance), let resetAt else {
             Issue.record("expected a limited outcome with a reset time")
             return
         }
@@ -129,7 +135,7 @@ struct FailureClassifierTests {
     /// wording rules, so a quota mentioned in a path is not a limit.
     @Test func textOnlyAdaptersShareTheRateLimitRules() {
         #expect(PiMapping.outcome(errorMessage: "You exceeded your current quota", aborted: false, instance: instance, model: nil)
-            == .limited(resetAt: nil))
+            == .quotaExhausted(resetAt: nil))
         #expect(PiMapping.outcome(errorMessage: "The model is overloaded", aborted: false, instance: instance, model: nil)
             == .limited(resetAt: nil))
         let path = "ENOENT: no such file or directory, open '/work/quota-report.md'"
@@ -137,7 +143,7 @@ struct FailureClassifierTests {
             == .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": "pi", "reason": path])))
 
         let quota: JSONValue = ["name": "APIError", "data": ["message": "You exceeded your current quota", "statusCode": 400]]
-        #expect(OpenCodeMapping.turnOutcome(error: quota, aborted: false, instance: instance, model: nil) == .limited(resetAt: nil))
+        #expect(OpenCodeMapping.turnOutcome(error: quota, aborted: false, instance: instance, model: nil) == .quotaExhausted(resetAt: nil))
         let status: JSONValue = ["name": "APIError", "data": ["message": "slow down", "statusCode": 429]]
         #expect(OpenCodeMapping.turnOutcome(error: status, aborted: false, instance: instance, model: nil) == .limited(resetAt: nil))
     }

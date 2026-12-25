@@ -3159,12 +3159,6 @@ public nonisolated struct VPProviderPreferences: Sendable {
 
   public var idleCompactionMode: String = String()
 
-  public var fallbackInstanceID: String = String()
-
-  public var autoSwitchOnLimit: Bool = false
-
-  public var autoSwitchAfterFailures: UInt32 = 0
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6737,7 +6731,7 @@ nonisolated extension VPModelInfo: SwiftProtobuf.Message, SwiftProtobuf._Message
 
 nonisolated extension VPProviderPreferences: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderPreferences"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}default_model\0\u{3}default_effort\0\u{3}default_service_tier\0\u{3}default_runtime_mode\0\u{3}show_hidden_models\0\u{3}compact_window\0\u{3}idle_compaction_mode\0\u{3}fallback_instance_id\0\u{3}auto_switch_on_limit\0\u{3}auto_switch_after_failures\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}default_model\0\u{3}default_effort\0\u{3}default_service_tier\0\u{3}default_runtime_mode\0\u{3}show_hidden_models\0\u{3}compact_window\0\u{3}idle_compaction_mode\0\u{b}fallback_instance_id\0\u{b}auto_switch_on_limit\0\u{b}auto_switch_after_failures\0\u{c}\u{8}\u{1}\u{c}\u{9}\u{1}\u{c}\u{a}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6752,9 +6746,6 @@ nonisolated extension VPProviderPreferences: SwiftProtobuf.Message, SwiftProtobu
       case 5: try { try decoder.decodeSingularBoolField(value: &self.showHiddenModels) }()
       case 6: try { try decoder.decodeSingularUInt32Field(value: &self._compactWindow) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.idleCompactionMode) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.fallbackInstanceID) }()
-      case 9: try { try decoder.decodeSingularBoolField(value: &self.autoSwitchOnLimit) }()
-      case 10: try { try decoder.decodeSingularUInt32Field(value: &self.autoSwitchAfterFailures) }()
       default: break
       }
     }
@@ -6786,15 +6777,6 @@ nonisolated extension VPProviderPreferences: SwiftProtobuf.Message, SwiftProtobu
     if !self.idleCompactionMode.isEmpty {
       try visitor.visitSingularStringField(value: self.idleCompactionMode, fieldNumber: 7)
     }
-    if !self.fallbackInstanceID.isEmpty {
-      try visitor.visitSingularStringField(value: self.fallbackInstanceID, fieldNumber: 8)
-    }
-    if self.autoSwitchOnLimit != false {
-      try visitor.visitSingularBoolField(value: self.autoSwitchOnLimit, fieldNumber: 9)
-    }
-    if self.autoSwitchAfterFailures != 0 {
-      try visitor.visitSingularUInt32Field(value: self.autoSwitchAfterFailures, fieldNumber: 10)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6806,9 +6788,6 @@ nonisolated extension VPProviderPreferences: SwiftProtobuf.Message, SwiftProtobu
     if lhs.showHiddenModels != rhs.showHiddenModels {return false}
     if lhs._compactWindow != rhs._compactWindow {return false}
     if lhs.idleCompactionMode != rhs.idleCompactionMode {return false}
-    if lhs.fallbackInstanceID != rhs.fallbackInstanceID {return false}
-    if lhs.autoSwitchOnLimit != rhs.autoSwitchOnLimit {return false}
-    if lhs.autoSwitchAfterFailures != rhs.autoSwitchAfterFailures {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

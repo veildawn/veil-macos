@@ -1,4 +1,5 @@
 import Foundation
+import VeilEngine
 
 /// One vocabulary for provider failures that arrive as free text. Adapters with
 /// a structured signal (an HTTP status, a typed error name) use that first and
@@ -60,8 +61,30 @@ enum ProviderFailureClassifier {
         return nil
     }
 
+    // A generic 429, overload or short request throttle is not a depleted allowance.
+    static func limitOutcome(_ message: String?, resetAt: Date?, confirmed: Bool = false) -> TurnOutcome {
+        let lower = message?.lowercased() ?? ""
+        if confirmed || (matches(lower, quota) && !matches(lower, throttle)) {
+            return .quotaExhausted(resetAt: resetAt)
+        }
+        return .limited(resetAt: resetAt)
+    }
+
+    private static let throttle = regex([
+        #"per[ _-](?:second|minute)"#, #"\b(?:rpm|tpm|qps)\b"#, #"每(?:秒|分钟|分鐘)"#,
+    ])
+
+    private static let quota = regex([
+        #"(?:额度|額度|配额|配額)(?:已|已经|已經)?(?:耗尽|耗盡|用尽|用盡|用完|不足)"#,
+        #"余额不足|餘額不足|insufficient balance"#,
+        #"quota[ _-](?:exceeded|exhausted|reached)"#, #"(?:exceeded|exhausted|out of|insufficient|reached)[^\n]{0,30}\bquota\b"#,
+        #"insufficient_quota"#, #"credit balance is too low"#, #"(?:out of|insufficient|no remaining) credits?\b"#,
+        #"(?:usage|daily|weekly|monthly|plan|subscription|spend(?:ing)?|billing) limit (?:reached|exceeded|exhausted)"#,
+        #"(?:hit|reached|exceeded) (?:your |the )?(?:usage|weekly|monthly|plan|subscription|session|5.hour) limit"#,
+    ])
+
     static func isRateLimit(_ lower: String) -> Bool {
-        matches(lower, rateLimit)
+        matches(lower, rateLimit) || matches(lower, quota)
     }
 
     static func isAuthentication(_ lower: String) -> Bool {
@@ -116,9 +139,7 @@ enum ProviderFailureClassifier {
     /// too, and none of them is the account's allowance.
     private static let rateLimit = regex([
         #"rate[ _-]?limit"#, #"\busage limit"#, #"too many requests"#, #"\b429\b"#,
-        #"quota (?:exceeded|exhausted|reached|limit)"#, #"(?:exceeded|exhausted|out of|insufficient|reached)[^\n]{0,30}\bquota\b"#,
-        #"insufficient_quota"#, #"resource_exhausted"#, #"\boverloaded\b"#, #"over capacity"#,
-        #"credit balance is too low"#, #"(?:out of|insufficient|no remaining) credits?\b"#,
+        #"quota limit"#, #"resource_exhausted"#, #"\boverloaded\b"#, #"over capacity"#,
         #"\b(?:request|daily|weekly|monthly|hourly|plan|subscription|spend(?:ing)?|billing) limit\b"#,
     ])
 

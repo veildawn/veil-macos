@@ -8,6 +8,18 @@ import VeilProtocol
 @testable import VeilProviders
 
 @Suite struct AccountUsageTests {
+    @Test func accountSwitchUsesOnlyApplicableWindows() {
+        let account = AccountInfo(kind: "subscription", usage: [
+            .init(usedPercent: 30), .init(usedPercent: 100, scope: "Opus"), .init(usedPercent: 100, kind: .spending)
+        ])
+        #expect(account.quotaForModel(driver: "claude", model: ModelInfo(id: "claude-sonnet")).usage.map(\.usedPercent) == [30])
+        #expect(account.quotaForModel(driver: "claude", model: ModelInfo(id: "claude-opus")).usage.map(\.usedPercent) == [30, 100])
+        let bonus = AccountInfo(kind: "plan", usage: [.init(usedPercent: 100), .init(usedPercent: 50, isBonus: true)])
+        #expect(bonus.quotaForModel(driver: "kiro", model: nil).usage.count == 2)
+        let go = AccountInfo(kind: "opencode_go", usage: [.init(usedPercent: 100)])
+        #expect(go.quotaForModel(driver: "opencode", model: ModelInfo(id: "other/model", providerID: "other")).usage.isEmpty)
+    }
+
     @Test func subscriptionQueriesAreIndependentOfTokenReporting() {
         #expect(CodexDriver.capabilities.accountUsage)
         #expect(ClaudeDriver.capabilities.accountUsage)

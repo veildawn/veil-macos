@@ -74,16 +74,18 @@ extension HostContext {
             let language: ReplyLanguagePreference? = request.settings.replyLanguage != .unspecified
                 ? Self.replyLanguagePreference(request.settings.replyLanguage)
                 : nil
-            if updateLimits || language != nil {
+            let autoSwitch = request.settings.hasAutoSwitchAccount ? request.settings.autoSwitchAccount : nil
+            if updateLimits || language != nil || autoSwitch != nil {
                 _ = try await submit(
                     .updateHostSettings(
                         globalConcurrency: updateLimits ? global : nil,
                         perProjectConcurrency: updateLimits ? perProject : nil,
-                        replyLanguage: language
+                        replyLanguage: language, autoSwitchAccount: autoSwitch
                     ),
                     commandID: call.commandID,
                     origin: .local
                 )
+                if let autoSwitch { try store.setSetting(Self.autoSwitchAccountKey, autoSwitch) }
                 if updateLimits {
                     try store.setSetting(Self.limitsKey, Limits(global: global, perProject: perProject))
                 }

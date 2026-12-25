@@ -21,9 +21,7 @@ struct LeftPane: View {
             if showsList {
                 HStack(spacing: 2) {
                     Color.clear.frame(width: max(0, chrome.leadingInset - 8), height: 1)
-                    InspectorButton(icon: .leftPanel, help: "sidebar.toggle") {
-                        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible = false }
-                    }
+                    InspectorButton(icon: .leftPanel, help: "sidebar.toggle") { window.sidebarVisible = false }
                     Spacer(minLength: 0)
                     InspectorButton(icon: .back, help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
                     InspectorButton(icon: .forward, help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)
@@ -55,7 +53,8 @@ struct LeftPane: View {
             if showsList {
                 ResizeHandle(
                     width: $window.sidebarWidth,
-                    range: columns.sidebarRange
+                    range: columns.sidebarRange,
+                    resetsTo: VeilTheme.Metrics.sidebarDefaultWidth
                 )
                 .offset(x: 3)
             } else {
@@ -66,6 +65,10 @@ struct LeftPane: View {
                     .allowsHitTesting(false)
             }
         }
+        // The pane glides whenever the list shows or hides, whether a toggle or a
+        // change of route moved it. A toggle also reflows the conversation beside
+        // it, which MainView animates from the same state.
+        .animation(WindowChrome.paneAnimation(reduceMotion: reduceMotion), value: showsList)
     }
 }
 

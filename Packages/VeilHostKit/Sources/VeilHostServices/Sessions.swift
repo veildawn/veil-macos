@@ -164,6 +164,7 @@ actor SessionManager {
     private let mcp: HostMCPServer?
     private let commandOutput: CommandOutputHub?
     private let blobs: Blobs?
+    private let quotaChecks: @Sendable (TurnID) async -> [InstanceID: QuotaCheck]
     private let turnLaunchState: @Sendable (TurnID) async -> TurnLaunchState
     private var live: [SessionID: Live] = [:]
     private var inFlightEnsures: [SessionID: Task<Live, any Error>] = [:]
@@ -174,6 +175,7 @@ actor SessionManager {
     init(drivers: DriverRegistry, pump: EventPump, library: AgentLibrary,
          instance: @escaping @Sendable (InstanceID) async -> InstanceRecord?, observer: any ProcessObserver, traceDirectory: String?,
          diagnostics: ProtocolDiagnostics? = nil, mcp: HostMCPServer? = nil, commandOutput: CommandOutputHub? = nil, blobs: Blobs? = nil,
+         quotaChecks: @escaping @Sendable (TurnID) async -> [InstanceID: QuotaCheck] = { _ in [:] },
          turnLaunchState: @escaping @Sendable (TurnID) async -> TurnLaunchState = { _ in TurnLaunchState(isActive: true) }) {
         self.drivers = drivers
         self.pump = pump
@@ -185,6 +187,7 @@ actor SessionManager {
         self.mcp = mcp
         self.commandOutput = commandOutput
         self.blobs = blobs
+        self.quotaChecks = quotaChecks
         self.turnLaunchState = turnLaunchState
     }
 
@@ -323,6 +326,7 @@ actor SessionManager {
         let tracker = TurnTracker()
         let threadID = effect.threadID, sessionID = effect.sessionID, pump = pump
         let commandOutput = commandOutput, blobs = blobs
+        let quotaChecks = quotaChecks
         let reader = Task.detached { [weak self] in
             var exitError: DomainError?
             for await event in session.events {
@@ -366,7 +370,14 @@ actor SessionManager {
                     await commandOutput?.finishSession(sessionID)
                     tracker.finish(resolvedTurn)
                 }
-                pump.add(AgentEventEnvelope(threadID: threadID, sessionID: sessionID, turnID: resolvedTurn, event: forwarded))
+                var envelope = AgentEventEnvelope(threadID: threadID, sessionID: sessionID, turnID: resolvedTurn, event: forwarded)
+                if let resolvedTurn, case let .turnCompleted(outcome) = forwarded {
+                    switch outcome {
+                    case .quotaExhausted, .limited: envelope.quotaChecks = await quotaChecks(resolvedTurn)
+                    default: break
+                    }
+                }
+                pump.add(envelope)
             }
             await self?.ended(sessionID, tracker: tracker, error: exitError)
         }

@@ -3,161 +3,167 @@ import Testing
 @testable import VeilEngine
 import VeilProtocol
 
-@Suite("Cross-provider switch policy (MA-26)")
+@Suite("Account selection after quota exhaustion")
 struct SwitchPolicyTests {
-    @Test func rejectsSameDriverFallbackEnforcingC4() throws {
-        var harness = Harness()
-        let codexSecondary = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bf")
-        harness.state.instances[codexSecondary] = InstanceRecord(
-            id: codexSecondary,
-            driver: "codex",
-            displayName: "Backup",
-            authMode: .vendorCLI,
-            state: .ready,
-            capabilities: Capabilities(permissionModes: [.supervised]),
-            models: []
-        )
+    let second = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bf")
+    let third = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bg")
 
-        var prefs = InstancePreferences()
-        prefs.fallbackInstanceID = codexSecondary
-        prefs.autoSwitchOnLimit = true
+    func add(_ id: InstanceID, to h: inout Harness, used: [Double] = []) {
+        var record = h.state.instances[h.codex]!
+        record.id = id
+        record.checkedAt = h.clock
+        record.account = AccountInfo(kind: "chatgpt", usage: used.map { .init(usedPercent: $0) })
+        h.state.instances[id] = record
+    }
 
-        #expect(throws: DomainError.self) {
-            try harness.run(.updateInstance(
-                id: harness.codex,
-                displayName: .none,
-                isDefault: nil,
-                preferences: prefs
-            ))
+    @Test func bestAccountContinuesOnceAndCannotCycle() throws {
+        var h = Harness()
+        add(second, to: &h, used: [5, 97])
+        add(third, to: &h, used: [35, 28])
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let turn = try #require(initial)
+        try h.agent(id, turn, .turnCompleted(.quotaExhausted(resetAt: h.clock.addingTimeInterval(900))))
+        #expect(h.thread(id).selection == ModelSelection(instance: third, model: "gpt-5"))
+        guard case let .startTurn(launch) = h.takeOutbox().last else { Issue.record("expected continuation"); return }
+        #expect(launch.instanceID == third)
+        #expect(launch.input.count == 1)
+        #expect(launch.input.first?.text.hasPrefix("Continue the interrupted task") == true)
+        #expect(launch.handoff != nil)
+        #expect(h.thread(id).limitResetAt == nil)
+        #expect(h.turn(turn).selection.instance == h.codex)
+        #expect(h.state.items.values.contains { $0.notice?.code == "quota.switched" })
+        let next = try #require(h.thread(id).activeTurnID)
+        #expect(h.turn(next).selection.instance == third)
+        try h.agent(id, next, .turnCompleted(.quotaExhausted(resetAt: nil)))
+        #expect(h.thread(id).selection.instance == second)
+        let last = try #require(h.thread(id).activeTurnID)
+        h.clock = h.clock.addingTimeInterval(1800)
+        try h.agent(id, last, .turnCompleted(.quotaExhausted(resetAt: nil)))
+        #expect(h.thread(id).activeTurnID == nil)
+        #expect(h.state.items.values.filter { $0.notice?.code == "quota.continue" }.count == 2)
+        #expect(h.state.items.values.contains { $0.notice?.code == "quota.exhausted" })
+    }
+
+    @Test func disabledLeavesOriginalLimitBehavior() throws {
+        var h = Harness()
+        add(second, to: &h)
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        try h.run(.updateHostSettings(globalConcurrency: nil, perProjectConcurrency: nil, replyLanguage: nil, autoSwitchAccount: false))
+        try h.agent(id, #require(initial), .turnCompleted(.quotaExhausted(resetAt: nil)))
+        #expect(h.thread(id).selection.instance == h.codex)
+        #expect(h.thread(id).status == .limited)
+        #expect(h.thread(id).activeTurnID == nil)
+        #expect(h.state.items.values.allSatisfy { $0.notice?.code.hasPrefix("quota.") != true })
+        #expect(h.state.accountCooldowns.isEmpty)
+    }
+
+    @Test(arguments: [true, false]) func explicitStopWinsOverLateQuotaRefusal(beforeStart: Bool) throws {
+        var h = Harness()
+        add(second, to: &h)
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let turn = try #require(initial)
+        if beforeStart { try h.run(.interruptTurn(threadID: id)) }
+        try h.agent(id, turn, .turnStarted(nativeTurnID: "first"))
+        if !beforeStart { try h.run(.interruptTurn(threadID: id)) }
+        try h.agent(id, turn, .turnCompleted(.quotaExhausted(resetAt: nil)))
+        #expect(h.thread(id).selection.instance == h.codex)
+        #expect(h.thread(id).activeTurnID == nil)
+        #expect(h.thread(id).queuedTurnIDs.isEmpty)
+    }
+
+    @Test func queuedMessageTakesPriorityOverAutomaticContinuation() throws {
+        var h = Harness()
+        add(second, to: &h)
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let sent = try h.run(.sendMessage(threadID: id, message: .init(text: "Review only"), delivery: .queue, route: nil))
+        guard case let .sent(queued, _, _) = sent.result else { Issue.record("expected queued turn"); return }
+        try h.agent(id, #require(initial), .turnCompleted(.quotaExhausted(resetAt: nil)))
+        #expect(h.thread(id).activeTurnID == queued)
+        #expect(h.turn(queued).selection.instance == second)
+        #expect(h.thread(id).queuedTurnIDs.isEmpty)
+        #expect(!h.state.items.values.contains { $0.notice?.code == "quota.continue" })
+    }
+
+    @Test func noFallbackForThrottleOrFailures() throws {
+        for outcome in [TurnOutcome.limited(resetAt: nil), .failed(DomainError("provider.error"))] {
+            var h = Harness()
+            add(second, to: &h, used: [1])
+            let project = try h.addProject(git: false)
+            let (id, initial) = try h.createThread(project: project)
+            try h.agent(id, #require(initial), .turnCompleted(outcome))
+            #expect(h.thread(id).selection.instance == h.codex)
+            #expect(!h.state.items.values.contains { $0.notice?.code.hasPrefix("quota.") == true })
         }
     }
 
-    @Test func autoSwitchesToCrossProviderOnRateLimit() throws {
-        var harness = Harness()
-        let project = try harness.addProject(git: false)
-
-        var prefs = InstancePreferences()
-        prefs.fallbackInstanceID = harness.kiro
-        prefs.autoSwitchOnLimit = true
-
-        try harness.run(.updateInstance(
-            id: harness.codex,
-            displayName: .none,
-            isDefault: nil,
-            preferences: prefs
-        ))
-
-        let (thread, turn) = try harness.createThread(project: project, instance: harness.codex)
-        let turnID = try #require(turn)
-        try harness.agent(
-            thread,
-            turnID,
-            .sessionReady(nativeSessionID: "codex-1"),
-            .turnStarted(nativeTurnID: "t1"),
-            .turnCompleted(.limited(resetAt: nil))
-        )
-
-        let updated = harness.thread(thread)
-        #expect(updated.selection.instance == harness.kiro)
-        let notice = try #require(harness.state.items.values.first { $0.threadID == thread && $0.notice?.code == "switch.auto_applied" })
-        #expect(updated.nextItemOrdinal == notice.ordinal + 1)
+    @Test func exhaustedAccountsNeverCrossProviders() throws {
+        var h = Harness()
+        add(second, to: &h, used: [100, 3])
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        try h.agent(id, #require(initial), .turnCompleted(.quotaExhausted(resetAt: nil)))
+        #expect(h.thread(id).selection.instance == h.codex)
+        #expect(h.thread(id).status == .limited)
+        #expect(h.state.items.values.contains { $0.notice?.code == "quota.exhausted" })
     }
 
-    @Test func autoSwitchesAfterConsecutiveFailureThreshold() throws {
-        var harness = Harness()
-        let project = try harness.addProject(git: false)
+    @Test func incompatibleAccountsAreUnavailable() throws {
+        var h = Harness()
+        add(second, to: &h)
+        add(third, to: &h)
+        h.state.instances[second]?.models = [ModelInfo(id: "another")]
+        h.state.instances[third]?.capabilities.permissionModes = []
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        try h.agent(id, #require(initial), .turnCompleted(.quotaExhausted(resetAt: nil)))
+        #expect(h.thread(id).selection.instance == h.codex)
+        #expect(h.state.items.values.contains { $0.notice?.code == "quota.unavailable" })
+    }
 
-        var prefs = InstancePreferences()
-        prefs.fallbackInstanceID = harness.kiro
-        prefs.autoSwitchAfterFailures = 2
+    @Test func manualSelectionDuringTurnWins() throws {
+        var h = Harness()
+        add(second, to: &h, used: [1])
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let manual = ModelSelection(instance: h.kiro)
+        try h.run(.setSelection(threadID: id, selection: manual, runtimeMode: nil, workMode: nil))
+        try h.agent(id, #require(initial), .turnCompleted(.quotaExhausted(resetAt: nil)))
+        #expect(h.thread(id).selection == manual)
+        #expect(!h.state.items.values.contains { $0.notice?.code.hasPrefix("quota.") == true })
+    }
 
-        try harness.run(.updateInstance(
-            id: harness.codex,
-            displayName: .none,
-            isDefault: nil,
-            preferences: prefs
-        ))
-
-        let (thread, firstTurnOpt) = try harness.createThread(project: project, instance: harness.codex)
-        let firstTurn = try #require(firstTurnOpt)
-        try harness.agent(
-            thread,
-            firstTurn,
-            .sessionReady(nativeSessionID: "codex-1"),
-            .turnStarted(nativeTurnID: "t1"),
-            .turnCompleted(.failed(DomainError("provider.error")))
-        )
-        #expect(harness.thread(thread).selection.instance == harness.codex)
-
-        let secondDecision = try harness.run(.sendMessage(
-            threadID: thread,
-            message: MessageInput(text: "Try again"),
-            delivery: .queue,
-            route: nil
-        ))
-        guard case let .sent(secondTurn, _, _) = secondDecision.result else {
-            Issue.record("expected sent result")
-            return
+    @Test func preservesOptionsAndSkipsDuplicates() throws {
+        var h = Harness()
+        h.state.instances[h.codex]?.models[0].efforts = ["high"]
+        add(second, to: &h, used: [1])
+        add(third, to: &h)
+        let project = try h.addProject(git: false)
+        let (id, _) = try h.createThread(project: project, message: nil)
+        let selected = ModelSelection(instance: h.codex, model: "gpt-5", options: [VPSelectionOption.effort: "high"])
+        try h.run(.setSelection(threadID: id, selection: selected, runtimeMode: nil, workMode: nil))
+        try h.run(.sendMessage(threadID: id, message: .init(text: "Check"), delivery: .queue, route: nil))
+        let turn = try #require(h.thread(id).activeTurnID)
+        var event = AgentEventEnvelope(threadID: id, sessionID: h.session(of: turn), turnID: turn,
+                                       event: .turnCompleted(.quotaExhausted(resetAt: nil)))
+        let duplicate = AccountInfo(kind: "chatgpt", usage: [.init(usedPercent: 1)], accountName: "dev@example.com")
+        event.quotaChecks = h.state.instances.mapValues {
+            QuotaCheck($0, eligible: true, account: $0.id == third ? nil : duplicate)
         }
-        harness.state.evictCold()
-        #expect(harness.state.turns[firstTurn] == nil)
-        try harness.agent(
-            thread,
-            secondTurn,
-            .turnStarted(nativeTurnID: "t2"),
-            .turnCompleted(.failed(DomainError("provider.error")))
-        )
-        #expect(harness.thread(thread).selection.instance == harness.kiro)
+        try h.run(.agentEvents([event]), origin: .system)
+        #expect(h.thread(id).selection.instance == third)
+        #expect(h.thread(id).selection.options == selected.options)
+        #expect(h.state.instances[second]?.account?.accountName == nil)
     }
 
-    @Test func automaticSwitchCannotIncreasePermissions() throws {
-        var h = Harness()
-        let project = try h.addProject(git: false)
-        h.state.instances[h.kiro]?.capabilities.permissionModes = [.fullAccess]
-        h.state.instances[h.kiro]?.capabilities.modeSupport[.supervised] = RuntimeModeSupport(fallback: .fullAccess)
-        let fallback = h.kiro
-        h.state.instances[h.codex]?.preferences.fallbackInstanceID = fallback
-        h.state.instances[h.codex]?.preferences.autoSwitchOnLimit = true
-        let (id, _) = try h.createThread(project: project, message: nil)
-        try h.run(.setSelection(threadID: id, selection: nil, runtimeMode: .supervised, workMode: nil))
-        try h.run(.sendMessage(threadID: id, message: .init(text: "go"), delivery: .queue, route: nil))
-        let turn = try #require(h.thread(id).activeTurnID)
-        try h.agent(id, turn, .turnStarted(nativeTurnID: nil), .turnCompleted(.limited(resetAt: nil)))
-        #expect(h.thread(id).selection.instance == h.codex)
-        #expect(h.state.items.values.contains { $0.notice?.code == "switch.recommended" })
-    }
-
-    @Test func routedFailureDoesNotChangeThreadDefault() throws {
-        var h = Harness()
-        let project = try h.addProject(git: false)
-        let fallback = h.kiro
-        h.state.instances[h.codex]?.preferences.fallbackInstanceID = fallback
-        h.state.instances[h.codex]?.preferences.autoSwitchOnLimit = true
-        let (id, _) = try h.createThread(project: project, message: nil)
-        try h.run(.sendMessage(threadID: id, message: .init(text: "once"), delivery: .queue, route: .init(instance: h.kiro)))
-        let turn = try #require(h.thread(id).activeTurnID)
-        try h.agent(id, turn, .turnStarted(nativeTurnID: nil), .turnCompleted(.limited(resetAt: nil)))
-        #expect(h.thread(id).selection.instance == h.codex)
-        #expect(!h.state.items.values.contains { $0.notice?.code.hasPrefix("switch.") == true })
-    }
-
-    @Test func emitsCrossProviderRecommendationWhenAutoSwitchDisabled() throws {
-        var harness = Harness()
-        let project = try harness.addProject(git: false)
-
-        let (thread, turn) = try harness.createThread(project: project, instance: harness.codex)
-        let turnID = try #require(turn)
-        try harness.agent(
-            thread,
-            turnID,
-            .sessionReady(nativeSessionID: "codex-1"),
-            .turnStarted(nativeTurnID: "t1"),
-            .turnCompleted(.limited(resetAt: nil))
-        )
-
-        #expect(harness.thread(thread).selection.instance == harness.codex)
-        let notice = harness.state.items.values.first { $0.threadID == thread && $0.notice?.code == "switch.recommended" }
-        #expect(notice?.notice?.args == ["from": "codex", "to": "kiro"])
-        #expect(notice?.ordinal == harness.thread(thread).nextItemOrdinal - 1)
+    @Test func expiredAndSupplementalLimits() {
+        let now = Date()
+        let bonus = AccountInfo(kind: "plan", usage: [.init(usedPercent: 100), .init(usedPercent: 50, isBonus: true)])
+        #expect(bonus.remaining(at: now) == 50)
+        let reset = AccountInfo(kind: "plan", usage: [.init(usedPercent: 100, resetsAt: now)])
+        #expect(reset.remaining(at: now) == nil)
     }
 }

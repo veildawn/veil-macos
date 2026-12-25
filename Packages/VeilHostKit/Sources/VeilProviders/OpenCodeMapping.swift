@@ -674,7 +674,7 @@ enum OpenCodeMapping {
             ))
         }
         if statusCode == 429 || ProviderFailureClassifier.isRateLimit(message.lowercased()) {
-            return .limited(resetAt: RateLimitResetParser.parseResetAt(from: message))
+            return ProviderFailureClassifier.limitOutcome(message, resetAt: RateLimitResetParser.parseResetAt(from: message))
         }
         if statusCode == 404 || message.localizedCaseInsensitiveContains("model not found") {
             return .failed(DomainError(VPErrorCode.providerModelUnavailable, ["driver": "opencode", "model": model ?? ""]))

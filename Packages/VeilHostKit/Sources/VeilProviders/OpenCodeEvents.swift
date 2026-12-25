@@ -741,7 +741,7 @@ extension OpenCodeSession {
                 let retryStatus: ItemStatus = switch outcome {
                 case .completed: .completed
                 case .interrupted: .interrupted
-                case .failed, .limited: .failed
+                case .failed, .limited, .quotaExhausted: .failed
                 }
                 openItems.append(AgentItem(
                     nativeID: "upstream-retry",

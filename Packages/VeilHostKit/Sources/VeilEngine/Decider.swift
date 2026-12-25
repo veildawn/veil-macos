@@ -395,7 +395,8 @@ struct DecisionContext {
             schedule()
         case let .updateReplyLanguage(language):
             state.config.replyLanguage = language
-        case let .updateHostSettings(global, perProject, replyLanguage):
+        case let .updateHostSettings(global, perProject, replyLanguage, autoSwitchAccount):
+            if let autoSwitchAccount { state.config.autoSwitchAccount = autoSwitchAccount }
             if let global, let perProject {
                 guard EngineConfig.limitRange.contains(global), EngineConfig.limitRange.contains(perProject) else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "concurrency"])
@@ -678,12 +679,6 @@ struct DecisionContext {
                !record.capabilities.permissionModes.contains(mode) {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "default_runtime_mode"])
             }
-            if let fallbackID = prefs.fallbackInstanceID {
-                guard let target = state.instances[fallbackID], target.driver != record.driver,
-                      !target.capabilities.isSynthetic, target.state != .unsupported else {
-                    throw DomainError(VPErrorCode.invalidArgument, ["field": "fallback_instance_id"])
-                }
-            }
             if let rawMode = prefs.idleCompactionMode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !rawMode.isEmpty {
                 guard ["ask", "auto", "never"].contains(rawMode) else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "idle_compaction_mode"])
@@ -695,12 +690,6 @@ struct DecisionContext {
                 }
             } else {
                 prefs.idleCompactionMode = nil
-            }
-            if let threshold = prefs.autoSwitchAfterFailures {
-                guard threshold == 0 || (1...10).contains(threshold) else {
-                    throw DomainError(VPErrorCode.invalidArgument, ["field": "auto_switch_after_failures"])
-                }
-                prefs.autoSwitchAfterFailures = threshold == 0 ? nil : threshold
             }
             record.preferences = prefs
         }

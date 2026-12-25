@@ -10080,31 +10080,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Harness"
+            "value" : "DeepSeek"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Harness"
+            "value" : "DeepSeek"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Harness"
+            "value" : "DeepSeek"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Harness"
+            "value" : "DeepSeek"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Harness"
+            "value" : "DeepSeek"
           }
         }
       }

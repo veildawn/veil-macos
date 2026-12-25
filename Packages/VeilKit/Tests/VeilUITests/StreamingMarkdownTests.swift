@@ -314,3 +314,57 @@ import VeilProtocol
         #expect(buffer.display(for: "short") == "short")
     }
 }
+
+@Suite @MainActor struct MarkdownProseSegmentTests {
+    private func segments(_ blocks: [MarkdownBlock]) -> [MarkdownView.ProseSegment] {
+        MarkdownView.proseSegments(blocks)
+    }
+
+    private func isProse(_ segment: MarkdownView.ProseSegment) -> String? {
+        if case let .prose(text) = segment { return text }
+        return nil
+    }
+
+    private func isBlock(_ segment: MarkdownView.ProseSegment) -> MarkdownBlock? {
+        if case let .block(block) = segment { return block }
+        return nil
+    }
+
+    @Test func adjacentParagraphsShareOneTextView() {
+        let result = segments([.paragraph("One"), .paragraph("Two"), .paragraph("Three")])
+        #expect(result.count == 1)
+        #expect(isProse(result[0]) == "One\n\nTwo\n\nThree")
+    }
+
+    @Test func onlyAdjacentParagraphsMerge() {
+        let result = segments([.paragraph("One"), .paragraph("Two"), .rule, .paragraph("Three"), .paragraph("Four")])
+        #expect(result.count == 3)
+        #expect(isProse(result[0]) == "One\n\nTwo")
+        #expect(isBlock(result[1]) == .rule)
+        #expect(isProse(result[2]) == "Three\n\nFour")
+    }
+
+    @Test func aLoneParagraphKeepsItsMediaHandling() {
+        let result = segments([.paragraph("Only"), .code(language: "swift", code: "let a = 1")])
+        #expect(result.count == 2)
+        #expect(isBlock(result[0]) == .paragraph("Only"))
+        #expect(isBlock(result[1]) == .code(language: "swift", code: "let a = 1"))
+    }
+
+    // Media previews and embeds are all written as Markdown links.
+    @Test func linksKeepEveryParagraphOnItsOwnBlock() {
+        let result = segments([.paragraph("See [docs](https://example.com)."), .paragraph("Then stop.")])
+        #expect(result.count == 2)
+        #expect(isBlock(result[0]) == .paragraph("See [docs](https://example.com)."))
+        #expect(isBlock(result[1]) == .paragraph("Then stop."))
+    }
+
+    // A merged run must stay inside the synchronous inline renderer.
+    @Test func longRunsStayOnTheDeferredPath() {
+        let long = String(repeating: "a", count: 600)
+        let result = segments([.paragraph(long), .paragraph(long)])
+        #expect(result.count == 2)
+        #expect(isBlock(result[0]) == .paragraph(long))
+        #expect(isBlock(result[1]) == .paragraph(long))
+    }
+}

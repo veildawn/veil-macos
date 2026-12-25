@@ -332,4 +332,100 @@ import Testing
             }
         }
     }
+
+    /// Scrolling a lazy timeline: every row the stack mounts is built and
+    /// measured on the frame it appears. Compare a real row against native
+    /// SwiftUI text to see how much of a slow frame is the AppKit text views.
+    @Test(.enabled(if: enabled)) @MainActor
+    func timelineScrollFrames() throws {
+        VeilScrollbars.install()
+        _ = NSApplication.shared
+        let reply = """
+        上周六去了苏州，想慢慢走一圈。上午从北寺塔出发，先去**拙政园**看晨光。
+
+        整体节奏偏慢，中午留一小时喝茶，不赶打卡。路线可以按天气调整。
+
+        - 08:30 拙政园，先看远香堂，再沿水边走到小飞虹
+        - 10:00 平江路，走河边的小巷
+        - 11:00 茶馆，找个临窗的位置
+
+        ```swift
+        let stops = ["拙政园", "平江路", "茶馆"]
+        for stop in stops { print(stop) }
+        ```
+
+        中间留一小时坐下来喝茶，不用赶着打卡。`inline code` 也测一下。
+
+        如果下雨，可以把平江路换成苏州博物馆。
+        """
+        func findScrollView(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap(findScrollView).first
+        }
+        func spin(_ seconds: TimeInterval) {
+            RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+        }
+        func scrollFrames(_ label: String, rows: Int, content: @escaping (TimelinePresentation.Row) -> AnyView) throws {
+            var items: [VPItem] = []
+            var turns: [String: VPTurn] = [:]
+            for index in 0..<rows {
+                let turnID = "turn-\(index)"
+                turns[turnID] = .with { $0.id = turnID; $0.status = .completed; $0.ordinal = UInt32(index) }
+                items.append(VPItem.with {
+                    $0.id = "prompt-\(index)"; $0.turnID = turnID; $0.ordinal = UInt64(index * 10)
+                    $0.kind = .userMessage; $0.text = "第 \(index) 轮：帮我排个半日路线。"
+                })
+                items.append(VPItem.with {
+                    $0.id = "reply-\(index)"; $0.turnID = turnID; $0.ordinal = UInt64(index * 10 + 1)
+                    $0.kind = .assistantMessage; $0.text = reply
+                })
+            }
+            let timeline = TimelinePresentation(items, turns: turns)
+            let positions = TimelineRowPositions()
+            let view = ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    TimelineRowStack(timeline, expandedTurns: [], spacing: 6) { row in
+                        content(row).trackTimelineRow(row.id, in: positions, isMessage: true)
+                    }
+                    Color.clear.frame(height: 145)
+                }
+                .trackTimelineDocument(positions)
+            }
+            let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 760, height: 800),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            defer { window.orderOut(nil) }
+            let host = NSHostingView(rootView: view)
+            window.contentView = host
+            window.orderBack(nil)
+            host.layoutSubtreeIfNeeded()
+            let scroll = try #require(findScrollView(host))
+            let document = try #require(scroll.documentView)
+            for _ in 0..<400 {
+                spin(0.002)
+                if document.frame.height > 0 { break }
+            }
+            spin(0.2)
+            // Ping-pong so the stack keeps mounting rows in both directions.
+            var frames: [Double] = []
+            for step in 0..<1200 {
+                let phase = step % 200
+                let y = phase < 100 ? CGFloat(phase) * 60 : CGFloat(200 - phase) * 60
+                spin(0.004)
+                let start = CFAbsoluteTimeGetCurrent()
+                document.scroll(NSPoint(x: 0, y: y))
+                host.layoutSubtreeIfNeeded()
+                spin(0.004)
+                frames.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
+            }
+            frames.sort()
+            let mean = frames.reduce(0, +) / Double(frames.count)
+            print(String(format: "BASELINE scroll %@ height=%.0f mean=%.2fms p50=%.2fms p90=%.2fms p99=%.2fms over16.6ms=%d/%d",
+                         label, document.frame.height, mean, Self.percentile(frames, 0.5),
+                         Self.percentile(frames, 0.9), Self.percentile(frames, 0.99),
+                         frames.filter { $0 > 16.6 }.count, frames.count))
+        }
+        try scrollFrames("full-row", rows: 400) { AnyView(TimelineRowView($0.unobservedValue, turnActive: false)) }
+        try scrollFrames("markdown", rows: 400) { _ in AnyView(MarkdownView(reply)) }
+        try scrollFrames("swiftui-text", rows: 400) { _ in AnyView(Text(verbatim: reply).font(.system(size: 14))) }
+    }
 }

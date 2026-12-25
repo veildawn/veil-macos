@@ -23,9 +23,11 @@ Open **Overview** at the top right of a thread to see the selected model’s rem
 
 ## Hand off work in the same thread
 
-Once **Codex** fixes the filters, stay in the fix thread. Click the agent name at the bottom right of the message box, switch to **Claude Code**, and ask “What happens if someone edits the page number in the URL?”
+Once **Codex** fixes the filters, stay in the fix thread. Click the model button with the agent icon at the bottom right of the message box, switch to **Claude Code**, and ask “What happens if someone edits the page number in the URL?”
 
 Claude Code continues in the same Git worktree. Between the two replies, Veil shows what it passed along, including the original request, recent messages, command results, and a list of changed files. Click **Show Handoff** to read the context Claude Code received.
+
+When the selected account runs out of quota, Veil switches to another compatible account for the same provider and model and asks the agent to continue. A queued message takes priority over this automatic follow-up. If all accounts are out of quota, choose another provider’s model or wait for the quota to reset. Turn off **Switch accounts automatically** in **Settings → Threads & Concurrency → Account quota** to disable switching and continuation for all accounts on this host.
 
 Veil forwards images and files from recent user messages to the next agent, prioritizing the newest messages. It adds attachments up to a total of 10 files and 12 MiB including your current message. The handoff shows how many attachments were skipped. Reattach any that you still need. Image support depends on the receiving agent and model.
 
@@ -81,6 +83,8 @@ Markdown previews render common README markup, including centered headings, coll
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
+To keep Veil only in the menu bar, turn on **Hide Veil in the Dock** in **Settings → Shortcuts & Menu Bar**. Click the menu bar icon to reopen Veil, open Settings, or quit.
+
 **Skills** includes [Impeccable](https://github.com/pbakaus/impeccable), the [Matt Pocock collection](https://github.com/mattpocock/skills), [Anthropic Documents](https://github.com/anthropics/skills) for DOCX, PDF, PPTX and XLSX files, and [Unslop](https://github.com/heydamir/unslop) for refining interface design. Built-in skills start disabled. Veil keeps existing imports with the same name. Open **Skill Updates** to compare versions and update packages. Updates preserve your settings and leave new skills disabled.
 
 Choose **Scope** above the skill list to view global defaults, a project, or an agent. Use the switches in the sidebar to change individual skills for that scope. Expand a package to see its switches, or select it for bulk actions. Changes save immediately. Open a skill to set project overrides or assign agents. Agent assignments apply across projects, and the skill must also be enabled in the project.
@@ -113,7 +117,7 @@ Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries 
 | Integration | Agent and executable |
 | --- | --- |
 | Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`) |
-| Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek Harness (`dsh`), OpenCode 2.x (`opencode`) |
+| Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek (`dsh`), OpenCode 2.x (`opencode`) |
 
 Isolated agent instances without saved permissions can use your Mac’s Git and GitHub CLI configuration, SSH agent and npm configuration by default. Saved choices are preserved. Open **Isolation & Grants** for the instance to turn off individual permissions. Changes take effect on the next turn. Reopen any existing terminals.
 
@@ -121,7 +125,7 @@ Follow-up messages use **Steer** by default on Mac, paired phones and the CLI. I
 
 Update older installations before starting a conversation. Veil requires Kimi Code 2.10.1, Antigravity 1.5.31, Kiro 3.13.0, Grok Build 1.0.116, Devin 3000.17.20, OpenCode 2.6.6 and ZCode CLI 0.18.4 or later.
 
-Kimi Code uses a private local server for conversations and ACP for model discovery. DeepSeek Harness receives guidance through a temporary plugin in its ACP process. Each agent decides when to consume input during generation or tool use.
+Kimi Code uses a private local server for conversations and ACP for model discovery. DeepSeek receives guidance through a temporary plugin in its ACP process. Each agent decides when to consume input during generation or tool use.
 
 If ZCode still shows you as signed out after authorizing BigModel or Z.AI, go to **Agents → ZCode** and click **Check Again**. Veil checks the models available in that instance. Account models available only through ZCode’s interactive CLI have a separate session per model.
 
@@ -145,9 +149,9 @@ Codex, Kimi Code and Pi (1.10.0 or later) support rollback. Use the rollback but
 
 Veil uses a private ACP process for OpenCode 2.x. You can switch models, resume sessions and steer when the server advertises support. Rollback is unavailable. If several accounts are saved for one provider, use OpenCode to choose which account to sign out of.
 
-DeepSeek Harness requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
+DeepSeek requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
 
-Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi, DeepSeek Harness and OpenCode instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
+Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi, DeepSeek and OpenCode instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
 
 In **Settings → Model settings**, select a shared provider and expand a model to edit its context window, maximum output, image input and reasoning levels. Saving changes affects every linked instance.
 
@@ -161,7 +165,7 @@ Choose **Parameters** beside a model to edit its thinking levels, image input, c
 
 Veil bundles chat presets from [veildawn/ai-model-registry](https://github.com/veildawn/ai-model-registry). These include Claude, OpenAI, Gemini, Grok, DeepSeek, GLM, MiniMax, Kimi, Qwen, MiMo, Step and Doubao. An explicit channel in the ID can select its own limits. Otherwise Veil prefers the original provider’s entry. It checks exact IDs and aliases before trying the nearest older version of the same variant. The editor shows the matched preset. Matching runs offline and preserves the endpoint’s original model ID.
 
-Pi, DeepSeek Harness and OpenCode support Off and six thinking levels. Choose **Add level** to pick an available level, then edit its display name and API value independently. For example, you can label High as “Deep thinking” in the picker and send `deep` to the endpoint. Leave the name blank to use the default label. Blank limits keep the agent’s defaults. Veil saves these settings locally without testing the endpoint. Choose only capabilities the model supports.
+Pi, DeepSeek and OpenCode support Off and six thinking levels. Choose **Add level** to pick an available level, then edit its display name and API value independently. For example, you can label High as “Deep thinking” in the picker and send `deep` to the endpoint. Leave the name blank to use the default label. Blank limits keep the agent’s defaults. Veil saves these settings locally without testing the endpoint. Choose only capabilities the model supports.
 
 Model options, permissions and tools vary by CLI. For offline tests, start a development host with `--replay-agents 1` to enable Replay.
 

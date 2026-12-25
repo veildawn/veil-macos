@@ -23,9 +23,11 @@
 
 ## 在同一条线程里交接工作
 
-**Codex** 修好筛选逻辑后，留在修复线程里，点击输入框右下角的智能体名称，切换到 **Claude Code**，接着问「如果有人手动改了网址里的页码，会发生什么？」
+**Codex** 修好筛选逻辑后，留在修复线程里，点击输入框右下角带有智能体图标的模型按钮，切换到 **Claude Code**，接着问「如果有人手动改了网址里的页码，会发生什么？」
 
 Claude Code 会沿用原来的 Git 工作树。Veil 在两次回复之间标出交接，列出带过去的原始需求、近期消息、命令结果和改动文件。点击「查看交接内容」就能看到 Claude Code 收到的上下文。
+
+所选账号额度耗尽时，Veil 默认会切换到同一供应商下支持当前模型的其他可用账号，并自动发送继续工作的指令。如果已有排队消息，会优先执行你的消息。所有账号额度用尽时，请手动选择其他供应商的模型，或等待额度恢复。你可以在「设置 → 线程与并行 → 账号额度」关闭「自动切换账号」，此主机上的所有账号都将停用自动换号和续跑。
 
 交接时，Veil 会把近期用户消息里的图片和文件一并发给接手的智能体，优先保留最新消息的附件。计入当前消息后，最多补到 10 个附件、共 12 MiB。交接记录会标出跳过的附件数量。如果需要其中的文件，请重新附上。能否直接看图取决于接手的智能体和模型。
 
@@ -81,6 +83,8 @@ Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作
 2. **连接智能体。** Veil 会检测已安装的命令行工具，并展示安装和登录命令。使用你已有的服务商账号或 API 密钥即可。
 3. **打开项目。** 添加 Git 仓库，从首页新建线程。需要同时处理几项独立改动时，为每条线程选择单独的工作树。
 
+在「设置 → 快捷键与菜单栏」中开启「隐藏 Dock 中的 Veil 图标」后，Veil 只在菜单栏显示。点按菜单栏图标可重新打开主窗口、进入设置或退出 Veil。
+
 「技能」页内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及改进界面设计的 [Unslop](https://github.com/heydamir/unslop)。内置技能默认停用。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
 
 在技能列表上方的「作用范围」中选择全局默认、某个项目或智能体。用左栏的开关调整当前范围内的技能。展开技能包可逐项调整，选中技能包可批量修改。改动即时保存。打开单个技能可设置项目覆盖和智能体分配。智能体分配对所有项目生效，使用时还需在对应项目中启用该技能。
@@ -113,7 +117,7 @@ Codex 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的
 | 接入方式 | 智能体与可执行文件 |
 | --- | --- |
 | 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`） |
-| Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek Harness（`dsh`）、OpenCode 2.x（`opencode`） |
+| Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek（`dsh`）、OpenCode 2.x（`opencode`） |
 
 未保存过权限设置的隔离实例默认可使用本机的 Git 和 GitHub CLI 配置、SSH Agent 及 npm 配置。已保存的选择保持不变。可在实例的「隔离与权限」中逐项关闭。更改从下一回合生效，已打开的终端需重新打开。
 
@@ -121,7 +125,7 @@ Mac、已配对的手机和命令行默认使用「引导」，立即向当前�
 
 如果智能体版本过旧，请先更新再开始会话。最低版本为 Kimi Code 2.10.1、Antigravity 1.5.31、Kiro 3.13.0、Grok Build 1.0.116、Devin 3000.17.20、OpenCode 2.6.6 和 ZCode CLI 0.18.4。
 
-Kimi Code 使用独立的本地服务处理会话，通过 ACP 获取模型列表。DeepSeek Harness 通过 ACP 进程中的临时插件接收引导。生成回复或执行工具时，具体读取时机由各智能体决定。
+Kimi Code 使用独立的本地服务处理会话，通过 ACP 获取模型列表。DeepSeek 通过 ACP 进程中的临时插件接收引导。生成回复或执行工具时，具体读取时机由各智能体决定。
 
 如果已完成 BigModel 或 Z.AI 授权，ZCode 仍显示未登录，可在「智能体 → ZCode」点「重新检测」。Veil 会在当前实例中核对可用模型。仅在 ZCode 交互式 CLI 中可用的账号模型使用独立会话，切换模型时会切换会话。
 
@@ -145,9 +149,9 @@ Codex、Kimi Code 和 Pi（1.10.0 及以上）支持回滚。在回复下方点�
 
 Veil 通过独立的 ACP 进程接入 OpenCode 2.x，支持切换模型和恢复会话，服务端声明支持时还可引导。暂不支持回滚。如果同一模型提供商保存了多个账号，请在 OpenCode 中选择要退出的账号。
 
-DeepSeek Harness 需要 `dsh` 0.3.0-rc.4 或更高版本。Veil 可检测「应用程序」中的桌面版或通过 `npm install -g @deepseek-ai/dsh@latest` 安装的 CLI。在「模型提供商」中添加 DeepSeek API 密钥或自定义提供商。每个实例使用独立的 `DSH_HOME` 和 ACP 配置，不导入桌面版的凭据和插件。
+DeepSeek 需要 `dsh` 0.3.0-rc.4 或更高版本。Veil 可检测「应用程序」中的桌面版或通过 `npm install -g @deepseek-ai/dsh@latest` 安装的 CLI。在「模型提供商」中添加 DeepSeek API 密钥或自定义提供商。每个实例使用独立的 `DSH_HOME` 和 ACP 配置，不导入桌面版的凭据和插件。
 
-在「设置 → 模型设置 → 添加自定义提供商」中配置一次，再点「关联实例」，即可让多个 Pi、DeepSeek Harness 和 OpenCode 实例共用提供商。也可以在智能体实例的「专属配置 → 模型提供商 → 关联提供商」中选择。编辑密钥、接口地址或模型设置会更新所有关联实例。解除关联只影响所选实例，删除共享提供商前需先解除全部关联。
+在「设置 → 模型设置 → 添加自定义提供商」中配置一次，再点「关联实例」，即可让多个 Pi、DeepSeek 和 OpenCode 实例共用提供商。也可以在智能体实例的「专属配置 → 模型提供商 → 关联提供商」中选择。编辑密钥、接口地址或模型设置会更新所有关联实例。解除关联只影响所选实例，删除共享提供商前需先解除全部关联。
 
 在「设置 → 模型设置」中选择共享提供商，展开模型即可调整上下文窗口、最大输出、图片输入和推理档位。保存后，所有关联实例都会使用新设置。
 
@@ -161,7 +165,7 @@ DeepSeek Harness 需要 `dsh` 0.3.0-rc.4 或更高版本。Veil 可检测「应�
 
 Veil 内置的对话模型预设来自 [veildawn/ai-model-registry](https://github.com/veildawn/ai-model-registry)，覆盖 Claude、OpenAI、Gemini、Grok、DeepSeek、GLM、MiniMax、Kimi、通义千问、MiMo、Step、豆包等系列。模型 ID 明确标出渠道时可使用该渠道的参数，否则优先使用原厂记录。先匹配具体型号和别名，遇到新版时再尝试同系列、同分支最近的旧版。编辑器会显示预设来源。匹配在本地完成，发给接口的模型 ID 保持原样。
 
-Pi、DeepSeek Harness 和 OpenCode 支持「关闭」及六个思考档位。点「添加等级」选择可用档位后，可分别填写显示名称和 API 参数值。例如，将「高」命名为「深度推理」，API 值填 `deep`，选择器中就会显示「深度推理」。名称留空时显示默认名称。上限留空时沿用智能体的默认值。Veil 只在本地保存这些设置，不会向接口验证，请按模型实际支持的能力填写。
+Pi、DeepSeek 和 OpenCode 支持「关闭」及六个思考档位。点「添加等级」选择可用档位后，可分别填写显示名称和 API 参数值。例如，将「高」命名为「深度推理」，API 值填 `deep`，选择器中就会显示「深度推理」。名称留空时显示默认名称。上限留空时沿用智能体的默认值。Veil 只在本地保存这些设置，不会向接口验证，请按模型实际支持的能力填写。
 
 模型选项、权限和工具取决于各自的 CLI。离线测试时，可在启动开发用 Host 时传入 `--replay-agents 1` 启用 Replay。
 

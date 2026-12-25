@@ -69,7 +69,7 @@ extension AgentAccountInspector {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(verbatim: VeilLabels.model(model))
+                    Text(verbatim: VeilLabels.modelName(model))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(VeilTheme.primaryText)
                     if isConfiguredDefault {

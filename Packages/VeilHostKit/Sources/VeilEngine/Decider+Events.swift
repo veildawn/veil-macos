@@ -196,6 +196,7 @@ extension DecisionContext {
             if turn.status == .starting { turn.status = .running }
             if turn.interruptRequested {
                 turn.interruptRequested = false
+                turn.stopRequested = true
                 enqueue(.interruptTurn(threadID: envelope.threadID, sessionID: session.id, turnID: turnID), lane: envelope.threadID)
             }
             put(turn)
@@ -298,7 +299,7 @@ extension DecisionContext {
             put(session)
         case let .turnCompleted(outcome):
             guard let turnID else { return }
-            complete(turnID, outcome)
+            complete(turnID, outcome, quotaChecks: envelope.quotaChecks)
         case let .sessionExited(error):
             markDisconnected(session)
             // A delayed exit belongs to the turn last seen by this reader,
@@ -720,6 +721,8 @@ extension DecisionContext {
             case .failed:
                 status = last.error.map { cannotRunCodes.contains($0.code) } == true ? .cannotRun : .failed
                 thread.statusError = last.error
+            case .limited where !last.isRouted && last.selection.instance != thread.selection.instance:
+                status = .idle
             case .limited:
                 status = .limited
                 thread.statusError = last.error

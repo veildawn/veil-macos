@@ -31,50 +31,30 @@ struct ModelPickerButton: View {
     let provider: VPProviderInstance?
     let selection: VPModelSelection
     let presentation: PanelPresentation
-    var multipleAccounts = false
     var selectedMember: VPTeamMember? = nil
 
-    private var model: VPModelInfo? { ModelCatalog.model(of: selection, in: provider) }
-
     var body: some View {
-        Button { presentation.toggle() } label: {
+        let label = ComposerModelLabel(selection: selection, provider: provider, placeholder: String(localized: "new.agent.none"))
+        let detail = selectedMember?.name ?? label.detail
+        let help = String(localized: "composer.model.help")
+        return Button { presentation.toggle() } label: {
             HStack(spacing: 5) {
                 if let member = selectedMember {
                     MemberAvatarView(member.author, size: 15, animate: false)
                     Text(verbatim: member.name).foregroundStyle(VeilTheme.primaryText)
                         .truncationMode(.tail)
                 } else {
-                    if let provider { AgentLogo(provider.driver, size: 13).foregroundStyle(VeilTheme.primaryText) }
-                    Text(verbatim: title).foregroundStyle(VeilTheme.primaryText)
-                        .truncationMode(.middle)
-                    if let effort = ModelCatalog.effort(of: selection, model: model) {
-                        Text(verbatim: VeilLabels.effort(effort, model: model, in: provider)).foregroundStyle(VeilTheme.composerSecondaryText)
-                    }
-                    if let tier { Text(verbatim: VeilLabels.serviceTier(tier)).foregroundStyle(VeilTheme.composerSecondaryText) }
+                    label
                 }
                 Image(systemName: "chevron.up").font(.system(size: 8, weight: .bold)).foregroundStyle(VeilTheme.tertiaryText)
             }
             .composerOptionLabel(active: presentation.isOpen)
         }
         .buttonStyle(.plain)
-        .help(Text("composer.model.help"))
+        .help(Text(verbatim: detail + "\n" + help))
+        .accessibilityLabel(Text("composer.model"))
+        .accessibilityValue(Text(verbatim: detail))
         .accessibilityIdentifier("composer.model")
-    }
-
-    private var title: String {
-        let account = provider.map(VeilLabels.instance)
-        let modelTitle: String? = model.map(VeilLabels.model) ?? (selection.model.isEmpty ? nil : selection.model)
-        if let modelTitle {
-            if multipleAccounts, let account { return "\(account) · \(modelTitle)" }
-            return modelTitle
-        }
-        return account ?? String(localized: "new.agent.none")
-    }
-
-    /// A tier other than the standard one, when the model offers it.
-    private var tier: VPServiceTier? {
-        let id = ModelCatalog.serviceTier(of: selection, model: model)
-        return id.isEmpty ? nil : model?.serviceTiers.first { $0.id == id }
     }
 }
 
@@ -431,7 +411,7 @@ struct ModelPickerPanel: View {
     }
 
     private var modelList: some View {
-        let providerVisible = !showsAgentNames && (!modelProviderID.isEmpty || modelProviders.count == 1)
+        let providerVisible = !showsAgentNames && (!modelProviderID.isEmpty || modelProviders.count <= 1)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 1) {
@@ -448,16 +428,6 @@ struct ModelPickerPanel: View {
         .accessibilityLabel(Text("composer.model"))
     }
 
-    /// Plan labels include the provider. Keep the full model name visible
-    /// when the provider is already identified by the list or selected row.
-    private func modelLabel(_ model: VPModelInfo, compact: Bool) -> String {
-        let prefix = model.providerID + "/"
-        guard compact else { return VeilLabels.model(model) }
-        guard model.nonInteractiveApprovals, !model.providerID.isEmpty,
-              model.id.hasPrefix(prefix), model.id.count > prefix.count else { return VeilLabels.modelName(model) }
-        return String(model.id.dropFirst(prefix.count))
-    }
-
     private func modelRow(_ row: ModelPickerRow, index: Int, providerVisible: Bool) -> some View {
         let selected = selectedMemberID == nil && row.isSelected(current)
         let favorite = favorites.contains(row)
@@ -466,7 +436,7 @@ struct ModelPickerPanel: View {
         return Button { choose(row, close: false) } label: {
             HStack(spacing: 7) {
                 AgentLogo(row.provider.driver, size: 15).foregroundStyle(.primary)
-                Text(verbatim: row.model.map { modelLabel($0, compact: providerVisible) }
+                Text(verbatim: row.model.map { providerVisible ? VeilLabels.compactModelName($0) : VeilLabels.modelWithProvider($0) }
                     ?? String(localized: "composer.model.default"))
                     .font(.system(size: 13))
                     .foregroundStyle(.primary)
@@ -498,7 +468,7 @@ struct ModelPickerPanel: View {
             }
         }
         .onHover { if $0 { highlighted = row.id } }
-        .help(Text(verbatim: row.model.map(VeilLabels.model) ?? VeilLabels.instance(row.provider)))
+        .help(Text(verbatim: row.model.map(VeilLabels.modelWithProvider) ?? VeilLabels.instance(row.provider)))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -525,9 +495,9 @@ struct ModelPickerPanel: View {
                     .fixedSize()
                 Spacer(minLength: 8)
                 if let selectedModel {
-                    Text(verbatim: modelLabel(selectedModel, compact: true))
+                    Text(verbatim: VeilLabels.compactModelName(selectedModel))
                         .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        .help(Text(verbatim: VeilLabels.model(selectedModel)))
+                        .help(Text(verbatim: VeilLabels.modelWithProvider(selectedModel)))
                 }
             }
             .padding(.horizontal, 16)
@@ -589,9 +559,9 @@ struct ModelPickerPanel: View {
     private var creationFooter: some View {
         HStack(spacing: 12) {
             if selectedMemberID == nil, let model = selectedModel {
-                Text(verbatim: modelLabel(model, compact: true))
+                Text(verbatim: VeilLabels.compactModelName(model))
                     .lineLimit(1).truncationMode(.middle)
-                    .help(Text(verbatim: VeilLabels.model(model)))
+                    .help(Text(verbatim: VeilLabels.modelWithProvider(model)))
                 Spacer(minLength: 0)
                 if !model.efforts.isEmpty {
                     Menu {
@@ -741,7 +711,7 @@ struct ModelPickerPanel: View {
         guard pendingSwitch == approved else { return }
         let diff = ModelPickerSwitchDiff.compare(from: selectedProvider, to: row.provider, mode: mode, inThread: inThread)
         if let nextMode = diff.fallbackMode {
-            let request = PendingSwitch(rowID: row.id, model: row.model.map(VeilLabels.model) ?? String(localized: "composer.model.default"),
+            let request = PendingSwitch(rowID: row.id, model: row.model.map(VeilLabels.modelWithProvider) ?? String(localized: "composer.model.default"),
                                         message: modeNotice(row.provider, nextMode: nextMode, native: diff.nativeModeLabel),
                                         mode: nextMode, close: close)
             guard request == approved else {

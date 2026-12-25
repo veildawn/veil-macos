@@ -857,9 +857,6 @@ enum VPMap {
         )
         preferences.compactWindow = vp.compactWindow > 0 ? vp.compactWindow : nil
         preferences.idleCompactionMode = vp.idleCompactionMode.isEmpty ? nil : vp.idleCompactionMode
-        preferences.fallbackInstanceID = InstanceID(validating: vp.fallbackInstanceID)
-        preferences.autoSwitchOnLimit = vp.autoSwitchOnLimit ? true : nil
-        preferences.autoSwitchAfterFailures = vp.autoSwitchAfterFailures > 0 ? Int(vp.autoSwitchAfterFailures) : nil
         return preferences
     }
 
@@ -872,9 +869,6 @@ enum VPMap {
             $0.showHiddenModels = value.showHiddenModels
             if let window = value.compactWindow { $0.compactWindow = window }
             if let idleMode = value.idleCompactionMode { $0.idleCompactionMode = idleMode }
-            if let fallback = value.fallbackInstanceID { $0.fallbackInstanceID = fallback.rawValue }
-            $0.autoSwitchOnLimit = value.autoSwitchOnLimit == true
-            if let failures = value.autoSwitchAfterFailures { $0.autoSwitchAfterFailures = UInt32(failures) }
         }
     }
 

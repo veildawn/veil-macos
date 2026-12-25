@@ -3,6 +3,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 import VeilUI
 
+struct ComposerCommandToken {
+    let text: String
+    let icon: NSImage?
+}
+
 enum ComposerReplacement {
     case text(String)
     case thread(ComposerThreadRef)
@@ -16,11 +21,13 @@ struct ComposerTextView: NSViewRepresentable {
     /// empty prompt box is never a single cramped line.
     static let minHeight: CGFloat = 3 * 17 + 8
     static let maxHeight: CGFloat = 200
+    static let horizontalInset: CGFloat = 4
 
     @Environment(\.colorScheme) var colorScheme
     @Binding var text: String
     @Binding var threadRefs: [ComposerThreadRef]
     @Binding var resolvingReferences: Bool
+    let commandToken: ComposerCommandToken?
     let currentThread: String?
     let resolveReference: (String) async -> String?
     @Binding var height: CGFloat
@@ -61,7 +68,7 @@ struct ComposerTextView: NSViewRepresentable {
         textView.textColor = .labelColor
         textView.isEditable = enabled
         textView.insertionPointColor = .labelColor
-        textView.textContainerInset = NSSize(width: 0, height: 4)
+        textView.textContainerInset = NSSize(width: Self.horizontalInset, height: 4)
         textView.textContainer?.lineFragmentPadding = 0
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
@@ -93,6 +100,9 @@ struct ComposerTextView: NSViewRepresentable {
             coordinator.load(textView)
             coordinator.measure()
             coordinator.updateCompletion()
+        }
+        if !textView.hasMarkedText() {
+            (textView as? PastingTextView)?.highlightCommand(commandToken)
         }
         if coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
@@ -328,14 +338,21 @@ struct ComposerTextView: NSViewRepresentable {
         /// then scrolls.
         func measure() {
             guard let textView else { return }
-            let width = max(textView.bounds.width, 100)
+            let width = max(textView.bounds.width - 2 * textView.textContainerInset.width, 100)
             let value = NSMutableAttributedString(attributedString: textView.attributedString())
             if value.length == 0 || value.string.hasSuffix("\n") {
                 value.append(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: 14)]))
             }
             let bounds = value.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
                                             options: [.usesLineFragmentOrigin, .usesFontLeading])
-            let natural = ceil(bounds.height) + textView.textContainerInset.height * 2
+            var contentHeight = bounds.height
+            if let container = textView.textContainer, !container.exclusionPaths.isEmpty,
+               let layout = textView.layoutManager {
+                // A skill icon shortens only the first line and can cause an extra wrap.
+                layout.ensureLayout(for: container)
+                contentHeight = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
+            }
+            let natural = ceil(contentHeight) + textView.textContainerInset.height * 2
             let next = min(max(natural, ComposerTextView.minHeight), ComposerTextView.maxHeight)
             textView.enclosingScrollView?.hasVerticalScroller = natural > ComposerTextView.maxHeight
             guard abs(next - parent.height) > 0.5 else { return }
@@ -357,6 +374,69 @@ struct ComposerTextView: NSViewRepresentable {
 /// Pasted files and images become attachments, and so does text too long to
 /// read in the prompt box (THR-04). Everything else pastes as usual.
 final class PastingTextView: NSTextView {
+    private var commandRange = NSRange()
+    private var commandIcon: NSImage?
+    private static let iconWidth: CGFloat = 17
+    private static let iconSpace = iconWidth + 5
+    private let commandColor = NSColor(VeilTheme.userCommand)
+
+    // Keep command decoration out of the draft, clipboard and undo history.
+    func highlightCommand(_ command: ComposerCommandToken?) {
+        let token = command?.text
+        if commandIcon !== command?.icon {
+            commandIcon = command?.icon
+            // Reserve space only on the first line. The icon never becomes a character.
+            let slot = NSRect(x: 0, y: 0, width: Self.iconSpace, height: Self.iconWidth)
+            textContainer?.exclusionPaths = commandIcon == nil ? [] : [NSBezierPath(rect: slot)]
+            needsDisplay = true
+            paster?.measure()
+        }
+        guard commandRange.length > 0 || token != nil, let layoutManager, let textStorage else { return }
+        if let token, commandRange.length == token.utf16.count, textStorage.length >= commandRange.length {
+            var effective = NSRange()
+            let color = layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: 0, effectiveRange: &effective)
+            if effective == commandRange, color as? NSColor == commandColor { return }
+        }
+        if commandRange.length > 0 {
+            layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length))
+            commandRange = NSRange()
+            needsDisplay = true
+        }
+        guard let token, string.hasPrefix(token) else { return }
+        commandRange = NSRange(location: 0, length: token.utf16.count)
+        layoutManager.addTemporaryAttribute(.foregroundColor, value: commandColor, forCharacterRange: commandRange)
+        needsDisplay = true
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard commandRange.length > 0, commandRange.length <= (textStorage?.length ?? 0),
+              let layoutManager, let textContainer else { return }
+        let glyphs = layoutManager.glyphRange(forCharacterRange: commandRange, actualCharacterRange: nil)
+        let origin = textContainerOrigin
+        let icon = commandIcon
+        var firstLine = true
+        commandColor.withAlphaComponent(0.11).setFill()
+        layoutManager.enumerateEnclosingRects(forGlyphRange: glyphs,
+            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: textContainer) { box, _ in
+            var frame = box.offsetBy(dx: origin.x - 4, dy: origin.y).insetBy(dx: 0, dy: -1)
+            frame.size.width += 5
+            let artwork = firstLine ? icon : nil
+            firstLine = false
+            if artwork != nil {
+                frame.origin.x -= Self.iconSpace
+                frame.size.width += Self.iconSpace
+            }
+            NSBezierPath(roundedRect: frame, xRadius: 6, yRadius: 6).fill()
+            if let artwork {
+                let target = NSRect(x: frame.minX + 4, y: frame.midY - Self.iconWidth / 2,
+                                    width: Self.iconWidth, height: Self.iconWidth)
+                artwork.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1,
+                             respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            }
+        }
+    }
+
     private weak var paletteAnchor: NSView?
     private var paletteDeadline: TimeInterval = 0
 

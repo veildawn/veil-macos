@@ -1,4 +1,69 @@
 import SwiftUI
+import VeilClientRuntime
+import VeilProtocol
+
+/// The agent mark identifies the picker. Keep account and upstream details
+/// available to VoiceOver and on hover without taking space in the toolbar.
+public struct ComposerModelLabel: View {
+    private let driver: String?
+    let name: String
+    let effort: String?
+    let tier: String?
+    public let detail: String
+
+    public init(selection: VPModelSelection, provider: VPProviderInstance?, placeholder: String = "") {
+        driver = provider?.driver
+        let model = ModelCatalog.model(of: selection, in: provider)
+        let agent = provider.map(VeilLabels.instance) ?? ""
+        let raw = selection.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = model.map(VeilLabels.compactModelName) ?? raw
+        name = title.isEmpty ? (provider == nil ? placeholder : VeilLabels.string("model.default")) : title
+
+        let level = ModelCatalog.effort(of: selection, model: model).flatMap { $0.isEmpty ? nil : $0 }
+        let effortName = level.map { VeilLabels.effort($0, model: model, in: provider) }
+        effort = level == "default" ? nil : effortName
+        let tierID = ModelCatalog.serviceTier(of: selection, model: model)
+        tier = tierID.isEmpty ? nil : model?.serviceTiers.first { $0.id == tierID }.map(VeilLabels.serviceTier)
+
+        let driverName = driver.map(VeilLabels.driver)
+        let fullName = model.map(VeilLabels.modelWithProvider) ?? name
+        detail = [driverName == agent ? nil : driverName, agent, fullName, effortName, tier]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    public var body: some View {
+        HStack(spacing: 5) {
+            if let driver { AgentLogo(driver, size: 13).foregroundStyle(VeilTheme.primaryText) }
+            TextWidth(limit: 164) {
+                Text(verbatim: name).foregroundStyle(VeilTheme.primaryText).truncationMode(.middle)
+            }
+            if let effort { option(effort) }
+            if let tier { option(tier) }
+        }
+        .lineLimit(1)
+    }
+
+    private func option(_ text: String) -> some View {
+        TextWidth(limit: 64) {
+            Text(verbatim: text).foregroundStyle(VeilTheme.composerSecondaryText)
+        }
+        .layoutPriority(1)
+    }
+
+    /// A flexible frame would also expand short names and move the icon away.
+    private struct TextWidth: Layout {
+        let limit: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let width = min(limit, proposal.width ?? limit)
+            return subviews.first?.sizeThatFits(.init(width: width, height: proposal.height)) ?? .zero
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
+        }
+    }
+}
 
 /// Keep the material and shadow behind the text view, so changing focus
 /// never remounts the editor or animates its selection and completion panels.

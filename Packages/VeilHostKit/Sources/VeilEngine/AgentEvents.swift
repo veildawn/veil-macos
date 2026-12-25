@@ -56,6 +56,7 @@ public struct AgentEventEnvelope: Sendable, Equatable {
     public var sessionID: SessionID
     public var turnID: TurnID?
     public var event: AgentEvent
+    package var quotaChecks: [InstanceID: QuotaCheck]?
 
     public init(threadID: ThreadID, sessionID: SessionID, turnID: TurnID?, event: AgentEvent) {
         self.threadID = threadID
@@ -141,4 +142,5 @@ public enum TurnOutcome: Sendable, Equatable {
     case interrupted
     case failed(DomainError)
     case limited(resetAt: Date?)
+    case quotaExhausted(resetAt: Date?)
 }

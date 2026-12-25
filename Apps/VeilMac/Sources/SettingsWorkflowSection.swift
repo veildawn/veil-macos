@@ -77,6 +77,22 @@ struct SettingsWorkflowSection: View {
                 }
             }
 
+            SettingsCard(title: "settings.quota", subtitle: "settings.quota.desc", scope: .host,
+                         requiresHost: true, hostConnected: hostConnected, loading: loading, retry: retry) {
+                if let settings {
+                    SettingsRow("settings.quota.switch", description: "settings.quota.switch.desc") {
+                        Toggle("settings.quota.switch", isOn: Binding(get: { settings.autoSwitchAccount }, set: { enabled in
+                            var next = settings
+                            next.autoSwitchAccount = enabled
+                            save(next)
+                        }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(!settings.hasAutoSwitchAccount)
+                    }
+                }
+            }
+
             SettingsCard(
                 title: "settings.parallel",
                 subtitle: "settings.parallel.explain",

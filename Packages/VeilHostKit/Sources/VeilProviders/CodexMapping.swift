@@ -227,7 +227,7 @@ enum CodexMapping {
             if ["usageLimitExceeded", "sessionBudgetExceeded", "rateLimitExceeded"].contains(infoName) || isTooManyAttempts429 {
                 let resetAt = CodexApprovalAndResetSupport.snapshotResetAt(rateLimitsSnapshot)
                     ?? CodexApprovalAndResetSupport.parseResetAt(fromMessage: detailMessage ?? rawMessage)
-                return .limited(resetAt: resetAt)
+                return ProviderFailureClassifier.limitOutcome(detailMessage, resetAt: resetAt, confirmed: infoName == "usageLimitExceeded")
             }
             switch infoName {
             case "unauthorized":

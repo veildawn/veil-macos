@@ -290,7 +290,9 @@ struct AgentAccountInspector: View {
                     if !provider.capabilities.apiKeyEnvVar.isEmpty { apiKeyAuthSection }
                     if !provider.capabilities.cloudProviders.isEmpty { cloudAuthSection }
                 }
-                AgentsSwitchPolicyCard(provider: provider)
+                if provider.capabilities.compaction || provider.capabilities.longRunningGoal {
+                    AgentSessionSettingsCard(provider: provider)
+                }
             }
         }
     }
@@ -605,9 +607,8 @@ struct AgentAccountInspector: View {
     }
 
     private func modelPickerLabel(_ model: VPModelInfo) -> String {
-        var name = VeilLabels.model(model)
+        var name = VeilLabels.modelWithProvider(model)
         if model.hidden { name += " [\(String(localized: "agents.models.hidden"))]" }
-        if !model.providerName.isEmpty { name += " · \(model.providerName)" }
         return name
     }
 

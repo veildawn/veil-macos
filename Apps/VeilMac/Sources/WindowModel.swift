@@ -280,7 +280,19 @@ final class WindowModel {
     var showsSidebarList: Bool { route.isConversation && sidebarVisible }
     var rightPane: RightPane? { rightPanes.pane(for: selectedThread) }
     var isInspectorExpanded: Bool { rightPanes.isExpanded(for: selectedThread) }
-    var sidebarWidth: Double { didSet { defaults.set(sidebarWidth, forKey: Keys.width) } }
+    var sidebarWidth: Double {
+        didSet {
+            // A drag sets this on every mouse move. Hold it like the route below.
+            Self.pendingSidebarWidth = sidebarWidth
+            Self.sidebarWidthWrite?.cancel()
+            Self.sidebarWidthWrite = Task {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard !Task.isCancelled else { return }
+                Self.sidebarWidthWrite = nil
+                Self.flushSidebarWidth()
+            }
+        }
+    }
     private var reviewWidths: [String: Double] = [:]
     private let initialReviewWidth: Double
 
@@ -332,10 +344,27 @@ final class WindowModel {
         }
     }
 
+    private static var pendingSidebarWidth: Double?
+    private static var sidebarWidthWrite: Task<Void, Never>?
+
+    static func flushSidebarWidth() {
+        sidebarWidthWrite?.cancel()
+        sidebarWidthWrite = nil
+        guard let width = pendingSidebarWidth else { return }
+        pendingSidebarWidth = nil
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: Keys.width) as? Double != width {
+            defaults.set(width, forKey: Keys.width)
+        }
+    }
+
     init() {
         launchDraft = LaunchDraft()
         sidebarVisible = defaults.object(forKey: Keys.sidebar) as? Bool ?? true
-        sidebarWidth = defaults.object(forKey: Keys.width) as? Double ?? 264
+        // A window opened during a drag takes the width being dragged to.
+        sidebarWidth = Self.pendingSidebarWidth
+            ?? defaults.object(forKey: Keys.width) as? Double
+            ?? Double(VeilTheme.Metrics.sidebarDefaultWidth)
         initialReviewWidth = defaults.object(forKey: Keys.reviewWidth) as? Double ?? 560
         let pref = defaults.string(forKey: Keys.startupRoute) ?? "home"
         if pref == "last", let saved = Self.pendingLastRoute ?? defaults.string(forKey: Keys.lastRoute),

@@ -18,25 +18,23 @@ struct SkillArtwork: View {
 
     private static let available = Set(icons.keys)
 
-    static func commandIcon(_ name: String, isSkill: Bool) -> Image {
+    static func commandImage(_ name: String, isSkill: Bool) -> NSImage? {
         let asset = SlashCommandArtwork.asset(for: name, isSkill: isSkill, available: available)
-        if let icon = icons[asset] ?? icons["fallback"] {
+        return icons[asset] ?? icons["fallback"]
+    }
+
+    static func commandIcon(_ name: String, isSkill: Bool) -> Image {
+        if let icon = commandImage(name, isSkill: isSkill) {
             return Image(nsImage: icon)
         }
         return Image(systemName: "puzzlepiece.extension")
     }
 
     var body: some View {
-        Group {
-            let asset = SlashCommandArtwork.asset(for: name, isSkill: true, available: Self.available)
-            if let icon = Self.icons[asset] ?? Self.icons["fallback"] {
-                Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
-            } else {
-                Image(systemName: "puzzlepiece.extension")
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        Self.commandIcon(name, isSkill: true)
+            .resizable().interpolation(.high).scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 

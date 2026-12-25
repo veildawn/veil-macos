@@ -11,7 +11,10 @@ struct WindowChrome: Equatable {
         #if arch(x86_64)
         guard #available(macOS 15, *) else { return nil }
         #endif
-        return reduceMotion ? nil : .easeOut(duration: 0.18)
+        // No bounce: an overshoot carries a width past its range and reflows
+        // extra frames. Unlike a timed curve, the spring keeps its velocity
+        // when a toggle reverses the pane mid-flight.
+        return reduceMotion ? nil : .spring(duration: 0.18, bounce: 0)
     }
 
     /// Space to leave at the leading edge of the top-left bar.
@@ -414,11 +417,14 @@ struct GlowingBorderLine: View {
 
 /// Drag to resize a column; the width is a device preference. A handle on a
 /// column's leading edge grows the column when dragged to the left.
+/// Double-clicking returns the column to `resetsTo`.
 struct ResizeHandle: View {
     @Binding var width: Double
     let range: ClosedRange<CGFloat>
     var growsLeading = false
     var showsRestingLine = false
+    var resetsTo: Double? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var origin: CGFloat?
     @State private var hovering = false
     @State private var cursorPushed = false
@@ -477,6 +483,11 @@ struct ResizeHandle: View {
                 }
                 .onEnded { _ in origin = nil }
         )
+        // A double-click never moves far enough to begin the drag.
+        .onTapGesture(count: 2) {
+            guard let resetsTo else { return }
+            withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { width = resetsTo }
+        }
         .allowsHitTesting(isResizable)
     }
 }

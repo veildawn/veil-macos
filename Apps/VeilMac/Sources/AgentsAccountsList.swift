@@ -137,12 +137,12 @@ private struct AgentAccountCard: View {
         case .unreachable: "settings.host_offline.title"
         }
     }
-    private var configuredModelLabel: String? {
+    private var configuredModel: VPModelInfo? {
         let modelID = provider.preferences.defaultModel
         if !modelID.isEmpty, let match = provider.models.first(where: { $0.id == modelID }) {
-            return VeilLabels.model(match)
+            return match
         }
-        return provider.models.first(where: \.isDefault).map(VeilLabels.model)
+        return provider.models.first(where: \.isDefault)
     }
 
     var body: some View {
@@ -286,13 +286,14 @@ private struct AgentAccountCard: View {
                 Text("agents.models.pending")
                     .foregroundStyle(VeilTheme.tertiaryText)
             }
-            if let configuredModelLabel {
+            if let configuredModel {
                 Text(verbatim: "·")
                     .foregroundStyle(VeilTheme.tertiaryText)
-                Text(verbatim: configuredModelLabel)
+                Text(verbatim: VeilLabels.compactModelName(configuredModel))
                     .foregroundStyle(VeilTheme.primaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(Text(verbatim: VeilLabels.modelWithProvider(configuredModel)))
             }
             Spacer(minLength: 0)
             if isSelected {

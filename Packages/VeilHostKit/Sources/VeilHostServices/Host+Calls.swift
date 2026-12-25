@@ -23,6 +23,7 @@ extension HostContext {
     static let limitsKey = "engine.limits"
     static let replyLanguageKey = "engine.reply_language"
 
+    static let autoSwitchAccountKey = "engine.auto_switch_account"
     static let deliveryKey = "host.default_delivery"
 
     var defaultDelivery: VPDelivery {
@@ -86,6 +87,7 @@ extension HostContext {
         let cleanup = (try? store.setting("workspace.cleanup_merged", as: Bool.self)) ?? false
         return .with {
             $0.sleepPolicy = policy
+            $0.autoSwitchAccount = config.autoSwitchAccount
             $0.defaultDelivery = defaultDelivery
             $0.summaryMode = summaryMode()
             $0.summaryModelState = modelState
@@ -239,6 +241,14 @@ extension HostContext {
     /// PRV-09. Reads never change readiness, start a catalog harvest, or write
     /// an old instance record over a concurrent login or model publication.
     func accountUsage(_ id: InstanceID) async throws -> VPProviderUsageResponse {
+        let account = try await readAccountUsage(id)
+        return .with {
+            if let account { $0.account = VPMap.account(account) }
+            $0.checkedAtMs = VPMap.millis(Date())
+        }
+    }
+
+    private func readAccountUsage(_ id: InstanceID) async throws -> AccountInfo? {
         guard let record = await processor.read({ $0.instances[id] }), let driver = drivers[record.driver] else {
             throw DomainError(VPErrorCode.providerNotFound)
         }
@@ -261,10 +271,65 @@ extension HostContext {
               current.environmentRevision == record.environmentRevision, current.executablePath == record.executablePath else {
             throw DomainError("provider.probe_failed", ["driver": record.driver, "step": "usage"])
         }
-        return .with {
-            if let account { $0.account = VPMap.account(account) }
-            $0.checkedAtMs = VPMap.millis(Date())
+        return account
+    }
+
+    // Called by this session's reader, never by the shared event pump. Slow
+    // usage endpoints must not hold up other threads or delay completion indefinitely.
+    func quotaChecks(for turnID: TurnID) async -> [InstanceID: QuotaCheck] {
+        guard let (source, records, model) = await processor.read({ state -> (InstanceRecord, [InstanceRecord], ModelInfo?)? in
+            guard state.config.autoSwitchAccount, let turn = state.turns[turnID], !turn.interruptRequested, turn.stopRequested != true,
+                  !turn.isRouted, turn.role == nil, !turn.compaction,
+                  let thread = state.threads[turn.threadID], thread.activeTurnID == turnID,
+                  thread.selection.instance == turn.selection.instance, thread.chat == nil,
+                  thread.pipeline == nil, thread.delegation == nil,
+                  let source = state.instances[turn.selection.instance], !source.capabilities.isSynthetic else { return nil }
+            let model = source.models.first { turn.selection.model == nil ? $0.isDefault : $0.id == turn.selection.model }
+            let records = state.instances.values.filter { $0.driver == source.driver && $0.state.isRunnable &&
+                $0.authMode == source.authMode && $0.cloudProvider == source.cloudProvider && !$0.capabilities.isSynthetic }
+            return (source, records, model)
+        }) else { return [:] }
+        var checks: [InstanceID: QuotaCheck] = [:]
+        let (stream, channel) = AsyncStream<(InstanceID, QuotaCheck)>.makeStream()
+        var tasks: [Task<Void, Never>] = []
+        defer { channel.finish(); tasks.forEach { $0.cancel() } }
+        let profile = await library.switchProfile(source, provider: model?.providerID)
+        for record in records {
+            guard await library.switchProfile(record, provider: model?.providerID) == profile else { continue }
+            // Cached usage is only a fallback for candidates. A generic throttle
+            // on the current account needs fresh evidence of actual exhaustion.
+            let recent = record.id != source.id && record.checkedAt.map { Date().timeIntervalSince($0) < 300 } == true
+            let cached = recent ? record.account?.quotaForModel(driver: record.driver, model: model) : nil
+            let initial = QuotaCheck(record, eligible: true, account: cached)
+            checks[record.id] = initial
+            guard record.canCheckQuota(for: model) else { continue }
+            tasks.append(Task {
+                var check = initial
+                do {
+                    if let live = try await readAccountUsage(record.id) {
+                        check.account = live.quotaForModel(driver: record.driver, model: model)
+                    }
+                } catch let error as DomainError where [VPErrorCode.providerNotLoggedIn, VPErrorCode.isolationFailed].contains(error.code) {
+                    check.eligible = false
+                } catch {
+                    // Unknown usage remains a last resort.
+                }
+                channel.yield((record.id, check))
+            })
         }
+        guard !tasks.isEmpty else { return checks }
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(3))
+            channel.finish()
+        }
+        defer { deadline.cancel() }
+        var pending = tasks.count
+        for await (id, check) in stream {
+            checks[id] = check
+            pending -= 1
+            if pending == 0 { break }
+        }
+        return checks
     }
 
     /// Passive probing of every (or selected) agent instances; results update existing instance records.

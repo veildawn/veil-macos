@@ -17,6 +17,13 @@ private final class MultiAccountMockDriver: ProviderDriver, @unchecked Sendable 
     let version: String
     let executablePath: String
     private let replay: ReplayDriver
+    let usage = OSAllocatedUnfairLock(initialState: [String: Double]())
+
+    func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
+        usage.withLock { amounts in
+            amounts[context.instanceID.rawValue].map { AccountInfo(kind: "chatgpt", usage: [.init(usedPercent: $0)]) }
+        }
+    }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     var descriptor: DriverDescriptor {
@@ -40,17 +47,23 @@ private final class MultiAccountMockDriver: ProviderDriver, @unchecked Sendable 
         if let home = context.environment["HOME"] {
             state.withLock { $0.probedHomes[context.instanceID] = home }
         }
+        var capabilities = ReplayDriver.capabilities
+        capabilities.accountUsage = true
         return ProbeResult(
             state: .ready,
             version: version,
             executablePath: executablePath,
-            capabilities: ReplayDriver.capabilities,
+            capabilities: capabilities,
             models: [ModelInfo(id: "gpt-5", displayName: "GPT-5", isDefault: true)]
         )
     }
 
     func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
         state.withLock { $0.openedInstances.append(request.instanceID) }
+        if let used = usage.withLock({ $0[request.instanceID.rawValue] }), used < 100 {
+            let success = ReplayDriver(script: ReplayScript(turns: [[.message(id: "done", text: "Continued")]]), kind: kind)
+            return try await success.openSession(request)
+        }
         return try await replay.openSession(request)
     }
 
@@ -111,6 +124,78 @@ private struct MultiAccountFixture {
 }
 
 @Suite(.serialized) struct MultiAccountTests {
+    @Test func liveQuotaSelectsAnotherAccountAndContinues() async throws {
+        let fixture = try MultiAccountFixture()
+        defer { fixture.cleanup() }
+        let driver = MultiAccountMockDriver(version: fixture.version, executablePath: fixture.cliPath,
+                                            script: ReplayScript(turns: [[.limit]]))
+        let host = try await fixture.start(driver: driver)
+        let client = try await fixture.client()
+        let providers: VPProviderListResponse = try await client.call(.providerList)
+        let first = try #require(providers.providers.first { $0.driver == "codex" })
+        let second: VPProviderCreateResponse = try await client.call(.providerCreate, VPProviderCreateRequest.with {
+            $0.driver = "codex"
+            $0.displayName = "Second"
+        })
+        let third: VPProviderCreateResponse = try await client.call(.providerCreate, VPProviderCreateRequest.with {
+            $0.driver = "codex"
+            $0.displayName = "Third"
+        })
+        driver.usage.withLock { $0 = [first.id: 100, second.provider.id: 95, third.provider.id: 10] }
+        let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.workspaceMode = .scratch
+            $0.selection.instanceID = first.id
+            $0.selection.model = "gpt-5"
+            $0.runtimeMode = .fullAccess
+            $0.initialMessage.text = "Review the changes"
+        })
+        let stream = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with { $0.threadID = created.threadID })
+        let snapshot = try await follow(stream.items, into: ThreadModel(), apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { $0.turns.values.contains { $0.status == .completed } })
+        #expect(snapshot.turns[created.turnID]?.status == .limited)
+        #expect(snapshot.timeline.filter { $0.notice.code == "quota.continue" }.count == 1)
+        #expect(snapshot.timeline.contains { $0.kind == .assistantMessage && $0.text == "Continued" })
+        #expect(snapshot.thread?.selection.instanceID == third.provider.id)
+        #expect(snapshot.thread?.selection.model == "gpt-5")
+        #expect(snapshot.timeline.contains { $0.notice.code == "quota.switched" && $0.notice.args["to"] == "Third" })
+        #expect(driver.openedIDs().map(\.rawValue) == [first.id, third.provider.id])
+        let latest: VPProviderListResponse = try await client.call(.providerList)
+        #expect(latest.providers.first { $0.id == first.id }?.isDefault == true)
+        client.close()
+        await host.shutdown()
+    }
+
+    @Test func globalSwitchSurvivesPartialUpdatesAndRestart() async throws {
+        let fixture = try MultiAccountFixture()
+        defer { fixture.cleanup() }
+        let driver = MultiAccountMockDriver(version: fixture.version, executablePath: fixture.cliPath)
+        let host = try await fixture.start(driver: driver)
+        let client = try await fixture.client()
+        let initial: VPHostSettings = try await client.call(.settingsGet)
+        #expect(initial.hasAutoSwitchAccount && initial.autoSwitchAccount)
+        let disabled: VPHostSettings = try await client.call(.settingsPut, VPSettingsPutRequest.with {
+            $0.settings.autoSwitchAccount = false
+        })
+        #expect(disabled.hasAutoSwitchAccount && !disabled.autoSwitchAccount)
+        let partial: VPHostSettings = try await client.call(.settingsPut, VPSettingsPutRequest.with {
+            $0.settings.replyLanguage = .en
+        })
+        #expect(!partial.autoSwitchAccount)
+        client.close()
+        await host.shutdown()
+        let restarted = try await fixture.start(driver: driver)
+        let second = try await fixture.client()
+        let restored: VPHostSettings = try await second.call(.settingsGet)
+        #expect(restored.hasAutoSwitchAccount && !restored.autoSwitchAccount)
+        let enabled: VPHostSettings = try await second.call(.settingsPut, VPSettingsPutRequest.with {
+            $0.settings.autoSwitchAccount = true
+        })
+        #expect(enabled.autoSwitchAccount)
+        second.close()
+        await restarted.shutdown()
+    }
+
     @Test func createUpdateSwitchDeleteAndPersistAcrossRestart() async throws {
         let fixture = try MultiAccountFixture()
         defer { fixture.cleanup() }

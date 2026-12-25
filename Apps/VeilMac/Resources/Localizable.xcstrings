@@ -7493,356 +7493,16 @@
         }
       }
     },
-    "agents.failover.after_failures" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch after consecutive failures"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連続失敗時の切り替え"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "연속 실패 후 전환"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连续失败后切换"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連續失敗後切換"
-          }
-        }
-      }
-    },
-    "agents.failover.failures_1" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After 1 failure"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1回失敗後"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1회 실패 후"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 次失败后"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 次失敗後"
-          }
-        }
-      }
-    },
-    "agents.failover.failures_2" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After 2 failures"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2回失敗後"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2회 실패 후"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2 次失败后"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2 次失敗後"
-          }
-        }
-      }
-    },
-    "agents.failover.failures_3" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After 3 failures"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "3回失敗後"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "3회 실패 후"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "3 次失败后"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "3 次失敗後"
-          }
-        }
-      }
-    },
-    "agents.failover.failures_5" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After 5 failures"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5回失敗後"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5회 실패 후"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 次失败后"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 次失敗後"
-          }
-        }
-      }
-    },
-    "agents.failover.fallback" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cross-provider fallback"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "別プロバイダーへのフォールバック"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 프로바이더로 폴백"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跨供应商后备智能体"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跨供應商後備智能體"
-          }
-        }
-      }
-    },
-    "agents.failover.none" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "None"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "なし"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "없음"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無"
-          }
-        }
-      }
-    },
-    "agents.failover.off" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Off"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "끔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉"
-          }
-        }
-      }
-    },
-    "agents.failover.on_limit" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch automatically on rate limit"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "レート制限時に自動で切り替え"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "속도 제한 시 자동 전환"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "达到速率限制时自动切换"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "達到速率限制時自動切換"
-          }
-        }
-      }
-    },
-    "agents.failover.title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failover & idle compaction"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フェイルオーバーとアイドル時の圧縮"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "장애 조치 및 유휴 압축"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "故障切换与空闲压缩"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "故障切換與空閒壓縮"
-          }
-        }
-      }
-    },
+
+
+
+
+
+
+
+
+
+
     "agents.filter.all" : {
       "localizations" : {
         "en" : {
@@ -55674,6 +55334,76 @@
         }
       }
     },
+    "menubar.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Veil"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil を開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil 열기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Veil"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開 Veil"
+          }
+        }
+      }
+    },
+    "menubar.quit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Veil"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil を終了"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil 종료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 Veil"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束 Veil"
+          }
+        }
+      }
+    },
     "menubar.usage.empty" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -69780,31 +69510,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage providers and models for Pi, DeepSeek Harness and OpenCode."
+            "value" : "Manage providers and models for Pi, DeepSeek and OpenCode."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi、DeepSeek Harness、OpenCode のプロバイダーとモデルを管理します。"
+            "value" : "Pi、DeepSeek、OpenCode のプロバイダーとモデルを管理します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi, DeepSeek Harness, OpenCode의 제공업체와 모델을 관리합니다."
+            "value" : "Pi, DeepSeek, OpenCode의 제공업체와 모델을 관리합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理 Pi、DeepSeek Harness 和 OpenCode 使用的提供商和模型。"
+            "value" : "管理 Pi、DeepSeek 和 OpenCode 使用的提供商和模型。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理 Pi、DeepSeek Harness 和 OpenCode 使用的供應商和模型。"
+            "value" : "管理 Pi、DeepSeek 和 OpenCode 使用的供應商和模型。"
           }
         }
       }
@@ -69885,31 +69615,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect a provider once and link Pi, DeepSeek Harness or OpenCode instances. Linked instances share the connection and each model’s settings."
+            "value" : "Connect a provider once and link Pi, DeepSeek or OpenCode instances. Linked instances share the connection and each model’s settings."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi、DeepSeek Harness、OpenCode のインスタンスを接続すると、接続情報とモデルごとの設定が共有されます。"
+            "value" : "Pi、DeepSeek、OpenCode のインスタンスを接続すると、接続情報とモデルごとの設定が共有されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi, DeepSeek Harness 또는 OpenCode 인스턴스를 연결하면 연결 정보와 각 모델의 설정을 공유합니다."
+            "value" : "Pi, DeepSeek 또는 OpenCode 인스턴스를 연결하면 연결 정보와 각 모델의 설정을 공유합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关联 Pi、DeepSeek Harness 或 OpenCode 实例后，共用连接信息和各模型的参数。"
+            "value" : "关联 Pi、DeepSeek 或 OpenCode 实例后，共用连接信息和各模型的参数。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關聯 Pi、DeepSeek Harness 或 OpenCode 實例後，共用連線資訊和各模型的參數。"
+            "value" : "關聯 Pi、DeepSeek 或 OpenCode 實例後，共用連線資訊和各模型的參數。"
           }
         }
       }
@@ -86002,6 +85732,76 @@
         }
       }
     },
+    "settings.menubar.hide_dock" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Veil in the Dock"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock で Veil を非表示にする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock에서 Veil 가리기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏 Dock 中的 Veil 图标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏 Dock 中的 Veil 圖示"
+          }
+        }
+      }
+    },
+    "settings.menubar.hide_dock.desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil also disappears from ⌘Tab. Use the menu bar icon to reopen Veil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab にも表示されなくなります。メニューバーのアイコンから Veil を開けます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab에서도 Veil이 숨겨집니다. 메뉴 막대 아이콘으로 Veil을 다시 열 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil 也会从 ⌘Tab 切换列表中隐藏。点按菜单栏图标可重新打开主窗口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil 也會從 ⌘Tab 切換列表中隱藏。點按選單列圖示可重新開啟主視窗。"
+          }
+        }
+      }
+    },
     "settings.menubar.preview" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -87286,31 +87086,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "concurrency parallel thread language reply mode worktree summary title model orchestration"
+            "value" : "concurrency parallel thread language reply mode worktree summary title model orchestration account quota switch automatically continue"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同時実行 並列 スレッド 言語 応答 モード worktree 要約 タイトル モデル"
+            "value" : "同時実行 並列 スレッド 言語 応答 モード worktree 要約 タイトル モデル アカウント 利用上限 自動切り替え 続行"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "동시성 병렬 스레드 언어 응답 모드 worktree 요약 제목 모델"
+            "value" : "동시성 병렬 스레드 언어 응답 모드 worktree 요약 제목 모델 계정 사용 한도 자동 전환 계속"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "并发 并行 线程 语言 回复 运行模式 worktree 摘要 标题 模型 编排"
+            "value" : "并发 并行 线程 语言 回复 运行模式 worktree 摘要 标题 模型 编排 账号 账户 额度 自动切换账号 自动换号 继续工作"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "併發 並行 線程 語言 回復 運行模式 worktree 摘要 標題 模型 編排"
+            "value" : "併發 並行 線程 語言 回復 運行模式 worktree 摘要 標題 模型 編排 帳號 帳戶 額度 自動切換帳號 自動換號 繼續工作"
           }
         }
       }
@@ -88011,6 +87811,146 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打開登錄項設置…"
+          }
+        }
+      }
+    },
+    "settings.quota" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account quota"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウントの利用上限"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 사용 한도"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账号额度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帳號額度"
+          }
+        }
+      }
+    },
+    "settings.quota.desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to all accounts on this host."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストのすべてのアカウントに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 호스트의 모든 계정에 적용됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于此主机上的所有账号。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用於此主機上的所有帳號。"
+          }
+        }
+      }
+    },
+    "settings.quota.switch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch accounts automatically"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウントを自動で切り替える"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 자동 전환"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动切换账号"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動切換帳號"
+          }
+        }
+      }
+    },
+    "settings.quota.switch.desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When quota runs out, use another account with the same provider and model to continue the task."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用上限に達すると、同じプロバイダーとモデルの別のアカウントで作業を続けます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 한도에 도달하면 같은 제공업체의 동일한 모델을 지원하는 다른 계정으로 작업을 계속합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "额度耗尽时，自动切换到同一供应商下支持当前模型的其他账号，并继续执行任务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "額度用盡時，自動切換到同一供應商下支援目前模型的其他帳號，並繼續執行任務。"
           }
         }
       }

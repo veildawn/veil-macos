@@ -613,8 +613,8 @@ public struct TurnRecord: Codable, Sendable, Equatable {
     public var selection: ModelSelection
     /// Single-turn routing: after this turn the thread returns to its default (MA-23).
     public var isRouted: Bool
-    /// Consecutive failed default turns immediately before this one, captured before eviction.
-    public var priorFailures: Int?
+    /// Bound a chain of automatic continuations even if a reset expires mid-chain.
+    var quotaAttempts: [InstanceID]?
     public var role: RoleAssignment?
     public var inputItemIDs: [ItemID]
     public var sessionID: SessionID?
@@ -876,10 +876,6 @@ public struct InstancePreferences: Codable, Sendable, Equatable {
     public var showHiddenModels: Bool
     public var compactWindow: UInt32?
     public var idleCompactionMode: String?
-    public var fallbackInstanceID: InstanceID?
-    public var autoSwitchOnLimit: Bool?
-    public var autoSwitchAfterFailures: Int?
-
     public init(defaultModel: String? = nil, defaultEffort: String? = nil, defaultServiceTier: String? = nil,
                 defaultRuntimeMode: RuntimeMode? = nil, showHiddenModels: Bool = false) {
         self.defaultModel = defaultModel

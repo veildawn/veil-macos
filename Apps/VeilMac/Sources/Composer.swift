@@ -110,7 +110,6 @@ struct ComposerCard<Accessory: View>: View {
     @State private var fileSearch: Task<Void, Never>?
     @State private var workspaceSkills: [VPWorkspaceSkill] = []
     @State private var workspaceSkillsKey = ""
-    @State private var workspaceSkillTask: Task<Void, Never>?
     @State private var isDropTargeted = false
     @State private var quickLookURL: URL?
     @State private var previewImage: ComposerAttachment?
@@ -207,6 +206,7 @@ struct ComposerCard<Accessory: View>: View {
 
     private var inputCard: some View {
         inputCardWatched
+        .task(id: commandWorkspaceKey) { await loadCommandSkills() }
         .onChange(of: effectiveProvider?.id) {
             refilterSlashLikeCompletion()
         }
@@ -358,9 +358,50 @@ struct ComposerCard<Accessory: View>: View {
         }
     }
 
+    // Pasted and restored drafts can bypass the completion panel entirely.
+    private var commandWorkspaceKey: String? {
+        guard draft.first == "/" || draft.first == "$" || completion.trigger == .dollar else { return nil }
+        return "\(fileThreadID ?? "")|\(projectID ?? "")|\(workspace ?? "")|\(host.connection == .connected)"
+    }
+
+    private func loadCommandSkills() async {
+        guard let key = commandWorkspaceKey else { return }
+        if workspaceSkillsKey != key {
+            workspaceSkills = []
+            workspaceSkillsKey = ""
+        }
+        guard host.connection == .connected else { return }
+        if !host.agentLibrary.loaded { await host.agentLibrary.load(host) }
+        guard !Task.isCancelled, workspaceSkillsKey != key, fileThreadID != nil || projectID != nil else { return }
+        let fetched = await host.workspaceSkills(threadID: fileThreadID, projectID: projectID)
+        guard !Task.isCancelled else { return }
+        workspaceSkills = fetched
+        workspaceSkillsKey = key
+        refilterSlashLikeCompletion()
+    }
+
+    private var commandToken: ComposerCommandToken? {
+        guard draft.first == "/" || draft.first == "$" else { return nil }
+        let token = draft.prefix { !$0.isWhitespace }
+        let name = token.dropFirst().lowercased()
+        guard !name.isEmpty, !name.contains("/") else { return nil }
+        let entries = SlashCompletionResolver.entries(
+            trigger: token.first == "/" ? .slash : .dollar, inThread: inThread, projectID: projectID,
+            provider: effectiveProvider, library: host.agentLibrary.catalog,
+            libraryLoaded: host.agentLibrary.loaded, workspaceSkills: workspaceSkills
+        )
+        for group in [entries.project, entries.added, entries.builtin] {
+            if let entry = group.first(where: { $0.name.lowercased() == name }) {
+                let icon = entry.source == .builtinCommand ? nil : SkillArtwork.commandImage(entry.name, isSkill: true)
+                return ComposerCommandToken(text: String(token), icon: icon)
+            }
+        }
+        return nil
+    }
+
     private var editor: some View {
         ComposerTextView(text: $draft, threadRefs: $threadRefs, resolvingReferences: $resolvingReferences,
-                         currentThread: fileThreadID, resolveReference: { id in
+                         commandToken: commandToken, currentThread: fileThreadID, resolveReference: { id in
                              if let thread = host.shell.threads[id] { return VeilLabels.title(thread) }
                              let response: VPThreadSearchResponse? = try? await host.request(.threadSearch, .with { $0.query = id })
                              return response?.matches.first(where: { $0.thread.id == id }).map { VeilLabels.title($0.thread) }
@@ -378,6 +419,7 @@ struct ComposerCard<Accessory: View>: View {
                          pasteLongText: { text in upload(Data(text.utf8), name: String(localized: "composer.attachment.pasted_text"), type: .plainText) },
                          completionChanged: completionChanged, completionKey: completionKey,
                          completionReplacement: { acceptReplacementText() })
+            .padding(.horizontal, -ComposerTextView.horizontalInset)
             .frame(height: height)
             .overlay(alignment: .topLeading) {
                 if draft.isEmpty && threadRefs.isEmpty && !isComposing {
@@ -391,11 +433,6 @@ struct ComposerCard<Accessory: View>: View {
             }
     }
 
-    private var multipleAccounts: Bool {
-        guard let driver = provider?.driver else { return false }
-        return host.shell.providers.values.filter { $0.driver == driver && $0.isReady }.count > 1
-    }
-
     @ViewBuilder private var quotaButton: some View {
         if inThread, let provider = effectiveProvider, provider.canQueryUsage {
             ComposerQuotaButton(provider: provider)
@@ -404,7 +441,7 @@ struct ComposerCard<Accessory: View>: View {
     }
 
     private var modelButton: some View {
-        ModelPickerButton(provider: provider, selection: selection, presentation: picker, multipleAccounts: multipleAccounts, selectedMember: selectedMember)
+        ModelPickerButton(provider: provider, selection: selection, presentation: picker, selectedMember: selectedMember)
             .disabled(inThread && host.connection != .connected)
             .anchorPreference(key: ModelButtonBounds.self, value: .bounds) { $0 }
     }
@@ -605,29 +642,6 @@ struct ComposerCard<Accessory: View>: View {
             completion.threads = []
             completion.roles = []
             completion.models = []
-            if !host.agentLibrary.loaded, host.connection == .connected {
-                Task { await host.agentLibrary.load(host) }
-            }
-            let key = "\(fileThreadID ?? "")|\(projectID ?? "")|\(workspace ?? "")"
-            if workspaceSkillsKey != key {
-                workspaceSkills = []
-                workspaceSkillTask?.cancel()
-                if host.connection == .connected, (fileThreadID != nil || projectID != nil) {
-                    let tid = fileThreadID
-                    let pid = projectID
-                    workspaceSkillTask = Task { @MainActor in
-                        let fetched = await host.workspaceSkills(threadID: tid, projectID: pid)
-                        guard !Task.isCancelled else { return }
-                        workspaceSkills = fetched
-                        workspaceSkillsKey = key
-                        if completion.trigger == trigger, completion.query == query {
-                            applySkillCompletion(trigger: trigger, query: query)
-                        }
-                    }
-                } else {
-                    workspaceSkillsKey = key
-                }
-            }
             applySkillCompletion(trigger: trigger, query: query)
             return
         }
@@ -759,7 +773,7 @@ struct ComposerCard<Accessory: View>: View {
         let provider = host.shell.providers[route.instanceID]
         let driver = provider.map(VeilLabels.instance) ?? ""
         guard let model = ModelCatalog.model(of: route, in: provider) else { return driver }
-        return "\(driver) \(VeilLabels.modelName(model))".trimmingCharacters(in: .whitespaces)
+        return "\(driver) \(VeilLabels.compactModelName(model))".trimmingCharacters(in: .whitespaces)
     }
 
     private func attachFiles() {

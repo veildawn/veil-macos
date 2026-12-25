@@ -816,9 +816,8 @@ message ProviderPreferences {
   bool show_hidden_models = 5;
   optional uint32 compact_window = 6;
   string idle_compaction_mode = 7;
-  string fallback_instance_id = 8;
-  bool auto_switch_on_limit = 9;
-  uint32 auto_switch_after_failures = 10;
+  reserved 8, 9, 10;
+  reserved "fallback_instance_id", "auto_switch_on_limit", "auto_switch_after_failures";
 }
 
 message ProviderInstance {

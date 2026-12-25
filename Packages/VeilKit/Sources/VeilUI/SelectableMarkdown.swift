@@ -121,19 +121,31 @@ struct SelectableMarkdown: NSViewRepresentable {
         // A horizontal scroll view probes both ideal and maximum width. Keep
         // one text container width so those probes do not reflow every line.
         let width = format == .unwrappedCode ? .infinity : proposal.width ?? .infinity
-        let size = CGSize(width: width.isFinite ? max(1, width) : .greatestFiniteMagnitude,
-                          height: .greatestFiniteMagnitude)
+        let resolved = width.isFinite ? max(1, width) : .greatestFiniteMagnitude
+        // A lazy stack re-measures every mounted row on each placement pass.
+        // The text has not changed, so reuse the size AppKit already produced.
+        if let cached = nsView.measurement, cached.generation == nsView.generation, cached.width == resolved,
+           cached.codeBlock == codeBlock, cached.bubble == bubble {
+            return cached.size
+        }
+        let size = CGSize(width: resolved, height: .greatestFiniteMagnitude)
         if container.containerSize != size { container.containerSize = size }
         layout.ensureLayout(for: container)
         let height = ceil(layout.usedRect(for: container).height)
+        let measured: CGSize
         if format == .unwrappedCode {
-            return CGSize(width: nsView.codeWidth.measure(layout, in: container), height: height)
+            measured = CGSize(width: nsView.codeWidth.measure(layout, in: container), height: height)
+        } else if bubble || !width.isFinite {
+            // usedRect can span the entire container even for a two-character bubble.
+            let glyphs = layout.glyphRange(for: container)
+            let bounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            measured = CGSize(width: min(width, ceil(bounds.width)), height: height)
+        } else {
+            measured = CGSize(width: width, height: height)
         }
-        guard bubble || !width.isFinite else { return CGSize(width: width, height: height) }
-        // usedRect can span the entire container even for a two-character bubble.
-        let glyphs = layout.glyphRange(for: container)
-        let bounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
-        return CGSize(width: min(width, ceil(bounds.width)), height: height)
+        nsView.measurement = .init(generation: nsView.generation, width: resolved,
+                                   codeBlock: codeBlock, bubble: bubble, size: measured)
+        return measured
     }
 
     func attributedText() -> NSAttributedString { attributedText(source.attributed, query: query) }
@@ -260,8 +272,24 @@ final class MarkdownTextView: NSTextView {
         }
     }
 
+    fileprivate struct Measurement {
+        let generation: Int
+        let width: CGFloat
+        let codeBlock: Bool
+        let bubble: Bool
+        let size: CGSize
+    }
+
     fileprivate var codeWidth = CodeWidth()
-    fileprivate var rendered: (source: SelectableMarkdown.Source, style: SelectableMarkdown.Style)?
+    fileprivate var measurement: Measurement?
+    /// Bumped with the text storage, so a cached size never outlives its text.
+    fileprivate private(set) var generation = 0
+    fileprivate var rendered: (source: SelectableMarkdown.Source, style: SelectableMarkdown.Style)? {
+        didSet {
+            generation &+= 1
+            measurement = nil
+        }
+    }
     var openLink: ((URL) -> Void)?
     private let hover = GitHubHover()
     private var tracking: NSTrackingArea?

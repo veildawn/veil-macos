@@ -42,7 +42,7 @@ struct MainView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .veilToggleSidebar)) { _ in
                 guard WindowRegistry.key === window, window.route.isConversation else { return }
-                withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible.toggle() }
+                window.sidebarVisible.toggle()
             }
             .onReceive(NotificationCenter.default.publisher(for: .veilTogglePanel)) { note in
                 guard WindowRegistry.key === window, let pane = note.object as? RightPane else { return }
@@ -80,7 +80,7 @@ struct MainView: View {
                 #if DEBUG
                 // Development and screenshots: `-VeilOpenThread thr_…` opens a thread at launch,
                 // `-VeilInspector review` opens the review panel, `-VeilRoute board|agents|usage|skills|mcp|chats|members` a page,
-                // `-VeilSnapshot prefix` saves PNGs.
+                // `-VeilSnapshot prefix` saves PNGs, `-VeilSidebarProbe dir` records the thread list moving.
                 applyDebugLaunchDefaults()
                 #endif
             }
@@ -114,6 +114,9 @@ struct MainView: View {
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 .background(VeilTheme.background)
             }
+            // A toggle moves the conversation beside the list along with the pane.
+            // A change of route only moves the pane, which LeftPane animates itself.
+            .animation(WindowChrome.paneAnimation(reduceMotion: reduceMotion), value: window.sidebarVisible)
         }
         .ignoresSafeArea(.container, edges: .top)
         .background(VeilTheme.background)
@@ -384,6 +387,7 @@ struct MainView: View {
         default: break
         }
         DebugSnapshot.startIfRequested()
+        DebugSidebarProbe.startIfRequested()
     }
     #endif
 

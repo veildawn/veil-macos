@@ -109,8 +109,16 @@ def marks(scratch, selected=None):
         for scale in (1, 2, 3):
             file = f"agent.{driver}@{scale}x.png" if scale > 1 else f"agent.{driver}.png"
             source = EMBEDDED_SVGS[driver] if name is None else (icons / f"{name}.svg").read_text()
-            render(mark_svg(source, fill, POINTS * scale, view_box), POINTS * scale, staged / file, scratch)
+            svg = mark_svg(source, fill, POINTS * scale, view_box)
+            render(svg, POINTS * scale, staged / file, scratch)
             images.append({"filename": file, "idiom": "universal", "scale": f"{scale}x"})
+            # Multicolor marks cannot use template tinting. Keep their accents
+            # and resolve the foreground (e.g. Kimi's K) for dark backgrounds.
+            if not template and 'fill="currentColor"' in svg:
+                dark_file = file.replace(f"agent.{driver}", f"agent.{driver}-dark")
+                render(mark_svg(source, "#FFFFFF", POINTS * scale, view_box), POINTS * scale, staged / dark_file, scratch)
+                images.append({"filename": dark_file, "idiom": "universal", "scale": f"{scale}x",
+                               "appearances": [{"appearance": "luminosity", "value": "dark"}]})
         properties = {"template-rendering-intent": "template"} if template else {}
         (staged / "Contents.json").write_text(contents(images=images, **({"properties": properties} if properties else {})))
         folder = CATALOG / f"agent.{driver}.imageset"

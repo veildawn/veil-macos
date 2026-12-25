@@ -11,6 +11,12 @@ final class VeilAppDelegate: NSObject, NSApplicationDelegate {
     weak var host: HostStore?
     private var isTerminating = false
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if UserDefaults.standard.bool(forKey: MenuBarPreferences.hideDockIconKey) {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = VeilServicesProvider.shared
     }
@@ -20,6 +26,7 @@ final class VeilAppDelegate: NSObject, NSApplicationDelegate {
         let ownsHost = HostLauncher.beginAppTermination()
         isTerminating = true
         WindowModel.flushLastRoute()
+        WindowModel.flushSidebarWidth()
         Task { @MainActor in
             // Drain debounced writes before closing VP. A wedged socket must
             // not keep the app from quitting indefinitely.
@@ -43,6 +50,7 @@ struct VeilMacApp: App {
     @ObservedObject private var updates = AppUpdates.shared
     @State private var host = HostStore()
     @State private var settingsNavigation = SettingsNavigation()
+    @AppStorage(MenuBarPreferences.hideDockIconKey) private var hideDockIcon = false
     @AppStorage(MacShortcut.key) private var shortcutOverrides = ""
     @AppStorage(AppAppearance.storageKey) private var appearanceRaw = AppAppearance.system.rawValue
     @AppStorage(VeilFontScale.storageKey) private var fontScaleRaw = VeilFontScale.standard.rawValue
@@ -163,7 +171,7 @@ struct VeilMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 940, height: 740)
 
-        // MAC-02: The label keeps the host counts. The popover only displays quotas.
+        // MAC-02: The label keeps the host counts.
         MenuBarExtra {
             MenuBarContent()
                 .environment(host)
@@ -176,6 +184,9 @@ struct VeilMacApp: App {
             .environment(host)
         }
         .menuBarExtraStyle(.window)
+        .onChange(of: hideDockIcon) { _, hidden in
+            NSApp.setActivationPolicy(hidden ? .accessory : .regular)
+        }
     }
 }
 
@@ -199,6 +210,7 @@ extension Notification.Name {
 
 enum MenuBarPreferences {
     static let showUsageAttentionKey = "menubar.show_usage_attention"
+    static let hideDockIconKey = "menubar.hideDockIcon"
     static let showCountsKey = "menubar.showCounts"
 }
 

@@ -535,6 +535,9 @@ public final class VeilHost: Sendable {
         var engineConfig = EngineConfig(worktreesRoot: configuration.worktreesRoot, scratchRoot: configuration.scratchRoot,
                                         globalGuardrails: globalGuardrails)
         engineConfig.summaryEffects = true
+        if let enabled = try? store.setting(HostContext.autoSwitchAccountKey, as: Bool.self) {
+            engineConfig.autoSwitchAccount = enabled
+        }
         if let limits = try? store.setting(HostContext.limitsKey, as: HostContext.Limits.self),
            EngineConfig.limitRange.contains(limits.global), EngineConfig.limitRange.contains(limits.perProject) {
             engineConfig.globalConcurrency = limits.global
@@ -764,6 +767,7 @@ public final class VeilHost: Sendable {
                                       instance: { id in await processor.read { $0.instances[id] } },
                                       observer: ledger, traceDirectory: traces, diagnostics: context.diagnostics, mcp: mcp,
                                       commandOutput: context.commandOutput, blobs: context.blobs,
+                                      quotaChecks: { await context.quotaChecks(for: $0) },
                                       turnLaunchState: { turnID in
                                           await processor.read { state in
                                               guard let turn = state.turns[turnID] else {

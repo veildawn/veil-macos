@@ -2900,6 +2900,16 @@ public nonisolated struct VPHostSettings: @unchecked Sendable {
     set {_uniqueStorage()._defaultDelivery = newValue}
   }
 
+  /// Defaults to enabled. Absent on write preserves the host preference.
+  public var autoSwitchAccount: Bool {
+    get {_storage._autoSwitchAccount ?? false}
+    set {_uniqueStorage()._autoSwitchAccount = newValue}
+  }
+  /// Returns true if `autoSwitchAccount` has been explicitly set.
+  public var hasAutoSwitchAccount: Bool {_storage._autoSwitchAccount != nil}
+  /// Clears the value of `autoSwitchAccount`. Subsequent reads from it will return its default value.
+  public mutating func clearAutoSwitchAccount() {_uniqueStorage()._autoSwitchAccount = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8995,7 +9005,7 @@ nonisolated extension VPBrowserHostSettings: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HostSettings"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}global_concurrency\0\u{3}per_project_concurrency\0\u{3}browser_access\0\u{3}device_access\0\u{3}reply_language\0\u{3}surface_grants\0\u{3}project_configs\0\u{3}browser_settings\0\u{3}sleep_policy\0\u{3}cleanup_merged_worktrees\0\u{3}summary_mode\0\u{3}summary_model_state\0\u{3}summary_model_percent\0\u{3}default_delivery\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}global_concurrency\0\u{3}per_project_concurrency\0\u{3}browser_access\0\u{3}device_access\0\u{3}reply_language\0\u{3}surface_grants\0\u{3}project_configs\0\u{3}browser_settings\0\u{3}sleep_policy\0\u{3}cleanup_merged_worktrees\0\u{3}summary_mode\0\u{3}summary_model_state\0\u{3}summary_model_percent\0\u{3}default_delivery\0\u{3}auto_switch_account\0")
 
   fileprivate class _StorageClass {
     var _globalConcurrency: UInt32 = 0
@@ -9012,6 +9022,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
     var _summaryModelState: String? = nil
     var _summaryModelPercent: UInt32 = 0
     var _defaultDelivery: VPDelivery = .unspecified
+    var _autoSwitchAccount: Bool? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9036,6 +9047,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
       _summaryModelState = source._summaryModelState
       _summaryModelPercent = source._summaryModelPercent
       _defaultDelivery = source._defaultDelivery
+      _autoSwitchAccount = source._autoSwitchAccount
     }
   }
 
@@ -9068,6 +9080,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
         case 12: try { try decoder.decodeSingularStringField(value: &_storage._summaryModelState) }()
         case 13: try { try decoder.decodeSingularUInt32Field(value: &_storage._summaryModelPercent) }()
         case 14: try { try decoder.decodeSingularEnumField(value: &_storage._defaultDelivery) }()
+        case 15: try { try decoder.decodeSingularBoolField(value: &_storage._autoSwitchAccount) }()
         default: break
         }
       }
@@ -9122,6 +9135,9 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
       if _storage._defaultDelivery != .unspecified {
         try visitor.visitSingularEnumField(value: _storage._defaultDelivery, fieldNumber: 14)
       }
+      try { if let v = _storage._autoSwitchAccount {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 15)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9145,6 +9161,7 @@ nonisolated extension VPHostSettings: SwiftProtobuf.Message, SwiftProtobuf._Mess
         if _storage._summaryModelState != rhs_storage._summaryModelState {return false}
         if _storage._summaryModelPercent != rhs_storage._summaryModelPercent {return false}
         if _storage._defaultDelivery != rhs_storage._defaultDelivery {return false}
+        if _storage._autoSwitchAccount != rhs_storage._autoSwitchAccount {return false}
         return true
       }
       if !storagesAreEqual {return false}

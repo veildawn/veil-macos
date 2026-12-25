@@ -482,7 +482,8 @@ enum ClaudeMapping {
             return .interrupted
         }
         if apiStatus == 429 || terminalReason == "blocking_limit" || blockedAssistantError == "rate_limit" {
-            return .limited(resetAt: rateLimitResetAt ?? parseResetDuration(from: reasonText))
+            return ProviderFailureClassifier.limitOutcome(reasonText, resetAt: rateLimitResetAt ?? parseResetDuration(from: reasonText),
+                                                          confirmed: terminalReason == "blocking_limit")
         }
         if blockedAssistantError == "authentication_failed" {
             return .failed(DomainError(VPErrorCode.providerNotLoggedIn, ["driver": "claude"],

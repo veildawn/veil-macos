@@ -852,6 +852,8 @@ message HostSettings {
   uint32 summary_model_percent = 13;
   // Steer by default. Unspecified on write leaves the preference unchanged.
   Delivery default_delivery = 14;
+  // Defaults to enabled. Absent on write preserves the host preference.
+  optional bool auto_switch_account = 15;
 }
 
 message SettingsPutRequest {

@@ -380,9 +380,35 @@ public enum VeilLabels {
     /// provider is no longer needed to tell entries apart.
     public static func modelName(_ model: VPModelInfo) -> String {
         let name = self.model(model)
+        if name == model.id, !model.providerID.isEmpty,
+           let id = VPModelInfo.upstreamID(name, provider: model.providerID), !id.isEmpty { return id }
         for provider in [model.providerName, model.providerID] where !provider.isEmpty {
             let suffix = " · " + provider
             if name.hasSuffix(suffix), name.count > suffix.count { return String(name.dropLast(suffix.count)) }
+        }
+        return name
+    }
+
+    /// Catalogs may supply the source separately or include it in the title.
+    public static func modelWithProvider(_ model: VPModelInfo) -> String {
+        let name = modelName(model)
+        let source = model.providerName.isEmpty ? model.providerID : model.providerName
+        return source.isEmpty || name == source ? name : "\(name) · \(source)"
+    }
+
+    /// Short presentation for the composer. Never use this as a selection or search key.
+    public static func compactModelName(_ model: VPModelInfo) -> String {
+        if model.nonInteractiveApprovals, !model.providerID.isEmpty,
+           let id = VPModelInfo.upstreamID(model.id, provider: model.providerID), !id.isEmpty { return id }
+        let name = modelName(model)
+        if model.id == "default", ["Default (recommended)", "Default", "default"].contains(name) {
+            return string("model.default")
+        }
+        if model.id == "auto", name.lowercased() == "auto" { return string("model.auto") }
+        // The multiplier is a usage cost, not a speed claim. Keep both visible.
+        if name.hasSuffix("x Usage Cost"),
+           let match = name.wholeMatch(of: /(.+) Highspeed ([0-9]+(?:\.[0-9]+)?)x Usage Cost/) {
+            return string("model.highspeed_usage \(String(match.1)) \(String(match.2))")
         }
         return name
     }

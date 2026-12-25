@@ -8,7 +8,6 @@ struct TopBar<Leading: View, Trailing: View>: View {
     @Environment(WindowModel.self) private var window
     @Environment(\.windowChrome) private var chrome
     @Environment(\.isSecondarySplitPane) private var isSecondarySplitPane
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var showsNavigation = true
     // A retained thread keeps its own title bar when another route hides the list.
     var conversation = false
@@ -25,9 +24,7 @@ struct TopBar<Leading: View, Trailing: View>: View {
             if showsWindowChromeControls {
                 HStack(spacing: 2) {
                     if conversation {
-                        InspectorButton(icon: .leftPanel, help: "sidebar.toggle") {
-                            withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible = true }
-                        }
+                        InspectorButton(icon: .leftPanel, help: "sidebar.toggle") { window.sidebarVisible = true }
                     }
                     InspectorButton(icon: .back, help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
                     InspectorButton(icon: .forward, help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)

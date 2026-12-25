@@ -34,9 +34,7 @@ struct InspectorTabBar: View {
             if showsWindowChromeControls {
                 HStack(spacing: 2) {
                     if window.route.isConversation {
-                        InspectorButton(icon: .leftPanel, help: "sidebar.toggle") {
-                            withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.sidebarVisible = true }
-                        }
+                        InspectorButton(icon: .leftPanel, help: "sidebar.toggle") { window.sidebarVisible = true }
                     }
                     InspectorButton(icon: .back, help: "nav.back") { window.goBack() }.disabled(!window.canGoBack)
                     InspectorButton(icon: .forward, help: "nav.forward") { window.goForward() }.disabled(!window.canGoForward)

@@ -273,7 +273,7 @@ final class ZCodeEvents: Sendable {
                 let resetAt = error.code == VPErrorCode.providerRateLimited
                     ? RateLimitResetParser.parseResetAt(from: payload?["error"]?["message"]?.string)
                     : nil
-                outcome = error.code == VPErrorCode.providerRateLimited ? .limited(resetAt: resetAt) : .failed(error)
+                outcome = error.code == VPErrorCode.providerRateLimited ? ProviderFailureClassifier.limitOutcome(payload?["error"]?["message"]?.string, resetAt: resetAt) : .failed(error)
             }
             emit(.turnCompleted(outcome), turn: turn)
         case "turn.failed":
@@ -281,7 +281,7 @@ final class ZCodeEvents: Sendable {
             let error = ZCodeMapping.failure(payload?["error"], instance: instance, model: model)
             if error.code == VPErrorCode.providerRateLimited {
                 let resetAt = RateLimitResetParser.parseResetAt(from: payload?["error"]?["message"]?.string)
-                emit(.turnCompleted(.limited(resetAt: resetAt)), turn: turn)
+                emit(.turnCompleted(ProviderFailureClassifier.limitOutcome(payload?["error"]?["message"]?.string, resetAt: resetAt)), turn: turn)
             } else {
                 emit(.turnCompleted(.failed(error)), turn: turn)
             }

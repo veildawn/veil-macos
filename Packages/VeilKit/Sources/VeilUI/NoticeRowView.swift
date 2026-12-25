@@ -3,7 +3,6 @@ import VeilProtocol
 
 public enum VeilNoticeAction: Sendable {
     case compactNow
-    case switchAgent(driver: String)
 }
 
 /// Host notices and errors, rendered from their codes (§19.1).
@@ -42,10 +41,6 @@ public struct NoticeRowView: View {
             .font(.system(size: 12))
             .foregroundStyle(VeilTheme.tertiaryText)
             .frame(maxWidth: .infinity, alignment: .center)
-        } else if item.notice.code == "switch.recommended",
-                  let source = item.notice.args["from"], !source.isEmpty,
-                  let target = item.notice.args["to"], !target.isEmpty {
-            switchRecommendation(from: source, to: target)
         } else {
             HStack(spacing: 8) {
                 Text(verbatim: Self.text(item.notice, status: item.status))
@@ -69,51 +64,6 @@ public struct NoticeRowView: View {
         }
     }
 
-    private func switchRecommendation(from source: String, to target: String) -> some View {
-        let status = HStack(spacing: 7) {
-            AgentLogo(source, size: 16)
-            Text(verbatim: onAction == nil
-                 ? Self.text(item.notice, status: item.status)
-                 : VeilLabels.string("notice.switch.interrupted \(VeilLabels.driver(source))"))
-        }
-        return Group {
-            if let onAction {
-                let action = Button {
-                    onAction(.switchAgent(driver: target))
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(verbatim: VeilLabels.string("notice.action.switch_agent \(VeilLabels.driver(target))"))
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 11, weight: .medium))
-                            .accessibilityHidden(true)
-                    }
-                    .foregroundStyle(VeilTheme.link)
-                    .frame(minHeight: 24)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.link)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        status
-                        action
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        status
-                        action.padding(.leading, 23)
-                    }
-                }
-            } else {
-                status
-            }
-        }
-        .font(.system(size: 13))
-        .foregroundStyle(VeilTheme.composerSecondaryText)
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Notices with arguments substitute them into the localized format;
-    /// plain ones are static strings (§19.1).
     nonisolated static func text(_ notice: VPNotice, status: VPItemStatus) -> String {
         switch notice.code {
         case "role.selected", "role.fallback":
@@ -185,6 +135,13 @@ public struct NoticeRowView: View {
             return notice.args["restored"] == "1"
                 ? VeilLabels.string("notice.thread.rolled_back_files \(turns)")
                 : VeilLabels.string("notice.thread.rolled_back \(turns)")
+        case "quota.continue": return VeilLabels.string("notice.quota.continue")
+        case "quota.switched":
+            if let label = notice.args["to"], !label.isEmpty { return VeilLabels.string("notice.quota.switched \(label)") }
+            return VeilLabels.string("notice.quota.switched")
+        case "quota.exhausted": return VeilLabels.string("notice.quota.exhausted")
+        case "quota.unavailable": return VeilLabels.string("notice.quota.unavailable")
+        // Keep historical notices readable.
         case "switch.auto_applied":
             return VeilLabels.string("notice.switch.auto_applied \(notice.args["from"] ?? "") \(notice.args["to"] ?? "")")
         case "switch.recommended":

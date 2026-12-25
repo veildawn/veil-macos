@@ -574,7 +574,6 @@ struct ConversationRow: View, Equatable {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
     @Environment(\.isSecondarySplitPane) private var isSecondarySplitPane
-    @State private var pendingModeChange: ModeChangeConfirmation?
     let store: ThreadStore
     let row: TimelinePresentation.Row
     let turnActive: Bool
@@ -699,7 +698,6 @@ struct ConversationRow: View, Equatable {
             planThreadStatus: planThreadStatus,
             onNoticeAction: handleNoticeAction
         )
-        .confirmModeChange($pendingModeChange)
     }
 
     private func retryActions(for item: VPItem) -> AssistantRetryActions? {
@@ -762,34 +760,6 @@ struct ConversationRow: View, Equatable {
             }
             Task {
                 let _: VPTurnSendResponse? = await host.call(.turnSend, request)
-            }
-        case let .switchAgent(driver: targetDriver):
-            guard !targetDriver.isEmpty else { return }
-            let target = host.shell.providers.values
-                .filter { $0.driver == targetDriver && $0.isReady && !$0.isSynthetic }
-                .sorted { ($0.isDefault ? 0 : 1, $0.id) < ($1.isDefault ? 0 : 1, $1.id) }
-                .first
-            guard let target, let thread = host.shell.threads[store.threadID] else { return }
-            let nextMode = ModelPickerSwitchDiff.modeChange(from: thread.selection.instanceID, to: target,
-                                                            mode: thread.runtimeMode, inThread: true)
-            let selection = VPModelSelection.with {
-                $0.instanceID = target.id
-                if !target.preferences.defaultModel.isEmpty {
-                    $0.model = target.preferences.defaultModel
-                }
-            }
-            let apply: () -> Void = {
-                guard let current = host.shell.threads[store.threadID], current.selection == thread.selection,
-                      current.runtimeMode == thread.runtimeMode, let live = host.shell.providers[target.id], live.isReady,
-                      ModelPickerSwitchDiff.modeChange(from: current.selection.instanceID, to: live,
-                                                      mode: current.runtimeMode, inThread: true) == nextMode else { return }
-                Task { await host.setSelection(thread: store.threadID, selection: selection, runtimeMode: nextMode) }
-            }
-            if let nextMode {
-                pendingModeChange = ModeChangeConfirmation(from: thread.runtimeMode, to: nextMode, target: target,
-                                                          selection: selection, apply: apply)
-            } else {
-                apply()
             }
         }
     }

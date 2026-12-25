@@ -246,7 +246,7 @@ enum PiMapping {
                                        recovery: [.runSetup(instance: instance, driver: "pi")]))
         }
         if lower.contains("429") || ProviderFailureClassifier.isRateLimit(lower) {
-            return .limited(resetAt: RateLimitResetParser.parseResetAt(from: errorMessage))
+            return ProviderFailureClassifier.limitOutcome(errorMessage, resetAt: RateLimitResetParser.parseResetAt(from: errorMessage))
         }
         if lower.contains("404") || lower.contains("model not found") || lower.contains("unknown model") {
             return .failed(DomainError(VPErrorCode.providerModelUnavailable, ["driver": "pi", "model": model ?? ""]))
