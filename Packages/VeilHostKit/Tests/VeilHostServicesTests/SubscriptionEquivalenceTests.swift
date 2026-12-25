@@ -5,6 +5,7 @@ import Testing
 @testable import VeilHostServices
 import VeilProtocol
 @testable import VeilProviders
+import VeilTransport
 
 @Suite("SubscriptionEquivalenceTests")
 struct SubscriptionEquivalenceTests {
@@ -134,5 +135,96 @@ struct SubscriptionEquivalenceTests {
             #expect(live.items[itemID]?.text == fresh.items[itemID]?.text)
         }
         #expect(live.openRequests.map(\.id) == fresh.openRequests.map(\.id))
+    }
+
+    @Test("Settled reasoning is pruned from live stream, omitted from snapshots/pages, and excluded from wire budget")
+    func inProcessSettledReasoningEquivalenceAndWireBudget() async throws {
+        let fixture = Fixture()
+        defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
+
+        let heavyThought = String(repeating: "Analyzing architecture and edge cases in detail. ", count: 420) // ~20 KB per turn
+        let turnCount = 20
+        let turns: [[ReplayScript.Action]] = (1...turnCount).map { idx in
+            [
+                .reasoning(id: "rs-\(idx)", text: heavyThought),
+                .command(id: "cmd-\(idx)", command: "swift test --filter Suite\(idx)", approval: false, exitCode: 0, output: "ok"),
+                .message(id: "msg-\(idx)", text: "Completed step \(idx) cleanly."),
+            ]
+        }
+        var config = fixture.configuration(script: ReplayScript(turns: turns), pace: .zero)
+        config.socketPath = nil
+        let host = try await VeilHost.start(config)
+        defer { Task { await host.shutdown() } }
+        try await host.probeProviders()
+
+        let (serverSide, clientSide) = InMemoryTransport.pair()
+        host.serve(serverSide)
+        let client = VPClient(transport: clientSide)
+        defer { client.close() }
+        _ = try await client.handshake(kind: .macApp, appVersion: "test")
+
+        let rawInstID: InstanceID? = await host.context.processor.read { $0.instances.keys.first }
+        let replayID = try #require(rawInstID).rawValue
+        let project: VPProjectAddResponse = try await client.call(.projectAdd, VPProjectAddRequest.with {
+            $0.path = fixture.directory
+            $0.name = "wire-reasoning"
+        })
+        let created: VPThreadCreateResponse = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.projectID = project.projectID
+            $0.workspaceMode = .scratch
+            $0.selection = .with { $0.instanceID = replayID }
+            $0.runtimeMode = .fullAccess
+            $0.initialMessage = .with { $0.text = "Prompt 1"; $0.clientMessageID = "p-1" }
+        })
+
+        let liveSub = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with {
+            $0.threadID = created.threadID
+            $0.window = 200
+        })
+        defer { client.cancel(stream: liveSub.sid) }
+        var live = ThreadModel()
+        var iterator = liveSub.items.makeAsyncIterator()
+
+        func pumpUntil(_ predicate: (ThreadModel) -> Bool) async throws {
+            while !predicate(live) {
+                let frame = try #require(try await iterator.next())
+                live.apply(try VPThreadUpdate(serializedBytes: frame.payload), seq: frame.seq)
+            }
+        }
+
+        try await pumpUntil { $0.hasSnapshot && $0.turns.count == 1 && $0.thread?.status == .idle }
+        for idx in 2...turnCount {
+            let _: VPTurnSendResponse = try await client.call(.turnSend, VPTurnSendRequest.with {
+                $0.threadID = created.threadID
+                $0.message = .with { $0.text = "Prompt \(idx)"; $0.clientMessageID = "p-\(idx)" }
+            })
+            try await pumpUntil { $0.turns.count == idx && $0.thread?.status == .idle }
+        }
+
+        // All 20 turns settled (~400 KB of raw reasoning in SQLite), yet 0 reasoning items remain in live model,
+        // and a fresh 100 KB-bounded snapshot fits all 20 turns (60 conversation/command items) in one frame!
+        #expect(!live.timeline.contains { $0.kind == .reasoning })
+        #expect(live.timeline.count == turnCount * 3)
+        try await assertMatchesFreshSnapshot(client: client, threadID: created.threadID, live: live)
+
+        let freshSub = client.subscribe(.threadSubscribe, VPThreadSubscribeRequest.with {
+            $0.threadID = created.threadID
+            $0.window = 200
+        })
+        defer { client.cancel(stream: freshSub.sid) }
+        var freshIt = freshSub.items.makeAsyncIterator()
+        let snapFrame = try #require(try await freshIt.next())
+        let snapUpdate = try VPThreadUpdate(serializedBytes: snapFrame.payload)
+        let wireBytes = try ThreadSubscription.wireBytes(of: snapUpdate)
+        #expect(wireBytes < 25_000)
+        #expect(!snapUpdate.snapshot.hasMoreBefore_p)
+        #expect(snapUpdate.snapshot.items.count == turnCount * 3)
+
+        let page: VPThreadPageResponse = try await client.call(.threadPage, VPThreadPageRequest.with {
+            $0.threadID = created.threadID
+            $0.limit = 200
+        })
+        #expect(!page.items.contains { $0.kind == .reasoning })
+        #expect(page.items.count == turnCount * 3)
     }
 }

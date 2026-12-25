@@ -91,6 +91,18 @@ import VeilProtocol
         #expect(model.completeText(for: "query") == "full")
     }
 
+    @Test func excludesNativeReasoningPreviewsWhileKeepingImportedProgress() {
+        var ids: [String] = []
+        var nativeReasoning = item("native-reason", 1, .reasoning)
+        nativeReasoning.turnID = "turn-1"
+        let importedProgress = item("imported-progress", 2, .reasoning)
+        let reply = item("reply", 3, .assistantMessage)
+
+        TimelinePreviewIndex.appendOlder([nativeReasoning, importedProgress, reply], to: &ids)
+
+        #expect(ids == ["reply", "imported-progress"])
+    }
+
     private func item(_ id: String, _ ordinal: UInt64, _ kind: VPItemKind, truncated: Bool = true) -> VPItem {
         .with {
             $0.id = id

@@ -5,6 +5,7 @@ struct RetryStatusView: View {
     let error: VPVeilError
     let failed: Bool
     var offline = false
+    var showsIndicator = true
     @State private var now = Date.now
 
     private var deadline: Date? {
@@ -39,7 +40,13 @@ struct RetryStatusView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if offline {
+            if !showsIndicator {
+                if offline {
+                    Text(verbatim: VeilLabels.string("retry.offline"))
+                        .foregroundStyle(VeilTheme.warning)
+                    Text(verbatim: "·")
+                }
+            } else if offline {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         Self.offlineLabel

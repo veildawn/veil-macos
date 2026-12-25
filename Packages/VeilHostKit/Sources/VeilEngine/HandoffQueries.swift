@@ -52,7 +52,8 @@ extension EngineStore {
     /// A single OR over the lineage would sort the entire history before paging.
     static func timelineWindow(_ segments: [TimelineLineageSegment], after: Int64? = nil, before: Int64? = nil,
                                limit: Int, maxTextBytes: Int? = nil, oldestFirst: Bool = false,
-                               localTurnsBefore turnID: TurnID? = nil, handoffFilter: SQL? = nil) -> SQLRequest<Row> {
+                               localTurnsBefore turnID: TurnID? = nil, handoffFilter: SQL? = nil,
+                               omitSettledReasoning: Bool = false, activeTurnID: TurnID? = nil) -> SQLRequest<Row> {
         let text: SQL = if let maxTextBytes {
             "CASE WHEN status = 'inProgress' THEN text ELSE substr(text, 1, \(maxTextBytes)) END"
         } else {
@@ -63,6 +64,19 @@ extension EngineStore {
                 SELECT data, status, \(text) AS text, length(CAST(text AS BLOB)) AS bytes, ordinal, \(depth) AS depth
                 FROM item WHERE \(segment.bounds(after: after, before: before))
                 """
+            if omitSettledReasoning {
+                if depth == 0, let activeTurnID {
+                    branch += """
+                         AND NOT (item.turn_id IS NOT NULL AND item.turn_id != \(activeTurnID.rawValue)
+                            AND json_extract(CAST(item.data AS TEXT), '$.kind') = 'reasoning')
+                        """
+                } else {
+                    branch += """
+                         AND NOT (item.turn_id IS NOT NULL
+                            AND json_extract(CAST(item.data AS TEXT), '$.kind') = 'reasoning')
+                        """
+                }
+            }
             if let handoffFilter {
                 branch += " AND \(handoffFilter)"
                 // Freeze rollback visibility at the fork boundary, including

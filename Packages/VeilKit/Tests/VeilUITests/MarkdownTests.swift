@@ -111,15 +111,15 @@ import VeilProtocol
         last.ordinal = 3
         let view = TimelinePresentation([first, reply, last], activeTurnID: "t1", chat: .init())
         #expect(!view.showsInlineProgress(in: "t1"))
-        #expect(view.chatActivity(in: "t1")?.status == .runningCommands(2))
-        #expect(view.chatActivity(in: "t2") == nil)
+        #expect(view.runningActivity(in: "t1")?.status == .runningCommands(2))
+        #expect(view.runningActivity(in: "t2") == nil)
         last.status = .completed
         #expect(view.patch(.with { $0.items = [last] }, items: [last.id: last]))
-        #expect(view.chatActivity(in: "t1")?.rowID == first.id)
-        #expect(view.chatActivity(in: "t1")?.status == .runningCommands(1))
+        #expect(view.runningActivity(in: "t1")?.rowID == first.id)
+        #expect(view.runningActivity(in: "t1")?.status == .runningCommands(1))
         first.status = .completed
         #expect(view.patch(.with { $0.items = [first] }, items: [first.id: first]))
-        #expect(view.chatActivity(in: "t1") == nil)
+        #expect(view.runningActivity(in: "t1") == nil)
     }
 
     @Test @MainActor func streamingPatchesOnlyExistingRowsAndRejectsStructuralChanges() {
@@ -238,7 +238,7 @@ import VeilProtocol
         #expect(explicitRows.map(\.id) == ["c1", "p1", "c2", "n1"])
     }
 
-    @Test @MainActor func nativeReasoningFoldsWithToolsAndKeepsInlineEditsSeparate() {
+    @Test @MainActor func nativeReasoningFoldsWhileRunningAndDisappearsWhenSettled() {
         var thought = item("thought", .reasoning)
         thought.text = String(repeating: "Check the daily report. ", count: 300)
         let items = [
@@ -247,23 +247,31 @@ import VeilProtocol
             item("editTests", .fileChange, files: ["test_report.py"]),
             item("verify", .command)
         ]
-        let timeline = TimelinePresentation(items)
-        let groups = timeline.rows.compactMap { row -> ActivityGroup? in
+        let running = TimelinePresentation(items, activeTurnID: "t1")
+        let runningGroups = running.rows.compactMap { row -> ActivityGroup? in
             guard case let .activity(group) = row.value else { return nil }
             return group
         }
-        #expect(groups.map { $0.items.map(\.id) } == [["read", "test", "thought"], ["edit", "editTests"], ["verify"]])
-        #expect(groups.last?.directTool == nil)
-        #expect(timeline.fileItems.map(\.id) == ["edit", "editTests"])
+        #expect(runningGroups.map { $0.items.map(\.id) } == [["read", "test", "thought"], ["edit", "editTests"], ["verify"]])
+        #expect(runningGroups.last?.directTool == nil)
+        #expect(running.fileItems.map(\.id) == ["edit", "editTests"])
         #expect(ThoughtPreview.liveLine(thought.text) == "Check the daily report.")
+
+        let settled = TimelinePresentation(items)
+        let settledGroups = settled.rows.compactMap { row -> ActivityGroup? in
+            guard case let .activity(group) = row.value else { return nil }
+            return group
+        }
+        #expect(settledGroups.map { $0.items.map(\.id) } == [["read", "test"], ["edit", "editTests"], ["verify"]])
+
         let chatItems = items.enumerated().map { index, value in
             var item = value
             item.ordinal = UInt64(index + 1)
             return item
         }
         let chat = TimelinePresentation(chatItems, chat: .init())
-        #expect(chat.rows.map(\.id) == timeline.rows.map(\.id))
-        #expect(chat.fileItems.map(\.id) == timeline.fileItems.map(\.id))
+        #expect(chat.rows.map(\.id) == settled.rows.map(\.id))
+        #expect(chat.fileItems.map(\.id) == settled.fileItems.map(\.id))
         let history = items.map { item in
             var imported = item
             imported.turnID = ""
@@ -395,6 +403,7 @@ import VeilProtocol
             msg("m2", .assistantMessage, turn: "t2", text: "hello"),
             msg("u3", .userMessage, turn: "t3", text: "stop me"),
             msg("r3", .reasoning, turn: "t3", text: "thinking"),
+            item("c3", .command, turn: "t3", exit: 0),
             msg("m3", .assistantMessage, turn: "t3", text: "partial"),
             msg("u4", .userMessage, turn: "t4", text: "fail"),
             item("c4", .command, turn: "t4", exit: 1),
@@ -408,18 +417,20 @@ import VeilProtocol
         let turns = ["t1": t1, "t2": t2, "t3": t3, "t4": t4, "t4e": t4Err, "t5": t5]
         let view = TimelinePresentation(items, turns: turns, activeTurnID: "t5")
 
-        let fold1 = view.turnFoldsByAnchor["r1"]
+        #expect(view.scrollRowID(for: "r1") == nil)
+        let fold1 = view.turnFoldsByAnchor["c1"]
         #expect(fold1 != nil)
-        #expect(fold1?.hiddenRowIDs == ["r1", "m1a"])
-        #expect(view.scrollRowID(for: "c1") == "r1")
+        #expect(fold1?.hiddenRowIDs == ["c1", "m1a"])
+        #expect(view.scrollRowID(for: "c1") == "c1")
         #expect(fold1?.interrupted == false)
-        #expect(view.isRowHidden("r1", expandedTurns: []))
+        #expect(view.isRowHidden("c1", expandedTurns: []))
         #expect(view.isRowHidden("m1a", expandedTurns: []))
         #expect(!view.isRowHidden("m1b", expandedTurns: []))
-        #expect(!view.isRowHidden("r1", expandedTurns: ["t1"]))
+        #expect(!view.isRowHidden("c1", expandedTurns: ["t1"]))
 
         #expect(view.turnFoldsByAnchor["m2"] == nil)
-        #expect(view.turnFoldsByAnchor["r3"]?.interrupted == true)
+        #expect(view.scrollRowID(for: "r3") == nil)
+        #expect(view.turnFoldsByAnchor["c3"]?.interrupted == true)
         #expect(view.turnFoldsByAnchor["c4"] != nil)
         #expect(view.isRowHidden("c4", expandedTurns: []))
         #expect(!view.isRowHidden("e4", expandedTurns: []))
@@ -428,13 +439,14 @@ import VeilProtocol
         #expect(view.workingAnchorRowID == "c5")
         #expect(view.liveTrailingActivityRowID == nil)
 
-        // Latest interrupted turn stays unfolded
+        // Latest interrupted turn stays unfolded and drops settled reasoning
         let latestInterrupted = TimelinePresentation(
-            [msg("u3", .userMessage, turn: "t3"), msg("r3", .reasoning, turn: "t3", text: "thinking")],
+            [msg("u3", .userMessage, turn: "t3"), msg("r3", .reasoning, turn: "t3", text: "thinking"), item("c3", .command, turn: "t3", exit: 0)],
             turns: ["t3": t3],
             activeTurnID: nil
         )
         #expect(latestInterrupted.turnFoldsByAnchor.isEmpty)
+        #expect(latestInterrupted.rows.map(\.id) == ["u3", "c3"])
 
         // Active compaction turn hides in-progress notice row and marks activeCompactionTurns
         var compact = item("nc", .notice, turn: "t6", status: .inProgress)
@@ -560,18 +572,20 @@ import VeilProtocol
         var r1 = item("r1", .reasoning, turn: "t1")
         r1.ordinal = 2
         r1.text = "initial thought"
+        var c1 = item("c1", .command, turn: "t1")
+        c1.ordinal = 3
         var a1 = item("a1", .assistantMessage, turn: "t1")
-        a1.ordinal = 3
+        a1.ordinal = 4
         a1.text = "first turn reply"
 
         var u2 = item("u2", .userMessage, turn: "t2")
-        u2.ordinal = 4
+        u2.ordinal = 5
         var thought2 = item("r2", .reasoning, turn: "t2", status: .inProgress)
-        thought2.ordinal = 5
+        thought2.ordinal = 6
         thought2.text = "streaming"
 
-        let initial = TimelinePresentation([u1, r1, a1, u2, thought2], activeTurnID: "t2")
-        #expect(initial.rows.count == 5)
+        let initial = TimelinePresentation([u1, r1, c1, a1, u2, thought2], activeTurnID: "t2")
+        #expect(initial.rows.map(\.id) == ["u1", "c1", "a1", "u2", "r2"])
 
         // Reading @ObservationIgnored metadata must NOT subscribe parent containers to row.value streaming mutations.
         let parentInvalidated = OSAllocatedUnfairLock(initialState: false)
@@ -590,7 +604,7 @@ import VeilProtocol
         var updatedThought2 = thought2
         updatedThought2.text = "streaming more tokens"
         let itemsMap = [
-            "u1": u1, "r1": r1, "a1": a1, "u2": u2, "r2": updatedThought2,
+            "u1": u1, "r1": r1, "c1": c1, "a1": a1, "u2": u2, "r2": updatedThought2,
         ]
         let patched = initial.patch(.with { $0.appends = [.with { $0.itemID = "r2" }] }, items: itemsMap)
         #expect(patched)
@@ -599,14 +613,14 @@ import VeilProtocol
         // Structural change in t2 (new tool call + assistant message) must preserve Row identity (===) of t1 and u2.
         let cmd2 = item("c2", .command, turn: "t2", status: .inProgress)
         var a2 = item("a2", .assistantMessage, turn: "t2", status: .inProgress)
-        a2.ordinal = 7
+        a2.ordinal = 8
         a2.text = "working"
         let rebuilt = TimelinePresentation(
-            [u1, r1, a1, u2, updatedThought2, cmd2, a2],
+            [u1, r1, c1, a1, u2, updatedThought2, cmd2, a2],
             activeTurnID: "t2",
             reusing: initial
         )
-        #expect(rebuilt.rows.map(\.id) == ["u1", "r1", "a1", "u2", "r2", "a2"])
+        #expect(rebuilt.rows.map(\.id) == ["u1", "c1", "a1", "u2", "r2", "a2"])
         #expect(rebuilt.rows[0] === initial.rows[0])
         #expect(rebuilt.rows[1] === initial.rows[1])
         #expect(rebuilt.rows[2] === initial.rows[2])
@@ -614,7 +628,7 @@ import VeilProtocol
         #expect(rebuilt.rows[4] === initial.rows[4])
         #expect(rebuilt.rows[0].isUserMessage && rebuilt.rows[0].messageOrdinal == 1)
         #expect(rebuilt.rows[1].isActivity && rebuilt.rows[1].tracksTurnActive)
-        #expect(!rebuilt.rows[2].isUserMessage && rebuilt.rows[2].messageOrdinal == 3)
+        #expect(!rebuilt.rows[2].isUserMessage && rebuilt.rows[2].messageOrdinal == 4)
     }
 
     @Test @MainActor func environmentActionsWithStableIdentityCompareEqualAndInlineCacheAvoidsThrashing() {

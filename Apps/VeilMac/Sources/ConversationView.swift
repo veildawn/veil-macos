@@ -80,44 +80,6 @@ struct ThreadPageContent: View, Equatable {
         }
         return VeilLabels.status(thread.status)
     }
-    private var workingHeader: WorkingHeader? {
-        if let activeTurn = store.activeTurn {
-            if store.timeline.retryingTurnID == activeTurn.id { return nil }
-            return store.timeline.activeCompactionTurns.contains(activeTurn.id)
-                ? .compacting(startedAtMs: activeTurn.startedAtMs)
-                : (chat == nil ? .working(startedAtMs: activeTurn.startedAtMs) : nil)
-        }
-        if thread?.status == .preparing {
-            return .preparing
-        }
-        return nil
-    }
-    private var activeSubagentCount: Int {
-        guard let activeTurn = store.activeTurn?.id else { return 0 }
-        return store.nativeSubagents.filter {
-            $0.status == .inProgress && ($0.turnID.isEmpty || $0.turnID == activeTurn)
-        }.count
-    }
-    private var bottomLiveStatus: BottomLiveStatus? {
-        guard !awaitingUser, let thread else { return nil }
-        if let activeTurn = store.activeTurn {
-            if store.timeline.showsInlineProgress(in: activeTurn.id) {
-                return nil
-            }
-            if chat != nil, let activity = store.timeline.chatActivity(in: activeTurn.id) {
-                return activity.status
-            }
-            if thread.status == .starting {
-                let driver = activeTurn.driver.isEmpty ? thread.driver : activeTurn.driver
-                return .startingAgent(driver: driver)
-            }
-            if activeSubagentCount > 0 {
-                return .waitingSubagents(count: activeSubagentCount)
-            }
-            return store.timeline.processingStatus(in: activeTurn.id)
-        }
-        return thread.status == .queued ? .queued : nil
-    }
     /// Finished file edits, commands, and tool calls so far; the review refreshes when this changes.
     private var settledEdits: Int { store.timeline.settledWorkCount }
     private var chatTerminalTasksLoadKey: String {
@@ -494,10 +456,6 @@ struct ThreadPageContent: View, Equatable {
                     TimelineRowStack(store.timeline, expandedTurns: expandedTurns, spacing: rowSpacing,
                                      measurements: historyMeasurements) { row in
                         if let gap = timeLeads[row.id] { ChatTimeSeparator(gap: gap) }
-                        if store.timeline.workingAnchorRowID == row.id, let workingHeader {
-                            WorkingHeaderRowView(workingHeader)
-                                .id("working-header")
-                        }
                         if let fold = store.timeline.turnFoldsByAnchor[row.id] {
                             TurnFoldRowView(
                                 fold,
@@ -570,7 +528,7 @@ struct ThreadPageContent: View, Equatable {
                                 onRetryTurn: { turnID, route in requestRetryTurn(turnID, route: route) }
                             )
                             .equatable()
-                            .environment(\.veilChatActivity, chat != nil)
+                            .environment(\.veilFooterActivity, rowTurnActive)
                             .padding(.vertical, compactSteps && !row.isActivity ? 3 : 0)
                             .contextMenu {
                                 if canFork, let ordinal = row.messageOrdinal {
@@ -595,29 +553,12 @@ struct ThreadPageContent: View, Equatable {
                             .trackTimelineRow(row.id, in: viewport.positions, isMessage: row.isUserMessage)
                         }
                     }
-                    if store.timeline.workingAnchorRowID == nil, let workingHeader {
-                        WorkingHeaderRowView(workingHeader)
-                            .id("working-header")
-                    }
-                    if let status = store.timeline.connectionStatus(offline: host.networkOffline, awaitingUser: awaitingUser) {
-                        BottomLiveStatusView(status)
-                    } else if let bottomLiveStatus {
-                        if chat != nil, let activeTurn,
-                           let activity = store.timeline.chatActivity(in: activeTurn) {
-                            Button {
-                                revealMatchedRow(activity.rowID, proxy: proxy)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    BottomLiveStatusView(activity.status)
-                                    Image(systemName: "chevron.right").font(.caption2)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            BottomLiveStatusView(bottomLiveStatus)
-                        }
-                    }
+                    ConversationWorkFooter(
+                        store: store, thread: thread, workspaceRoot: workspaceRoot,
+                        awaitingUser: awaitingUser, offline: host.networkOffline,
+                        isExpanded: isActivityExpanded, toggle: toggleActivityExpanded,
+                        reveal: { revealMatchedRow($0, proxy: proxy) }
+                    )
                     ForEach(store.resolvedQuestions, id: \.id) { questionRequest in
                         ResolvedQuestionReceiptView(questionRequest)
                     }
@@ -960,5 +901,86 @@ struct ThreadActionsMenu: View {
         .accessibilityLabel(Text("topbar.actions"))
         .disabled(host.connection != .connected)
         .accessibilityIdentifier("thread.actions")
+    }
+}
+
+/// Read streaming items here so a token only invalidates the footer and its
+/// activity row, without rebuilding the surrounding conversation.
+private struct ConversationWorkFooter: View {
+    let store: ThreadStore
+    let thread: VPThreadSummary?
+    let workspaceRoot: String?
+    let awaitingUser: Bool
+    let offline: Bool
+    let isExpanded: (String) -> Bool
+    let toggle: (String) -> Void
+    let reveal: (String) -> Void
+
+    var body: some View {
+        if let footer = workFooter() {
+            footerView(footer)
+            if footer.offline { BottomLiveStatusView(.offline) }
+        }
+    }
+
+    private var activeSubagentCount: Int {
+        guard let activeTurn = store.activeTurn?.id else { return 0 }
+        return store.nativeSubagents.filter {
+            $0.status == .inProgress && ($0.turnID.isEmpty || $0.turnID == activeTurn)
+        }.count
+    }
+
+    private struct Footer {
+        let status: BottomLiveStatus
+        var rowID: String?
+        var offline = false
+    }
+
+    private func workFooter() -> Footer? {
+        let connection = store.timeline.connectionStatus(offline: offline, awaitingUser: awaitingUser)
+        if let connection, case .retrying = connection { return Footer(status: connection) }
+        let fallback = connection.map { Footer(status: $0) }
+        guard !awaitingUser, let thread else { return fallback }
+        guard let turn = store.activeTurn else {
+            if let fallback { return fallback }
+            switch thread.status {
+            case .queued: return Footer(status: .queued)
+            case .preparing: return Footer(status: .preparing)
+            case .starting: return Footer(status: .startingAgent(driver: thread.driver))
+            default: return nil
+            }
+        }
+        if store.timeline.activeCompactionTurns.contains(turn.id) {
+            return Footer(status: .compacting, offline: offline)
+        }
+        guard !store.timeline.streamingReplyTurns.contains(turn.id) else { return fallback }
+        if let step = store.timeline.runningActivity(in: turn.id, workspaceRoot: workspaceRoot) {
+            return Footer(status: step.status, rowID: step.rowID, offline: offline)
+        }
+        if let fallback { return fallback }
+        if thread.status == .starting {
+            return Footer(status: .startingAgent(driver: turn.driver.isEmpty ? thread.driver : turn.driver))
+        }
+        let count = activeSubagentCount
+        if count > 0 { return Footer(status: .waitingSubagents(count: count)) }
+        return Footer(status: store.timeline.processingStatus(in: turn.id))
+    }
+
+    private func footerView(_ footer: Footer) -> some View {
+        var action: (() -> Void)?
+        var expanded = false
+        if let rowID = footer.rowID {
+            if case let .thinking(item) = footer.status {
+                if item.textTruncated || !item.text.isEmpty {
+                    expanded = isExpanded(item.id)
+                    action = { toggle(item.id) }
+                }
+            } else {
+                action = { reveal(rowID) }
+            }
+        }
+        return BottomLiveStatusView(footer.status, startedAtMs: store.activeTurn?.startedAtMs ?? 0,
+                                    expanded: expanded, action: action,
+                                    loadFullText: { id in Task { await store.loadFullText(itemID: id) } })
     }
 }

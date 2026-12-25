@@ -25,8 +25,10 @@ public enum TimelinePreviewIndex {
     private static func isSearchablePreview(_ item: VPItem) -> Bool {
         guard item.textTruncated else { return false }
         switch item.kind {
-        case .userMessage, .assistantMessage, .reasoning, .webSearch:
+        case .userMessage, .assistantMessage, .webSearch:
             return true
+        case .reasoning:
+            return item.turnID.isEmpty
         default:
             return false
         }

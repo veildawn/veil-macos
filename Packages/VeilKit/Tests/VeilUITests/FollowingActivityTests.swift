@@ -1,5 +1,6 @@
 import SwiftUI
 import Testing
+import VeilClientRuntime
 import VeilProtocol
 @testable import VeilUI
 
@@ -103,9 +104,9 @@ import VeilProtocol
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     Color.clear.frame(height: 2000)
-                    WorkingHeaderRowView(.working(startedAtMs: 1))
-                        .trackTimelineRow("header", in: positions)
                     Activity(row: row, disclosure: disclosure)
+                    BottomLiveStatusView(.processing, startedAtMs: 1)
+                        .trackTimelineRow("header", in: positions)
                     DecisionReceiptsView(receipts).trackTimelineRow("receipts", in: positions)
                     Color.clear.frame(height: 140).id("bottom")
                 }
@@ -174,6 +175,148 @@ import VeilProtocol
             #expect(positions.visibleOffset(for: "header") == header)
             #expect(positions.visibleOffset(for: "receipts") == receipt)
             #expect(tracker.tracker.isFollowing)
+        }
+    }
+
+    @Test func settledTurnsOmitReasoningWhileRunningTurnStreamsLivePreview() async throws {
+        var model = ThreadModel()
+        let settledTurn = VPTurn.with {
+            $0.id = "t-settled"; $0.ordinal = 1; $0.status = .completed
+            $0.startedAtMs = 1_700_000_000_000; $0.completedAtMs = 1_700_000_008_000
+            $0.changeStats = .with { $0.files = 2; $0.additions = 31; $0.deletions = 8 }
+        }
+        let runningTurn = VPTurn.with {
+            $0.id = "t-live"; $0.ordinal = 2; $0.status = .running
+            $0.startedAtMs = 1_700_000_010_000
+        }
+        let items: [VPItem] = [
+            .with {
+                $0.id = "u1"; $0.turnID = "t-settled"; $0.ordinal = 1
+                $0.kind = .userMessage; $0.status = .completed
+                $0.text = "优化历史会话加载性能，不要搞两套不同待遇"
+            },
+            .with {
+                $0.id = "r1"; $0.turnID = "t-settled"; $0.ordinal = 2
+                $0.kind = .reasoning; $0.status = .completed
+                $0.text = "HISTORICAL_REASONING_SHOULD_NOT_RENDER " + String(repeating: "CoT ", count: 500)
+            },
+            .with {
+                $0.id = "tool1"; $0.turnID = "t-settled"; $0.ordinal = 3
+                $0.kind = .toolCall; $0.status = .completed
+                $0.toolCall.tool = "Read"; $0.toolCall.argumentsSummary = #"{"path":"/repo/Queries.swift"}"#
+            },
+            .with {
+                $0.id = "cmd1"; $0.turnID = "t-settled"; $0.ordinal = 4
+                $0.kind = .command; $0.status = .completed
+                $0.command.command = "swift test --filter TimelineWindowTests"; $0.command.exitCode = 0
+            },
+            .with {
+                $0.id = "a1"; $0.turnID = "t-settled"; $0.ordinal = 5
+                $0.kind = .assistantMessage; $0.status = .completed
+                $0.text = "已在快照查询、历史分页与客户端状态机中统一过滤已结束回合的思考内容，仅在运行中实时展示单行思考流。"
+            },
+            .with {
+                $0.id = "u2"; $0.turnID = "t-live"; $0.ordinal = 6
+                $0.kind = .userMessage; $0.status = .completed
+                $0.text = "再检查一下展开已完成回合时的工具明细与流式状态"
+            },
+            .with {
+                $0.id = "tool2"; $0.turnID = "t-live"; $0.ordinal = 7
+                $0.kind = .toolCall; $0.status = .completed
+                $0.toolCall.tool = "Read"; $0.toolCall.argumentsSummary = #"{"path":"/repo/TimelineActivityViews.swift"}"#
+            },
+            .with {
+                $0.id = "r2"; $0.turnID = "t-live"; $0.ordinal = 8
+                $0.kind = .reasoning; $0.status = .inProgress
+                $0.text = "**核对活动分组**\n\n正在检查运行态单行思考摘要与折叠过渡"
+            },
+        ]
+        model.apply(.with {
+            $0.snapshot = .with {
+                $0.turns = [settledTurn, runningTurn]
+                $0.items = items
+            }
+        }, seq: 1)
+        #expect(model.items["r1"] == nil)
+
+        let timeline = TimelinePresentation(model.timeline, turns: model.turns, activeTurnID: "t-live")
+        let expandedTurns: Set<String> = ["t-settled"]
+        func makeCanvas(_ presentation: TimelinePresentation) -> some View {
+            VStack(alignment: .leading, spacing: 14) {
+                TimelineRowStack(presentation, expandedTurns: expandedTurns, spacing: 14) { row in
+                    let isLiveTurn = row.turnID == "t-live"
+                    let isTrailing = row.id == presentation.liveTrailingActivityRowID
+                    if let fold = presentation.turnFoldsByAnchor[row.id] {
+                        TurnFoldRowView(fold, expanded: expandedTurns.contains(fold.turnID), toggle: {})
+                    }
+                    if !presentation.isRowHidden(row.id, expandedTurns: expandedTurns) {
+                        TimelineRowView(
+                            row.value,
+                            turnActive: isLiveTurn,
+                            isLiveTrailing: isLiveTurn && isTrailing,
+                            workspaceRoot: "/repo",
+                            assistantMeta: row.id == "a1" ? { _ in
+                                AssistantMessageMeta(modelLabel: "Gemini Carbon", timestampMs: 1_700_000_008_000, turnID: "t-settled",
+                                                     changeStats: settledTurn.changeStats)
+                            } : nil,
+                            isActivityExpanded: row.turnID == "t-settled" ? true : false
+                        )
+                        .environment(\.veilFooterActivity, isLiveTurn)
+                    }
+                }
+                if let step = presentation.runningActivity(in: "t-live") {
+                    BottomLiveStatusView(step.status, expanded: true, action: {})
+                }
+            }
+            .padding(24)
+            .frame(width: 820, alignment: .leading)
+            .background(VeilTheme.background)
+            .environment(\.colorScheme, .light)
+        }
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 640),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: makeCanvas(timeline))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+        let fit1 = host.fittingSize
+        window.setContentSize(NSSize(width: 820, height: max(420, fit1.height)))
+        host.layoutSubtreeIfNeeded()
+
+        func capturePNG(_ view: NSView) throws -> Data {
+            let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: rep)
+            return try #require(rep.representation(using: .png, properties: [:]))
+        }
+        func containsString(_ view: NSView, _ needle: String) -> Bool {
+            if let textView = view as? NSTextView, textView.string.contains(needle) { return true }
+            if let textField = view as? NSTextField, textField.stringValue.contains(needle) { return true }
+            return view.subviews.contains { containsString($0, needle) }
+        }
+
+        #expect(!containsString(host, "HISTORICAL_REASONING_SHOULD_NOT_RENDER"))
+        let frame1 = try capturePNG(host)
+
+        let delta = VPThreadDelta.with {
+            $0.appends = [.with { $0.itemID = "r2"; $0.text = "。确认已完成回合零思考块残留" }]
+        }
+        model.apply(.with { $0.delta = delta }, seq: 2)
+        #expect(timeline.patch(delta, items: model.items))
+        host.rootView = makeCanvas(timeline)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(220))
+        host.layoutSubtreeIfNeeded()
+        let frame2 = try capturePNG(host)
+        #expect(frame1 != frame2)
+
+        if let dir = ProcessInfo.processInfo.environment["VEIL_EXPORT_TIMELINE_PREVIEW_DIR"], !dir.isEmpty {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try frame1.write(to: URL(fileURLWithPath: dir).appendingPathComponent("timeline-live-frame1.png"), options: .atomic)
+            try frame2.write(to: URL(fileURLWithPath: dir).appendingPathComponent("timeline-live-frame2.png"), options: .atomic)
         }
     }
 }

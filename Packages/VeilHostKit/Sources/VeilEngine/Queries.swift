@@ -55,7 +55,9 @@ extension EngineStore {
             guard let data = try Data.fetchOne(db, sql: "SELECT data FROM thread WHERE id = ?", arguments: [threadID.rawValue]) else { return nil }
             let thread = try Self.decode(ThreadRecord.self, data)
             let segments = try Self.timelineLineage(from: thread, in: db)
-            let rows = try Row.fetchAll(db, Self.timelineWindow(segments, limit: window + 1, maxTextBytes: maxTextBytes))
+            let rows = try Row.fetchAll(db, Self.timelineWindow(
+                segments, limit: window + 1, maxTextBytes: maxTextBytes,
+                omitSettledReasoning: true, activeTurnID: thread.activeTurnID))
             let (items, hasMore) = try Self.decodeItems(rows, limit: window, maxTextBytes: maxTextBytes,
                                                        respectInProgress: true, targetThread: threadID, in: db)
             // A long child can start hundreds of items before the visible window.
@@ -154,17 +156,24 @@ extension EngineStore {
     public func threadPage(in threadID: ThreadID, before ordinal: UInt64?, limit: Int, maxTextBytes: Int) throws
         -> (items: [ItemWithText], hasMore: Bool, turns: [TurnRecord]) {
         try pool.read { db in
-            let page = try Self.timelinePage(in: db, threadID: threadID, before: ordinal, limit: limit, maxTextBytes: maxTextBytes)
+            let page = try Self.timelinePage(in: db, threadID: threadID, before: ordinal, limit: limit,
+                                             maxTextBytes: maxTextBytes, omitSettledReasoning: true)
             let ids = Array(Set(page.items.compactMap(\.item.turnID?.rawValue)))
             return (page.items, page.hasMore, try Self.timelineTurns(ids, for: threadID, in: db))
         }
     }
 
-    private static func timelinePage(in db: Database, threadID: ThreadID, before ordinal: UInt64?, limit: Int, maxTextBytes: Int) throws
+    private static func timelinePage(in db: Database, threadID: ThreadID, before ordinal: UInt64?, limit: Int,
+                                     maxTextBytes: Int, omitSettledReasoning: Bool = false) throws
         -> (items: [ItemWithText], hasMore: Bool) {
-        let segments = try Self.timelineLineage(of: threadID, in: db)
-        let rows = try Row.fetchAll(db, Self.timelineWindow(segments, before: Int64(clamping: ordinal ?? .max),
-                                                           limit: limit + 1, maxTextBytes: maxTextBytes))
+        let thread = try Data.fetchOne(db, sql: "SELECT data FROM thread WHERE id = ?", arguments: [threadID.rawValue])
+            .map { try Self.decode(ThreadRecord.self, $0) }
+        let segments = try thread.map { try Self.timelineLineage(from: $0, in: db) }
+            ?? [TimelineLineageSegment(threadID: threadID, maxOrdinal: nil)]
+        let rows = try Row.fetchAll(db, Self.timelineWindow(
+            segments, before: Int64(clamping: ordinal ?? .max),
+            limit: limit + 1, maxTextBytes: maxTextBytes,
+            omitSettledReasoning: omitSettledReasoning, activeTurnID: thread?.activeTurnID))
         return try Self.decodeItems(rows, limit: limit, maxTextBytes: maxTextBytes, respectInProgress: true, targetThread: threadID, in: db)
     }
 

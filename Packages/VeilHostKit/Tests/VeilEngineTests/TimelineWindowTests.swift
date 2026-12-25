@@ -108,4 +108,66 @@ import Testing
         let fresh = try store.handoffItems(in: fork, for: next.turnID, spec: handoff, limit: 10, maxTextBytes: 100)
         #expect(fresh.items.filter { $0.item.kind != .agentSwitch }.map(\.text) == ["parent", "local", "late"])
     }
+
+    @Test func snapshotAndPageOmitSettledNativeReasoningWhileKeepingActiveAndImportedProgress() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EngineStore(path: directory.appendingPathComponent("host.sqlite").path)
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (id, _) = try h.createThread(project: project, message: nil)
+        let settledTurn = TurnID.make()
+        let activeTurn = TurnID.make()
+        var thread = h.thread(id)
+        let now = thread.createdAt
+        thread.activeTurnID = activeTurn
+        thread.lastTurnID = activeTurn
+        thread.nextTurnOrdinal = 3
+        thread.nextItemOrdinal = 8
+        thread.importedThroughOrdinal = 1
+
+        try store.pool.write { db in
+            try EngineStore.project(.thread(thread), into: db)
+            try EngineStore.project(.turn(TurnRecord(
+                id: settledTurn, threadID: thread.id, ordinal: 1, status: .completed,
+                selection: thread.selection, isRouted: false, inputItemIDs: [],
+                queuedAt: now, startedAt: now, completedAt: now, pendingInput: []
+            )), into: db)
+            try EngineStore.project(.turn(TurnRecord(
+                id: activeTurn, threadID: thread.id, ordinal: 2, status: .running,
+                selection: thread.selection, isRouted: false, inputItemIDs: [],
+                queuedAt: now, startedAt: now, pendingInput: []
+            )), into: db)
+            func insert(_ ordinal: UInt64, turn: TurnID?, kind: ItemKind, status: ItemStatus = .completed, text: String) throws {
+                let item = ItemRecord(
+                    id: .make(), threadID: thread.id, turnID: turn, ordinal: ordinal,
+                    kind: kind, status: status, textLength: text.utf8.count,
+                    createdAt: now, updatedAt: now
+                )
+                try EngineStore.project(.item(item), into: db)
+                try EngineStore.project(.text(.init(itemID: item.id, threadID: thread.id, text: text, replace: false)), into: db)
+            }
+            try insert(1, turn: nil, kind: .reasoning, text: "imported commentary")
+            try insert(2, turn: settledTurn, kind: .userMessage, text: "first prompt")
+            try insert(3, turn: settledTurn, kind: .reasoning, text: String(repeating: "settled thought ", count: 2_000))
+            try insert(4, turn: settledTurn, kind: .assistantMessage, text: "first answer")
+            try insert(5, turn: activeTurn, kind: .userMessage, text: "second prompt")
+            try insert(6, turn: activeTurn, kind: .reasoning, status: .inProgress, text: "live thought")
+        }
+
+        let runningSnap = try #require(try store.threadSnapshot(thread.id, window: 10, maxTextBytes: 1024))
+        #expect(runningSnap.items.map(\.text) == [
+            "imported commentary", "first prompt", "first answer", "second prompt", "live thought",
+        ])
+
+        let paged = try store.threadPage(in: thread.id, before: 5, limit: 10, maxTextBytes: 1024)
+        #expect(paged.items.map(\.text) == ["imported commentary", "first prompt", "first answer"])
+
+        thread.activeTurnID = nil
+        try store.pool.write { db in try EngineStore.project(.thread(thread), into: db) }
+        let settledSnap = try #require(try store.threadSnapshot(thread.id, window: 10, maxTextBytes: 1024))
+        #expect(settledSnap.items.map(\.text) == [
+            "imported commentary", "first prompt", "first answer", "second prompt",
+        ])
+    }
 }

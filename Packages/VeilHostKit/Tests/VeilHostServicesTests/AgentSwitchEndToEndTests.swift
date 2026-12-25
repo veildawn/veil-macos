@@ -232,7 +232,10 @@ private actor CountingReplayDriver: ProviderDriver {
             #expect(marker.text.contains("Finished after the switch."))
         }
         // The new agent read the background, and still answered the new message.
-        #expect(timeline.contains { $0.kind == .reasoning && $0.text.contains("background from replay") })
+        // Settled native reasoning stays in the engine store for audit, not in the client timeline.
+        let stored = try host.context.store.items(in: ThreadID(created.threadID), before: nil, limit: 50, maxTextBytes: 10_000).items
+        #expect(stored.contains { $0.item.kind == .reasoning && $0.text.contains("background from replay") })
+        #expect(!timeline.contains { $0.kind == .reasoning })
         #expect(timeline.contains { $0.kind == .assistantMessage && $0.text.contains("Looking into: Now add a changelog") })
         client.close()
     }

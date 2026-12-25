@@ -1,63 +1,6 @@
 import SwiftUI
 import VeilProtocol
 
-public enum WorkingHeader: Equatable, Sendable {
-    case preparing
-    case compacting(startedAtMs: Int64)
-    case working(startedAtMs: Int64)
-}
-
-public struct WorkingHeaderRowView: View {
-    let header: WorkingHeader
-    public init(_ header: WorkingHeader) {
-        self.header = header
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                switch header {
-                case .preparing:
-                    Text(verbatim: VeilLabels.status(.preparing))
-                        .modifier(LiveShimmer(active: true))
-                case let .compacting(startedAtMs):
-                    Image(systemName: "arrow.down.right.and.arrow.up.left")
-                        .font(.system(size: 11))
-                    if startedAtMs > 0 {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text(verbatim: VeilLabels.string("turn.compacting \(elapsed(from: startedAtMs, now: context.date))"))
-                                .monospacedDigit()
-                                .modifier(LiveShimmer(active: true))
-                        }
-                    } else {
-                        Text(verbatim: VeilLabels.string("notice.compaction.in_progress"))
-                            .modifier(LiveShimmer(active: true))
-                    }
-                case let .working(startedAtMs):
-                    if startedAtMs > 0 {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text(verbatim: VeilLabels.string("turn.working \(elapsed(from: startedAtMs, now: context.date))"))
-                                .monospacedDigit()
-                        }
-                    } else {
-                        Text(verbatim: VeilLabels.string("turn.working.plain"))
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: 13))
-            .foregroundStyle(VeilTheme.secondaryText)
-            Rectangle().fill(VeilTheme.separator.opacity(0.6)).frame(height: 1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func elapsed(from startedAtMs: Int64, now: Date) -> String {
-        let nowMs = Int64((now.timeIntervalSince1970 * 1000).rounded())
-        return VeilLabels.duration(milliseconds: max(0, nowMs - startedAtMs))
-    }
-}
-
 public struct TurnFold: Identifiable, Equatable, Sendable {
     public let turnID: String
     public var id: String { "turn-fold:\(turnID)" }
@@ -160,6 +103,10 @@ public struct TurnFoldRowView: View, Equatable {
 public enum BottomLiveStatus: Equatable, Sendable {
     case offline
     case retrying(VPVeilError, offline: Bool)
+    case preparing
+    case compacting
+    case thinking(VPItem)
+    case tool(String)
     case startingAgent(driver: String)
     case waitingSubagents(count: Int)
     case queued
@@ -195,9 +142,18 @@ extension TimelinePresentation {
 
 public struct BottomLiveStatusView: View {
     let status: BottomLiveStatus
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    public init(_ status: BottomLiveStatus) {
+    let startedAtMs: Int64
+    let expanded: Bool
+    let action: (() -> Void)?
+    let loadFullText: ((String) -> Void)?
+
+    public init(_ status: BottomLiveStatus, startedAtMs: Int64 = 0, expanded: Bool = false,
+                action: (() -> Void)? = nil, loadFullText: ((String) -> Void)? = nil) {
         self.status = status
+        self.startedAtMs = startedAtMs
+        self.expanded = expanded
+        self.action = action
+        self.loadFullText = loadFullText
     }
 
     private func processingLabel(_ subject: BottomLiveStatus.Subject?) -> String {
@@ -211,60 +167,90 @@ public struct BottomLiveStatusView: View {
         }
     }
 
-    private func processing(_ subject: BottomLiveStatus.Subject?) -> some View {
-        HStack(spacing: 6) {
+    @ViewBuilder private var label: some View {
+        switch status {
+        case .offline:
+            RetryStatusView.offlineLabel
+        case let .retrying(error, offline):
+            RetryStatusView(error: error, failed: false, offline: offline, showsIndicator: false)
+        case .preparing:
+            Text(verbatim: VeilLabels.status(.preparing))
+        case .compacting:
+            Text(verbatim: VeilLabels.string("notice.compaction.in_progress"))
+        case .thinking:
+            Text("activity.running.reasoning", bundle: .module)
+        case let .tool(title):
+            Text(verbatim: title)
+        case let .startingAgent(driver):
+            Text(verbatim: VeilLabels.string("turn.starting_agent \(VeilLabels.driver(driver))"))
+        case let .waitingSubagents(count):
+            Text(verbatim: VeilLabels.string("turn.waiting_subagents \(count)"))
+        case .queued:
+            Text(verbatim: VeilLabels.status(.queued))
+        case let .runningCommands(count):
+            Text(verbatim: VeilLabels.string("activity.running.commands \(count)"))
+        case .processing:
+            Text(verbatim: processingLabel(nil))
+        case let .reviewing(subject):
             Text(verbatim: processingLabel(subject))
-                .foregroundStyle(VeilTheme.primaryText.opacity(0.72))
-                .modifier(LiveShimmer(active: true, tint: VeilTheme.link))
-            AnimationLayer(make: { ProcessingDotsView() }) { view, environment in
-                view.configure(color: VeilTheme.link.resolve(in: environment).cgColor, animated: !reduceMotion)
-            }
-            .frame(width: 18, height: 14)
-            .accessibilityHidden(true)
         }
     }
 
-    private var showsOrb: Bool {
+    static func elapsed(_ seconds: Int) -> String {
+        let clock = String(format: "%02d:%02d", seconds / 60 % 60, seconds % 60)
+        return seconds >= 3600 ? "\(seconds / 3600):" + clock : clock
+    }
+
+    private var timed: Bool {
         switch status {
-        case .runningCommands, .processing, .reviewing: true
-        case .offline, .retrying, .startingAgent, .waitingSubagents, .queued: false
+        case .offline, .retrying, .queued, .preparing: false
+        default: startedAtMs > 0
         }
     }
 
     public var body: some View {
-        HStack(spacing: 7) {
-            // Keep the animation running as the processing label changes.
-            if showsOrb { ThinkingOrbView(size: 18).frame(width: 16, height: 16) }
-            switch status {
-            case .offline:
-                RetryStatusView.offlineLabel
-            case let .retrying(error, offline):
-                RetryStatusView(error: error, failed: false, offline: offline)
-            case let .startingAgent(driver):
-                AgentLogo(driver, size: 13)
-                Text(verbatim: VeilLabels.string("turn.starting_agent \(VeilLabels.driver(driver))"))
-                    .modifier(LiveShimmer(active: true))
-            case let .waitingSubagents(count):
-                ProgressView().controlSize(.mini)
-                Text(verbatim: VeilLabels.string("turn.waiting_subagents \(count)"))
-                    .modifier(LiveShimmer(active: true))
-            case .queued:
-                Image(systemName: "clock")
-                    .font(.system(size: 11))
-                Text(verbatim: VeilLabels.status(.queued))
-            case let .runningCommands(count):
-                Text(verbatim: VeilLabels.string("activity.running.commands \(count)"))
-                    .modifier(LiveShimmer(active: true))
-            case .processing:
-                processing(nil)
-            case let .reviewing(subject):
-                processing(subject)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                // Keep the same AppKit layer and display link when only the
+                // label, disclosure, timer or retry countdown changes.
+                if status != .offline {
+                    ThinkingOrbView(size: 18).frame(width: 16, height: 16)
+                        .accessibilityHidden(true)
+                }
+                if let action {
+                    Button(action: action) {
+                        HStack(spacing: 6) {
+                            label
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .medium))
+                                .rotationEffect(.degrees(expanded ? 90 : 0))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    label
+                }
+                Spacer(minLength: 0)
+                if timed {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let seconds = max(0, Int(context.date.timeIntervalSince1970 - Double(startedAtMs) / 1000))
+                        Text(verbatim: Self.elapsed(seconds))
+                            .font(.system(size: 12).monospacedDigit())
+                            .foregroundStyle(VeilTheme.secondaryText)
+                    }
+                    .fixedSize()
+                }
+            }
+            .lineLimit(1)
+            .font(.system(size: 13))
+            .foregroundStyle(VeilTheme.primaryText.opacity(0.8))
+            .frame(height: 24)
+            if expanded, case let .thinking(item) = status {
+                ReasoningDetail(item: item, live: true, loadFullText: loadFullText)
             }
         }
-        .font(.system(size: 13))
-        .foregroundStyle(VeilTheme.secondaryText)
         .padding(.horizontal, 4)
-        .padding(.vertical, 2)
     }
 }
 
@@ -272,7 +258,7 @@ public struct BottomLiveStatusView: View {
 /// 3 files"). While the agent works, the line shows the step it is on.
 public struct ActivityGroupView: View {
     @Environment(\.timelineFindQuery) private var query
-    @Environment(\.veilChatActivity) private var chatActivity
+    @Environment(\.veilFooterActivity) private var footerActivity
     @Environment(\.timelineApprovalItemIDs) private var approvals
     @Environment(\.veilToolDensity) private var toolDensity
     @Environment(\.veilOpenBrowser) private var openBrowser
@@ -309,7 +295,7 @@ public struct ActivityGroupView: View {
     @State private var hovered = false
     @FocusState private var focused: Bool
     private var liveItem: VPItem? {
-        guard !chatActivity, turnActive, pending == nil else { return nil }
+        guard !footerActivity, turnActive, pending == nil else { return nil }
         return group.liveItem(trailing: isLiveTrailing)
     }
     private var isLive: Bool { liveItem != nil }
@@ -318,7 +304,9 @@ public struct ActivityGroupView: View {
     }
 
     public var body: some View {
-        if !group.turnID.isEmpty, group.items.count == 1,
+        if footerActivity, group.onlyReasoning {
+            EmptyView()
+        } else if !group.turnID.isEmpty, group.items.count == 1,
            let item = group.items.first, item.kind == .reasoning {
             ReasoningDisclosure(item: item, live: isLive,
                                 expanded: isGroupExpanded, preview: toolDensity != .minimal,
@@ -333,13 +321,13 @@ public struct ActivityGroupView: View {
     }
 
     private var groupedActivity: some View {
-        let expandable = group.hasDetails
+        let details = group.detailItems.filter { $0.kind != .reasoning || $0.turnID.isEmpty || (!footerActivity && $0.status == .inProgress) }
+        let omitted = group.omittedWebCount
+        let expandable = !details.isEmpty || omitted > 0
         return VStack(alignment: .leading, spacing: 8) {
             headerSection(expandable: expandable)
 
             if expandable, isGroupExpanded {
-                let details = group.detailItems
-                let omitted = group.omittedWebCount
                 let longList = details.count > 9
                 let entries = Group {
                     ForEach(details, id: \.id) { item in
@@ -523,8 +511,12 @@ public struct ActivityGroupView: View {
     }
 
     private var headline: String {
-        if isLive || (chatActivity && turnActive && group.runningCommandCount > 0) {
+        if isLive {
             return Self.liveHeadline(for: group, trailing: isLiveTrailing, workspaceRoot: workspaceRoot)
+        }
+        if footerActivity, let edit = group.current, edit.kind == .fileChange {
+            if let path = edit.fileChanges.first?.path, !path.isEmpty { return Self.fileName(path) }
+            return Self.running(edit)
         }
         if !group.turnID.isEmpty, group.summaryIcon == "terminal",
            !group.hasFailure, group.declinedCount == 0,
@@ -867,7 +859,7 @@ public struct TimelineRowView: View {
 
 
 extension EnvironmentValues {
-    @Entry public var veilChatActivity = false
+    @Entry public var veilFooterActivity = false
 }
 
 private extension View {

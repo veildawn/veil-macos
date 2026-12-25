@@ -202,14 +202,38 @@ public struct ThreadModel: Sendable, Equatable {
         return item.text
     }
 
+    private static func isActiveTurnStatus(_ status: VPTurnStatus) -> Bool {
+        switch status {
+        case .starting, .running, .waitingRequest: true
+        default: false
+        }
+    }
+
+    private func isSettledNativeReasoning(_ item: VPItem) -> Bool {
+        guard item.kind == .reasoning, !item.turnID.isEmpty, let turn = turns[item.turnID] else { return false }
+        return !Self.isActiveTurnStatus(turn.status)
+    }
+
+    private mutating func pruneSettledReasoning() {
+        var pruned = false
+        for (id, item) in items where isSettledNativeReasoning(item) {
+            items.removeValue(forKey: id)
+            pruned = true
+        }
+        if pruned {
+            order.removeAll { items[$0] == nil }
+        }
+    }
+
     public mutating func apply(_ update: VPThreadUpdate, seq: UInt64) {
         switch update.kind {
         case let .snapshot(snapshot):
             thread = snapshot.thread
             turns = Dictionary(snapshot.turns.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
-            items = Dictionary(snapshot.items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+            let visibleItems = snapshot.items.filter { !isSettledNativeReasoning($0) }
+            items = Dictionary(visibleItems.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             subagents = Dictionary(snapshot.earlierSubagents.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
-            for item in snapshot.items where item.toolCall.hasSubagent { subagents[item.id] = item }
+            for item in visibleItems where item.toolCall.hasSubagent { subagents[item.id] = item }
             requests = Dictionary(snapshot.requests.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             recentDecisions = []
             for receipt in snapshot.recentDecisions { recordReceipt(receipt) }
@@ -221,8 +245,8 @@ public struct ThreadModel: Sendable, Equatable {
             )
             hasMoreBefore = snapshot.hasMoreBefore_p
             browserSpace = snapshot.hasBrowserSpace ? snapshot.browserSpace : nil
-            order = snapshot.items.map(\.id)
-            if order.count != items.count || !zip(snapshot.items, snapshot.items.dropFirst()).allSatisfy({ $0.ordinal < $1.ordinal }) {
+            order = visibleItems.map(\.id)
+            if order.count != items.count || !zip(visibleItems, visibleItems.dropFirst()).allSatisfy({ $0.ordinal < $1.ordinal }) {
                 reorder()
             }
             hasSnapshot = true
@@ -232,8 +256,15 @@ public struct ThreadModel: Sendable, Equatable {
             if delta.hasThread { thread = delta.thread }
             if delta.hasBrowserSpace { browserSpace = delta.browserSpace }
             for turn in delta.turns { turns[turn.id] = turn }
+            if !delta.turns.isEmpty { pruneSettledReasoning() }
             var outOfOrder = false
             for item in delta.items {
+                if isSettledNativeReasoning(item) {
+                    if items.removeValue(forKey: item.id) != nil {
+                        order.removeAll { $0 == item.id }
+                    }
+                    continue
+                }
                 if subagents[item.id] != nil, items[item.id] == nil {
                     subagents[item.id] = item
                     continue
@@ -288,10 +319,13 @@ public struct ThreadModel: Sendable, Equatable {
         // A subscribed turn may have progressed while the page was in flight.
         for turn in page.turns where turns[turn.id] == nil { turns[turn.id] = turn }
         var added: [String] = []
+        var eligibleCount = 0
         let first = order.first.flatMap { items[$0]?.ordinal } ?? UInt64.max
         var prior: UInt64?
         var outOfOrder = false
-        for item in page.items where items[item.id] == nil {
+        for item in page.items where !isSettledNativeReasoning(item) {
+            eligibleCount += 1
+            guard items[item.id] == nil else { continue }
             if item.ordinal >= first || prior.map({ item.ordinal <= $0 }) == true { outOfOrder = true }
             prior = item.ordinal
             let latest = subagents[item.id] ?? item
@@ -305,7 +339,7 @@ public struct ThreadModel: Sendable, Equatable {
             return nil
         }
         order.insert(contentsOf: added, at: 0)
-        guard added.count == page.items.count else { return nil }
+        guard added.count == eligibleCount else { return nil }
         return added.compactMap { items[$0] }
     }
 

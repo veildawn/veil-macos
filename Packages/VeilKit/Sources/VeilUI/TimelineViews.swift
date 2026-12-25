@@ -314,7 +314,8 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
         return changed
     }
 
-    var isHiddenReasoning: Bool { digest.reasoningCount == items.count && !hasDetails }
+    var onlyReasoning: Bool { digest.reasoningCount == items.count }
+    var isHiddenReasoning: Bool { onlyReasoning && !hasDetails }
 
     public var id: String { items.first?.id ?? "" }
     public var turnID: String { items.first?.turnID ?? "" }
@@ -349,7 +350,7 @@ public struct ActivityGroup: Identifiable, Equatable, Sendable {
 
     var summaryIcon: String {
         if commandCount > 0 { return commandCount + digest.reasoningCount == items.count ? "terminal" : "hammer" }
-        if !items.isEmpty, digest.reasoningCount == items.count { return "brain" }
+        if !items.isEmpty, onlyReasoning { return "brain" }
         return singleGeneratedImage.map { ToolCallPresentation.icon(for: $0) } ?? digest.summaryIcon
     }
     var hasDetails: Bool { digest.detailCount > 0 }

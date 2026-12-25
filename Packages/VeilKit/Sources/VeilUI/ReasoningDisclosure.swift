@@ -11,11 +11,9 @@ struct ReasoningDisclosure: View {
     let toggle: () -> Void
     let loadFullText: ((String) -> Void)?
 
-    @Environment(\.timelineFindQuery) private var query
-
     var body: some View {
-        let line = preview && !expanded ? ThoughtPreview.liveLine(item.text, streaming: live) : nil
-        let available = item.textTruncated || !item.text.isEmpty
+        let line = preview && (!expanded || !live) ? ThoughtPreview.liveLine(item.text, streaming: live) : nil
+        let available = live && (item.textTruncated || !item.text.isEmpty)
         VStack(alignment: .leading, spacing: 6) {
             Button(action: toggle) {
                 HStack(spacing: 7) {
@@ -55,34 +53,44 @@ struct ReasoningDisclosure: View {
             .accessibilityHint(Text("activity.toggle", bundle: .module))
 
             if expanded && available {
-                VStack(alignment: .leading, spacing: 6) {
-                    if query.isEmpty {
-                        AutoFollowingScrollView(isLive: live, topFadeHeight: 16) {
-                            content
-                                .padding(.trailing, 6)
-                        }
-                        .frame(maxHeight: ReasoningText.maxHeight, alignment: .top)
-                    } else {
-                        content
-                    }
-                    if item.textTruncated, let loadFullText {
-                        Button { loadFullText(item.id) } label: {
-                            Text("timeline.show_full", bundle: .module)
-                                .font(.system(size: 12))
-                                .foregroundStyle(VeilTheme.accent)
-                        }
-                        .buttonStyle(.plain)
-                        .task(id: item.id) { loadFullText(item.id) }
-                    }
-                }
-                .padding(.leading, 16)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(VeilTheme.separator).frame(width: 1)
-                }
-                .padding(.leading, 6)
+                ReasoningDetail(item: item, live: live, loadFullText: loadFullText)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct ReasoningDetail: View {
+    let item: VPItem
+    let live: Bool
+    let loadFullText: ((String) -> Void)?
+    @Environment(\.timelineFindQuery) private var query
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if query.isEmpty {
+                AutoFollowingScrollView(isLive: live, topFadeHeight: 16) {
+                    content
+                        .padding(.trailing, 6)
+                }
+                .frame(maxHeight: ReasoningText.maxHeight, alignment: .top)
+            } else {
+                content
+            }
+            if item.textTruncated, let loadFullText {
+                Button { loadFullText(item.id) } label: {
+                    Text("timeline.show_full", bundle: .module)
+                        .font(.system(size: 12))
+                        .foregroundStyle(VeilTheme.accent)
+                }
+                .buttonStyle(.plain)
+                .task(id: item.id) { loadFullText(item.id) }
+            }
+        }
+        .padding(.leading, 16)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(VeilTheme.separator).frame(width: 1)
+        }
+        .padding(.leading, 6)
     }
 
     private var content: some View {

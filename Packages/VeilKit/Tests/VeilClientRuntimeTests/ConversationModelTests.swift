@@ -86,6 +86,43 @@ import VeilProtocol
         #expect(restored.text == "original")
     }
 
+    @Test func streamsReasoningWhileTurnRunsAndPrunesItWhenTurnSettles() {
+        var model = ThreadModel()
+        let runningTurn = VPTurn.with { $0.id = "t1"; $0.ordinal = 1; $0.status = .running }
+        let prompt = VPItem.with { $0.id = "u1"; $0.turnID = "t1"; $0.ordinal = 1; $0.kind = .userMessage; $0.status = .completed; $0.text = "Go" }
+        let thought = VPItem.with { $0.id = "r1"; $0.turnID = "t1"; $0.ordinal = 2; $0.kind = .reasoning; $0.status = .inProgress; $0.text = "Thinking" }
+        let importedProgress = VPItem.with { $0.id = "imp"; $0.turnID = ""; $0.ordinal = 0; $0.kind = .reasoning; $0.status = .completed; $0.text = "Commentary" }
+        model.apply(.with {
+            $0.snapshot = .with {
+                $0.turns = [runningTurn]
+                $0.items = [importedProgress, prompt, thought]
+            }
+        }, seq: 1)
+        #expect(model.order == ["imp", "u1", "r1"])
+        model.apply(.with {
+            $0.delta = .with {
+                $0.appends = [.with { $0.itemID = "r1"; $0.text = " deeper" }]
+            }
+        }, seq: 2)
+        #expect(model.items["r1"]?.text == "Thinking deeper")
+
+        var reply = VPItem.with { $0.id = "m1"; $0.turnID = "t1"; $0.ordinal = 3; $0.kind = .assistantMessage; $0.status = .completed; $0.text = "Done" }
+        var settledTurn = runningTurn
+        settledTurn.status = .completed
+        var finishedThought = thought
+        finishedThought.status = .completed
+        model.apply(.with {
+            $0.delta = .with {
+                $0.turns = [settledTurn]
+                $0.items = [finishedThought, reply]
+            }
+        }, seq: 3)
+        #expect(model.items["r1"] == nil)
+        #expect(model.order == ["imp", "u1", "m1"])
+        reply.id = "m0"
+        #expect(model.items["imp"]?.text == "Commentary")
+    }
+
     @Test func terminalCacheRespectsCursorMovesErasureAndEviction() {
         var screen = TerminalScreen(maxLines: 3)
         var reference = TerminalScreen(maxLines: 3)

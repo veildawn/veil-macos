@@ -142,8 +142,8 @@ public final class TimelinePresentation {
     @ObservationIgnored private var runningCounts: [String: Int] = [:]
     @ObservationIgnored private var listIndices: [String: Int] = [:]
     @ObservationIgnored private var streams: [String: (row: Row, offset: Int?)] = [:]
-    // Only unfinished chat steps, so streaming updates never scan the history.
-    private var chatSteps: [String: (turn: String, row: String, ordinal: UInt64, kind: VPItemKind)] = [:]
+    // Only unfinished steps, so streaming updates never scan the history.
+    private var runningSteps: [String: (turn: String, row: String, ordinal: UInt64, kind: VPItemKind)] = [:]
 
     /// Provider retries can reuse an item earlier in the turn. Show one live
     /// status at the end even after new steps or a follow-up have arrived.
@@ -163,12 +163,27 @@ public final class TimelinePresentation {
                 || (turnID == layoutActiveTurnID && liveTrailingActivityRowID != nil)))
     }
 
-    public func chatActivity(in turnID: String) -> (rowID: String, status: BottomLiveStatus)? {
-        let steps = chatSteps.values.filter { $0.turn == turnID }
-        let commands = steps.filter { $0.kind == .command }
+    /// Both timelines use the same target. A running command takes precedence
+    /// over other work, even if the user has since sent another message.
+    public func runningActivity(in turnID: String, workspaceRoot: String? = nil) -> (rowID: String, status: BottomLiveStatus)? {
+        let steps = runningSteps.filter { $0.value.turn == turnID }
+        let commands = steps.filter { $0.value.kind == .command }
         let targets = commands.isEmpty ? steps : commands
-        guard let latest = targets.max(by: { $0.ordinal < $1.ordinal }) else { return nil }
-        return (latest.row, commands.isEmpty ? .processing : .runningCommands(commands.count))
+        guard let latest = targets.max(by: { $0.value.ordinal < $1.value.ordinal }) else { return nil }
+        if !commands.isEmpty { return (latest.value.row, .runningCommands(commands.count)) }
+        guard let slot = streams[latest.key], let offset = slot.offset,
+              case let .activity(group) = slot.row.value else { return nil }
+        let item = group.items[offset]
+        if item.kind == .reasoning { return (slot.row.id, .thinking(item)) }
+        return (slot.row.id, .tool(ActivityGroupView.running(item, workspaceRoot: workspaceRoot)))
+    }
+
+    private func indexRunningStep(_ item: VPItem, rowID: String) {
+        if item.status == .inProgress {
+            runningSteps[item.id] = (item.turnID, rowID, item.ordinal, item.kind)
+        } else {
+            runningSteps.removeValue(forKey: item.id)
+        }
     }
 
     private let chatRules: ChatTimelineRules?
@@ -207,7 +222,7 @@ public final class TimelinePresentation {
                 return nil
             }
         }
-        let prefix = TimelinePresentation(older, turns: turns, chat: chat)
+        let prefix = TimelinePresentation(older, turns: turns, activeTurnID: activeTurnID, chat: chat)
         var joined: ActivityGroup?
         if let leadingItem, leadingItem.joinsActivity,
            case let .activity(left)? = prefix.rows.last?.unobservedValue, left.turnID.isEmpty {
@@ -272,7 +287,7 @@ public final class TimelinePresentation {
         activeCompactionTurns = suffix.activeCompactionTurns
         hiddenLiveNoticeRowIDs = suffix.hiddenLiveNoticeRowIDs
         runningCounts = suffix.runningCounts.merging(prefix.runningCounts, uniquingKeysWith: +)
-        chatSteps = suffix.chatSteps.merging(prefix.chatSteps) { old, _ in old }
+        runningSteps = suffix.runningSteps.merging(prefix.runningSteps) { old, _ in old }
         streams = suffix.streams.merging(prefix.streams) { old, _ in old }
         if let joined, let boundary {
             for (offset, item) in joined.items.enumerated() { streams[item.id] = (boundary, offset) }
@@ -285,6 +300,20 @@ public final class TimelinePresentation {
         }
     }
 
+    static func isSettledNativeReasoning(_ item: VPItem, turns: [String: VPTurn], activeTurnID: String?) -> Bool {
+        guard item.kind == .reasoning, !item.turnID.isEmpty else { return false }
+        if let turn = turns[item.turnID] {
+            switch turn.status {
+            case .starting, .running, .waitingRequest: return false
+            default: return true
+            }
+        }
+        if let activeTurnID {
+            return item.turnID != activeTurnID
+        }
+        return item.status != .inProgress
+    }
+
     public init(
         _ items: [VPItem] = [],
         turns: [String: VPTurn] = [:],
@@ -295,6 +324,7 @@ public final class TimelinePresentation {
         chatRules = rules
         var visible = items.compactMap { raw -> VPItem? in
             if raw.toolCall.hasSubagent { return nil }
+            if Self.isSettledNativeReasoning(raw, turns: turns, activeTurnID: activeTurnID) { return nil }
             if let rules, ChatTimelineRules.hides(raw, resetOrdinal: rules.resetOrdinal) { return nil }
             var item = raw
             if item.isLegacyRetry {
@@ -378,7 +408,7 @@ public final class TimelinePresentation {
                 for (index, item) in group.items.enumerated() {
                     if item.status == .inProgress {
                         counts[item.turnID, default: 0] += 1
-                        if rules != nil { initialSteps[item.id] = (item.turnID, row.id, item.ordinal, item.kind) }
+                        initialSteps[item.id] = (item.turnID, row.id, item.ordinal, item.kind)
                     }
                     positions[item.id] = (row, index)
                 }
@@ -497,7 +527,7 @@ public final class TimelinePresentation {
             }
         }
 
-        chatSteps = initialSteps
+        runningSteps = initialSteps
         runningCounts = counts
         runningTurns = Set(counts.keys)
         streamingReplyTurns = streamingReplies
@@ -654,9 +684,7 @@ public final class TimelinePresentation {
                 let previous = group.items[offset]
                 let change = (item.status == .inProgress ? 1 : 0) - (previous.status == .inProgress ? 1 : 0)
                 if change != 0 {
-                    if chatRules != nil {
-                        chatSteps[item.id] = change > 0 ? (item.turnID, row.id, item.ordinal, item.kind) : nil
-                    }
+                    indexRunningStep(item, rowID: row.id)
                     runningChanges[item.turnID, default: 0] += change
                     if item.kind != .webSearch { settledChange -= change }
                 }
@@ -734,13 +762,15 @@ public final class TimelinePresentation {
         guard next.updateTail(changes, appending: steps) else { return [] }
         guard !next.isHiddenReasoning else { return nil }
 
+        // updateTail implicitly settles a thought when another step follows.
+        for (offset, _) in changes where old.items[offset].status != next.items[offset].status {
+            indexRunningStep(next.items[offset], rowID: row.id)
+        }
         for (index, item) in steps.enumerated() {
+            indexRunningStep(next.items[old.items.count + index], rowID: row.id)
             streams[item.id] = (row, old.items.count + index)
             if item.kind == .toolCall || item.kind == .webSearch {
                 sources.append(item)
-                if chatRules != nil, item.status == .inProgress {
-                    chatSteps[item.id] = (item.turnID, row.id, item.ordinal, item.kind)
-                }
             }
         }
         // `listIndices` stores offsets from the newest item. Appending a
