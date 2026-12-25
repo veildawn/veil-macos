@@ -41,6 +41,8 @@ public struct FileChangeEntry: Identifiable, Sendable {
     public let deletions: UInt32
     public let isDeleted: Bool
     public let isSensitive: Bool
+    public let hasAppliedChange: Bool
+    public let hasFailure: Bool
 }
 
 public struct FileChangeCardModel: Identifiable, Sendable {
@@ -118,7 +120,6 @@ public enum WorkResultCardBuilder {
         var rawCards: [WorkResultCard] = []
 
         var pendingFileEntries: [FileChangeEntry] = []
-        var pendingFileFailed = false
         var pendingTests: [TestRunEntry] = []
         var pendingServices: [LocalServiceEntry] = []
         var nextID = 0
@@ -136,14 +137,13 @@ public enum WorkResultCardBuilder {
                         entries: merged,
                         totalAdditions: totalAdd,
                         totalDeletions: totalDel,
-                        hasFailure: pendingFileFailed,
+                        hasFailure: merged.contains { $0.hasFailure },
                         hasWarning: hasWarn
                     )
                 )
             )
             nextID += 1
             pendingFileEntries = []
-            pendingFileFailed = false
         }
 
         func flushTests() {
@@ -196,20 +196,21 @@ public enum WorkResultCardBuilder {
                 flushServices()
                 // Proposed edits still belong to the approval, not the results.
                 guard item.isAppliedFileChange || item.status == .failed else { continue }
-                if item.status == .failed { pendingFileFailed = true }
+                let applied = item.isAppliedFileChange
                 for fc in item.fileChanges {
                     let path = fc.path.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !path.isEmpty else { continue }
-                    let isDel = fc.kind == .delete
-                    let isSens = isSensitivePath(path)
+                    // A failed edit can still carry counts from the proposed patch.
                     pendingFileEntries.append(
                         FileChangeEntry(
                             id: path,
                             path: path,
-                            additions: fc.additions,
-                            deletions: fc.deletions,
-                            isDeleted: isDel,
-                            isSensitive: isSens
+                            additions: applied ? fc.additions : 0,
+                            deletions: applied ? fc.deletions : 0,
+                            isDeleted: applied && fc.kind == .delete,
+                            isSensitive: isSensitivePath(path),
+                            hasAppliedChange: applied,
+                            hasFailure: item.status == .failed
                         )
                     )
                 }
@@ -271,8 +272,10 @@ public enum WorkResultCardBuilder {
                     path: entry.path,
                     additions: add,
                     deletions: del,
-                    isDeleted: entry.isDeleted,
-                    isSensitive: existing.isSensitive || entry.isSensitive
+                    isDeleted: entry.hasAppliedChange ? entry.isDeleted : existing.isDeleted,
+                    isSensitive: existing.isSensitive || entry.isSensitive,
+                    hasAppliedChange: existing.hasAppliedChange || entry.hasAppliedChange,
+                    hasFailure: existing.hasFailure || entry.hasFailure
                 )
             } else {
                 order.append(entry.path)
@@ -281,9 +284,11 @@ public enum WorkResultCardBuilder {
         }
 
         let merged = order.compactMap { map[$0] }
-        let warnings = merged.filter { $0.isSensitive || $0.isDeleted }
-        let normals = merged.filter { !$0.isSensitive && !$0.isDeleted }
-        return warnings + normals
+        // Keep failed edits visible even when the card is collapsed.
+        let failures = merged.filter(\.hasFailure)
+        let warnings = merged.filter { !$0.hasFailure && ($0.isSensitive || $0.isDeleted) }
+        let normals = merged.filter { !$0.hasFailure && !$0.isSensitive && !$0.isDeleted }
+        return failures + warnings + normals
     }
 
     private static func mergeServiceEntries(_ entries: [LocalServiceEntry]) -> [LocalServiceEntry] {

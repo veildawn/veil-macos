@@ -177,6 +177,53 @@ import VeilProtocol
         #expect(group.failedCommandCount == 1)
     }
 
+    @Test func failedEditsStayVisibleAndDoNotInflateAppliedChanges() {
+        let applied = VPItem.with {
+            $0.kind = .fileChange; $0.status = .completed
+            $0.fileChanges = ["A", "B", "C"].map { name in
+                .with { $0.path = name; $0.additions = 2 }
+            }
+        }
+        let failed = VPItem.with {
+            $0.kind = .fileChange; $0.status = .failed
+            $0.fileChanges = [.with { $0.path = "D"; $0.kind = .delete; $0.deletions = 22 }]
+        }
+        guard case let .fileChange(card) = WorkResultCardBuilder.build(from: [applied, failed]).first else {
+            Issue.record("Missing file card")
+            return
+        }
+        #expect(card.hasFailure)
+        #expect(!card.hasWarning)
+        #expect(card.entries.map(\.path) == ["D", "A", "B", "C"])
+        #expect(card.entries.map(\.hasFailure) == [true, false, false, false])
+        #expect(card.entries.map(\.hasAppliedChange) == [false, true, true, true])
+        #expect(card.totalAdditions == 6)
+        #expect(card.totalDeletions == 0)
+    }
+
+    @Test func editsToOnePathRetainBothOutcomesInEitherOrder() {
+        let applied = VPItem.with {
+            $0.kind = .fileChange; $0.status = .completed
+            $0.fileChanges = [.with { $0.path = "Example.swift"; $0.kind = .delete; $0.deletions = 5 }]
+        }
+        let failed = VPItem.with {
+            $0.kind = .fileChange; $0.status = .failed
+            $0.fileChanges = [.with { $0.path = "Example.swift"; $0.additions = 9 }]
+        }
+        for items in [[applied, failed], [failed, applied]] {
+            guard case let .fileChange(card) = WorkResultCardBuilder.build(from: items).first,
+                  let entry = card.entries.first else {
+                Issue.record("Missing file entry")
+                return
+            }
+            #expect(card.entries.count == 1)
+            #expect(entry.hasFailure && entry.hasAppliedChange)
+            #expect(entry.isDeleted)
+            #expect(entry.additions == 0)
+            #expect(entry.deletions == 5)
+        }
+    }
+
     @Test @MainActor func resultCardsTrackApprovalAndChangesToTheSameTool() {
         let cache = WorkResultCardCache()
         var image = VPItem.with {

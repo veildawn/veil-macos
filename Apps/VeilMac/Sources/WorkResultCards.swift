@@ -103,12 +103,13 @@ private struct FileChangeResultCard: View {
     private var groupedFiles: some View {
         let visibleEntries = isExpanded ? model.entries : Array(model.entries.prefix(collapsedLimit))
         let hiddenCount = max(0, model.entries.count - collapsedLimit)
+        let allFailed = model.hasFailure && !model.entries.contains { $0.hasAppliedChange }
 
-        return CardContainer(borderTint: model.hasFailure ? .red : (model.hasWarning ? .orange : nil)) {
+        return CardContainer(borderTint: allFailed ? .red : (model.hasWarning ? .orange : nil)) {
             HStack(spacing: 6) {
-                Image(systemName: model.hasFailure ? "xmark.circle.fill" : "doc.text.magnifyingglass")
+                Image(systemName: allFailed ? "xmark.circle.fill" : "doc.text.magnifyingglass")
                     .font(.callout.weight(.semibold))
-                    .foregroundStyle(model.hasFailure ? Color.red : Color.secondary)
+                    .foregroundStyle(allFailed ? Color.red : Color.secondary)
 
                 Text("inspector.changes")
                     .font(.callout.weight(.semibold))
@@ -158,8 +159,9 @@ private struct FileChangeResultCard: View {
     @ViewBuilder
     private func fileRow(_ entry: FileChangeEntry) -> some View {
         let path = ActivityPathFormatter.relative(entry.path, workspaceRoot: workspaceRoot)
-        let canExpand = openFileDiff != nil && source?.turnID.isEmpty == false &&
-            source?.threadID.isEmpty == false && !model.hasFailure && !entry.isSensitive &&
+        let showDiff = entry.hasAppliedChange ? openFileDiff : nil
+        let canExpand = showDiff != nil && source?.turnID.isEmpty == false &&
+            source?.threadID.isEmpty == false && !entry.isSensitive &&
             !path.hasPrefix("/") && !path.hasPrefix("~/") && !path.split(separator: "/").contains("..")
         let expanded = canExpand && (source.flatMap { details?.isExpanded($0.id, path: entry.path) }
                                      ?? expandedPaths.contains(entry.path))
@@ -186,6 +188,16 @@ private struct FileChangeResultCard: View {
 
             Spacer(minLength: 4)
 
+            if entry.hasFailure {
+                HStack(spacing: 4) {
+                    Image(systemName: "xmark.circle.fill").accessibilityHidden(true)
+                    Text(entry.hasAppliedChange ? "result.file.partial_failure" : "result.file.failed")
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.red)
+                .fixedSize()
+            }
+
             DiffStatBadge(additions: UInt64(entry.additions), deletions: UInt64(entry.deletions))
 
             if canExpand {
@@ -193,7 +205,7 @@ private struct FileChangeResultCard: View {
                     .font(.system(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(expanded ? 90 : 0))
                     .foregroundStyle(.secondary)
-            } else if openFileDiff != nil {
+            } else if showDiff != nil {
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -203,7 +215,7 @@ private struct FileChangeResultCard: View {
         .contentShape(Rectangle())
 
         HStack(spacing: 8) {
-            if let openFileDiff {
+            if let openFileDiff = showDiff {
                 if canExpand {
                     Button {
                         if !expanded { onExpandDiff() }
@@ -250,7 +262,7 @@ private struct FileChangeResultCard: View {
         .background(hoveredPath == entry.path ? Color.primary.opacity(0.045) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .onHover { inside in hoveredPath = inside ? entry.path : nil }
 
-        if expanded, let source, let openFileDiff {
+        if expanded, let source, let openFileDiff = showDiff {
             InlineTurnDiff(threadID: source.threadID, turnID: source.turnID, path: path,
                            turnActive: turnActive, openReview: { openFileDiff(entry.path) })
                 .id(entry.path)
