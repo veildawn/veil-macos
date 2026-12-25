@@ -64,7 +64,7 @@ public struct NoticeRowView: View {
         }
     }
 
-    nonisolated static func text(_ notice: VPNotice, status: VPItemStatus) -> String {
+    nonisolated public static func text(_ notice: VPNotice, status: VPItemStatus) -> String {
         switch notice.code {
         case "role.selected", "role.fallback":
             let label = [notice.args["role"], notice.args["agent"], notice.args["model"]]
@@ -127,6 +127,8 @@ public struct NoticeRowView: View {
         case "workspace.recovery_saved":
             return VeilLabels.string("notice.workspace.recovery_saved \(notice.args["ref"] ?? "")")
         case "turn.steer_queued": return VeilLabels.string("notice.turn.steer_queued")
+        case "wait.wake": return VeilLabels.string("notice.wait.wake")
+        case "share.answered": return VeilLabels.string("notice.share.answered")
         case "guardrail.blocked":
             let detail = "\(notice.args["rule"] ?? "") \(notice.args["command"] ?? "")"
             return VeilLabels.string("notice.guardrail.blocked \(detail)")

@@ -637,14 +637,18 @@ public final class VeilHost: Sendable {
         let workBoard = try WorkBoard(database: store.database)
         let shareInbox = try ShareInbox(database: store.database)
         let executionWindows = ExecutionWindowCoordinator(diskPath: configuration.dataDirectory)
-        let wakeThread: @Sendable (ThreadID, String) async -> Void = { threadID, text in
-            _ = try? await processor.submit(.sendMessage(threadID: threadID, message: MessageInput(text: text), delivery: .queue, route: nil), origin: .system)
+        let wakeThread: @Sendable (ThreadID, String, NoticeRecord) async -> Void = { threadID, text, notice in
+            let message = MessageInput(text: text, notice: notice)
+            _ = try? await processor.submit(.sendMessage(threadID: threadID, message: message, delivery: .queue, route: nil), origin: .system)
         }
         let waitManager = WaitManager(processor: processor, workBoard: workBoard, observer: ledger,
                                       armingWindow: configuration.waitArmingWindow,
                                       persistencePath: data.path(DataDirectory.waitJobs)) {
             threadID, text, commandID in
-            try await processor.submit(.sendMessage(threadID: threadID, message: MessageInput(text: text), delivery: .queue, route: nil),
+            // Deliver the receipt to the model via pendingInput, but render a
+            // localized timeline notice rather than a spoofed user bubble.
+            let message = MessageInput(text: text, notice: NoticeRecord(code: "wait.wake"))
+            try await processor.submit(.sendMessage(threadID: threadID, message: message, delivery: .queue, route: nil),
                                        origin: .system, id: commandID)
         }
         await waitManager.recoverInterruptedJobs()
@@ -655,7 +659,7 @@ public final class VeilHost: Sendable {
                 share.answerText.flatMap { $0.isEmpty ? nil : "text: \($0)" },
                 share.answerData.isEmpty ? nil : "data: \(String(decoding: (try? JSONEncoder().encode(share.answerData)) ?? Data(), as: UTF8.self))",
             ].compactMap { $0 }.joined(separator: "\n")
-            await wakeThread(threadID, answerSummary)
+            await wakeThread(threadID, answerSummary, NoticeRecord(code: "share.answered"))
         }
         let runtimeSecretsDir = data.path(DataDirectory.runtimeSecrets)
         OneShotSecretService.purgeStaleFiles(in: runtimeSecretsDir)

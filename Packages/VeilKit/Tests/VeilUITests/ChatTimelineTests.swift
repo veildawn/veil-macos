@@ -33,6 +33,16 @@ import VeilProtocol
         }
     }
 
+    @Test func internalWakeNoticesUseLocalizedTemplates() {
+        for code in ["wait.wake", "share.answered"] {
+            let notice = VPNotice.with { $0.code = code }
+            let text = NoticeRowView.text(notice, status: .completed)
+            #expect(text != VeilLabels.string("notice.unknown"))
+            #expect(!text.contains("notice."))
+            #expect(!text.contains("[veil_"))
+        }
+    }
+
     @Test func guardrailNoticeUsesLocalizedTemplate() {
         let notice = VPNotice.with {
             $0.code = "guardrail.blocked"

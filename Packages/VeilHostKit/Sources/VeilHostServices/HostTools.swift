@@ -101,7 +101,7 @@ public enum HostToolCatalog {
             description: "Wait asynchronously for a slow command (exec), other threads (reply), a task board item (task), or a lane (board) without polling. Fast commands under 8s return inline.",
             schema: obj([
                 "kind": ["type": "string", "enum": ["exec", "reply", "task", "board"]],
-                "command": ["type": "string", "description": "Shell command for kind=exec."],
+                "command": ["type": "string", "description": "Shell command for kind=exec. Completion is decided ONLY by process exit (0 = completed, non-zero = failed, timeout = timed_out), not by stdout text. Block until the condition is actually met and exit non-zero if it fails; never exit 0 from a bounded polling loop while the condition is still pending."],
                 "targets": ["type": "array", "items": ["type": "string"], "description": "Thread IDs for kind=reply."],
                 "task_id": ["type": "string", "description": "Task board item ID (tsk_...) for kind=task. Delegated threads (thr_...) report back automatically."],
                 "lane_id": ["type": "string", "description": "Lane task ID for kind=board."],

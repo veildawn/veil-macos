@@ -33,7 +33,7 @@ public struct AttachmentRef: Codable, Sendable, Equatable {
 
 public struct MessageInput: Codable, Sendable, Equatable {
     /// Internal messages carry a localized timeline notice, never a spoofed user bubble.
-    var notice: NoticeRecord?
+    public var notice: NoticeRecord?
     public var orchestrationPrompt: String?
     public var role: RoleAssignment?
     /// Why a team chat turn starts (MA-56). The host sets it for the timeline.
@@ -45,7 +45,8 @@ public struct MessageInput: Codable, Sendable, Equatable {
     /// brief on each of them ahead of this message.
     public var threadRefs: [ThreadID]
 
-    public init(text: String, clientMessageID: String? = nil, attachments: [AttachmentRef] = [], threadRefs: [ThreadID] = []) {
+    public init(text: String, clientMessageID: String? = nil, attachments: [AttachmentRef] = [], threadRefs: [ThreadID] = [], notice: NoticeRecord? = nil) {
+        self.notice = notice
         self.text = text
         self.clientMessageID = clientMessageID
         self.attachments = attachments

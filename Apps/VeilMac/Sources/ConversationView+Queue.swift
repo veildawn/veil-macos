@@ -20,10 +20,16 @@ extension ThreadPageContent {
 
     var queuedDisplayItems: [QueuedTurnDisplay] {
         store.queuedTurns.map { entry in
-            let preview = (entry.item?.text ?? "")
-                .components(separatedBy: .whitespacesAndNewlines)
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
+            let inputItem = entry.item ?? store.model.items[entry.turn.inputItemID]
+            let preview: String
+            if let inputItem, inputItem.kind == .notice {
+                preview = NoticeRowView.text(inputItem.notice, status: inputItem.status)
+            } else {
+                preview = (inputItem?.text ?? "")
+                    .components(separatedBy: .whitespacesAndNewlines)
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+            }
             let routeLabel: String?
             if let current = thread?.selection, entry.turn.selection != current {
                 let targetProvider = host.shell.providers[entry.turn.selection.instanceID]
