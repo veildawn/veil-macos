@@ -83,6 +83,8 @@ Markdown previews render common README markup, including centered headings, coll
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
+Veil checks for app updates in the background at launch and every six hours while running. When a new version is available, Veil asks when to install it. To check manually, choose **Veil → Check for Updates…**.
+
 **Skills** includes [Impeccable](https://github.com/pbakaus/impeccable), the [Matt Pocock collection](https://github.com/mattpocock/skills), [Anthropic Documents](https://github.com/anthropics/skills) for DOCX, PDF, PPTX and XLSX files, and [Unslop](https://github.com/heydamir/unslop) for refining interface design. Built-in skills start disabled. Veil keeps existing imports with the same name. Open **Skill Updates** to compare versions and update packages. Updates preserve your settings and leave new skills disabled.
 
 Choose **Scope** above the skill list to view global defaults, a project, or an agent. Use the switches in the sidebar to change individual skills for that scope. Expand a package to see its switches, or select it for bulk actions. Changes save immediately. Open a skill to set project overrides or assign agents. Agent assignments apply across projects, and the skill must also be enabled in the project.
@@ -234,6 +236,8 @@ Update model facts in [ai-model-registry](https://github.com/veildawn/ai-model-r
 Run `make browser` to fetch the pinned component for integration tests. For local browser development, set `VEIL_BROWSER_APP` to the built app path when running `make run-host`.
 
 Browser tests check the actual screen scale, including the 1× fallback. For a strict Retina run, connect a 2× display and run `VEIL_REQUIRE_RETINA=1 swift test --no-parallel --filter BrowserEndToEndTests` after fetching the component.
+
+Before running `Scripts/prepare-release.sh`, save the Chinese and English release notes in the GitHub Release draft for `vX.Y.Z` following [AGENTS.md](./AGENTS.md). Both signed feeds include these highlights for the update window. If you change the notes, rerun the script before publishing.
 
 For the main app, `Scripts/prepare-release.sh` processes both architectures in parallel, checks older DMGs against their published digests, and applies and verifies each Sparkle patch. It assembles the release only after both architectures pass. Each release includes full DMGs so users without a matching patch can update directly.
 

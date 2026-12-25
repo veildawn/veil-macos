@@ -123,7 +123,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         SUFeedURL: "https://github.com/$(VEIL_RELEASE_REPOSITORY)/releases/latest/download/appcast-$(VEIL_UPDATE_ARCH).xml"
         SUPublicEDKey: "3M3Q6rdvFs9eWQfolMe15Op2Ja2JTnysAK0PfqArjo0="
-        SUEnableAutomaticChecks: false
+        SUEnableAutomaticChecks: true
+        SUScheduledCheckInterval: 21600 # 6 hours
         SUAutomaticallyUpdate: false
         SURequireSignedFeed: true
         SUVerifyUpdateBeforeExtraction: true

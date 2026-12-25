@@ -30,6 +30,22 @@ extension ReleaseCheckTests {
         #expect(try source.parseNotes(data, status: 200, chinese: false) == "## Preview\n\n- Preview files.")
     }
 
+    @Test func notesPreserveMarkdownWithinHighlights() throws {
+        let source = try #require(ReleaseCheck(repository: "example/test-app", installed: "1.2.3", architecture: "arm64"))
+        let highlights = """
+        ## 更新预览
+
+        - **查看**[说明](https://example.com/notes)
+          - 使用 `Preview`
+          - *更多选项*
+        - 继续工作
+        """
+        let body = highlights + "\n\n下载说明\n\n## Preview\n\n- Preview files."
+        let data = try JSONEncoder().encode(["tag_name": "v1.2.3", "body": body])
+        #expect(try source.parseNotes(data, status: 200, chinese: true) == highlights)
+        #expect(try source.parseNotes(data, status: 200, chinese: false) == "## Preview\n\n- Preview files.")
+    }
+
     @Test func notesHandleMissingAndUnexpectedReleases() throws {
         let source = try #require(ReleaseCheck(repository: "example/test-app", installed: "1.2.3", architecture: "arm64"))
         #expect(try source.parseNotes(Data(), status: 404, chinese: true) == nil)

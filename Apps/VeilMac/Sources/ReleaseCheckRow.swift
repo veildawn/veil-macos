@@ -27,7 +27,13 @@ final class AppUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
         guard source != nil else { return }
         let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         self.controller = controller
-        controller.updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheck)
+        let updater = controller.updater
+        updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheck)
+
+        // Check even on a recent relaunch, before Sparkle schedules its first cycle.
+        if updater.automaticallyChecksForUpdates {
+            updater.checkForUpdatesInBackground()
+        }
     }
 
     func check() {

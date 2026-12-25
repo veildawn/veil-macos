@@ -83,6 +83,8 @@ Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作
 2. **连接智能体。** Veil 会检测已安装的命令行工具，并展示安装和登录命令。使用你已有的服务商账号或 API 密钥即可。
 3. **打开项目。** 添加 Git 仓库，从首页新建线程。需要同时处理几项独立改动时，为每条线程选择单独的工作树。
 
+Veil 启动时会在后台检查应用更新，运行期间每 6 小时检查一次。发现新版本时，Veil 会提示你选择何时安装。也可以随时在菜单栏选择「Veil → 检查更新…」。
+
 「技能」页内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及改进界面设计的 [Unslop](https://github.com/heydamir/unslop)。内置技能默认停用。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
 
 在技能列表上方的「作用范围」中选择全局默认、某个项目或智能体。用左栏的开关调整当前范围内的技能。展开技能包可逐项调整，选中技能包可批量修改。改动即时保存。打开单个技能可设置项目覆盖和智能体分配。智能体分配对所有项目生效，使用时还需在对应项目中启用该技能。
@@ -234,6 +236,8 @@ make app
 运行 `make browser` 下载集成测试用的固定版本。联调本地浏览器时，在运行 `make run-host` 前设置 `VEIL_BROWSER_APP` 指向自己构建的应用。
 
 浏览器测试按实际屏幕倍率验证，包括仅有 1× 屏幕时的回退行为。要严格验证 Retina，请连接 2× 屏幕，下载组件后运行 `VEIL_REQUIRE_RETINA=1 swift test --no-parallel --filter BrowserEndToEndTests`。
+
+运行 `Scripts/prepare-release.sh` 前，先按 [AGENTS.md](./AGENTS.md) 在 `vX.Y.Z` 的 GitHub Release 草稿中保存中英文更新说明。脚本会将两种语言的要点写入两个架构的签名更新源，供更新窗口展示。修改说明后，请在发布前重新运行脚本。
 
 主应用的 `Scripts/prepare-release.sh` 并行处理两种架构，按已发布的摘要核对旧版 DMG，逐个应用并验证 Sparkle 补丁。两个架构均通过后才汇总发布产物。每次都包含完整 DMG，未覆盖的旧版本可直接全量更新。
 

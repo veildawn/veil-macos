@@ -40,6 +40,9 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$stage/assets"
+# Snapshot the same release body for both signed feeds.
+gh release view "v$version" -R "$repo" --json body --jq .body |
+  python3 Scripts/appcast-notes.py > "$stage/notes.xml"
 
 prepare_arch() {
   local arch=$1
@@ -76,7 +79,7 @@ prepare_arch() {
     fi
     sign_args+=("$work/$name")
   done
-  Scripts/sign-release.sh "${sign_args[@]}"
+  VEIL_APPCAST_NOTES="$stage/notes.xml" Scripts/sign-release.sh "${sign_args[@]}"
   feed="appcast-$arch.xml"
   cp "dist/$image" "dist/$feed" "$stage/assets/"
   for delta in $(grep -Eo "[A-Za-z0-9._-]+-$arch\.delta" "dist/$feed" || true); do

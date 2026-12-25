@@ -12,6 +12,11 @@ bin=.build/update-tools/bin
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 umask 077
+if [[ -z ${VEIL_APPCAST_NOTES:-} ]]; then
+  export VEIL_APPCAST_NOTES="$work/notes.xml"
+  gh release view "v$version" -R "$repo" --json body --jq .body |
+    python3 Scripts/appcast-notes.py > "$VEIL_APPCAST_NOTES"
+fi
 if [[ -n ${SPARKLE_PRIVATE_KEY:-} ]]; then
   printf '%s' "$SPARKLE_PRIVATE_KEY" > "$work/key"
   unset SPARKLE_PRIVATE_KEY
@@ -37,6 +42,7 @@ prefix="https://github.com/$repo/releases/download/v$version/"
 # Sparkle uses the same default delta filename for both CPU architectures.
 # Give each asset a unique name before sealing the final feed.
 python3 - "$archives" "$feed" "$arch" "$image" "$prefix" "$version" <<'PY'
+import os
 from pathlib import Path
 import sys, xml.etree.ElementTree as ET
 folder, feed, arch, image, prefix, version = sys.argv[1:]
@@ -60,6 +66,11 @@ for asset in items[0].iter('enclosure'):
         name = f'Veil{version}-{source}-{arch}.delta'
         file.rename(file.with_name(name))
         xml = xml.replace(url, prefix+name)
+notes = Path(os.environ["VEIL_APPCAST_NOTES"]).read_text()
+xml = xml.replace("</item>", notes + "</item>", 1)
+descriptions = ET.fromstring(xml).findall("./channel/item/description")
+if len(descriptions) != 2 or not all(d.text for d in descriptions):
+    sys.exit("Missing localized release notes")
 path.write_text(xml)
 PY
 "$bin/sign_update" --ed-key-file "$key" "$archives/$feed"

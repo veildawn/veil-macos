@@ -35,8 +35,12 @@ extension ReleaseCheck {
               lines[0].unicodeScalars.contains(where: { $0.properties.isIdeographic }),
               !lines[headings[1]].unicodeScalars.contains(where: { $0.properties.isIdeographic }) else { return body }
         let start = headings[chinese ? 0 : 1]
-        let list = lines.dropFirst(start + 1).drop(while: { $0.isEmpty }).prefix(while: { $0.hasPrefix("- ") })
-        guard !list.isEmpty else { return body }
+        let content = lines.dropFirst(start + 1).drop(while: { $0.trimmingCharacters(in: .whitespaces).isEmpty })
+        guard content.first?.hasPrefix("- ") == true else { return body }
+        let list = content.prefix { line in
+            (line.hasPrefix("- ") || line.hasPrefix("  ") || line.hasPrefix("\t")) &&
+                !line.trimmingCharacters(in: .whitespaces).isEmpty
+        }
         return lines[start] + "\n\n" + list.joined(separator: "\n")
     }
 }
