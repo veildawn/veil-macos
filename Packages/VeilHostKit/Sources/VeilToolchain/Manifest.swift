@@ -207,14 +207,20 @@ public enum InstallOwnership: Equatable, Sendable {
     case packageManager(root: String)
     /// A version manager (mise, asdf, …) pins the exact version; updating
     /// behind its back would fight it, so Veil only points at the manual way.
+    /// A Node version manager (nvm, …) pins only the runtime: an npm package
+    /// installed globally under it is a package-manager install like any other.
     case versionManager
     case unknown
 
     /// Path fragments of version managers that pin exact tool versions.
     private static let versionManagerMarkers = [
         "/mise/installs/", "/.asdf/installs/", "/.volta/", "/.rtx/installs/", "/.proto/tools/",
-        "/.nvm/", "/.fnm/", "/.nodenv/", "/.pyenv/", "/.rbenv/", "/.nix-profile/", "/nix/store/", "/.cargo/", "/.local/share/uv/",
+        "/.pyenv/", "/.rbenv/", "/.nix-profile/", "/nix/store/", "/.cargo/", "/.local/share/uv/",
     ]
+    /// Node version managers only switch the runtime. They never pin the npm
+    /// packages installed globally under one runtime, so those keep their npm
+    /// owner, which the planner resolves next to the executable.
+    private static let nodeVersionManagerMarkers = ["/.nvm/", "/.fnm/", "/.nodenv/"]
 
     public static func detect(executable: String, fileManager: FileManager = .default) -> InstallOwnership {
         // The whole symlink chain, so shims and bin links land where the bytes
@@ -223,9 +229,15 @@ public enum InstallOwnership: Equatable, Sendable {
         // Version managers first: their npm shims resolve inside the manager's
         // own tree, node_modules and all, but the pin still owns the version.
         for marker in versionManagerMarkers where path.contains(marker) { return .versionManager }
+        // An npm package under a Node version manager belongs to that runtime's
+        // npm, not to the manager; anything else in its tree stays pinned.
+        let packageRoot = path.range(of: "/node_modules/").map { range in String(path[..<range.lowerBound]) }
+        if packageRoot == nil {
+            for marker in nodeVersionManagerMarkers where path.contains(marker) { return .versionManager }
+        }
         // Check node_modules before Homebrew: `brew install node` puts global
         // npm packages under /opt/homebrew/lib/node_modules/...
-        if let range = path.range(of: "/node_modules/") { return .packageManager(root: String(path[..<range.lowerBound])) }
+        if let packageRoot { return .packageManager(root: packageRoot) }
         for prefix in ["/opt/homebrew/", "/usr/local/Cellar/", "/usr/local/Homebrew/"] where path.hasPrefix(prefix) {
             return .homebrew(prefix: prefix)
         }
