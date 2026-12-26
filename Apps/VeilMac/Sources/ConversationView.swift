@@ -256,9 +256,9 @@ struct ThreadPageContent: View, Equatable {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
             }
             guard window.shouldPresentDevice(activity) else { return }
-            let device = try? await host.request(.mobileResolve, activity.query)
+            let device = await store.resolveMobileDevice(activity)
             guard !Task.isCancelled, store.mobilePresentation == activity else { return }
-            if let device, !device.id.isEmpty {
+            if let device {
                 withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
                     window.presentDevice(device, for: activity)
                 }

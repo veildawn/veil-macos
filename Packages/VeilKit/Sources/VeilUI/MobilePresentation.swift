@@ -5,6 +5,7 @@ import VeilProtocol
 /// earlier turns must never cause a viewer to open.
 public struct MobilePresentation: Equatable, Sendable {
     public let turnID: String
+    public let itemID: String
     public let query: VPMobileTargetQuery
     fileprivate let ordinal: UInt64
     fileprivate let startsTest: Bool
@@ -18,9 +19,29 @@ public struct MobilePresentation: Equatable, Sendable {
             guard item.status == .inProgress || item.status == .completed,
                   let operation = operation(for: item) else { continue }
             let query = VPMobileTargetQuery.with { $0.threadID = threadID; $0.selector = operation.selector }
-            latest = Self(turnID: activeTurnID, query: query, ordinal: item.ordinal, startsTest: operation.startsTest)
+            latest = Self(turnID: activeTurnID, itemID: item.id, query: query, ordinal: item.ordinal, startsTest: operation.startsTest)
         }
         return latest
+    }
+
+    /// A command can drive a simulator without a Veil grant. Its completion
+    /// updates the same item, without triggering another auto-presentation.
+    public enum CommandPhase: Equatable, Sendable {
+        case running
+        case recent(until: Date)
+    }
+
+    public func commandPhase(for item: VPItem?, now: Date = Date()) -> CommandPhase? {
+        guard let item, item.kind == .command, item.id == itemID, item.ordinal == ordinal,
+              item.threadID == query.threadID, item.turnID == turnID else { return nil }
+        switch item.status {
+        case .inProgress: return .running
+        case .completed:
+            let end = Date(timeIntervalSince1970: Double(item.updatedAtMs) / 1000)
+            let until = end.addingTimeInterval(3)
+            return end <= now && now < until ? .recent(until: until) : nil
+        default: return nil
+        }
     }
 
     private typealias Selector = VPMobileTargetQuery.OneOf_Selector

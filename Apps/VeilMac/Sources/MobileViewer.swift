@@ -64,8 +64,27 @@ struct MobileViewer: View {
     private var android: Bool { device.android }
     private var nativeInput: Bool { device.kind == .simulator && frame?.simulatorInput == true }
     private var supportsTouch: Bool { android || nativeInput }
-    private var agent: Bool { !(frame?.agentThreadID ?? device.agentThreadID).isEmpty }
-    private var controls: Bool { isActive && frame?.controller == true && !agent && !pending && !failed
+    private var grantOwner: String { frame?.agentThreadID ?? device.agentThreadID }
+    private var hasGrant: Bool { !grantOwner.isEmpty }
+    // Shell commands are evidence of activity only. They cannot grant access,
+    // block manual input, or give the viewer a takeover action.
+    private var commandStore: ThreadStore? {
+        guard isActive, simulated, !failed, let store = host.cachedThreadStore(for: threadID),
+              store.failed == nil, store.mobileCommandPhase != nil else { return nil }
+        return store
+    }
+    private var commandPhase: MobilePresentation.CommandPhase? {
+        guard !hasGrant || grantOwner == threadID, let store = commandStore,
+              store.mobileCommandDeviceID == device.id else { return nil }
+        return store.mobileCommandPhase
+    }
+    private var showsAgent: Bool { hasGrant || commandPhase != nil }
+    private var acting: Bool { feedback != nil || commandPhase == .running }
+    private var agentName: String? {
+        guard showsAgent else { return nil }
+        return host.mobileAgentName(for: hasGrant ? grantOwner : threadID)
+    }
+    private var controls: Bool { isActive && frame?.controller == true && !hasGrant && !pending && !failed
         && (transfer == nil || nativeInput) }
     private var canSend: Bool { controls && !sendingInput && transfer == nil }
     private var focus: Bool { immersive.wrappedValue && annotation == nil }
@@ -80,7 +99,7 @@ struct MobileViewer: View {
             let drawer = open && !short && !focus && annotation == nil
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if !focus || agent {
+                    if !focus || showsAgent {
                         header(wide, short, open)
                         Divider()
                     }
@@ -95,7 +114,7 @@ struct MobileViewer: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .clipped()
                             .overlay(alignment: .top) {
-                                if focus && hovering && !agent { header(wide, short, open) }
+                                if focus && hovering && !showsAgent { header(wide, short, open) }
                             }
                             .overlay(alignment: .bottom) {
                                 if focus && hovering && hasDisplay { tools }
@@ -127,6 +146,12 @@ struct MobileViewer: View {
         }
         .task(id: "\(device.id)-\(isActive)-\(retry)-\(supportsLayer && livePreview)-\(fallback)") {
             await watchDevice()
+        }
+        .task(id: commandStore?.mobilePresentation) {
+            // A pinned viewer can stay open even when auto-follow is dismissed.
+            guard let store = commandStore, store.mobileCommandDeviceID == nil,
+                  let activity = store.mobilePresentation else { return }
+            _ = await store.resolveMobileDevice(activity)
         }
         .task(id: usb?.id) {
             guard let usb else { return }
@@ -241,7 +266,7 @@ struct MobileViewer: View {
             feedback = nil
         } else if let event = next.recent.first, frame?.recent.first != event,
                   event.timestampMs > Int64(Date().timeIntervalSince1970 * 1000) - 3000,
-                  showFeedback, annotation == nil { feedback = event }
+                  annotation == nil { feedback = event }
         if frame?.width != next.width || frame?.height != next.height { reset() }
         if frame?.frameID != next.frameID { stageInputs.removeAll() }
         if !next.agentThreadID.isEmpty {
@@ -276,7 +301,11 @@ struct MobileViewer: View {
     }
 
     private var status: LocalizedStringKey {
-        if agent { return "mobile.agent" }
+        if let agentName {
+            if hasGrant && !acting { return "browser.controlled_by \(agentName)" }
+            if !hasGrant, case .recent = commandPhase { return "mobile.agentRecent \(agentName)" }
+            return "mobile.agentOperating \(agentName)"
+        }
         if failed { return "devices.paused" }
         if let transfer { return transfer == .media ? "devices.importing" : "devices.installing" }
         if !hasDisplay { return "mobile.connecting" }
@@ -287,11 +316,11 @@ struct MobileViewer: View {
     private func header(_ wide: Bool, _ short: Bool, _ open: Bool) -> some View {
         HStack(spacing: 4) {
             MobileIdentity(device: device, picker: selector, status: status,
-                           color: failed ? .orange : agent ? .accentColor : frame == nil ? .secondary : VeilTheme.added,
-                           agent: agent, gesture: showFeedback ? feedback : nil, deadline: frame?.grantDeadlineMs ?? 0)
+                           color: failed ? .orange : showsAgent ? .accentColor : frame == nil ? .secondary : VeilTheme.added,
+                           agentName: agentName, gesture: showFeedback ? feedback : nil, deadline: frame?.grantDeadlineMs ?? 0)
             Spacer(minLength: 0)
             if pending || transfer != nil { ProgressView().controlSize(.small) }
-            if agent {
+            if hasGrant {
                 Button("mobile.takeover") { control(.takeover) }
                     .buttonStyle(.borderedProminent).controlSize(.regular)
                     .fixedSize().disabled(pending).accessibilityIdentifier("device.takeover")
@@ -347,6 +376,7 @@ struct MobileViewer: View {
         if hasDisplay, let frame {
             MobileStage(image: image, usb: usb, frame: frame, device: device, bezel: bezel,
                         enabled: controls && supportsTouch, feedback: showFeedback ? feedback : nil,
+                        showsAgent: isActive && showsAgent && !failed, acting: acting,
                         zoom: $zoom, pan: $pan) { touch in
                 guard self.frame?.frameID == touch.frameID else { return }
                 if nativeInput { enqueueInput(touch) }
@@ -531,7 +561,7 @@ struct MobileViewer: View {
                         .monospacedDigit().font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if agent { agentInfo }
+            if hasGrant { agentInfo }
             Divider()
             if let frame, !frame.recent.isEmpty {
                 ScrollView {
@@ -564,7 +594,7 @@ struct MobileViewer: View {
     }
 
     @ViewBuilder private var controlSection: some View {
-        if agent { agentInfo }
+        if hasGrant { agentInfo }
         if frame != nil && !supportsTouch {
             Label(device.kind == .simulator ? "mobile.hint.simulatorInput" : "mobile.noTouch", systemImage: "hand.raised.slash")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -909,7 +939,7 @@ struct MobileViewer: View {
     private func release() {
         stageInputs.removeAll()
         usb = nil; fallback = false
-        frame = nil; image = nil; entry = ""
+        frame = nil; image = nil; feedback = nil; entry = ""
         let action = VPMobileAction.with { $0.id = device.id; $0.viewer = viewer; $0.operation = .release }
         Task { let _: VPEmpty? = try? await host.request(.mobileAction, action) }
     }
@@ -950,43 +980,4 @@ private struct MobileScreenshot: FileDocument {
         png = data
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: png) }
-}
-
-extension VPMobileActivity {
-    var isHold: Bool {
-        operation == .swipe && x == endX && y == endY && durationMs >= 450
-    }
-
-    var title: LocalizedStringKey {
-        switch operation {
-        case .tap: "mobile.tap"
-        case .swipe: isHold ? "mobile.hold" : "mobile.swipe"
-        case .home: "mobile.home"
-        case .back: "mobile.back"
-        case .recents: "mobile.recents"
-        case .launch: "mobile.launch"
-        case .terminate: "mobile.terminate"
-        case .openURL: "mobile.url"
-        case .appearanceLight: "mobile.light"
-        case .appearanceDark: "mobile.dark"
-        case .fontSize: "sim.size"
-        case .rotation: "sim.rotation"
-        case .network: "sim.network"
-        case .setLocation: "sim.location"
-        case .clearLocation: "sim.clear"
-        case .testPush: "sim.push"
-        case .appPermission: "sim.privacy"
-        case .install: "mobile.install"
-        case .media: "mobile.media"
-        case .takeover: "mobile.takeover"
-        case .grant: "mobile.grant"
-        case .hardwareKey: "mobile.hardware_keys"
-        case .reverse, .reverseRemove: "devices.portMapping"
-        case .pasteText: "mobile.paste_clipboard"
-        case .text: "mobile.text"
-        case .boot: "mobile.start"
-        case .shutdown: "mobile.stop"
-        default: "mobile.operation"
-        }
-    }
 }

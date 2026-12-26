@@ -4,16 +4,22 @@ import SwiftUI
 
 // MARK: Agent edge glow
 
-/// The browser viewer's dynamic aura while an agent holds the page: a multi-stop
-/// conic light comet sweeping around the perimeter with a feathered inner ambient
-/// wash, accelerating while an action is actively executing (design §5.2.3).
-struct AgentEdgeGlow: View {
+/// Shared browser and device edge light. Accelerates during an action.
+public struct AgentEdgeGlow: View {
     let animated: Bool
-    var acting: Bool = false
+    let acting: Bool
+    let cornerRadius: CGFloat
 
-    var body: some View {
+    public init(animated: Bool, acting: Bool = false, cornerRadius: CGFloat = 0) {
+        self.animated = animated
+        self.acting = acting
+        self.cornerRadius = cornerRadius
+    }
+
+    public var body: some View {
         AnimationLayer(make: { EdgeGlowLayerView() }) { view, environment in
             view.color = VeilTheme.accent.resolve(in: environment).cgColor
+            view.cornerRadius = cornerRadius
             view.acting = acting
             view.animated = animated
         }
@@ -41,6 +47,10 @@ final class EdgeGlowLayerView: AnimationLayerView {
     private let rimRing = CALayer()
     private let rimGradient = CAGradientLayer()
     private let rimBorder = CAShapeLayer()
+
+    var cornerRadius: CGFloat = 0 {
+        didSet { if cornerRadius != oldValue { needsLayout = true } }
+    }
 
     var color = CGColor(srgbRed: 0.17, green: 0.42, blue: 0.85, alpha: 1) {
         didSet { if color != oldValue { applyColor() } }
@@ -132,20 +142,24 @@ final class EdgeGlowLayerView: AnimationLayerView {
     }
 
     override func layoutLayers() {
+        func outline(width: CGFloat) -> CGPath? {
+            guard bounds.width > width, bounds.height > width else { return nil }
+            let inset = width / 2
+            guard cornerRadius > 0 else { return CGPath(rect: bounds.insetBy(dx: inset, dy: inset), transform: nil) }
+            return RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .inset(by: inset).path(in: bounds).cgPath
+        }
+
         haloRing.frame = bounds
         haloMask.frame = bounds
         for (band, spec) in zip(haloBands, Self.haloSpecs) {
             band.frame = bounds
-            let inset = spec.width / 2
-            let rect = bounds.insetBy(dx: inset, dy: inset)
-            band.path = rect.width > 0 && rect.height > 0 ? CGPath(rect: rect, transform: nil) : nil
+            band.path = outline(width: spec.width)
         }
 
         rimRing.frame = bounds
         rimBorder.frame = bounds
-        let rimInset = Self.rimWidth / 2
-        let rimRect = bounds.insetBy(dx: rimInset, dy: rimInset)
-        rimBorder.path = rimRect.width > 0 && rimRect.height > 0 ? CGPath(rect: rimRect, transform: nil) : nil
+        rimBorder.path = outline(width: Self.rimWidth)
 
         // A square over the diagonal, so turning it never uncovers a corner.
         let side = ceil(hypot(bounds.width, bounds.height))

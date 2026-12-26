@@ -25,6 +25,9 @@ final class ThreadStore {
     private(set) var resolvedQuestions: [VPRuntimeRequest] = []
     private(set) var recentDecisions: [VPDecisionReceipt] = []
     private(set) var mobilePresentation: MobilePresentation?
+    private(set) var mobileCommandPhase: MobilePresentation.CommandPhase?
+    private(set) var mobileCommandDeviceID: String?
+    @ObservationIgnored private var mobileCommandExpiry: Task<Void, Never>?
     private(set) var browserSpace: VPBrowserSpace?
     private(set) var hostStartedAtMs: Int64 = 0
     private(set) var nativeSubagents: [VPItem] = []
@@ -57,6 +60,35 @@ final class ThreadStore {
         model.thread = thread
     }
 
+    private func updateMobilePresentation(_ items: [VPItem], snapshot: Bool = false) {
+        let next = MobilePresentation.latest(in: items, threadID: threadID, activeTurnID: activeTurn?.id,
+                                             previous: snapshot ? nil : mobilePresentation)
+        if next != mobilePresentation {
+            mobilePresentation = next
+            mobileCommandDeviceID = nil
+        }
+        let phase = next.flatMap { $0.commandPhase(for: model.items[$0.itemID]) }
+        guard phase != mobileCommandPhase else { return }
+        mobileCommandPhase = phase
+        mobileCommandExpiry?.cancel()
+        if case let .recent(until) = phase {
+            mobileCommandExpiry = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow))) } catch { return }
+                self?.mobileCommandPhase = nil
+            }
+        }
+    }
+
+    // Auto-follow and the viewer share the host's unambiguous device match.
+    // A new command must resolve again, even when its selector is "booted".
+    func resolveMobileDevice(_ activity: MobilePresentation) async -> VPMobileDevice? {
+        guard activity == mobilePresentation else { return nil }
+        guard let client, let device = try? await client.call(.mobileResolve, activity.query),
+              !Task.isCancelled, activity == mobilePresentation, !device.id.isEmpty else { return nil }
+        mobileCommandDeviceID = device.id
+        return device
+    }
+
     private func publishMetadata(for update: VPThreadUpdate? = nil, prepending older: [VPItem]? = nil) {
         if case let .delta(delta) = update?.kind {
             if delta.hasThread, thread != model.thread { thread = model.thread }
@@ -71,9 +103,7 @@ final class ThreadStore {
                 if self.queuedTurns != queuedTurns { self.queuedTurns = queuedTurns }
             }
             if !delta.items.isEmpty || !delta.turns.isEmpty {
-                let next = MobilePresentation.latest(in: delta.items, threadID: threadID,
-                                                     activeTurnID: activeTurn?.id, previous: mobilePresentation)
-                if mobilePresentation != next { mobilePresentation = next }
+                updateMobilePresentation(delta.items)
             }
             for append in delta.appends where append.replace && !searchablePreviews.isEmpty {
                 searchablePreviews.removeAll { $0 == append.itemID }
@@ -95,7 +125,7 @@ final class ThreadStore {
         let activeTurn = model.activeTurn
         if self.activeTurn != activeTurn { self.activeTurn = activeTurn }
         if case let .snapshot(snapshot) = update?.kind {
-            mobilePresentation = MobilePresentation.latest(in: snapshot.items, threadID: threadID, activeTurnID: activeTurn?.id)
+            updateMobilePresentation(snapshot.items, snapshot: true)
         }
         if turns != model.turns { turns = model.turns }
         let openRequests = model.openRequests
@@ -433,6 +463,7 @@ final class ThreadStore {
     }
 
     func detach() {
+        mobileCommandDeviceID = nil
         // The cursor already includes the last coalesced token.
         flushPendingStreamUpdates()
         invalidateReads()

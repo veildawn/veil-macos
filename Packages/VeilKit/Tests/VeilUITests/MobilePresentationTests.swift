@@ -27,6 +27,30 @@ struct MobilePresentationTests {
         #expect(MobilePresentation.latest(in: [second], threadID: "other", activeTurnID: "turn") == nil)
     }
 
+    @Test func commandIndicatorTracksTheSameItemWithoutReopeningOrReplayingOldActivity() throws {
+        let now = Date(timeIntervalSince1970: 100)
+        var item = command("xcrun simctl launch booted com.example.app")
+        item.id = "launch"
+        let presentation = try #require(activity([item]))
+        #expect(presentation.commandPhase(for: item, now: now) == .running)
+        var other = item
+        other.threadID = "other"
+        #expect(presentation.commandPhase(for: other, now: now) == nil)
+        other = item
+        other.id = "another-launch"
+        #expect(presentation.commandPhase(for: other, now: now) == nil)
+
+        item.status = .completed
+        item.updatedAtMs = 100_000
+        #expect(activity([item], previous: presentation) == presentation)
+        #expect(presentation.commandPhase(for: item, now: now) == .recent(until: now.addingTimeInterval(3)))
+        #expect(presentation.commandPhase(for: item, now: now.addingTimeInterval(3)) == nil)
+        for status in [VPItemStatus.failed, .declined, .interrupted] {
+            item.status = status
+            #expect(presentation.commandPhase(for: item, now: now) == nil)
+        }
+    }
+
     @Test func understandsShellWrappersAndTestDestinations() {
         let id = UUID().uuidString
         let wrapped = "/bin/zsh -lc 'SIM=\(id); /usr/bin/xcrun simctl io \"$SIM\" screenshot /tmp/preview.png'"
@@ -121,6 +145,7 @@ struct MobilePresentationTests {
         item.kind = .toolCall
         item.toolCall.tool = "mcp__veil__veil_device_input"
         item.toolCall.argumentsSummary = #"{"id":"target","action":"tap"}"#
+        #expect(activity([item])?.commandPhase(for: item) == nil)
         #expect(activity([item])?.query == VPMobileTargetQuery.with { $0.sharedID = "target"; $0.threadID = "thread" })
         item.toolCall.tool = "veil_device_list"
         #expect(activity([item]) == nil)

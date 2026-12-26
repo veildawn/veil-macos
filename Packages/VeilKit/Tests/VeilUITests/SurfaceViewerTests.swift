@@ -794,6 +794,28 @@ import VeilTransport
         #expect(session.recordingStartedAtMs == 0)
     }
 
+    @Test func deviceGlowRoundsRimAndHaloWithoutChangingBrowserCorners() throws {
+        _ = NSApplication.shared
+        let edge = EdgeGlowLayerView()
+        edge.frame = CGRect(x: 0, y: 0, width: 250, height: 520)
+        let rings = try #require(edge.hostLayer.sublayers)
+        let rim = try #require(rings.last?.mask as? CAShapeLayer)
+        let halo = try #require(rings.first?.mask?.sublayers?.first as? CAShapeLayer)
+        let corner = CGPoint(x: 4, y: 4)
+        #expect(rim.path?.contains(corner) == true)
+        edge.cornerRadius = 30
+        edge.layoutSubtreeIfNeeded()
+        for band in [rim, halo] {
+            #expect(band.path?.contains(corner) == false)
+            #expect(band.path?.contains(CGPoint(x: 125, y: 4)) == true)
+        }
+        edge.frame.size = CGSize(width: 520, height: 250)
+        #expect(rim.path?.contains(CGPoint(x: 510, y: 125)) == true)
+        edge.cornerRadius = 0
+        edge.layoutSubtreeIfNeeded()
+        #expect(rim.path?.contains(corner) == true)
+    }
+
     @Test func dynamicOverlayLayersAnimateAt30FpsAndRespectReduceMotion() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240), styleMask: [.borderless], backing: .buffered, defer: false)

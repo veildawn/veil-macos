@@ -55568,37 +55568,72 @@
         }
       }
     },
-    "mobile.agent" : {
+    "mobile.agentOperating %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent in control"
+            "value" : "%@ is operating the device"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントが操作中"
+            "value" : "%@ が操作中"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "에이전트 제어 중"
+            "value" : "%@ 조작 중"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体操作中"
+            "value" : "%@ 正在操作"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理程式操作中"
+            "value" : "%@ 正在操作"
+          }
+        }
+      }
+    },
+    "mobile.agentRecent %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just used by %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ が先ほど操作しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 방금 조작함"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 刚刚操作过"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 剛剛操作過"
           }
         }
       }
@@ -55959,31 +55994,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You’re in control"
+            "value" : "Manual input available"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自分で操作中"
+            "value" : "手動操作可能"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "직접 제어 중"
+            "value" : "수동 조작 가능"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由你操作"
+            "value" : "可手动操作"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由你操作"
+            "value" : "可手動操作"
           }
         }
       }

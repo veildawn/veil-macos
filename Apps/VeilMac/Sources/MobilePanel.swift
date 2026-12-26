@@ -7,6 +7,24 @@ extension VPMobileDevice {
     var symbol: String { tablet ? "ipad" : android ? "smartphone" : "iphone" }
 }
 
+extension HostStore {
+    func mobileAgentName(for threadID: String) -> String {
+        let store = cachedThreadStore(for: threadID)
+        let turn = store?.activeTurn
+        let thread = shell.threads[threadID] ?? store?.thread
+        if let id = turn?.memberID ?? thread?.memberID, !id.isEmpty,
+           let member = team.member(id: id), !member.name.isEmpty {
+            return HiddenControlVisuals.visualize(member.name)
+        }
+        if let id = turn?.selection.instanceID ?? thread?.selection.instanceID,
+           let provider = shell.providers[id] {
+            return HiddenControlVisuals.visualize(VeilLabels.instance(provider))
+        }
+        if let driver = turn?.driver ?? thread?.driver, !driver.isEmpty { return VeilLabels.driver(driver) }
+        return String(localized: "devices.agentName")
+    }
+}
+
 struct MobilePicker {
     let split: Bool
     let visible: Binding<Bool>
@@ -21,7 +39,7 @@ struct MobileIdentity: View {
     let picker: MobilePicker?
     let status: LocalizedStringKey
     let color: Color
-    var agent = false
+    var agentName: String?
     var gesture: VPMobileActivity?
     var deadline: Int64 = 0
 
@@ -56,7 +74,7 @@ struct MobileIdentity: View {
                 }
                 HStack(spacing: 5) {
                     Circle().fill(color).frame(width: 6, height: 6)
-                    if agent {
+                    if let agentName {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 5) {
                                 Text(status)
@@ -69,8 +87,9 @@ struct MobileIdentity: View {
                                 }
                             }.fixedSize()
                             Text(status).fixedSize()
-                            Text("devices.agentName").accessibilityLabel(Text(status))
+                            Text(verbatim: agentName).truncationMode(.middle).accessibilityLabel(Text(status))
                         }
+                        .help(Text(status))
                     } else {
                         Text(status).layoutPriority(1)
                         if !device.version.isEmpty {
@@ -468,8 +487,13 @@ struct MobilePanel: View {
                             HStack(spacing: 5) {
                                 Text(verbatim: d.systemVersion)
                                 Text("·").accessibilityHidden(true)
-                                Text(sharing ? "mobile.agent" : d.owned && d.state == "ready" ? "mobile.owned" : hint(d.state))
-                                    .layoutPriority(1)
+                                if sharing {
+                                    Text("browser.controlled_by \(host.mobileAgentName(for: d.agentThreadID))")
+                                        .layoutPriority(1)
+                                } else {
+                                    Text(d.owned && d.state == "ready" ? "mobile.owned" : hint(d.state))
+                                        .layoutPriority(1)
+                                }
                                 if d.owned && d.idleDeadlineMs > 0 && d.id != selectedID {
                                     let deadline = Date(timeIntervalSince1970: Double(d.idleDeadlineMs) / 1000)
                                     if deadline.timeIntervalSinceNow < 72 {
@@ -552,6 +576,45 @@ struct MobilePanel: View {
         case "starting": "mobile.starting"
         case "stopped": "mobile.stopped"
         default: "mobile.unavailable"
+        }
+    }
+}
+
+extension VPMobileActivity {
+    var isHold: Bool {
+        operation == .swipe && x == endX && y == endY && durationMs >= 450
+    }
+
+    var title: LocalizedStringKey {
+        switch operation {
+        case .tap: "mobile.tap"
+        case .swipe: isHold ? "mobile.hold" : "mobile.swipe"
+        case .home: "mobile.home"
+        case .back: "mobile.back"
+        case .recents: "mobile.recents"
+        case .launch: "mobile.launch"
+        case .terminate: "mobile.terminate"
+        case .openURL: "mobile.url"
+        case .appearanceLight: "mobile.light"
+        case .appearanceDark: "mobile.dark"
+        case .fontSize: "sim.size"
+        case .rotation: "sim.rotation"
+        case .network: "sim.network"
+        case .setLocation: "sim.location"
+        case .clearLocation: "sim.clear"
+        case .testPush: "sim.push"
+        case .appPermission: "sim.privacy"
+        case .install: "mobile.install"
+        case .media: "mobile.media"
+        case .takeover: "mobile.takeover"
+        case .grant: "mobile.grant"
+        case .hardwareKey: "mobile.hardware_keys"
+        case .reverse, .reverseRemove: "devices.portMapping"
+        case .pasteText: "mobile.paste_clipboard"
+        case .text: "mobile.text"
+        case .boot: "mobile.start"
+        case .shutdown: "mobile.stop"
+        default: "mobile.operation"
         }
     }
 }

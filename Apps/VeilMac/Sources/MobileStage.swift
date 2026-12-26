@@ -6,6 +6,7 @@ import VeilUI
 /// Device canvas: thin optional bezel, aspect-preserving fit/zoom/pan, and
 /// native mouse/trackpad routing that never confuses touch with zoom.
 struct MobileStage: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let image: CGImage?
     let usb: MobileUSBPreview?
     let frame: VPMobileFrame
@@ -13,6 +14,8 @@ struct MobileStage: View {
     let bezel: Bool
     let enabled: Bool
     let feedback: VPMobileActivity?
+    let showsAgent: Bool
+    let acting: Bool
     @Binding var zoom: CGFloat
     @Binding var pan: CGSize
     let onTouch: (VPMobileAction) -> Void
@@ -54,6 +57,14 @@ struct MobileStage: View {
                     }
                 }
                 .frame(width: max(0, rect.width), height: max(0, rect.height))
+                .overlay {
+                    if showsAgent {
+                        AgentEdgeGlow(animated: !reduceMotion, acting: acting, cornerRadius: innerCorner)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.35)))
+                    }
+                }
                 .position(x: rect.midX, y: rect.midY)
                 if let feedback, feedback.width == frame.width, feedback.height == frame.height,
                    feedback.width > 0, feedback.height > 0 {
