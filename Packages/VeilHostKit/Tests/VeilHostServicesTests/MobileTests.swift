@@ -8,6 +8,85 @@ import VeilSurfaces
 @testable import VeilHostServices
 
 @Suite struct MobileTests {
+    @Test func presentationMatchesOnlyAnUnambiguousVirtualTarget() {
+        let address = UUID().uuidString
+        var a = MobileTarget(kind: .simulator, name: "Phone A", address: address, state: "ready")
+        a.info.agentThreadID = "thread"
+        let b = MobileTarget(kind: .simulator, name: "Phone B", address: UUID().uuidString, state: "ready")
+        let android = MobileTarget(kind: .emulator, name: "AVD", address: "emulator-5554", state: "starting")
+        var phone = MobileTarget(kind: .ios, name: "iPhone", address: UUID().uuidString, state: "ready")
+        phone.info.agentThreadID = "thread"
+        let targets = [phone, b, android, a]
+        func resolve(_ selector: VPMobileTargetQuery.OneOf_Selector, thread: String = "thread") -> String? {
+            MobileInventory.resolve(.with { $0.threadID = thread; $0.selector = selector }, in: targets)?.id
+        }
+        #expect(resolve(.simulator(address.lowercased())) == a.info.id)
+        #expect(resolve(.simulator("Phone B")) == b.info.id)
+        #expect(resolve(.simulator("booted")) == nil)
+        #expect(resolve(.simulator(phone.address)) == nil)
+        #expect(resolve(.emulator("emulator-5554")) == android.info.id)
+        #expect(resolve(.emulator("emulator-5556")) == nil)
+        #expect(resolve(.sharedID(a.info.id)) == a.info.id)
+        #expect(resolve(.sharedID(a.info.id), thread: "other") == nil)
+        #expect(resolve(.sharedID(phone.info.id)) == nil)
+    }
+
+    @Test func simulatorBindsInputToDisplayAndPixelCenters() throws {
+        func parse(_ action: VPMobileAction) throws -> SimulatorInput {
+            try SimulatorInput(action, width: 1179, height: 2556)
+        }
+        var action = VPMobileAction.with { $0.operation = .tap; $0.x = 589; $0.y = 0 }
+        guard case let .contact(start, end, duration) = try parse(action) else { Issue.record("missing contact"); return }
+        #expect(start == end && duration == 42)
+        #expect(start.x == 0.5 && start.y == 0.5 / 2556)
+        action.operation = .swipe
+        action.endX = 1178; action.endY = 2555; action.durationMs = 300
+        guard case let .contact(_, last, ms) = try parse(action) else { Issue.record("missing swipe"); return }
+        #expect(last.x < 1 && last.y < 1 && ms == 300)
+        action.endX = action.x; action.endY = action.y; action.durationMs = 850
+        guard case let .contact(a, b, hold) = try parse(action) else { Issue.record("missing hold"); return }
+        #expect(a == b && hold == 850)
+        for invalid in [UInt32(0), 49, 3001, .max] {
+            action.durationMs = invalid
+            #expect(throws: DomainError.self) { try parse(action) }
+        }
+        action.durationMs = 200
+        action.endY = 2556
+        #expect(throws: DomainError.self) { try parse(action) }
+        action.endY = 0; action.x = 1179
+        #expect(throws: DomainError.self) { try parse(action) }
+
+        var frame = VPMobileFrame.with {
+            $0.width = 1179; $0.height = 2556; $0.simulatorInput = true; $0.frameID = "first"
+        }
+        let first = MobileLease.claim(nil, viewer: "local", image: &frame)
+        #expect(first.displayID == "first" && frame.frameID != "first")
+        frame.frameID = "first"
+        let refreshed = MobileLease.claim(first, viewer: "local", image: &frame)
+        #expect(first.frame == refreshed.frame)
+        frame.frameID = "reconnected"
+        let replaced = MobileLease.claim(refreshed, viewer: "local", image: &frame)
+        #expect(replaced.displayID == "reconnected" && replaced.frame != first.frame)
+        frame.simulatorInput = false
+        let fallback = MobileLease.claim(replaced, viewer: "local", image: &frame)
+        #expect(fallback.displayID.isEmpty && fallback.frame != replaced.frame)
+    }
+
+    @Test func simulatorKeyboardUsesBoundedHIDUsagesAndRejectsUnrepresentableText() throws {
+        typealias Key = SimulatorInput.Key
+        let keys = try Key.text("aA 0/@")
+        #expect(keys.map { $0.usage } == [4, 4, 44, 39, 56, 31])
+        #expect(keys.map { $0.modifier } == [0, 225, 0, 0, 0, 225])
+        let printable = String(decoding: Array(UInt8(32)...126), as: UTF8.self)
+        #expect(try Key.text(printable).count == 95)
+        for text in ["", "x\n", "中文", String(repeating: "a", count: 513)] {
+            #expect(throws: DomainError.self) { try Key.text(text) }
+        }
+        let bad = VPMobileAction.with { $0.operation = .hardwareKey; $0.argument = "unknown" }
+        #expect(throws: DomainError.self) { try SimulatorInput(bad, width: 100, height: 100) }
+        #expect(!SimulatorInput.handles(.boot) && !SimulatorInput.handles(.install))
+    }
+
     @Test func simulatorToolsRejectUnsafeOrPhysicalTargets() throws {
         var sim = MobileTarget(kind: .simulator, name: "Test", address: "ID", state: "ready")
         let avd = MobileTarget(kind: .emulator, name: "AVD", address: "emulator-5554", state: "ready", transport: "2")

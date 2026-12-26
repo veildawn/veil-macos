@@ -3,11 +3,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import VeilUI
 
-struct ComposerCommandToken {
-    let text: String
-    let icon: NSImage?
-}
-
 enum ComposerReplacement {
     case text(String)
     case thread(ComposerThreadRef)
@@ -27,7 +22,7 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
     @Binding var threadRefs: [ComposerThreadRef]
     @Binding var resolvingReferences: Bool
-    let commandToken: ComposerCommandToken?
+    let commands: [String: TimelineCommand]
     let currentThread: String?
     let resolveReference: (String) async -> String?
     @Binding var height: CGFloat
@@ -102,7 +97,7 @@ struct ComposerTextView: NSViewRepresentable {
             coordinator.updateCompletion()
         }
         if !textView.hasMarkedText() {
-            (textView as? PastingTextView)?.highlightCommand(commandToken)
+            (textView as? PastingTextView)?.highlightCommands(commands)
         }
         if coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
@@ -346,9 +341,9 @@ struct ComposerTextView: NSViewRepresentable {
             let bounds = value.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
                                             options: [.usesLineFragmentOrigin, .usesFontLeading])
             var contentHeight = bounds.height
-            if let container = textView.textContainer, !container.exclusionPaths.isEmpty,
+            if let container = textView.textContainer, (textView as? PastingTextView)?.hasSkillIcons == true,
                let layout = textView.layoutManager {
-                // A skill icon shortens only the first line and can cause an extra wrap.
+                // Account for extra wraps caused by inline skill icons.
                 layout.ensureLayout(for: container)
                 contentHeight = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
             }
@@ -373,65 +368,87 @@ struct ComposerTextView: NSViewRepresentable {
 /// Pasted files and images become attachments, and so does text too long to
 /// read in the prompt box (THR-04). Everything else pastes as usual.
 final class PastingTextView: NSTextView {
-    private var commandRange = NSRange()
-    private var commandIcon: NSImage?
+    private struct Decoration: Equatable {
+        let range: NSRange
+        let icon: NSImage?
+        var marker: NSRange { NSRange(location: range.location, length: 1) }
+    }
+
+    private var decorations: [Decoration] = []
+    var hasSkillIcons: Bool { decorations.contains { $0.icon != nil } }
     private static let iconWidth: CGFloat = 17
-    private static let iconSpace = iconWidth + 5
+    private static let iconSpace = iconWidth + 6
     private let commandColor = NSColor(VeilTheme.userCommand)
 
-    // Keep command decoration out of the draft, clipboard and undo history.
-    func highlightCommand(_ command: ComposerCommandToken?) {
-        let token = command?.text
-        if commandIcon !== command?.icon {
-            commandIcon = command?.icon
-            // Reserve space only on the first line. The icon never becomes a character.
-            let slot = NSRect(x: 0, y: 0, width: Self.iconSpace, height: Self.iconWidth)
-            textContainer?.exclusionPaths = commandIcon == nil ? [] : [NSBezierPath(rect: slot)]
-            needsDisplay = true
-            paster?.measure()
+    func highlightCommands(_ commands: [String: TimelineCommand]) {
+        guard !decorations.isEmpty || !commands.isEmpty, let layoutManager, let textStorage else { return }
+        // Thread attachments occupy a single character here, unlike their serialized draft markers.
+        let text = string
+        let next = TimelineCommand.matches(text, in: commands).map { match in
+            let range = NSRange(match.range, in: text)
+            let icon = match.command.isSkill ? SkillArtwork.commandImage(String(match.token.dropFirst()), isSkill: true) : nil
+            return Decoration(range: range, icon: icon)
         }
-        guard commandRange.length > 0 || token != nil, let layoutManager, let textStorage else { return }
-        if let token, commandRange.length == token.utf16.count, textStorage.length >= commandRange.length {
+        let full = NSRange(location: 0, length: textStorage.length)
+        // Reserve space on the marker itself, so the icon follows it across line breaks.
+        // TextKit ignores temporary kerning. Reconcile storage after edits and undo,
+        // without inserting placeholders into the draft, selection or clipboard.
+        let markers = next.compactMap { $0.icon == nil ? nil : $0.marker }
+        var existing: [NSRange] = []
+        textStorage.enumerateAttribute(.kern, in: full) { value, range, _ in
+            if value != nil { existing.append(range) }
+        }
+        let changed = existing != markers
+        if changed {
+            textStorage.beginEditing()
+            textStorage.removeAttribute(.kern, range: full)
+            for marker in markers { textStorage.addAttribute(.kern, value: Self.iconSpace, range: marker) }
+            textStorage.endEditing()
+        }
+        if typingAttributes[.kern] != nil { typingAttributes.removeValue(forKey: .kern) }
+        if !changed, next == decorations, next.allSatisfy({ item in
             var effective = NSRange()
-            let color = layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: 0, effectiveRange: &effective)
-            if effective == commandRange, color as? NSColor == commandColor { return }
+            let color = layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: NSMaxRange(item.range) - 1,
+                                                         effectiveRange: &effective)
+            let start = item.range.location + (item.icon == nil ? 0 : 1)
+            return effective.location == start && NSMaxRange(effective) == NSMaxRange(item.range) && color as? NSColor == commandColor
+        }) { return }
+        layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: full)
+        decorations = next
+        for item in next {
+            layoutManager.addTemporaryAttribute(.foregroundColor, value: commandColor, forCharacterRange: item.range)
+            if item.icon != nil {
+                layoutManager.addTemporaryAttribute(.foregroundColor, value: NSColor.clear, forCharacterRange: item.marker)
+            }
         }
-        if commandRange.length > 0 {
-            layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textStorage.length))
-            commandRange = NSRange()
-            needsDisplay = true
-        }
-        guard let token, string.hasPrefix(token) else { return }
-        commandRange = NSRange(location: 0, length: token.utf16.count)
-        layoutManager.addTemporaryAttribute(.foregroundColor, value: commandColor, forCharacterRange: commandRange)
         needsDisplay = true
+        if changed { paster?.measure() }
     }
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard commandRange.length > 0, commandRange.length <= (textStorage?.length ?? 0),
-              let layoutManager, let textContainer else { return }
-        let glyphs = layoutManager.glyphRange(forCharacterRange: commandRange, actualCharacterRange: nil)
+        guard !decorations.isEmpty, let layoutManager, let textContainer, let textStorage else { return }
         let origin = textContainerOrigin
-        let icon = commandIcon
-        var firstLine = true
-        commandColor.withAlphaComponent(0.11).setFill()
-        layoutManager.enumerateEnclosingRects(forGlyphRange: glyphs,
-            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: textContainer) { box, _ in
-            var frame = box.offsetBy(dx: origin.x - 4, dy: origin.y).insetBy(dx: 0, dy: -1)
-            frame.size.width += 5
-            let artwork = firstLine ? icon : nil
-            firstLine = false
-            if artwork != nil {
-                frame.origin.x -= Self.iconSpace
-                frame.size.width += Self.iconSpace
-            }
-            NSBezierPath(roundedRect: frame, xRadius: 6, yRadius: 6).fill()
-            if let artwork {
+        for item in decorations where NSMaxRange(item.range) <= textStorage.length {
+            let glyphs = layoutManager.glyphRange(forCharacterRange: item.range, actualCharacterRange: nil)
+            var firstLine = true
+            layoutManager.enumerateEnclosingRects(forGlyphRange: glyphs,
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: textContainer) { box, _ in
+                let frame = box.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -1.5, dy: 0)
+                self.commandColor.withAlphaComponent(0.11).setFill()
+                NSBezierPath(roundedRect: frame, xRadius: 6, yRadius: 6).fill()
+                guard firstLine, let icon = item.icon else { return }
+                firstLine = false
                 let target = NSRect(x: frame.minX + 4, y: frame.midY - Self.iconWidth / 2,
                                     width: Self.iconWidth, height: Self.iconWidth)
-                artwork.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1,
-                             respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+                icon.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1,
+                          respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+                let marker = (textStorage.string as NSString).substring(with: item.marker)
+                let font = self.font ?? NSFont.systemFont(ofSize: 14)
+                let baseline = layoutManager.location(forGlyphAt: glyphs.location).y
+                marker.draw(at: NSPoint(x: origin.x + box.minX + Self.iconSpace,
+                                        y: origin.y + box.minY + baseline - layoutManager.defaultBaselineOffset(for: font)),
+                            withAttributes: [.font: font, .foregroundColor: self.commandColor])
             }
         }
     }

@@ -270,6 +270,8 @@ final class WindowModel {
     private var rightPanes = ThreadRightPanes()
     @ObservationIgnored private var initialInspectorTabIDs: [String: UUID] = [:]
     private var browserPresentation = BrowserPresentationTracker()
+    @ObservationIgnored private var presentedDevices = [String: MobilePresentation]()
+    var pendingDevices = [String: VPMobileDevice]()
     /// The window this model belongs to; captured once the view is in it.
     let surfaceWindows = SurfaceWindows()
     @ObservationIgnored weak var nsWindow: NSWindow?
@@ -524,6 +526,30 @@ final class WindowModel {
         rightPanes.setPane(.tools, for: threadID)
     }
 
+    func shouldPresentDevice(_ activity: MobilePresentation) -> Bool {
+        let last = presentedDevices[activity.query.threadID]
+        return last?.turnID != activity.turnID || last?.query != activity.query
+    }
+
+    func presentDevice(_ device: VPMobileDevice, for activity: MobilePresentation) {
+        let threadID = activity.query.threadID
+        guard shouldPresentDevice(activity), !device.id.isEmpty,
+              device.kind == .simulator || device.kind == .emulator else { return }
+        presentedDevices[threadID] = activity
+        let target = SurfaceWindows.Target.device(threadID, device.id)
+        if surfaceWindows.contains(target) {
+            surfaceWindows.show(target)
+            return
+        }
+        pendingDevices[threadID] = device
+        // Keep the conversation visible when following a different tool.
+        // Respect an explicit expansion of the device viewer itself.
+        if inspectorDeck(for: threadID).activeTab?.content != .tool(.devices) {
+            rightPanes.collapseInspector(for: threadID)
+        }
+        openTool(.devices, for: threadID)
+    }
+
     func presentBrowser(surfaceID: String?, pages: [String]? = nil, for threadID: String) {
         updateInspectorDeck(for: threadID) { deck in
             let replacing = deck.activeTab?.isNewTab == true ? deck.activeTab?.id : nil
@@ -657,6 +683,8 @@ final class WindowModel {
         rightPanes.discard(ids)
         browserPresentation.discard(ids)
         for id in ids {
+            presentedDevices.removeValue(forKey: id)
+            pendingDevices.removeValue(forKey: id)
             reviewWidths.removeValue(forKey: id)
             threadViewStates.removeValue(forKey: id)
             inspectorDecks.removeValue(forKey: id)

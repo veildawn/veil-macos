@@ -8,6 +8,17 @@ import VeilProviders
 // veild: the host daemon (§3.1). It has no user interface and prints no
 // user-facing text; clients render everything from codes (§19.1).
 
+// A simulator worker is tied to its parent's pipes and one booted UDID.
+if CommandLine.arguments.dropFirst().first == "--simulator-bridge" {
+    guard CommandLine.arguments.count == 3, let id = UUID(uuidString: CommandLine.arguments[2]) else { exit(64) }
+    signal(SIGPIPE, SIG_IGN)
+    Task.detached {
+        do { try await SimulatorBridge.run(udid: id); exit(0) }
+        catch { exit(1) }
+    }
+    dispatchMain()
+}
+
 // A stdio-only agent can always launch the embedded host by absolute path.
 // Never enter daemon startup, claim a data directory or probe CLIs in this mode.
 if CommandLine.arguments.dropFirst().elementsEqual(["--mcp-bridge"]) {

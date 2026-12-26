@@ -12,7 +12,7 @@ enum MarkupTool: String, CaseIterable {
         case .pen: "pencil"
         case .arrow: "arrow.up.right"
         case .rect: "rectangle"
-        case .text: "textformat"
+        case .text: "character.textbox"
         }
     }
 
@@ -32,12 +32,6 @@ struct MarkupStroke: Sendable {
     var color: Color
     var points: [CGPoint] // full-image pixel coordinates
     var label: String = ""
-
-    func shifted(by offset: CGSize) -> MarkupStroke {
-        var copy = self
-        copy.points = points.map { CGPoint(x: $0.x + offset.width, y: $0.y + offset.height) }
-        return copy
-    }
 }
 
 @MainActor
@@ -58,7 +52,14 @@ enum MarkupRenderer {
         ctx.scaleBy(x: 1, y: -1)
         ctx.translateBy(x: -box.minX, y: -box.minY)
 
-        let scale = max(1, fullW / 390)
+        draw(strokes, in: ctx, source: bounds.size)
+        guard let image = ctx.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
+    /// Use the same pixel geometry for both the editor and the exported PNG.
+    static func draw(_ strokes: [MarkupStroke], in ctx: CGContext, source: CGSize) {
+        let scale = max(1, source.width / 390)
         let lineFont = NSFont.boldSystemFont(ofSize: max(12, 13 * scale))
         for stroke in strokes where stroke.tool != .crop {
             let nsColor = NSColor(stroke.color)
@@ -83,13 +84,15 @@ enum MarkupRenderer {
                 ctx.stroke(CGRect(x: min(pts[0].x, pts[1].x), y: min(pts[0].y, pts[1].y),
                                   width: abs(pts[1].x - pts[0].x), height: abs(pts[1].y - pts[0].y)))
             case .text:
-                guard let p = pts.first else { continue }
-                let text = (stroke.label.isEmpty ? "Note" : stroke.label) as NSString
+                guard var p = pts.first else { continue }
+                let text = stroke.label as NSString
                 let padX = 7 * scale, padY = 4 * scale
                 let textSize = text.size(withAttributes: [.font: lineFont])
+                p.x = max(padX, min(p.x, source.width - textSize.width - padX))
+                p.y = max(padY, min(p.y, source.height - textSize.height - padY))
                 let pill = CGRect(x: p.x - padX, y: p.y - padY,
                                   width: textSize.width + padX * 2, height: textSize.height + padY * 2)
-                ctx.setFillColor(NSColor(calibratedWhite: 0.08, alpha: 0.82).cgColor)
+                ctx.setFillColor(NSColor(calibratedWhite: stroke.color == .black ? 1 : 0.08, alpha: 0.88).cgColor)
                 let bg = CGPath(roundedRect: pill, cornerWidth: 7 * scale, cornerHeight: 7 * scale, transform: nil)
                 ctx.addPath(bg)
                 ctx.fillPath()
@@ -103,8 +106,6 @@ enum MarkupRenderer {
                 break
             }
         }
-        guard let image = ctx.makeImage() else { return nil }
-        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
 
     private static func drawArrow(_ ctx: CGContext, from a: CGPoint, to b: CGPoint, head: CGFloat) {
@@ -120,90 +121,143 @@ enum MarkupRenderer {
     }
 }
 
-/// Inline freeze-frame markup. The preview keeps refreshing underneath only
-/// after this editor is closed or dismissed.
+/// The edited screenshot belongs to a thread and device, even when another
+/// device replaces its viewer. Only an explicit cancel or successful export
+/// removes it from the window.
+@MainActor @Observable
+final class MobileMarkupDraft: Identifiable {
+    enum Edit {
+        case stroke
+        case crop(CGRect?, invalid: Bool)
+    }
+
+    let id = UUID()
+    let threadID: String
+    let bitmap: CGImage?
+    var tool = MarkupTool.crop
+    var color = Color(red: 1, green: 0.23, blue: 0.19)
+    var strokes: [MarkupStroke] = []
+    var cropRect: CGRect?
+    var invalidCrop = false
+    var edits = [Edit]()
+    var note = ""
+    var textLabel = ""
+    var busy = false
+    var failed = false
+
+    init(threadID: String, png: Data) {
+        self.threadID = threadID
+        bitmap = NSBitmapImageRep(data: png)?.cgImage
+    }
+}
+
 struct MobileMarkup: View {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
-    let capture: SurfaceCapture
-    let name: String
+    @Bindable var edit: MobileMarkupDraft
     let cancel: () -> Void
     let save: (Data) -> Void
 
-    private let bitmap: CGImage?
-    @State private var tool = MarkupTool.crop
-    @State private var color = Color(red: 1, green: 0.23, blue: 0.19)
-    @State private var strokes: [MarkupStroke] = []
     @State private var draft: MarkupStroke?
-    @State private var cropRect: CGRect?
-    @State private var note = ""
-    @State private var textLabel = ""
-    @State private var busy = false
-    @State private var failed = false
+    @GestureState private var drag: DragGesture.Value?
+    @State private var colorsOpen = false
 
+    private var bitmap: CGImage? { edit.bitmap }
+    private var canExport: Bool { bitmap != nil && !edit.invalidCrop && !edit.busy && drag == nil }
+    private static let swatchNames: [LocalizedStringKey] = [
+        "devices.color.red", "devices.color.yellow", "devices.color.green", "devices.color.blue",
+        "devices.color.violet", "devices.color.white", "devices.color.black"
+    ]
     private static let swatches: [Color] = [
         Color(red: 1, green: 0.23, blue: 0.19), Color(red: 1, green: 0.84, blue: 0),
         Color(red: 0.2, green: 0.84, blue: 0.3), Color(red: 0.04, green: 0.52, blue: 1),
         Color(red: 0.75, green: 0.35, blue: 1), .white, .black,
     ]
 
-    init(capture: SurfaceCapture, name: String, cancel: @escaping () -> Void, save: @escaping (Data) -> Void) {
-        self.capture = capture
-        self.name = name
-        self.cancel = cancel
-        self.save = save
-        bitmap = NSBitmapImageRep(data: capture.png)?.cgImage
-    }
-
     var body: some View {
         VStack(spacing: 0) {
-            canvas
+            canvas.padding(10)
             Divider()
-            VStack(spacing: 7) {
-                HStack(spacing: 4) {
+            VStack(spacing: 9) {
+                HStack(spacing: 3) {
                     ForEach(MarkupTool.allCases, id: \.rawValue) { item in
-                        ChromeButton(item.symbol, help: item.help, active: tool == item) {
-                            tool = item; draft = nil
-                        }
+                        ChromeButton(item.symbol, help: item.help, active: edit.tool == item) {
+                            edit.tool = item; draft = nil
+                        }.accessibilityIdentifier("device.markup.\(item.rawValue)")
                     }
                     Divider().frame(height: 16)
-                    ForEach(Array(Self.swatches.enumerated()), id: \.offset) { _, swatch in
-                        Button { color = swatch } label: {
-                            Circle().fill(swatch).frame(width: 13, height: 13)
-                                .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: color == swatch ? 2 : 0.5))
-                        }.buttonStyle(.plain).frame(width: 19, height: 22)
-                    }
+                    colorPicker
                     Spacer(minLength: 0)
-                    ChromeButton("arrow.uturn.backward", help: "devices.undo") { undo() }.disabled(strokes.isEmpty)
-                    if cropRect != nil {
-                        ChromeButton("xmark.circle", help: "devices.clearCrop") { cropRect = nil; tool = .pen }
+                    ChromeButton("arrow.uturn.backward", help: "devices.undo") { undo() }
+                        .disabled(edit.edits.isEmpty).accessibilityIdentifier("device.markup.undo")
+                    if edit.cropRect != nil || edit.invalidCrop {
+                        ChromeButton("xmark.circle", help: "devices.clearCrop") {
+                            edit.edits.append(.crop(edit.cropRect, invalid: edit.invalidCrop))
+                            edit.cropRect = nil; edit.invalidCrop = false; edit.tool = .pen
+                        }.accessibilityIdentifier("device.markup.clearCrop")
                     }
                 }
-                HStack(spacing: 6) {
-                    TextField("capture.note", text: $note).textFieldStyle(.roundedBorder)
+                if edit.tool == .text {
+                    TextField("devices.textPlaceholder", text: $edit.textLabel)
+                        .accessibilityIdentifier("device.markup.label")
+                }
+                TextField("capture.note", text: $edit.note).accessibilityIdentifier("device.markup.note")
+                if edit.invalidCrop {
+                    Text("capture.invalid").font(.caption).foregroundStyle(VeilTheme.warning)
+                } else if edit.failed {
+                    Text("capture.failed").font(.caption).foregroundStyle(VeilTheme.warning)
+                }
+                HStack(spacing: 8) {
                     Button("capture.cancel", action: cancel).keyboardShortcut(.cancelAction)
+                    Spacer(minLength: 0)
+                    if edit.busy { ProgressView().controlSize(.small) }
                     Button("devices.save") {
-                        if let data = renderedPNG() { cancel(); save(data) } else { failed = true }
-                    }.disabled(bitmap == nil)
+                        if let data = renderedPNG() { save(data) } else { edit.failed = true }
+                    }.disabled(!canExport).accessibilityIdentifier("device.markup.save")
                     Button("devices.addToDraft") { Task { await attach() } }
-                        .buttonStyle(.borderedProminent).disabled(bitmap == nil || busy)
+                        .buttonStyle(.borderedProminent).disabled(!canExport)
+                        .accessibilityIdentifier("device.markup.attach")
                 }
-                if tool == .text {
-                    TextField("devices.textPlaceholder", text: $textLabel).textFieldStyle(.roundedBorder)
-                }
-                if busy { ProgressView("mobile.connecting").controlSize(.small) }
-                if failed { Text("capture.failed").font(.caption).foregroundStyle(.orange) }
             }
-            .padding(10)
-            .background(.background)
+            .textFieldStyle(.roundedBorder)
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12)
+            .background(VeilTheme.background)
         }
+        .background(VeilTheme.surface)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .disabled(busy)
+        .disabled(edit.busy)
+    }
+
+    private var colorPicker: some View {
+        Button { colorsOpen.toggle() } label: {
+            Circle().fill(edit.color).overlay(Circle().stroke(.secondary.opacity(0.5), lineWidth: 0.75))
+                .frame(width: 16, height: 16).frame(width: 28, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(HoverHighlightStyle()).help("devices.color").accessibilityLabel(Text("devices.color"))
+        .accessibilityIdentifier("device.markup.color")
+        .popover(isPresented: $colorsOpen) {
+            HStack(spacing: 5) {
+                ForEach(Array(Self.swatches.enumerated()), id: \.offset) { index, swatch in
+                    Button { edit.color = swatch; colorsOpen = false } label: {
+                        Circle().fill(swatch)
+                            .overlay(Circle().stroke(.secondary.opacity(0.5), lineWidth: 0.75))
+                            .frame(width: 17, height: 17).padding(3)
+                            .overlay(Circle().stroke(edit.color == swatch ? Color.primary : .clear, lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(Text(Self.swatchNames[index]))
+                    .accessibilityAddTraits(edit.color == swatch ? .isSelected : [])
+                }
+            }.padding(12)
+        }
     }
 
     private func undo() {
-        if tool == .crop, cropRect != nil { cropRect = nil }
-        else if !strokes.isEmpty { strokes.removeLast() }
+        guard let previousEdit = edit.edits.popLast() else { return }
+        switch previousEdit {
+        case .stroke: _ = edit.strokes.popLast()
+        case let .crop(previous, invalid): edit.cropRect = previous; edit.invalidCrop = invalid
+        }
+        edit.failed = false
     }
 
     private var canvas: some View {
@@ -213,17 +267,22 @@ struct MobileMarkup: View {
                 let scale = min(proxy.size.width / source.width, proxy.size.height / source.height)
                 let display = CGSize(width: source.width * scale, height: source.height * scale)
                 let origin = CGPoint(x: (proxy.size.width - display.width) / 2, y: (proxy.size.height - display.height) / 2)
+                let fitted = CGRect(origin: origin, size: display)
                 ZStack(alignment: .topLeading) {
                     Image(decorative: bitmap, scale: 1).resizable()
                         .frame(width: display.width, height: display.height)
                         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                     Canvas { context, _ in
-                        let offset = CGSize(width: origin.x, height: origin.y)
-                        for stroke in strokes + (draft.map { [$0] } ?? []) {
-                            draw(stroke, into: &context, scale: scale, offset: offset)
+                        guard scale > 0 else { return }
+                        context.clip(to: Path(fitted))
+                        context.withCGContext { cg in
+                            cg.translateBy(x: origin.x, y: origin.y)
+                            cg.scaleBy(x: scale, y: scale)
+                            MarkupRenderer.draw(edit.strokes, in: cg, source: source)
+                            if drag != nil, let draft { MarkupRenderer.draw([draft], in: cg, source: source) }
                         }
                     }.frame(width: proxy.size.width, height: proxy.size.height)
-                    if let cropRect {
+                    if let cropRect = displayedCrop(in: fitted, source: source) {
                         let box = CGRect(x: cropRect.minX * scale + origin.x, y: cropRect.minY * scale + origin.y,
                                          width: cropRect.width * scale, height: cropRect.height * scale)
                         Path { path in
@@ -236,39 +295,31 @@ struct MobileMarkup: View {
                 }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
+                    .updating($drag) { value, state, _ in state = value }
                     .onChanged { value in
-                        let s = toSource(value.startLocation, origin: origin, scale: scale, source: source)
-                        let e = toSource(value.location, origin: origin, scale: scale, source: source)
-                        switch tool {
-                        case .crop:
-                            draft = nil
-                            cropRect = CaptureRegion.pixels(from: value.startLocation, to: value.location,
-                                                            display: display, source: source)
-                        case .pen:
-                            var item = draft ?? MarkupStroke(tool: .pen, color: color, points: [s])
-                            if !item.points.isEmpty { item.points.append(e) }
-                            draft = item
-                        case .arrow, .rect:
-                            draft = MarkupStroke(tool: tool, color: color, points: [s, e])
-                        case .text:
-                            break
-                        }
+                        guard edit.tool != .crop, edit.tool != .text else { return }
+                        draft = stroke(value, in: fitted, source: source, scale: scale)
                     }
                     .onEnded { value in
-                        let s = toSource(value.startLocation, origin: origin, scale: scale, source: source)
-                        if tool == .text, hypot(value.translation.width, value.translation.height) < 5 {
-                            strokes.append(MarkupStroke(tool: .text, color: color, points: [s],
-                                                        label: textLabel.isEmpty ? String(localized: "devices.defaultNoteText") : textLabel))
+                        defer { draft = nil }
+                        edit.failed = false
+                        // Coalesced mouse events may skip the last drag sample.
+                        // Commit the mouse-up location, including a reversed drag.
+                        if edit.tool == .crop {
+                            edit.edits.append(.crop(edit.cropRect, invalid: edit.invalidCrop))
+                            edit.cropRect = CaptureRegion.pixels(from: value.startLocation, to: value.location,
+                                                            fitted: fitted, source: source)
+                            edit.invalidCrop = edit.cropRect == nil
+                        } else if let item = stroke(value, in: fitted, source: source, scale: scale) {
+                            edit.edits.append(.stroke)
+                            edit.strokes.append(item)
                         }
-                        if let draft, draft.points.count >= 2 { strokes.append(draft) }
-                        draft = nil
                     })
-                .accessibilityLabel(Text("devices.annotateTitle"))
+                .accessibilityLabel(Text("devices.annotateTitle")).accessibilityIdentifier("device.markup.canvas")
             } else {
                 Text("capture.failed").foregroundStyle(.orange)
             }
         }
-        .background(Color.black.opacity(0.16))
     }
 
     private func toSource(_ p: CGPoint, origin: CGPoint, scale: CGFloat, source: CGSize) -> CGPoint {
@@ -276,63 +327,57 @@ struct MobileMarkup: View {
                 y: max(0, min(source.height, (p.y - origin.y) / scale)))
     }
 
-    private func draw(_ stroke: MarkupStroke, into context: inout GraphicsContext, scale: CGFloat, offset: CGSize) {
-        let pts = stroke.points.map { CGPoint(x: $0.x * scale + offset.width, y: $0.y * scale + offset.height) }
-        switch stroke.tool {
+    private func displayedCrop(in fitted: CGRect, source: CGSize) -> CGRect? {
+        guard edit.tool == .crop, let drag else { return edit.cropRect }
+        return CaptureRegion.pixels(from: drag.startLocation, to: drag.location, fitted: fitted, source: source)
+    }
+
+    private func stroke(_ value: DragGesture.Value, in fitted: CGRect, source: CGSize, scale: CGFloat) -> MarkupStroke? {
+        guard scale > 0, fitted.contains(value.startLocation) else { return nil }
+        let start = toSource(value.startLocation, origin: fitted.origin, scale: scale, source: source)
+        let end = toSource(value.location, origin: fitted.origin, scale: scale, source: source)
+        switch edit.tool {
         case .pen:
-            guard let first = pts.first else { return }
-            var path = Path(); path.move(to: first)
-            for p in pts.dropFirst() { path.addLine(to: p) }
-            context.stroke(path, with: .color(stroke.color), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-        case .arrow:
-            guard pts.count >= 2 else { return }
-            var path = Path(); path.move(to: pts[0]); path.addLine(to: pts[1])
-            let angle = atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x)
-            for delta in [-0.45, 0.45] {
-                path.move(to: pts[1])
-                path.addLine(to: CGPoint(x: pts[1].x - 13 * cos(angle + delta), y: pts[1].y - 13 * sin(angle + delta)))
-            }
-            context.stroke(path, with: .color(stroke.color), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-        case .rect:
-            guard pts.count >= 2 else { return }
-            let rect = CGRect(x: min(pts[0].x, pts[1].x), y: min(pts[0].y, pts[1].y),
-                              width: abs(pts[1].x - pts[0].x), height: abs(pts[1].y - pts[0].y))
-            context.stroke(Path(rect), with: .color(stroke.color), lineWidth: 3)
+            var item = draft?.points.first == start ? draft : nil
+            if item == nil { item = MarkupStroke(tool: .pen, color: edit.color, points: [start]) }
+            item?.points.append(end)
+            return item
+        case .arrow, .rect:
+            guard hypot(start.x - end.x, start.y - end.y) * scale >= 2 else { return nil }
+            return MarkupStroke(tool: edit.tool, color: edit.color, points: [start, end])
         case .text:
-            guard let p = pts.first else { return }
-            let label = Text(stroke.label).font(.system(size: 13, weight: .bold))
-            let w = CGFloat(stroke.label.count) * 13.5 + 14, h: CGFloat = 24
-            let pill = Path(roundedRect: CGRect(x: p.x - 7, y: p.y - 3, width: w, height: h), cornerRadius: 7)
-            context.fill(pill, with: .color(Color(white: 0.08).opacity(0.82)))
-            context.draw(label.foregroundStyle(stroke.color), at: p, anchor: .topLeading)
+            guard hypot(value.translation.width, value.translation.height) < 5 else { return nil }
+            let text = edit.textLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            return MarkupStroke(tool: .text, color: edit.color, points: [start],
+                                label: text.isEmpty ? String(localized: "devices.defaultNoteText") : text)
         case .crop:
-            break
+            return nil
         }
     }
 
     private func renderedPNG() -> Data? {
-        guard let bitmap else { return nil }
-        return MarkupRenderer.png(base: bitmap, crop: cropRect, strokes: strokes)
+        guard canExport, let bitmap else { return nil }
+        return MarkupRenderer.png(base: bitmap, crop: edit.cropRect, strokes: edit.strokes)
     }
 
     private func attach() async {
-        guard !busy, let data = renderedPNG() else { failed = true; return }
-        busy = true
-        defer { busy = false }
-        let fileName = "device-\(capture.id.uuidString.prefix(8)).png"
+        guard !edit.busy, let data = renderedPNG() else { edit.failed = true; return }
+        edit.busy = true
+        defer { edit.busy = false }
+        let fileName = "device-\(edit.id.uuidString.prefix(8)).png"
         guard let attachment = await host.uploadBlob(name: fileName, mediaType: "image/png", data: data) else {
-            failed = true
+            edit.failed = true
             return
         }
-        let draft = host.draft(for: capture.threadID)
+        let draft = host.draft(for: edit.threadID)
         var item = DraftAttachment(name: fileName, isImage: true, attachment: attachment)
         item.previewPNG = data
         item.thumbnailPNG = await DraftAttachment.thumbnail(from: data)
         draft.attachments.append(item)
-        let comment = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let comment = edit.note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !comment.isEmpty { draft.text += (draft.text.isEmpty ? "" : "\n") + comment }
         cancel()
-        if window.selectedThread != capture.threadID { window.go(.thread(capture.threadID)) }
+        if window.selectedThread != edit.threadID { window.go(.thread(edit.threadID)) }
         window.revealConversation()
         window.nsWindow?.makeKeyAndOrderFront(nil)
         window.focusComposer()

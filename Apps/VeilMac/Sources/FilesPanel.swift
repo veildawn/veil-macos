@@ -209,21 +209,26 @@ struct FilesPanel: View {
     private var browserPane: some View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
-                InspectorGlyph(.search)
-                    .foregroundStyle(VeilTheme.secondaryText)
-                TextField("inspector.files.search", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                    } label: {
-                        InspectorGlyph(.close)
-                            .foregroundStyle(VeilTheme.tertiaryText)
+                HStack(spacing: 6) {
+                    InspectorGlyph(.search, size: 14)
+                        .foregroundStyle(VeilTheme.secondaryText)
+                    TextField("inspector.files.search", text: $query)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            InspectorGlyph(.close, size: 13)
+                                .foregroundStyle(VeilTheme.tertiaryText)
+                        }
+                        .buttonStyle(.plain)
+                        .help(Text("inspector.files.search.clear"))
                     }
-                    .buttonStyle(.plain)
-                    .help(Text("inspector.files.search.clear"))
                 }
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .background(VeilTheme.primaryText.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
                 if loadingList { ProgressView().controlSize(.mini) }
                 InspectorButton(icon: .refresh, help: "inspector.files.refresh") {
                     refreshes += 1
@@ -264,7 +269,7 @@ struct FilesPanel: View {
                             )
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(6)
                 }
             }
         } else if flattenedTree.isEmpty, !loadingList {
@@ -299,7 +304,7 @@ struct FilesPanel: View {
                         )
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(6)
             }
         }
     }
@@ -336,7 +341,8 @@ struct FilesPanel: View {
                         Text(verbatim: name)
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(VeilTheme.primaryText)
-                            .lineLimit(1)
+                            .lineLimit(1).truncationMode(.middle)
+                            .help(Text(verbatim: path))
                         if isDirty {
                             Circle()
                                 .fill(VeilTheme.accent)
@@ -470,15 +476,11 @@ struct FilesPanel: View {
                     }
                 }
 
-            if let openedFile {
+            if let openedFile, FileReaderKind(path) != .media, !isShowingImagePreview {
                 Rectangle().fill(VeilTheme.separator).frame(height: 1)
                 FilesPanelFooter(
                     file: openedFile,
                     draftContent: draftContent,
-                    isShowingImagePreview: isShowingImagePreview,
-                    decodedImage: decodedImage,
-                    imageViewportSize: imageViewportSize,
-                    imageZoom: $imageZoom,
                     isEffectivelyEditing: isEffectivelyEditing,
                     savingFile: savingFile,
                     savedBadge: savedBadge,
@@ -551,6 +553,12 @@ struct FilesPanel: View {
                         onCopyImage: { copyImageToPasteboard(decoded.image) },
                         onCopyPath: { copyToPasteboard(path) }
                     )
+                    .mediaHoverOverlay {
+                        FileImageZoomControls(displaySize: decoded.displaySize, viewportSize: imageViewportSize, zoom: $imageZoom)
+                            .padding(7)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(10)
+                    }
                 } else {
                     ContentUnavailableView {
                         Label("inspector.files.image.invalid.title", systemImage: "photo.badge.exclamationmark")

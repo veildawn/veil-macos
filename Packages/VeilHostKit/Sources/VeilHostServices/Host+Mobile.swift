@@ -19,6 +19,7 @@ struct MobileRoutes {
     /// Routes for mobile devices. Failures other than domain errors read as a failed device action.
     static func register(_ routes: inout HostRouter.Builder) {
         routes.on(.mobileList) { host, _, _ in await host.mobiles.inventory() }
+        routes.on(.mobileResolve) { host, request, _ in await host.mobiles.resolve(request) }
         routes.on(.mobilePreview) { host, request, _ in try await Self(host).mobileFailures { try await host.mobiles.preview(request) } }
         routes.on(.mobileAction) { host, request, call in try await Self(host).mobileFailures { try await Self(host).handleMobileAction(request, call) } }
     }

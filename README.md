@@ -81,6 +81,16 @@ Click a workspace file in a conversation, terminal or file list to open it in **
 
 Markdown previews render common README markup, including centered headings, collapsible sections, section links and workspace images. Embedded remote images are not downloaded. YAML, TOML, INI and XML open as highlighted source. JSONC and Apple property lists have a data tree; binary plists open read-only. GitHub commit and release download links can show a short hash or filename. Hover to see the source and click to open the original link.
 
+### Follow an agent on a simulator
+
+When the active thread uses a device tool, `simctl`, `xcodebuild test`, or `adb`, Veil opens the live view in **Devices** if it can identify one simulator or emulator. Specify a device ID when several are running. Physical devices still require manual selection and confirmation.
+
+Interact directly with the preview. Click the device name to switch devices or the sliders in the top right to adjust settings, open apps or access debugging tools. Use the bottom toolbar to take screenshots, mark them up or review recent actions.
+
+For simulators started by Veil, choose **Hand over** to give the agent in this chat control. You can keep chatting and see where the agent touches the screen. Device input is locked while the agent has control. Choose **Take over** to resume input immediately. Access lasts 15 minutes, even if you close the preview. Android touch input uses ADB.
+
+Veil includes native iOS simulator controls. With Xcode and the corresponding iOS simulator runtime installed, click, hold or drag directly on the preview. Click the display to type, or press ⌘V to paste text into the simulator. Veil uses private Xcode interfaces for the main display and input. If they are incompatible, Veil falls back to screenshot previews via `simctl`.
+
 ## Get started
 
 1. **Install Veil.** Open the [latest release](https://github.com/veildawn/veil-macos/releases/latest). Choose the DMG ending in `arm64` for Apple Silicon or `x86_64` for Intel. Drag Veil into Applications.
@@ -162,6 +172,8 @@ Veil uses a private ACP process for OpenCode 2.x. You can switch models, resume 
 DeepSeek requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
 
 Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi, DeepSeek and OpenCode instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
+
+After you save a supported shared provider, the host periodically checks its quota using the saved key. **Usage & balances → Provider quota & balance** shows one card per shared provider, even if no instance is linked. The DeepSeek and Kimi presets show API balances. Kimi Coding plan limits require the Coding endpoint.
 
 In **Settings → Model settings**, select a shared provider and expand a model to edit its context window, maximum output, image input and reasoning levels. Saving changes affects every linked instance.
 

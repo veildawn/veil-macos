@@ -20,14 +20,22 @@ actor MobileDevices {
     }
 
     private var targets = [String: MobileTarget]()
-    private var leases = [String: MobileLease]()
+    private let simulatorBridge: String?
+    private var simulators = [String: SimulatorSession]()
+    private var retryAfter = [String: ContinuousClock.Instant]()
+    private var interactive = Set<String>()
+    // Local windows share human control. Each still needs its own current
+    // geometry-bound frame, and an agent handoff invalidates all of them.
+    private var leases = [String: [String: MobileLease]]()
     private var owned = [String: Owned]()
     private var busy = Set<String>()
+    private var transfers = Set<String>()
     private var agents = [String: MobileGrant]()
     private var reversing = [String: Set<UInt32>]()
     private var refreshing: Task<VPMobileInventory, Never>?
     private var stopped = false
     private var activity = [String: [VPMobileActivity]]()
+    private var activeGesture = [String: VPMobileActivity]()
 
     private func deadline(_ instant: ContinuousClock.Instant) -> Int64 {
         let remaining = ContinuousClock.now.duration(to: instant).components
@@ -35,8 +43,8 @@ actor MobileDevices {
             + remaining.attoseconds / 1_000_000_000_000_000
     }
 
-    private func record(_ input: VPMobileAction, id: String, agent: Bool = false, lease: MobileLease? = nil) {
-        let event = VPMobileActivity.with {
+    private func event(_ input: VPMobileAction, agent: Bool, lease: MobileLease?) -> VPMobileActivity {
+        VPMobileActivity.with {
             $0.timestampMs = Int64(Date().timeIntervalSince1970 * 1000)
             $0.operation = input.operation
             $0.agent = agent
@@ -44,13 +52,22 @@ actor MobileDevices {
                 $0.width = lease.width; $0.height = lease.height
                 $0.x = input.x; $0.y = input.y
                 $0.endX = input.endX; $0.endY = input.endY
+                if input.operation == .swipe { $0.durationMs = input.durationMs }
+            } else if !agent, input.operation == .swipe, input.x == input.endX, input.y == input.endY {
+                // Distinguish a manual hold without recording where the user touched.
+                $0.durationMs = input.durationMs
             }
         }
-        activity[id] = [event] + (activity[id] ?? []).prefix(11)
+    }
+
+    private func record(_ input: VPMobileAction, id: String, agent: Bool = false, lease: MobileLease? = nil) {
+        let item = activeGesture[id] ?? event(input, agent: agent, lease: lease)
+        activity[id] = [item] + (activity[id] ?? []).prefix(11)
     }
     private let tools: @Sendable () -> MobileTools
 
-    init(tools: @escaping @Sendable () -> MobileTools) {
+    init(simulatorBridge: String?, tools: @escaping @Sendable () -> MobileTools) {
+        self.simulatorBridge = simulatorBridge
         self.tools = tools
     }
 
@@ -68,6 +85,11 @@ actor MobileDevices {
         refreshing = task
         defer { refreshing = nil }
         return await task.value
+    }
+
+    func resolve(_ query: VPMobileTargetQuery) async -> VPMobileDevice {
+        _ = await inventory()
+        return MobileInventory.resolve(query, in: targets.values) ?? VPMobileDevice()
     }
 
     private func collect() async -> VPMobileInventory {
@@ -105,7 +127,12 @@ actor MobileDevices {
             result.devices.append(target.info)
         }
         targets = current
-        leases = leases.filter { current[$0.key]?.info.state == "ready" && $0.value.expires > .now }
+        for id in Array(simulators.keys) where current[id]?.info.state != "ready" { disconnect(id) }
+        retryAfter = retryAfter.filter { current[$0.key]?.info.state == "ready" && $0.value > .now }
+        leases = leases.filter { current[$0.key]?.info.state == "ready" }.compactMapValues { viewers in
+            let live = viewers.filter { $0.value.expires > .now }
+            return live.isEmpty ? nil : live
+        }
         agents = agents.filter { current[$0.key]?.info.state == "ready" && $0.value.expires > .now }
         activity = activity.filter { current[$0.key]?.info.state == "ready" }
         reversing = reversing.filter { current[$0.key] != nil }
@@ -119,6 +146,38 @@ actor MobileDevices {
         return info.pti_resident_size
     }
 
+    private func disconnect(_ id: String) {
+        interactive.remove(id)
+        simulators.removeValue(forKey: id)?.close()
+    }
+
+    private func capture(_ target: MobileTarget, previous: String = "", live: Bool = false) async throws -> VPMobileFrame {
+        let sdk = tools()
+        let id = target.info.id
+        if target.info.kind == .simulator, let simulatorBridge, retryAfter[id].map({ $0 <= .now }) ?? true {
+            var attempted: SimulatorSession?
+            do {
+                let session = try simulators[id] ?? SimulatorSession(executable: simulatorBridge, target: target, sdk: sdk)
+                attempted = session
+                simulators[id] = session
+                let image = try await session.capture(after: previous, live: live)
+                guard simulators[id] === session, !stopped else { throw DomainError(VPErrorCode.mobileUnavailable) }
+                if image.simulatorInput { interactive.insert(id) } else { interactive.remove(id) }
+                return image
+            } catch {
+                try Task.checkCancellation()
+                guard !stopped, targets[id]?.info.state == "ready" else { throw DomainError(VPErrorCode.mobileUnavailable) }
+                // A late failure from another viewer must not disconnect a
+                // replacement worker. Never retry input after a failure.
+                if simulators[id] === attempted {
+                    disconnect(id)
+                    retryAfter[id] = .now + .seconds(10)
+                }
+            }
+        }
+        return try MobileFrames.decode(try await sdk.capture(target))
+    }
+
     func preview(_ input: VPMobileWatch) async throws -> VPMobileFrame {
         guard !stopped, UUID(uuidString: input.viewer) != nil,
               let target = targets[input.id], target.info.state == "ready" else {
@@ -126,15 +185,25 @@ actor MobileDevices {
         }
         let key = Self.resource(target)
         owned[key]?.touched = .now
-        let data = try await tools().capture(target)
+        let previous = UUID(uuidString: input.previousImageID) == nil ? "" : input.previousImageID
+        var image = try await capture(target, previous: previous, live: input.livePreview)
         guard !stopped, targets[input.id]?.info.state == "ready" else { throw DomainError(VPErrorCode.mobileUnavailable) }
-        var image = try MobileFrames.decode(data)
-        leases[input.id] = MobileLease.claim(leases[input.id], viewer: input.viewer, image: &image)
         if let grant = agents[input.id], grant.expires > .now {
+            image.frameID = ""
             image.agentThreadID = grant.permission.thread.rawValue
             image.grantDeadlineMs = deadline(grant.expires)
+        } else {
+            var viewers = (leases[input.id] ?? [:]).filter {
+                $0.value.expires > .now && $0.value.width == image.width && $0.value.height == image.height
+                    && $0.value.displayID == (image.simulatorInput ? image.frameID : "")
+            }
+            viewers[input.viewer] = MobileLease.claim(viewers[input.viewer], viewer: input.viewer, image: &image)
+            leases[input.id] = viewers
         }
         image.recent = activity[input.id] ?? []
+        if !image.agentThreadID.isEmpty, let active = activeGesture[input.id] {
+            image.recent.insert(active, at: 0)
+        }
         image.mappedPorts = reversing[input.id]?.sorted() ?? []
         return image
     }
@@ -152,7 +221,8 @@ actor MobileDevices {
         }
         let key = Self.resource(target)
         if input.operation == .release {
-            if leases[input.id]?.viewer == input.viewer {
+            if leases[input.id]?.removeValue(forKey: input.viewer) != nil {
+                guard leases[input.id]?.isEmpty == true else { return nil }
                 leases[input.id] = nil
                 let outcome = (agents[input.id].map { $0.expires > .now } ?? false) ? "agent" : "none"
                 return ControlTransition(threadID: agents[input.id]?.permission.thread, previous: "human", outcome: outcome)
@@ -162,34 +232,44 @@ actor MobileDevices {
         // Takeover is synchronous, even during a capture. The in-flight
         // operation keeps its lock until it has discarded any result.
         if input.operation == .takeover {
+            // Two windows may both see the same grant. A late second click
+            // must not invalidate the first window's new human lease.
+            guard let priorAgent = agents.removeValue(forKey: input.id) else { return nil }
+            simulators[input.id]?.cancelInput()
+            activeGesture[input.id] = nil
+            guard priorAgent.expires > .now else { return nil }
             record(input, id: input.id)
-            let priorAgent = agents[input.id]
-            let hadHuman = leases[input.id] != nil
-            agents[input.id] = nil
             leases[input.id] = nil
-            if let priorAgent, priorAgent.expires > .now {
-                return ControlTransition(threadID: priorAgent.permission.thread, previous: "agent", outcome: "takeover")
-            }
-            if hadHuman {
-                return ControlTransition(threadID: nil, previous: "human", outcome: "takeover")
-            }
-            return nil
+            return ControlTransition(threadID: priorAgent.permission.thread, previous: "agent", outcome: "takeover")
         }
-        guard busy.insert(key).inserted else { throw DomainError(VPErrorCode.threadBusy) }
-        defer { busy.remove(key) }
+        // A first Photos import can spend minutes initializing an empty library.
+        // Keep the independent native input path live, but serialize SDK work
+        // and control changes until the transfer has finished.
+        let transfer = input.operation == .media || input.operation == .install
+        if transfer {
+            guard !busy.contains(key), transfers.insert(key).inserted else { throw DomainError(VPErrorCode.threadBusy) }
+        } else {
+            let native = target.info.kind == .simulator && SimulatorInput.handles(input.operation) && input.operation != .pasteText
+            guard (native || !transfers.contains(key)), busy.insert(key).inserted else { throw DomainError(VPErrorCode.threadBusy) }
+        }
+        defer {
+            if transfer { transfers.remove(key) }
+            else { busy.remove(key) }
+        }
         if input.operation == .boot {
             try await boot(target, key: key)
             return nil
         }
         if let current = agents[input.id], current.expires > .now { throw DomainError(VPErrorCode.notAuthorized) }
         if input.operation == .shutdown {
-            guard let entry = owned[key], leases[input.id].map({ $0.viewer == input.viewer || $0.expires <= .now }) ?? true
+            guard let entry = owned[key],
+                  leases[input.id]?[input.viewer] != nil || leases[input.id]?.values.contains(where: { $0.expires > .now }) != true
             else { throw DomainError(VPErrorCode.notAuthorized) }
             try await close(entry, key: key)
             leases[input.id] = nil
             return nil
         }
-        guard let lease = leases[input.id], lease.authorizes(input), target.info.state == "ready" else {
+        guard let lease = leases[input.id]?[input.viewer], lease.authorizes(input), target.info.state == "ready" else {
             throw DomainError(VPErrorCode.notAuthorized)
         }
         if input.operation == .grant {
@@ -210,26 +290,42 @@ actor MobileDevices {
                 // another thread or account. Confirm the original boot first.
                 try await verifyBoot(target)
             }
-            guard leases[input.id]?.authorizes(input) == true else { throw DomainError(VPErrorCode.notAuthorized) }
+            guard leases[input.id]?[input.viewer]?.authorizes(input) == true else { throw DomainError(VPErrorCode.notAuthorized) }
             let previous = (agents[input.id].map { $0.expires > .now } ?? false) ? "agent" : "human"
             record(input, id: input.id)
+            leases[input.id] = nil
             agents[input.id] = MobileGrant(permission: grant, isPhysical: physical)
             return ControlTransition(threadID: grant.thread, previous: previous, outcome: "agent")
+        }
+        let sdk = tools()
+        if target.info.kind == .simulator, SimulatorInput.handles(input.operation),
+           input.operation != .pasteText || !lease.displayID.isEmpty {
+            guard let session = simulators[input.id], !lease.displayID.isEmpty else { throw DomainError(VPErrorCode.mobileUnavailable) }
+            _ = try SimulatorInput(input, width: lease.width, height: lease.height)
+            if input.operation == .pasteText {
+                let args = try MobileCommands.arguments(input, target: target, width: lease.width, height: lease.height)
+                _ = try await sdk.run(MobileTools.xcrun, args, standardInput: Data(input.argument.utf8))
+                guard leases[input.id]?[input.viewer]?.authorizes(input) == true else { throw DomainError(VPErrorCode.notAuthorized) }
+            }
+            owned[key]?.touched = .now
+            try await session.send(input, lease: lease, isolation: self)
+            record(input, id: input.id)
+            return nil
         }
         let args = try MobileCommands.arguments(input, target: target, width: lease.width, height: lease.height)
         if input.operation == .appPermission || input.operation == .testPush {
             try await verifyBoot(target)
-            guard leases[input.id]?.authorizes(input) == true else { throw DomainError(VPErrorCode.notAuthorized) }
+            guard leases[input.id]?[input.viewer]?.authorizes(input) == true else { throw DomainError(VPErrorCode.notAuthorized) }
         }
         if input.operation == .reverse && !allowedPorts.contains(input.port) { throw DomainError(VPErrorCode.notAuthorized) }
         if input.operation == .reverseRemove && reversing[input.id]?.contains(input.port) != true {
             throw DomainError(VPErrorCode.notAuthorized)
         }
         owned[key]?.touched = .now
-        let sdk = tools()
         let executable = [.simulator, .ios].contains(target.info.kind) ? MobileTools.xcrun : sdk.adb
         let needsStdin = input.operation == .testPush || input.operation == .pasteText
-        _ = try await sdk.run(executable, args, timeout: input.operation == .install ? .seconds(90) : .seconds(10),
+        let timeout: Duration = input.operation == .media ? .seconds(300) : input.operation == .install ? .seconds(90) : .seconds(10)
+        _ = try await sdk.run(executable, args, timeout: timeout,
                               standardInput: needsStdin ? Data(input.argument.utf8) : nil)
         record(input, id: input.id)
         if input.operation == .reverse { reversing[input.id, default: []].insert(input.port) }
@@ -268,9 +364,10 @@ actor MobileDevices {
     private func descriptor(_ target: MobileTarget) -> JSON {
         let android = [.android, .emulator].contains(target.info.kind)
         let isPhysical = [.android, .ios].contains(target.info.kind)
+        let gestures = android || interactive.contains(target.info.id)
         let canLogsAndTerminate = target.info.kind != .ios
         return ["id": JSON(target.info.id), "platform": JSON(android ? "android" : "ios"),
-                "physical": JSON(isPhysical), "screenshot": true, "gesture": JSON(android),
+                "physical": JSON(isPhysical), "screenshot": true, "gesture": JSON(gestures),
                 "hierarchy": JSON(android), "launch": true,
                 "terminate": JSON(canLogsAndTerminate), "logs": JSON(canLogsAndTerminate)]
     }
@@ -301,7 +398,7 @@ actor MobileDevices {
         case "veil_device_open":
             result.json = ["ok": true, "device": descriptor(target)]
         case "veil_device_screenshot":
-            var image = try MobileFrames.decode(try await sdk.capture(target))
+            var image = try await capture(target)
             guard current(id: id, token: grant.id, caller: caller) else { throw denied }
             let lease = MobileLease.claim(nil, viewer: grant.id.uuidString, image: &image)
             agents[id]?.lastFrame = lease
@@ -329,10 +426,25 @@ actor MobileDevices {
         case "veil_device_input":
             let input = try MobileInput.parse(arguments, grant: grant)
             guard let lease = grant.lastFrame else { throw denied }
-            let args = try MobileCommands.arguments(input, target: target, width: lease.width, height: lease.height)
             agents[id]?.lastFrame = nil
-            let executable = [.simulator, .ios].contains(target.info.kind) ? MobileTools.xcrun : sdk.adb
-            _ = try await sdk.run(executable, args)
+            defer { activeGesture[id] = nil }
+            if input.operation == .tap || input.operation == .swipe {
+                activeGesture[id] = event(input, agent: true, lease: lease)
+            }
+            do {
+                if target.info.kind == .simulator, SimulatorInput.handles(input.operation) {
+                    guard let session = simulators[id], !lease.displayID.isEmpty else { throw DomainError(VPErrorCode.mobileUnavailable) }
+                    _ = try SimulatorInput(input, width: lease.width, height: lease.height)
+                    try await session.send(input, lease: lease, isolation: self)
+                } else {
+                    let args = try MobileCommands.arguments(input, target: target, width: lease.width, height: lease.height)
+                    let executable = [.simulator, .ios].contains(target.info.kind) ? MobileTools.xcrun : sdk.adb
+                    _ = try await sdk.run(executable, args)
+                }
+            } catch {
+                guard current(id: id, token: grant.id, caller: caller) else { throw denied }
+                throw error
+            }
             guard current(id: id, token: grant.id, caller: caller) else { throw denied }
             record(input, id: id, agent: true, lease: lease)
         default: throw denied
@@ -395,6 +507,7 @@ actor MobileDevices {
                 owned[key] = nil
                 throw DomainError(VPErrorCode.notAuthorized)
             }
+            disconnect(entry.target.info.id)
             _ = try await sdk.run(MobileTools.xcrun, ["simctl", "shutdown", id], timeout: .seconds(30))
         }
         owned[key] = nil
@@ -402,10 +515,14 @@ actor MobileDevices {
 
     func reap(stop: Bool = false) async {
         if stop { stopped = true; agents.removeAll() }
+        for (id, session) in simulators {
+            let granted = agents[id].map { $0.expires > .now } ?? false
+            if stop || session.canReap(granted: granted) { disconnect(id) }
+        }
         guard !owned.isEmpty else { return }
         for key in Array(owned.keys) {
             guard let item = owned[key], stop || item.touched.duration(to: .now) >= .seconds(15 * 60),
-                  busy.insert(key).inserted else { continue }
+                  stop || !transfers.contains(key), busy.insert(key).inserted else { continue }
             defer { busy.remove(key) }
             try? await close(item, key: key)
         }

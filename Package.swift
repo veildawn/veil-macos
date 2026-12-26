@@ -69,8 +69,11 @@ let package = Package(
         // MARK: VeilHostKit
         .binaryTarget(name: "llama", url: "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-xcframework.zip",
                       checksum: "40214ecb637b019a29fb546d20417989f5a239b3fdfdb4c670238024acffdcd0"),
-        // forkpty and window size for the visible terminal; the only C in the host.
+        // forkpty and window size for the visible terminal.
         .target(name: "CVeilPTY", path: "\(hostKit)/Sources/CVeilPTY"),
+        // Only the isolated veild simulator worker loads Xcode's frameworks.
+        .target(name: "CVeilSimulator", path: "\(hostKit)/Sources/CVeilSimulator",
+                linkerSettings: [.linkedFramework("IOSurface"), .linkedFramework("CoreGraphics"), .linkedFramework("ImageIO")]),
         .target(name: "VeilSystem", dependencies: ["CVeilPTY"], path: "\(hostKit)/Sources/VeilSystem"),
         .target(name: "VeilEngine", dependencies: ["VeilProtocol", grdb, hashTrees], path: "\(hostKit)/Sources/VeilEngine"),
         .target(name: "VeilProviders", dependencies: ["VeilEngine", "VeilSystem", "VeilProtocol"], path: "\(hostKit)/Sources/VeilProviders"),
@@ -82,7 +85,7 @@ let package = Package(
         .target(
             name: "VeilHostServices",
             dependencies: ["llama", .product(name: "libzstd", package: "zstd"), .product(name: "Markdown", package: "swift-markdown"),
-                           "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain", "VeilSystem", "VeilSurfaces",
+                           "CVeilSimulator", "VeilEngine", "VeilProviders", "VeilWorkspace", "VeilToolchain", "VeilSystem", "VeilSurfaces",
                            "VeilProtocol", "VeilTransport", protobuf, grdb],
             path: "\(hostKit)/Sources/VeilHostServices", resources: [
                 .copy("AnthropicDocuments.zip"), .copy("Impeccable.zip"), .copy("MattPocock.zip"),

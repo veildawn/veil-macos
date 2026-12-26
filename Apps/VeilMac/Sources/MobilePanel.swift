@@ -4,11 +4,90 @@ import VeilProtocol
 import VeilUI
 
 extension VPMobileDevice {
-    var physical: Bool { kind == .android || kind == .ios }
-    var android: Bool { [.android, .avd, .emulator].contains(kind) }
-    var tablet: Bool { name.localizedCaseInsensitiveContains("ipad") || name.localizedCaseInsensitiveContains("tablet") }
-    var displayName: String { HiddenControlVisuals.visualize(name) }
     var symbol: String { tablet ? "ipad" : android ? "smartphone" : "iphone" }
+}
+
+struct MobilePicker {
+    let split: Bool
+    let visible: Binding<Bool>
+    let toggle: () -> Void
+    let content: () -> AnyView
+}
+
+/// A single target for switching devices. The lower line remains visible
+/// while the device is booting, waiting for its first frame or reconnecting.
+struct MobileIdentity: View {
+    let device: VPMobileDevice
+    let picker: MobilePicker?
+    let status: LocalizedStringKey
+    let color: Color
+    var agent = false
+    var gesture: VPMobileActivity?
+    var deadline: Int64 = 0
+
+    var body: some View {
+        if let picker {
+            Button(action: picker.toggle) { identity }
+                .buttonStyle(HoverHighlightStyle())
+                .help(picker.split ? "devices.toggleList" : "devices.switch")
+                .accessibilityIdentifier("device.switch")
+                .popover(isPresented: picker.visible, arrowEdge: .bottom, content: picker.content)
+        } else {
+            identity
+        }
+    }
+
+    private var identity: some View {
+        let symbol = picker?.split == true ? "list.bullet" : device.symbol
+        return HStack(spacing: 9) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: 20, height: 26)
+                .foregroundStyle(VeilTheme.primaryText)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(verbatim: device.displayName).font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1).truncationMode(.middle)
+                    if picker != nil && picker?.split == false {
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                HStack(spacing: 5) {
+                    Circle().fill(color).frame(width: 6, height: 6)
+                    if agent {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 5) {
+                                Text(status)
+                                if let gesture {
+                                    Text("·").accessibilityHidden(true)
+                                    Text(gesture.title)
+                                } else if deadline > 0 {
+                                    Text(Date(timeIntervalSince1970: Double(deadline) / 1000), style: .timer)
+                                        .monospacedDigit().frame(width: 40, alignment: .leading)
+                                }
+                            }.fixedSize()
+                            Text(status).fixedSize()
+                            Text("devices.agentName").accessibilityLabel(Text(status))
+                        }
+                    } else {
+                        Text(status).layoutPriority(1)
+                        if !device.version.isEmpty {
+                            ViewThatFits(in: .horizontal) {
+                                Text(verbatim: "·  \(device.systemVersion)").fixedSize()
+                                Color.clear.frame(width: 0, height: 0)
+                            }
+                        }
+                    }
+                }
+                .font(.system(size: 11)).foregroundStyle(VeilTheme.composerSecondaryText).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
 }
 
 struct MobilePanel: View {
@@ -26,13 +105,16 @@ struct MobilePanel: View {
     @State private var confirming: VPMobileDevice?
     @State private var stopping: VPMobileDevice?
     @State private var picker = false
+    @State private var showEnvironment = false
+    @State private var expandedIssue: String?
+    @FocusState private var searching: Bool
     @State private var immersive = false
     @State private var query = ""
-    @State private var filter = 0
+    @State private var filter = MobileWorkspace.Filter.all
     @State private var folded = Set<Int>()
     @State private var focused: String?
     @State private var initialized = false
-    @AppStorage("devices.listVisible") private var listVisible = true
+    @AppStorage("devices.listVisible") private var listVisible = false
     @AppStorage("devices.last") private var last = ""
     @AppStorage("devices.favorites") private var favorites = ""
 
@@ -45,45 +127,63 @@ struct MobilePanel: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let wide = proxy.size.width >= 660
+            let wide = proxy.size.width >= 736
             HStack(spacing: 0) {
                 if selection == nil || (wide && listVisible && !immersive) {
-                    library.frame(width: selection == nil ? nil : 242)
+                    library.frame(width: selection == nil ? nil : 258)
                     if selection != nil { Divider() }
                 }
                 if let device = selection {
                     let target = SurfaceWindows.Target.device(threadID, device.id)
                     let detached = window.surfaceWindows.contains(target)
-                    let name = Button {
-                        if wide && !immersive { listVisible.toggle() } else { picker.toggle() }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: device.symbol)
-                            Text(verbatim: device.displayName).lineLimit(1).fontWeight(.medium)
-                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
-                        }.padding(4).contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoverHighlightStyle()).help("mobile.all")
-                    .popover(isPresented: $picker, arrowEdge: .bottom) { library.frame(width: 310, height: 460) }
+                    let split = wide && !immersive
+                    let switcher = MobilePicker(split: split, visible: $picker, toggle: {
+                        if split { listVisible.toggle() } else { picker.toggle() }
+                    }, content: {
+                        AnyView(library.frame(width: 330, height: 480))
+                    })
                     if device.state == "ready" && !detached {
                         MobileViewer(threadID: threadID, device: device, viewer: viewer, isActive: isActive,
-                                     selector: AnyView(name), immersive: $immersive,
+                                     selector: switcher, immersive: $immersive,
                                      stop: { stopping = device }, refresh: { refresh += 1 })
                             .id(device.id)
                     } else {
                         VStack(spacing: 0) {
-                            HStack { name; Spacer() }.padding(8)
+                            HStack {
+                                MobileIdentity(device: device, picker: switcher,
+                                               status: detached ? "devices.floating" : hint(device.state),
+                                               color: detached ? VeilTheme.added : .secondary)
+                                Spacer(minLength: 0)
+                                ChromeButton("arrow.clockwise", help: "mobile.refresh") { refresh += 1 }
+                            }.padding(.horizontal, 8).frame(height: 54)
                             Divider()
-                            if detached { DetachedSurface(target: target) }
+                            if detached { DetachedSurface(target: target).frame(maxWidth: .infinity, maxHeight: .infinity) }
                             else { placeholder(device) }
-                        }.frame(maxWidth: .infinity)
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(VeilTheme.background)
         }
+        .onChange(of: picker) { _, visible in
+            if visible { focused = selectedID; searching = true }
+        }
         .onChange(of: window.isInspectorExpanded(for: threadID)) { _, expanded in if !expanded { immersive = false } }
+        .onChange(of: window.pendingDevices[threadID], initial: true) { _, requested in
+            guard let requested else { return }
+            window.pendingDevices.removeValue(forKey: threadID)
+            // Use the resolved row immediately, even if the panel's last scan
+            // predates the boot. Later inventory refreshes keep this selection.
+            var current = inventory ?? VPMobileInventory()
+            current.devices.removeAll { $0.id == requested.id }
+            current.devices.insert(requested, at: 0)
+            inventory = current
+            initialized = true
+            focused = nil
+            select(requested)
+            refresh += 1
+        }
         .task(id: "\(isActive)-\(refresh)") {
             guard isActive else { return }
             repeat {
@@ -120,16 +220,21 @@ struct MobilePanel: View {
         } else if let id = selectedID, booting?.id != id {
             selectedID = MobileWorkspace.successor(id, in: result.devices)
         }
+        if let device = selection, device.physical && device.state != "ready" { selectedID = nil }
         if let device = selection, !device.physical, device.state == "ready" { last = device.id }
         else { immersive = false }
     }
 
     private func select(_ device: VPMobileDevice) {
+        if device.physical && device.state != "ready" {
+            expandedIssue = expandedIssue == device.id ? nil : device.id
+            return
+        }
         picker = false
         let target = SurfaceWindows.Target.device(threadID, device.id)
         if window.surfaceWindows.contains(target) { window.surfaceWindows.show(target); return }
         if device.physical {
-            if device.state == "ready" { confirming = device }
+            confirming = device
             return
         }
         if device.state == "ready" { last = device.id } else { immersive = false }
@@ -139,7 +244,7 @@ struct MobilePanel: View {
     private func perform(_ operation: VPMobileOperation, _ device: VPMobileDevice) {
         guard !device.physical else { return }
         if operation == .boot {
-            guard booting == nil else { return }
+            guard booting == nil, device.state == "stopped" else { return }
             select(device)
             booting = device
             booting?.state = "starting"
@@ -154,83 +259,175 @@ struct MobilePanel: View {
     }
 
     private var groups: [(String, [VPMobileDevice])] {
-        let filtered = devices.filter { device in
-            let matches = query.isEmpty || (device.name + " " + device.version).localizedCaseInsensitiveContains(query)
-            return matches && (filter == 0 || (filter == 1 && device.state == "ready") ||
-                               filter == (device.android ? 3 : 2))
-        }.sorted { starred($0) && !starred($1) }
-        return [
-            ("mobile.running", filtered.filter { !$0.physical && ["ready", "starting"].contains($0.state) }),
-            ("mobile.physicalGroup", filtered.filter(\.physical)),
-            ("mobile.simulator", filtered.filter { $0.kind == .simulator && $0.state == "stopped" }),
-            ("mobile.emulator", filtered.filter { !$0.physical && $0.android && !["ready", "starting"].contains($0.state) })
-        ]
+        MobileWorkspace.groups(in: devices, query: query, filter: filter, favorites: favorites)
     }
 
     private func starred(_ d: VPMobileDevice) -> Bool { favorites.split(separator: ",").contains(Substring(d.id)) }
 
     private var library: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text("inspector.tab.devices").font(.headline)
-                Spacer()
-                if loading { ProgressView().controlSize(.small) }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                Text("inspector.tab.devices").font(.system(size: 15, weight: .semibold))
+                Spacer(minLength: 0)
+                if loading { ProgressView().controlSize(.small).accessibilityLabel(Text("mobile.refresh")) }
                 ChromeButton("arrow.clockwise", help: "mobile.refresh") { refresh += 1 }
+                    .disabled(loading).accessibilityIdentifier("devices.refresh")
                 if selection != nil {
-                    ChromeButton("sidebar.left", help: "mobile.all") {
+                    ChromeButton(picker ? "xmark" : "sidebar.left", help: "devices.hideList") {
                         if picker { picker = false } else { listVisible = false }
                     }
                 }
             }
-            TextField("mobile.search", text: $query).textFieldStyle(.roundedBorder)
-                .onSubmit { if let d = results.first(where: { $0.id == focused }) ?? results.first { select(d) } }
-                .onKeyPress(.upArrow) { move(-1); return .handled }
-                .onKeyPress(.downArrow) { move(1); return .handled }
-            Picker("mobile.all", selection: $filter) {
-                Text("devices.all").tag(0)
-                Text("mobile.running").tag(1)
-                Text("devices.ios").tag(2)
-                Text("devices.android").tag(3)
-            }.labelsHidden().pickerStyle(.segmented).controlSize(.small)
-            if failure { Text("mobile.listFailed").foregroundStyle(.orange) }
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        if results.isEmpty && !loading { Text("mobile.empty").foregroundStyle(.secondary) }
-                        ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                            if !group.1.isEmpty {
-                                Button {
-                                    if !folded.insert(index).inserted { folded.remove(index) }
-                                } label: {
-                                    HStack {
-                                        Image(systemName: folded.contains(index) && query.isEmpty ? "chevron.right" : "chevron.down")
-                                        Text(LocalizedStringKey(group.0))
-                                        Spacer()
-                                        Text(group.1.count, format: .number)
-                                    }.font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.vertical, 5)
-                                }.buttonStyle(.plain)
-                                .padding(.top, index == 0 ? 0 : 6)
-                                if !folded.contains(index) || !query.isEmpty {
-                                    ForEach(group.1, id: \.id) { d in row(d).id(d.id) }
-                                }
-                            }
+            .padding(.leading, 15).padding(.trailing, 10).frame(height: 46)
+            VStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("mobile.search", text: $query)
+                        .textFieldStyle(.plain).focused($searching)
+                        .accessibilityIdentifier("devices.search")
+                        .onSubmit { if let d = results.first(where: { $0.id == focused }) ?? results.first { select(d) } }
+                        .onKeyPress(.upArrow) { move(-1); return .handled }
+                        .onKeyPress(.downArrow) { move(1); return .handled }
+                        .onKeyPress(.escape) {
+                            guard !query.isEmpty else { return .ignored }
+                            query = ""
+                            return .handled
                         }
-                        ForEach(inventory?.issues ?? [], id: \.self) { key in
-                            Label(hint(key), systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.padding(.horizontal, 1)
-                }.onChange(of: focused) { _, id in if let id { reader.scrollTo(id) } }
+                    if !query.isEmpty {
+                        Button { query = ""; searching = true } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }.buttonStyle(.plain).accessibilityLabel(Text("devices.clearSearch"))
+                    }
+                }
+                .font(.system(size: 12)).padding(.horizontal, 9).frame(height: 29)
+                .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8)
+                    .stroke(searching ? Color.accentColor : VeilTheme.border, lineWidth: searching ? 1.5 : 1))
+                Picker("mobile.all", selection: $filter) {
+                    Text("devices.all").tag(MobileWorkspace.Filter.all)
+                    Text("mobile.running").tag(MobileWorkspace.Filter.running)
+                    Text("devices.ios").tag(MobileWorkspace.Filter.ios)
+                    Text("devices.android").tag(MobileWorkspace.Filter.android)
+                }
+                .labelsHidden().pickerStyle(.segmented).controlSize(.small)
+                .frame(maxWidth: .infinity).accessibilityIdentifier("devices.filter")
+            }
+            .padding(.horizontal, 13).padding(.bottom, 10)
+            if selection == nil && !picker && isActive && !devices.isEmpty && query.isEmpty && filter == .all {
+                InspectorGuide(topic: .mobile)
+            }
+            if failure {
+                HStack {
+                    Label("mobile.listFailed", systemImage: "exclamationmark.circle")
+                    Spacer()
+                    Button("mobile.refresh") { refresh += 1 }
+                }.font(.callout).padding(12)
+            }
+            if results.isEmpty {
+                emptyLibrary
+            } else {
+                deviceRows
             }
             Divider()
-            let running = devices.filter { $0.state == "ready" }
-            let bytes = running.reduce(UInt64(0)) { $0 + $1.memoryBytes }
-            Label("mobile.resources.summary \(running.count) \(running.filter(\.owned).count)", systemImage: "memorychip")
-            if bytes > 0 { Text(verbatim: ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)) }
-            if running.contains(where: \.owned) { Text("mobile.resources.auto_stop").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            resources
         }
-        .padding(11).font(.caption).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(VeilTheme.sidebar)
         .onChange(of: query) { _, _ in focused = nil }
+        .onChange(of: filter) { _, _ in focused = nil }
+        .onChange(of: searching) { _, active in if !active { focused = nil } }
+    }
+
+    private var emptyLibrary: some View {
+        let filtered = !query.isEmpty || filter != .all
+        return VStack(spacing: 10) {
+            if inventory == nil && loading {
+                ProgressView("devices.searching").controlSize(.small)
+            } else {
+                Image(systemName: filtered ? "magnifyingglass" : "iphone.and.arrow.forward")
+                    .font(.system(size: 26, weight: .light)).foregroundStyle(.secondary)
+                Text(filtered ? "devices.noMatches" : "mobile.empty").font(.headline)
+                if filtered {
+                    Button("devices.resetFilters") { query = ""; filter = .all }
+                } else if let first = inventory?.issues.first {
+                    Text(hint(first)).foregroundStyle(.secondary).font(.callout).multilineTextAlignment(.center)
+                    Button("devices.environment") { showEnvironment = true }
+                } else {
+                    Button("mobile.refresh") { refresh += 1 }
+                }
+            }
+        }
+        .padding(.horizontal, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var deviceRows: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                        if !group.1.isEmpty {
+                            let collapsed = folded.contains(index) && query.isEmpty
+                            Button {
+                                if !folded.insert(index).inserted { folded.remove(index) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                                        .font(.system(size: 9, weight: .semibold)).frame(width: 11)
+                                    Text(LocalizedStringKey(group.0))
+                                    Text(group.1.count, format: .number).monospacedDigit()
+                                    Spacer(minLength: 0)
+                                }
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(VeilTheme.composerSecondaryText)
+                                .padding(.horizontal, 6).frame(height: 27).contentShape(Rectangle())
+                            }
+                            .buttonStyle(HoverHighlightStyle())
+                            .accessibilityIdentifier("devices.group.\(index)")
+                            .padding(.top, index == 0 ? 0 : 7)
+                            if !collapsed {
+                                ForEach(group.1, id: \.id) { d in row(d).id(d.id) }
+                            }
+                        }
+                    }
+                }.padding(.horizontal, 8).padding(.bottom, 12)
+            }
+            .onChange(of: focused) { _, id in if let id { reader.scrollTo(id) } }
+            .onChange(of: selectedID) { _, id in if let id { reader.scrollTo(id) } }
+        }
+    }
+
+    private var resources: some View {
+        let running = devices.filter { !$0.physical && $0.state == "ready" }
+        let bytes = running.reduce(UInt64(0)) { $0 &+ $1.memoryBytes }
+        let owned = running.filter(\.owned).count
+        return HStack(spacing: 6) {
+            Image(systemName: "cpu").foregroundStyle(.secondary)
+            Text("mobile.resources.summary \(running.count) \(owned)").lineLimit(1)
+            Spacer(minLength: 0)
+            ChromeButton("info.circle", help: "devices.environment") { showEnvironment.toggle() }
+                .accessibilityIdentifier("devices.environment")
+                .popover(isPresented: $showEnvironment) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("devices.environment").font(.headline)
+                        Text("mobile.resources.summary \(running.count) \(owned)")
+                        if bytes > 0 {
+                            let memory = ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
+                            Label { Text(verbatim: memory) } icon: { Image(systemName: "memorychip") }
+                        }
+                        Text("mobile.resources.auto_stop").foregroundStyle(.secondary)
+                        if let issues = inventory?.issues, !issues.isEmpty {
+                            Divider()
+                            ForEach(issues, id: \.self) { key in
+                                Label(hint(key), systemImage: "wrench.and.screwdriver")
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Button("mobile.refresh") { refresh += 1 }.disabled(loading)
+                    }.font(.callout).padding(16).frame(width: 285, alignment: .leading)
+                }
+        }
+        .font(.system(size: 11)).foregroundStyle(VeilTheme.composerSecondaryText)
+        .padding(.leading, 14).padding(.trailing, 8).frame(height: 38)
     }
 
     private var results: [VPMobileDevice] { groups.flatMap { $0.1 } }
@@ -244,37 +441,70 @@ struct MobilePanel: View {
     }
 
     private func row(_ d: VPMobileDevice) -> some View {
-        HStack(spacing: 5) {
-            Button { select(d) } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: d.symbol).font(.system(size: 16)).frame(width: 19)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: d.displayName).fontWeight(.medium).lineLimit(1)
-                        HStack(spacing: 4) {
-                            if !d.version.isEmpty { Text(verbatim: d.version) }
-                            if d.owned { Text("mobile.owned") } else { Text(hint(d.state)) }
-                        }.font(.caption).foregroundStyle(.secondary)
-                        ForEach(d.issues, id: \.self) { Text(hint($0)).font(.caption).foregroundStyle(.secondary) }
-                        if d.owned && d.idleDeadlineMs > 0 && d.id != selectedID {
-                            let deadline = Date(timeIntervalSince1970: Double(d.idleDeadlineMs) / 1000)
-                            if deadline.timeIntervalSinceNow < 72 {
-                                Label { Text(deadline, style: .timer) } icon: { Image(systemName: "clock") }
-                                    .font(.caption).foregroundStyle(.orange).help("mobile.resources.auto_stop")
+        let active = (focused ?? selectedID) == d.id
+        let sharing = !d.agentThreadID.isEmpty
+        let detached = window.surfaceWindows.contains(.device(threadID, d.id))
+        let offline = d.physical && d.state != "ready"
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Button { select(d) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: d.symbol).font(.system(size: 19, weight: .regular))
+                            .foregroundStyle(active ? Color.accentColor : VeilTheme.primaryText)
+                            .frame(width: 22, height: 27)
+                            .overlay(alignment: .bottomTrailing) {
+                                if d.state == "ready" {
+                                    Circle().fill(sharing ? Color.accentColor : VeilTheme.added)
+                                        .frame(width: 8, height: 8)
+                                        .overlay(Circle().stroke(VeilTheme.sidebar, lineWidth: 1.5))
+                                }
                             }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 5) {
+                                Text(verbatim: d.displayName).font(.system(size: 13, weight: .medium))
+                                    .lineLimit(1).truncationMode(.middle)
+                                if starred(d) { Image(systemName: "star.fill").font(.caption).foregroundStyle(.orange) }
+                            }
+                            HStack(spacing: 5) {
+                                Text(verbatim: d.systemVersion)
+                                Text("·").accessibilityHidden(true)
+                                Text(sharing ? "mobile.agent" : d.owned && d.state == "ready" ? "mobile.owned" : hint(d.state))
+                                    .layoutPriority(1)
+                                if d.owned && d.idleDeadlineMs > 0 && d.id != selectedID {
+                                    let deadline = Date(timeIntervalSince1970: Double(d.idleDeadlineMs) / 1000)
+                                    if deadline.timeIntervalSinceNow < 72 {
+                                        Text(deadline, style: .timer).foregroundStyle(.orange).monospacedDigit()
+                                            .help("mobile.resources.auto_stop")
+                                    }
+                                }
+                            }
+                            .font(.system(size: 11)).foregroundStyle(VeilTheme.composerSecondaryText).lineLimit(1)
                         }
+                        Spacer(minLength: 0)
+                        if detached { Image(systemName: "macwindow").foregroundStyle(.secondary) }
+                        else if offline { Image(systemName: expandedIssue == d.id ? "chevron.up" : "info.circle").foregroundStyle(.secondary) }
+                        else if active { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
                     }
-                    Spacer(minLength: 0)
-                    if starred(d) { Image(systemName: "star.fill").foregroundStyle(.yellow) }
-                    if window.surfaceWindows.contains(.device(threadID, d.id)) { Image(systemName: "macwindow") }
-                    else if !d.agentThreadID.isEmpty { Image(systemName: "sparkles").foregroundStyle(.purple) }
-                    else if d.state == "ready" { Circle().fill(.green).frame(width: 6, height: 6) }
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if d.state == "stopped" && !d.physical {
-                ChromeButton("play", help: "mobile.start") { perform(.boot, d) }.disabled(booting != nil)
+                    .padding(.leading, 7).padding(.trailing, 6).frame(minHeight: 48).contentShape(Rectangle())
+                }
+                .buttonStyle(HoverHighlightStyle())
+                .accessibilityIdentifier("devices.row.\(d.id)")
+                if d.state == "stopped" && !d.physical {
+                    ChromeButton("play.fill", help: "mobile.start") { perform(.boot, d) }
+                        .disabled(booting != nil)
+                        .accessibilityIdentifier("devices.start.\(d.id)")
+                }
             }
-        }.padding(7)
-        .background((focused ?? selectedID) == d.id ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            if offline, expandedIssue == d.id {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(d.issues, id: \.self) { Text(hint($0)).fixedSize(horizontal: false, vertical: true) }
+                    Button("mobile.refresh") { refresh += 1 }.disabled(loading)
+                }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 40).padding(.trailing, 8).padding(.bottom, 10)
+            }
+        }
+        .padding(.trailing, 4)
+        .background(active ? Color.accentColor.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contextMenu {
             Button(starred(d) ? LocalizedStringKey("devices.unstar") : LocalizedStringKey("devices.star")) {
                 var ids = favorites.split(separator: ",").map(String.init).filter { $0 != d.id }
@@ -285,17 +515,17 @@ struct MobilePanel: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(d.id, forType: .string)
             }
-            if d.state == "stopped" && !d.physical { Button("mobile.start") { perform(.boot, d) } }
-            if d.owned { Button("mobile.stop", role: .destructive) { stopping = d } }
+            if d.state == "stopped" && !d.physical { Button("mobile.start") { perform(.boot, d) }.disabled(booting != nil) }
+            if d.owned { Button("mobile.stop", role: .destructive) { stopping = d }.disabled(sharing) }
         }
     }
 
     private func placeholder(_ d: VPMobileDevice) -> some View {
         VStack(spacing: 15) {
-            Image(systemName: d.symbol).font(.system(size: 64, weight: .thin)).foregroundStyle(.secondary)
+            Image(systemName: d.symbol).font(.system(size: 44, weight: .light)).foregroundStyle(.secondary)
             Text(verbatim: d.displayName).font(.headline)
             if d.state == "starting" { ProgressView("mobile.starting").controlSize(.small) }
-            else if d.state == "stopped" { Button("mobile.start") { perform(.boot, d) }.disabled(booting != nil) }
+            else if d.state == "stopped" { Button("mobile.start") { perform(.boot, d) }.buttonStyle(.borderedProminent).disabled(booting != nil) }
             else {
                 ForEach(d.issues, id: \.self) { Text(hint($0)).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center) }
                 Button("mobile.refresh") { refresh += 1 }

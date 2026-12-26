@@ -25,6 +25,33 @@ import VeilTransport
         }
     }
 
+    @Test func sharedQuotaUsesTheSavedKeyWithoutAnInstance() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try EngineStore(path: root.appendingPathComponent("host.sqlite").path)
+        let vault = InMemorySecretVault()
+        let environment = AgentEnvironment(data: root, base: { ["PATH": "/usr/bin:/bin"] })
+        let library = try AgentLibrary(store: store, environment: environment, drivers: DriverRegistry([PiDriver()]), apiKeys: vault)
+        var request = createRequest()
+        request.custom.baseURL = "https://api.deepseek.com/v1"
+        for key in ["fixture-token", "replacement"] {
+            request.apiKey = key
+            let command = UUID().uuidString
+            let proposal = try #require(try await library.prepareSharedChange(request, command: command))
+            request.revision = try await library.commitSharedChange(proposal, request: request, command: command)
+            let (kind, saved) = try await library.sharedQuotaCredentials(target)
+            #expect(kind == .deepseekAPI)
+            #expect(saved == key)
+            request.action = .edit
+        }
+        await #expect(throws: DomainError.self) { try await library.sharedQuotaCredentials("veil-other") }
+        for name in try vault.listNames() { try vault.delete(name) }
+        await #expect(throws: DomainError(VPErrorCode.secretUnavailable)) {
+            try await library.sharedQuotaCredentials(target)
+        }
+    }
+
     // The mapped address reaches the same fixture but is outside the provider's
     // keyless localhost list. Exercise HTTP discovery on both validation paths.
     @Test(arguments: ["127.0.0.1", "[::ffff:127.0.0.1]"])

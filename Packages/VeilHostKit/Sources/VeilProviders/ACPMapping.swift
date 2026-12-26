@@ -218,10 +218,11 @@ enum ACPMapping {
     static func outcome(_ stopReason: String?, driver: String) -> TurnOutcome {
         switch stopReason {
         case "cancelled": .interrupted
-        case "refusal":
-            driver == "antigravity"
-                ? .limited(resetAt: nil)
-                : .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "refusal"]))
+        case "refusal" where driver == "antigravity": .limited(resetAt: nil)
+        // OpenCode 2.6.7 sends ACP refusal for finish=content-filter or error=provider.content-filter.
+        case "refusal" where driver == "opencode":
+            .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "content_filter"]))
+        case "refusal": .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "refusal"]))
         case "max_tokens": .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "max_tokens"]))
         case "max_turn_requests": .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "max_turn_requests"]))
         case "error": .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "error"]))

@@ -114,6 +114,33 @@ enum MobileInventory {
         }
     }
 
+    /// Never guess among several running devices or return a physical device.
+    static func resolve(_ query: VPMobileTargetQuery, in targets: some Sequence<MobileTarget>) -> VPMobileDevice? {
+        guard !query.threadID.isEmpty, let selector = query.selector else { return nil }
+        var match: VPMobileDevice?
+        for target in targets {
+            let device = target.info
+            guard device.kind == .simulator || device.kind == .emulator,
+                  device.state == "ready" || device.state == "starting" else { continue }
+            switch selector {
+            case let .sharedID(id):
+                guard device.agentThreadID == query.threadID, id.isEmpty || device.id == id else { continue }
+            case let .simulator(value):
+                guard device.kind == .simulator, !value.isEmpty else { continue }
+                if value == "booted" {
+                    guard device.state == "ready" else { continue }
+                } else if UUID(uuidString: value) != nil {
+                    guard target.address.caseInsensitiveCompare(value) == .orderedSame else { continue }
+                } else if device.name != value { continue }
+            case let .emulator(serial):
+                guard device.kind == .emulator, serial.isEmpty || target.address == serial else { continue }
+            }
+            guard match == nil else { return nil }
+            match = device
+        }
+        return match
+    }
+
     static func ordered(_ rows: [MobileTarget]) -> [MobileTarget] {
         var seen = Set<String>()
         return rows.filter { seen.insert($0.key).inserted }.sorted { a, b in

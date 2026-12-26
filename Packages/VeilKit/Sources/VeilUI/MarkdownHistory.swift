@@ -330,9 +330,8 @@ private struct MessageImage: View {
     @ViewBuilder private var preview: some View {
         if let thumbnail {
             let size = MediaThumbnail.Layout.attachment.size
-            Button {
-                openWindow(value: LocalImagePreview(url: url, title: attachment.fileName, quote: quote))
-            } label: {
+            let open = { openWindow(value: LocalImagePreview(url: url, title: attachment.fileName, quote: quote)) }
+            Button(action: open) {
                 Image(decorative: thumbnail.image, scale: 2)
                     .resizable().aspectRatio(thumbnail.aspectRatio, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -342,6 +341,7 @@ private struct MessageImage: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: attachment.fileName))
             .help(Text("media.preview", bundle: .module))
+            .mediaHoverOverlay { MediaFileActions(save: nil, preview: open) }
             .contextMenu { quote?.button(for: url) }
         } else if failed {
             AttachmentChip(attachment: attachment)

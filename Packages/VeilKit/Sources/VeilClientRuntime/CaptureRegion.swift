@@ -4,6 +4,15 @@ import Foundation
 /// SRF-07. Coordinates come from the fitted image itself (origin at top left).
 /// Keep integer source pixels so resizing a sheet cannot move a chosen region.
 public enum CaptureRegion {
+    /// Drag locations in a letterboxed editor include the margins. Treat a
+    /// drag from outside the image as invalid, never as the full screenshot.
+    public static func pixels(from start: CGPoint, to end: CGPoint, fitted: CGRect, source: CGSize) -> CGRect? {
+        guard fitted.contains(start) else { return nil }
+        return pixels(from: CGPoint(x: start.x - fitted.minX, y: start.y - fitted.minY),
+                      to: CGPoint(x: end.x - fitted.minX, y: end.y - fitted.minY),
+                      display: fitted.size, source: source)
+    }
+
     public static func pixels(from start: CGPoint, to end: CGPoint, display: CGSize, source: CGSize) -> CGRect? {
         guard display.width > 0, display.height > 0, source.width >= 1, source.height >= 1,
               [display.width, display.height, source.width, source.height, start.x, start.y, end.x, end.y].allSatisfy(\.isFinite)

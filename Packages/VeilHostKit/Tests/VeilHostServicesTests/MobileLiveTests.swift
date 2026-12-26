@@ -28,8 +28,24 @@ import VeilSurfaces
                 $0.id = id; $0.viewer = viewer; $0.operation = op; $0.frameID = frame; $0.threadID = created.threadID
             })
         }
+        let secondViewer = UUID().uuidString
+        func secondPreview() async throws -> VPMobileFrame {
+            try await client.call(.mobilePreview, VPMobileWatch.with {
+                $0.id = id; $0.viewer = secondViewer
+            })
+        }
+        let other = try await secondPreview()
+        #expect(other.controller && !other.frameID.isEmpty && other.frameID != frame)
         try await control(.grant)
+        let blocked = try await secondPreview()
+        #expect(!blocked.controller && blocked.frameID.isEmpty && blocked.agentThreadID == created.threadID)
+        let stale = VPMobileAction.with {
+            $0.id = id; $0.viewer = secondViewer; $0.operation = .appearanceLight; $0.frameID = other.frameID
+        }
+        await #expect(throws: DomainError.self) { try await mobile.perform(stale) }
         #expect(await mobile.accessible(caller).count == 1)
+        let shared = VPMobileTargetQuery.with { $0.threadID = created.threadID; $0.sharedID = id }
+        #expect(try await client.call(.mobileResolve, shared).id == id)
         #expect(await mobile.accessible(.init(thread: thread, instance: .make())).isEmpty)
         let (token, screenshot) = try await mobile.agentCall(caller, id: id, tool: "veil_device_screenshot", arguments: [:])
         #expect(screenshot.image?.isEmpty == false)
@@ -39,6 +55,11 @@ import VeilSurfaces
                                            arguments: ["frame_id": JSON(frameID), "action": "home"])
             let (_, nodes) = try await mobile.agentCall(caller, id: id, tool: "veil_device_snapshot", arguments: [:])
             #expect(nodes.json["untrusted_nodes"]?.array != nil)
+        } else {
+            try #require(await mobile.accessible(caller).first?["gesture"]?.bool == true)
+            let frameID = try #require(screenshot.json["frame_id"]?.string)
+            _ = try await mobile.agentCall(caller, id: id, tool: "veil_device_input",
+                                           arguments: ["frame_id": JSON(frameID), "action": "tap", "x": 50, "y": 100])
         }
         let watched: VPMobileFrame = try await client.call(.mobilePreview, VPMobileWatch.with {
             $0.id = id; $0.viewer = viewer
@@ -46,8 +67,50 @@ import VeilSurfaces
         #expect(watched.agentThreadID == created.threadID)
         #expect(watched.grantDeadlineMs > Int64(Date().timeIntervalSince1970 * 1000))
         #expect(watched.recent.contains { $0.operation == .grant })
-        if android { #expect(watched.recent.contains { $0.agent && $0.operation == .home }) }
+        if android {
+            #expect(watched.recent.contains { $0.agent && $0.operation == .home })
+            try await control(.takeover)
+        } else {
+            #expect(watched.simulatorInput && !watched.controller && watched.frameID.isEmpty)
+            #expect(watched.recent.contains { $0.agent && $0.operation == .tap && $0.x == 50 && $0.y == 100 })
+            // A live preview and a takeover must both work during a gesture.
+            let (_, shot) = try await mobile.agentCall(caller, id: id, tool: "veil_device_screenshot", arguments: [:])
+            let token = try #require(shot.json["frame_id"]?.string)
+            let holding = Task {
+                _ = try await mobile.agentCall(caller, id: id, tool: "veil_device_input", arguments: [
+                    "frame_id": JSON(token), "action": "swipe", "x": 500, "y": 700,
+                    "end_x": 500, "end_y": 700, "duration_ms": 3000
+                ])
+            }
+            var observed = false
+            let deadline = ContinuousClock.now + .seconds(6)
+            while ContinuousClock.now < deadline {
+                let view = try await client.call(.mobilePreview, VPMobileWatch.with {
+                    $0.id = id; $0.viewer = viewer; $0.livePreview = true
+                })
+                if view.recent.first?.operation == .swipe {
+                    #expect(view.recent.first?.agent == true && !view.controller && view.frameID.isEmpty)
+                    #expect(view.recent.first?.durationMs == 3000)
+                    observed = true
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(40))
+            }
+            #expect(observed)
+            let started = ContinuousClock.now
+            try await control(.takeover)
+            await #expect(throws: DomainError(VPErrorCode.notAuthorized)) { try await holding.value }
+            #expect(started.duration(to: .now) < .seconds(2))
+        }
+        let reclaimed = try await secondPreview()
+        #expect(reclaimed.controller && reclaimed.agentThreadID.isEmpty && reclaimed.frameID != other.frameID)
         try await control(.takeover)
+        #expect(try await secondPreview().frameID == reclaimed.frameID)
+        await #expect(throws: DomainError.self) { try await mobile.perform(stale) }
+        let _: VPEmpty = try await client.call(.mobileAction, VPMobileAction.with {
+            $0.id = id; $0.viewer = secondViewer; $0.operation = .release
+        })
+        #expect(try await client.call(.mobileResolve, shared).id.isEmpty)
         #expect(!(await mobile.current(id: id, token: token, caller: caller)))
         await #expect(throws: DomainError.self) {
             _ = try await mobile.agentCall(caller, id: id, tool: "veil_device_screenshot", arguments: [:])
@@ -111,10 +174,10 @@ import VeilSurfaces
     func publicSimulatorPreviewAndOwnedShutdown() async throws {
         let env = ProcessInfo.processInfo.environment
         let name = "Veil-Test-" + UUID().uuidString
-        let create = try await CommandRunner.run("/usr/bin/xcrun", [
-            "simctl", "create", name, "com.apple.CoreSimulator.SimDeviceType.iPhone-16",
-            env["VEIL_SIM_RUNTIME"] ?? "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
-        ], environment: env)
+        // simctl picks the newest compatible installed runtime by default.
+        var arguments = ["simctl", "create", name, "com.apple.CoreSimulator.SimDeviceType.iPhone-16"]
+        if let runtime = env["VEIL_SIM_RUNTIME"], !runtime.isEmpty { arguments.append(runtime) }
+        let create = try await CommandRunner.run("/usr/bin/xcrun", arguments, environment: env)
         let id = try #require(UUID(uuidString: create.trimmedStdout)).uuidString
         let f = Fixture()
         defer { try? FileManager.default.removeItem(atPath: f.directory) }
@@ -122,18 +185,36 @@ import VeilSurfaces
             _ = try? await CommandRunner.run("/usr/bin/xcrun", ["simctl", "delete", id], environment: env)
         }
         do {
-            let host = try await f.start()
+            final class BundleMarker {}
+            let products = Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent()
+            let executable = products.appendingPathComponent("veild").path
+            try #require(FileManager.default.isExecutableFile(atPath: executable))
+            var configuration = f.configuration()
+            configuration.simulatorBridgeExecutable = executable
+            let host = try await VeilHost.start(configuration)
             do {
+                try await host.probeProviders()
                 let client = try await f.client()
                 defer { client.close() }
                 func target() async throws -> VPMobileDevice {
                     let list: VPMobileInventory = try await client.call(.mobileList)
-                    return try #require(list.devices.first { $0.kind == .simulator && $0.name == name })
+                    guard let selected = list.devices.first(where: { $0.kind == .simulator && $0.name == name }) else {
+                        throw DomainError(VPErrorCode.mobileUnavailable)
+                    }
+                    return selected
                 }
                 let initial = try await target()
                 try #require(initial.state == "stopped" && !initial.owned)
                 let viewer = UUID().uuidString
-                func perform(_ op: VPMobileOperation, frame: String = "", argument: String = "") async throws {
+                func live(after previous: String = "") async throws -> VPMobileFrame {
+                    try await client.call(.mobilePreview, VPMobileWatch.with {
+                        $0.id = initial.id; $0.viewer = viewer
+                        $0.livePreview = true; $0.previousImageID = previous
+                    })
+                }
+                func perform(_ op: VPMobileOperation, argument: String = "") async throws {
+                    // The viewer keeps renewing its lease between slow SDK operations.
+                    let frame = op == .boot || op == .shutdown ? "" : try await live().frameID
                     let _: VPEmpty = try await client.call(.mobileAction, VPMobileAction.with {
                         $0.id = initial.id; $0.viewer = viewer; $0.operation = op; $0.frameID = frame; $0.argument = argument
                     })
@@ -144,16 +225,66 @@ import VeilSurfaces
                 try #require(boot.succeeded)
                 let ready = try await target()
                 try #require(ready.id == initial.id && ready.state == "ready" && ready.owned)
-                let image: VPMobileFrame = try await client.call(.mobilePreview, VPMobileWatch.with {
-                    $0.id = initial.id; $0.viewer = viewer
+                let query = VPMobileTargetQuery.with { $0.threadID = "test"; $0.simulator = id }
+                let resolved = try await client.call(.mobileResolve, query)
+                try #require(resolved.id == initial.id && resolved.state == "ready")
+                // A worker that cannot load the installed Xcode must leave
+                // simctl preview and local SDK operations available, without
+                // advertising (or attempting) native gestures.
+                let fallback = MobileDevices(simulatorBridge: "/usr/bin/false") {
+                    MobileTools(environment: env, observer: host.context.observer)
+                }
+                let external = await fallback.resolve(query)
+                try #require(!external.id.isEmpty && !external.owned)
+                let still = try await fallback.preview(.with {
+                    $0.id = external.id; $0.viewer = viewer; $0.livePreview = true
                 })
-                #expect(image.width > 0 && image.height > 0 && image.controller && !image.png.isEmpty)
+                #expect(still.controller && !still.simulatorInput && !still.png.isEmpty && still.previewJpeg.isEmpty)
+                await #expect(throws: DomainError(VPErrorCode.mobileUnavailable)) {
+                    try await fallback.perform(.with {
+                        $0.id = external.id; $0.viewer = viewer; $0.frameID = still.frameID; $0.operation = .tap
+                    })
+                }
+                await fallback.reap(stop: true)
+                let image: VPMobileFrame = try await client.call(.mobilePreview, VPMobileWatch.with {
+                    $0.id = resolved.id; $0.viewer = viewer
+                })
+                try #require(image.width > 0 && image.height > 0 && image.controller && image.simulatorInput)
+                #expect(image.png.starts(with: [137, 80, 78, 71]) && !image.imageID.isEmpty)
+                let preview = try await live()
+                #expect(preview.previewJpeg.starts(with: [255, 216]) && preview.png.isEmpty)
+                #expect(preview.width == image.width && preview.height == image.height && preview.frameID == image.frameID)
+                let next = try await live(after: preview.imageID)
+                #expect(next.simulatorInput && next.controller && next.frameID == preview.frameID)
+                #expect(next.previewJpeg.isEmpty == (next.imageID == preview.imageID))
                 #expect(ready.idleDeadlineMs > 0)
-                try await perform(.appearanceDark, frame: image.frameID)
-                try await perform(.fontSize, frame: image.frameID, argument: "large")
-                try await perform(.setLocation, frame: image.frameID, argument: "25.04,121.56")
-                try await perform(.clearLocation, frame: image.frameID)
-                try await checkAgentControl(client, host: host, viewer: viewer, id: initial.id, frame: image.frameID, android: false)
+                try await perform(.appearanceDark)
+                try await perform(.appearanceLight)
+                for size in ["small", "large", "accessibility", "normal"] {
+                    try await perform(.fontSize, argument: size)
+                }
+                try await perform(.launch, argument: "com.apple.Preferences")
+                try await perform(.terminate, argument: "com.apple.Preferences")
+                try await perform(.setLocation, argument: "25.04,121.56")
+                try await perform(.clearLocation)
+                // First import initializes the photo library on a clean runtime.
+                // Only copy an image captured on this same disposable simulator.
+                let media = URL(fileURLWithPath: f.directory).appendingPathComponent("preview.png")
+                try image.png.write(to: media)
+                try await perform(.media, argument: media.path)
+                try await checkAgentControl(client, host: host, viewer: viewer, id: initial.id, frame: try await live().frameID, android: false)
+                let fresh = try await live()
+                try #require(fresh.simulatorInput && fresh.controller && fresh.frameID != image.frameID)
+                let _: VPEmpty = try await client.call(.mobileAction, VPMobileAction.with {
+                    $0.id = initial.id; $0.viewer = viewer; $0.frameID = fresh.frameID; $0.operation = .swipe
+                    $0.x = 640; $0.y = 600; $0.endX = 120; $0.endY = 600; $0.durationMs = 250
+                })
+                try await perform(.home)
+                try await perform(.hardwareKey, argument: "escape")
+                let last = try await live(after: fresh.imageID)
+                let drag = try #require(last.recent.first { !$0.agent && $0.operation == .swipe })
+                #expect(drag.durationMs == 0 && drag.x == 0 && drag.endX == 0)
+                #expect(last.recent.contains { !$0.agent && $0.operation == .home })
                 try await perform(.shutdown)
                 #expect(try await target().state == "stopped")
             } catch {

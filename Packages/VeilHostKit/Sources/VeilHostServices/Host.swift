@@ -393,6 +393,8 @@ public final class VeilHost: Sendable {
         public var browserApp: String?
         /// Optional override for the `veild --mcp-bridge` executable path (used in tests).
         public var mcpBridgeExecutable: String? = nil
+        // In-process tests run under a test runner, not the signed host.
+        var simulatorBridgeExecutable: String?
         /// An opt-in development sidecar; normal app builds discover the
         /// executable only as a sibling of the bundled veild.
         public var mobileLinkExecutable: URL? = nil
@@ -687,7 +689,11 @@ public final class VeilHost: Sendable {
         } : nil
         let kernel = Self.browserConfiguration(configuration, component: component)
         let mcpPortBox = OSAllocatedUnfairLock<UInt16>(initialState: 0)
-        let mobiles = MobileDevices { MobileTools(environment: environment.current, observer: ledger) }
+        let executable = HostExecutable.currentExecutablePath().map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
+        let simulatorBridge = configuration.simulatorBridgeExecutable ?? (executable?.lastPathComponent == "veild" ? executable?.path : nil)
+        let mobiles = MobileDevices(simulatorBridge: simulatorBridge) {
+            MobileTools(environment: environment.current, observer: ledger)
+        }
         var hostTools = HostToolDispatcher(
             processor: processor, store: store, workBoard: workBoard, shareInbox: shareInbox,
             waitManager: waitManager, executionWindows: executionWindows,
@@ -714,7 +720,6 @@ public final class VeilHost: Sendable {
                                      environment: { environment.current },
                                      processStarted: { stamp in ledger.started(stamp, kind: "browser", owner: "host") },
                                      accessStore: SurfaceAccessStore(store: store), devServerAccess: devServers)
-        let executable = HostExecutable.currentExecutablePath().map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
         let bridgePath = configuration.mcpBridgeExecutable ?? (executable?.lastPathComponent == "veild" ? executable?.path : nil)
         let inboundMCP = InboundMCPService(
             store: store,

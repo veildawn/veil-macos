@@ -61,26 +61,48 @@ struct ApprovalGuide: View {
     }
 }
 
-private struct GuideModifier: ViewModifier {
-    let topic: GuideTopic?
+struct InspectorGuide: View {
+    let topic: GuideTopic
     @AppStorage("guide.hidden") private var hidden = false
     @AppStorage("guide.revision") private var revision = 0
-    func body(content: Content) -> some View {
-        content.background {
-            if let topic, !hidden {
-                let tip = ContextTip(topic: topic, revision: revision)
-                if #available(macOS 26, *) {
-                    Color.clear.popoverTip(tip, isPresented: nil)
-                } else {
-                    Color.clear.popoverTip(tip, arrowEdge: .top)
-                }
-            }
+
+    var body: some View {
+        if !hidden {
+            let tip = ContextTip(topic: topic, revision: revision)
+            TipView(tip)
+                .tipViewStyle(InspectorGuideStyle())
+                .tipCornerRadius(0)
+                .tipBackground(VeilTheme.surface)
+                .id(tip.id)
         }
     }
 }
 
-extension View {
-    func guide(_ topic: GuideTopic?) -> some View { modifier(GuideModifier(topic: topic)) }
+private struct InspectorGuideStyle: TipViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 13))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .accessibilityHidden(true)
+            (configuration.tip.message ?? configuration.tip.title)
+                .font(.callout)
+                .foregroundStyle(VeilTheme.primaryText.opacity(0.78))
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+            InspectorButton(icon: .close, help: "action.close", diameter: 26) {
+                configuration.tip.invalidate(reason: .tipClosed)
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(VeilTheme.separator).frame(height: 1)
+        }
+    }
 }
 
 struct GuideSettings: View {

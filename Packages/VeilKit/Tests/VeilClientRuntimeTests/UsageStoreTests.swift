@@ -664,6 +664,64 @@ import VeilProtocol
         #expect(ProviderUsageTarget.discover(instances: [offline]).isEmpty)
     }
 
+    @Test func sharedBalanceNeedsNoInstanceAndSuppressesOnlyLinkedCopies() {
+        var shared = VPSharedModelProvider.with {
+            $0.option.id = "veil-kimi"
+            $0.option.custom.baseURL = "https://api.moonshot.cn/v1"
+        }
+        let targets = ProviderUsageTarget.discover(instances: [], sharedProviders: [shared])
+        #expect(targets.map(\.key) == ["#veil-kimi"])
+        #expect(targets.first?.kind == .moonshotAPICN)
+        #expect(targets.first?.instance == nil)
+
+        let instances = ["pi_1", "pi_2", "private"].map { id in
+            var instance = makeProvider(id: id, driver: "pi")
+            instance.capabilities.modelProviders = [shared.option]
+            instance.models = [.with { $0.providerID = "veil-kimi" }]
+            return instance
+        }
+        shared.instanceIds = ["pi_1", "pi_2"]
+        let linked = ProviderUsageTarget.discover(instances: instances, sharedProviders: [shared])
+        #expect(linked.map(\.key) == ["#veil-kimi", "private#veil-kimi"])
+        let empty = UsageRecord(authMode: .apiKey, fetchedAt: Date(), response: VPProviderUsageResponse(),
+                                failure: nil, loading: false)
+        #expect(linked.map { $0.isVisible(record: empty) } == [true, false])
+
+        shared.apiKeyMissing = true
+        let missing = ProviderUsageTarget.discover(instances: instances, sharedProviders: [shared])
+        #expect(missing.map(\.key) == ["private#veil-kimi"])
+        shared.apiKeyMissing = false
+        shared.option.custom.baseURL = "https://example.com/v1"
+        #expect(ProviderUsageTarget.discover(instances: [], sharedProviders: [shared]).isEmpty)
+    }
+
+    @Test func sharedBalanceRefreshesOnKeyChangeAndDisappearsOnDeletion() async throws {
+        let store = UsageStore(refreshInterval: 300)
+        defer { store.detach() }
+        let shared = VPSharedModelProvider.with {
+            $0.option.id = "veil-deepseek"
+            $0.option.custom.baseURL = "https://api.deepseek.com/v1"
+        }
+        let targets = ProviderUsageTarget.discover(instances: [], sharedProviders: [shared])
+        let target = try #require(targets.first)
+        let calls = OSAllocatedUnfairLock(initialState: [String]())
+        let fetch: UsageStore.Fetcher = { key in
+            let count = calls.withLock { $0.append(key); return $0.count }
+            return .with { $0.account.credits.amount = String(count) }
+        }
+        store.syncProviderBalances(targets, fetcher: fetch)
+        try await waitUntil { store.providerBalances[target.key]?.loading == false }
+        store.syncProviderBalances(targets, fetcher: fetch)
+        #expect(store.providerBalances[target.key]?.response?.account.credits.amount == "1")
+        store.syncProviderBalances(targets, refreshingSharedID: shared.option.id, fetcher: fetch)
+        #expect(store.providerBalances[target.key]?.response == nil)
+        try await waitUntil { store.providerBalances[target.key]?.loading == false }
+        #expect(store.providerBalances[target.key]?.response?.account.credits.amount == "2")
+        #expect(calls.withLock { $0 } == ["#veil-deepseek", "#veil-deepseek"])
+        store.syncProviderBalances([], fetcher: fetch)
+        #expect(store.providerBalances.isEmpty)
+    }
+
     @Test func providerBalanceRecordsAreStoredSeparatelyAndPrunedWithTargets() async throws {
         let store = UsageStore(refreshInterval: 300)
         defer { store.detach() }

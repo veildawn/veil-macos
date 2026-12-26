@@ -442,13 +442,16 @@ final class HostStore {
         usage.sync(providers: Array(shell.providers.values)) { instanceID in
             try await client.call(.providerUsage, VPProviderUsageRequest.with { $0.instanceID = instanceID })
         }
-        syncProviderBalances(with: client)
     }
 
-    func syncProviderBalances(with explicitClient: VPClient? = nil) {
-        guard let client = explicitClient ?? client, connection == .connected else { return }
-        let targets = ProviderUsageTarget.discover(instances: AgentOrder.sorted(shell.providers.values))
-        usage.syncProviderBalances(targets) { requestID in
+    var providerBalanceTargets: [ProviderUsageTarget] {
+        ProviderUsageTarget.discover(instances: AgentOrder.sorted(shell.providers.values),
+                                     sharedProviders: agentLibrary.catalog.sharedProviders)
+    }
+
+    func syncProviderBalances(refreshingSharedID: String? = nil) {
+        guard let client, connection == .connected else { return }
+        usage.syncProviderBalances(providerBalanceTargets, refreshingSharedID: refreshingSharedID) { requestID in
             try await client.call(.providerUsage, VPProviderUsageRequest.with { $0.instanceID = requestID })
         }
     }
@@ -792,7 +795,10 @@ final class HostStore {
         }
         do {
             let response: VPAgentLibrary = try await request(.sharedProviderChange, change)
-            if response.revision >= agentLibrary.catalog.revision { agentLibrary.catalog = response }
+            if response.revision >= agentLibrary.catalog.revision {
+                agentLibrary.catalog = response
+                syncProviderBalances(refreshingSharedID: action == .edit ? id : nil)
+            }
         } catch {
             if (error as? VPRemoteError)?.error.code == VPErrorCode.libraryConflict { await agentLibrary.load(self) }
             throw error

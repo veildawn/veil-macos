@@ -19,28 +19,35 @@ final class SurfaceWindows: NSObject, NSWindowDelegate {
     }
 
     private var panels = [Target: NSPanel]()
+    var deviceMarkups = [Target: MobileMarkupDraft]()
     @ObservationIgnored private var automatic = [String: Target]()
 
     func contains(_ target: Target) -> Bool { panels[target] != nil }
+    func window(for target: Target) -> NSWindow? { panels[target] }
     func close(_ target: Target) { panels[target]?.close() }
     func show(_ target: Target) { panels[target]?.orderFront(nil) }
+
+    func isPinned(_ target: Target) -> Bool { !unpinnedTargets.contains(target) }
 
     func pin(_ target: Target, _ pinned: Bool) {
         if pinned { unpinnedTargets.remove(target) } else { unpinnedTargets.insert(target) }
         guard let panel = panels[target] else { return }
-        applyPin(panel, pinned: pinned)
+        applyPin(panel, target: target)
     }
 
     private var unpinnedTargets = Set<Target>()
 
-    private func applyPin(_ panel: NSPanel, pinned: Bool) {
+    private func applyPin(_ panel: NSPanel, target: Target) {
+        let pinned = isPinned(target)
         panel.isFloatingPanel = pinned
         panel.level = pinned ? .floating : .normal
-        panel.hidesOnDeactivate = pinned
+        if case .device = target { panel.hidesOnDeactivate = false }
+        else { panel.hidesOnDeactivate = pinned }
     }
 
     func discard(_ threadIDs: Set<String>) {
         for target in Array(panels.keys) where threadIDs.contains(target.thread) { close(target) }
+        deviceMarkups = deviceMarkups.filter { !threadIDs.contains($0.key.thread) }
     }
 
     func finishPresentation(_ threadID: String) {
@@ -80,8 +87,14 @@ final class SurfaceWindows: NSObject, NSWindowDelegate {
         let panel = NSPanel(contentRect: .init(origin: .zero, size: size),
                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         panel.title = title
+        if case .device = target {
+            // The viewer already shows the name next to the current controller.
+            panel.titleVisibility = .hidden
+            panel.titlebarAppearsTransparent = true
+            panel.titlebarSeparatorStyle = .none
+        }
         panel.isReleasedWhenClosed = false
-        applyPin(panel, pinned: !unpinnedTargets.contains(target))
+        applyPin(panel, target: target)
         panel.collectionBehavior = [.fullScreenAuxiliary]
         panel.isRestorable = false
         panel.contentMinSize = NSSize(width: 360, height: 340)
@@ -175,7 +188,11 @@ struct DetachedSurface: View {
             Label("surface.window.open", systemImage: "macwindow.on.rectangle")
         } actions: {
             Button("surface.window.show") { owner.surfaceWindows.show(target) }
-            Button("surface.window.dock") { owner.surfaceWindows.close(target) }
+            if case .device = target {
+                Button("devices.dock") { owner.surfaceWindows.close(target) }
+            } else {
+                Button("surface.window.dock") { owner.surfaceWindows.close(target) }
+            }
         }
     }
 }

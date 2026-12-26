@@ -57,6 +57,8 @@ service Host {
   rpc MobileRemoteStop(Empty) returns (Empty);
   // @op mobile.list
   rpc MobileList(Empty) returns (MobileInventory);
+  // @op mobile.resolve
+  rpc MobileResolve(MobileTargetQuery) returns (MobileDevice);
   // @op mobile.preview
   rpc MobilePreview(MobileWatch) returns (MobileFrame);
   // @op mobile.action mutating

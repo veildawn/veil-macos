@@ -39,6 +39,9 @@ enum MobileFrames {
 struct MobileLease {
     let viewer: String
     let frame: String
+    // Kept inside the host. A new worker, screen or orientation revokes input
+    // even if the width and height happen to be unchanged.
+    let displayID: String
     let width: UInt32
     let height: UInt32
     let expires: ContinuousClock.Instant
@@ -50,10 +53,13 @@ struct MobileLease {
             image.frameID = ""
             return existing
         }
-        let same = existing.map { $0.viewer == viewer && $0.expires > now && $0.width == image.width && $0.height == image.height }
+        let displayID = image.simulatorInput ? image.frameID : ""
+        let same = existing.map {
+            $0.viewer == viewer && $0.expires > now && $0.width == image.width && $0.height == image.height && $0.displayID == displayID
+        }
         image.controller = true
         image.frameID = (same == true ? existing?.frame : nil) ?? UUID().uuidString
-        return Self(viewer: viewer, frame: image.frameID, width: image.width, height: image.height, expires: now + .seconds(12))
+        return Self(viewer: viewer, frame: image.frameID, displayID: displayID, width: image.width, height: image.height, expires: now + .seconds(12))
     }
 
     func authorizes(_ action: VPMobileAction, now: ContinuousClock.Instant = .now) -> Bool {

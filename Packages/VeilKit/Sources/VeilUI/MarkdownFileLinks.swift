@@ -354,6 +354,7 @@ public struct MessageFileText: View {
     @Environment(\.veilOpenFileLink) private var openFile
     @Environment(\.timelineFindQuery) private var query
     @Environment(\.timelineCommands) private var commands
+    @Environment(\.displayScale) private var displayScale
     private let text: String
     private let highlightsSlashCommand: Bool
     private let threadRefs: [DraftThreadRef]
@@ -367,19 +368,20 @@ public struct MessageFileText: View {
 
     public var body: some View {
         let mentions = InlineThreadReference.matches(text, refs: threadRefs)
+        let matches = highlightsSlashCommand && mentions.isEmpty ? TimelineCommand.matches(text, in: commands) : []
         if !mentions.isEmpty {
             withMentions(mentions)
                 .interceptMarkdownFileLinks(openFile)
                 .help(Text(verbatim: threadRefs.map(\.title).joined(separator: "\n")))
-        } else if highlightsSlashCommand, let match = TimelineCommand.match(text, in: commands) {
+        } else if matches.count == 1, let match = matches.first, match.token.startIndex == text.startIndex {
             let value = rendered()
-            if let range = value.range(of: match.token) {
+            if let range = value.range(of: String(match.token)) {
                 TimelineCommandText(command: match.command, label: AttributedString(value[range]),
                                     rest: AttributedString(value[range.upperBound...]))
                     .interceptMarkdownFileLinks(openFile)
             }
-        } else if openFile != nil, text.contains("<ref_file") {
-            MarkdownFileLinks.decoratedText(rendered(), size: 15)
+        } else if !matches.isEmpty || (openFile != nil && text.contains("<ref_file")) {
+            fragment(text[...])
                 .tint(.primary)
                 .interceptMarkdownFileLinks(openFile)
         } else {
@@ -387,16 +389,35 @@ public struct MessageFileText: View {
         }
     }
 
-    private func withMentions(_ mentions: [InlineThreadReference.Match]) -> Text {
-        func fragment(_ part: Substring) -> Text {
-            var value = rendered(String(part))
-            if part.startIndex == text.startIndex, highlightsSlashCommand,
-               let command = TimelineCommand.match(text, in: commands), let range = value.range(of: command.token) {
-                value[range].foregroundColor = VeilTheme.userCommand
-                value[range].font = .system(size: 14, weight: .semibold)
-            }
+    // Render file references first so paths and thread titles never become skill tags.
+    private func fragment(_ part: Substring) -> Text {
+        let value = rendered(String(part))
+        guard highlightsSlashCommand, !commands.isEmpty else {
             return MarkdownFileLinks.decoratedText(value, size: 15)
         }
+        let source = String(value.characters)
+        var result = Text(verbatim: "")
+        var start = value.startIndex
+        for match in TimelineCommand.matches(source, in: commands) {
+            guard let range = Range(match.range, in: value),
+                  !value[range].runs.contains(where: { $0.link != nil }) else { continue }
+            let label = AttributedString(value[range])
+            let tag: Text
+            if let icon = match.command.icon {
+                tag = TimelineCommandTag(icon: icon, label: label).inline(colorScheme: colorScheme, scale: displayScale)
+            } else {
+                guard part.startIndex == text.startIndex else { continue }
+                tag = Text(label).foregroundColor(VeilTheme.userCommand).fontWeight(.semibold)
+            }
+            let preceding = MarkdownFileLinks.decoratedText(AttributedString(value[start..<range.lowerBound]), size: 15)
+            result = Text("\(result)\(preceding)\(tag)")
+            start = range.upperBound
+        }
+        let tail = MarkdownFileLinks.decoratedText(AttributedString(value[start...]), size: 15)
+        return Text("\(result)\(tail)")
+    }
+
+    private func withMentions(_ mentions: [InlineThreadReference.Match]) -> Text {
         var result = Text(verbatim: "")
         var start = text.startIndex
         for mention in mentions {

@@ -87,7 +87,8 @@ public enum ModelProviderQuota {
             let window = AccountInfo.UsageWindow(
                 usedPercent: min(100, max(0, used / total * 100)),
                 windowMinutes: minutes, resetsAt: end)
-            return AccountInfo(kind: "provider_plan", usage: [window], layout: .structuredStack)
+            return AccountInfo(kind: "provider_plan", plan: planName(root, quota),
+                               usage: [window], layout: .structuredStack)
         case .minimaxPlanCN, .minimaxPlanGlobal:
             let host = kind == .minimaxPlanCN ? "api.minimaxi.com" : "api.minimax.io"
             let root: JSONValue
@@ -109,6 +110,22 @@ public enum ModelProviderQuota {
 
     // MARK: - Parsers
 
+    /// Only take explicit membership metadata. Quota sizes can be shared by
+    /// different plans and can change independently of a subscription.
+    private static func planName(_ sources: JSONValue?...) -> String? {
+        for case let source? in sources {
+            let fields = [source["current_subscribe_title"], source["user_level_name"],
+                          source["plan_name"], source["planName"], source["plan"]?["name"],
+                          source["plan"], source["tier"]]
+            for field in fields {
+                guard let name = field?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !name.isEmpty, name.count <= 128, name.lowercased() != "unknown" else { continue }
+                return name
+            }
+        }
+        return nil
+    }
+
     private static func openCodeGoAccount(_ root: JSONValue) -> AccountInfo? {
         guard let usage = root["usage"], usage.object != nil else { return nil }
         var windows: [AccountInfo.UsageWindow] = []
@@ -125,7 +142,7 @@ public enum ModelProviderQuota {
                                  kind: .monthly))
         }
         guard !windows.isEmpty else { return nil }
-        return AccountInfo(kind: "provider_plan", plan: "Go", usage: windows, layout: .structuredStack)
+        return AccountInfo(kind: "provider_plan", plan: planName(root, usage) ?? "Go", usage: windows, layout: .structuredStack)
     }
 
     private static func deepseekAccount(_ root: JSONValue) -> AccountInfo? {
@@ -146,7 +163,8 @@ public enum ModelProviderQuota {
 
     private static func minimaxPlanAccount(_ root: JSONValue) -> AccountInfo? {
         if let base = root["base_resp"], let status = base["status_code"]?.int, status != 0 { return nil }
-        guard let general = root["model_remains"]?.array?.first(where: { $0["model_name"]?.string == "general" }) else {
+        let rows = root["model_remains"]?.array ?? root["data"]?["model_remains"]?.array
+        guard let general = rows?.first(where: { $0["model_name"]?.string == "general" }) else {
             return nil
         }
         var windows: [AccountInfo.UsageWindow] = []
@@ -161,7 +179,8 @@ public enum ModelProviderQuota {
                                  resetsAt: UsageMapping.epochMillis(general["weekly_end_time"])))
         }
         guard !windows.isEmpty else { return nil }
-        return AccountInfo(kind: "provider_plan", usage: windows, layout: .structuredStack)
+        return AccountInfo(kind: "provider_plan", plan: planName(root, root["data"], general),
+                           usage: windows, layout: .structuredStack)
     }
 
     private static func kimiPlanAccount(_ root: JSONValue, currency: String) throws -> AccountInfo? {
@@ -180,7 +199,18 @@ public enum ModelProviderQuota {
         }
 
         var credits: AccountInfo.CreditBalance?
-        var plan: String?
+        let user = root["user"]
+        let membership = user?["membership"]
+        let levelName: String? = switch membership?["level"]?.string {
+        case "LEVEL_BASIC": "Adagio"
+        case "LEVEL_STANDARD": "Moderato"
+        case "LEVEL_INTERMEDIATE": "Allegretto"
+        case "LEVEL_ADVANCED": "Allegro"
+        case "LEVEL_PREMIUM": "Vivace"
+        case "LEVEL_FREE": "free"
+        default: nil
+        }
+        var plan = planName(user, membership, root) ?? levelName
         if let rich = try? UsageMapping.kimi(root) {
             for window in rich.usage {
                 if window.windowMinutes == 300 && hasFiveHour { continue }
@@ -188,7 +218,7 @@ public enum ModelProviderQuota {
                 windows.append(window)
             }
             credits = rich.credits
-            plan = rich.plan
+            plan = rich.plan ?? plan
         }
         guard !windows.isEmpty || credits != nil else { return nil }
         return AccountInfo(kind: "provider_plan", plan: plan, usage: windows, credits: credits,
@@ -215,7 +245,8 @@ public enum ModelProviderQuota {
         if businessSuccess, let rich = try? UsageMapping.zcode(planRoot, family: "provider_plan"),
            !rich.usage.isEmpty {
             // Zhipu accounts can hold both a Coding Plan and wallet balance: attach balance best-effort.
-            var result = AccountInfo(kind: "provider_plan", plan: rich.plan, usage: rich.usage, workspaceName: currency, layout: .structuredStack)
+            var result = AccountInfo(kind: "provider_plan", plan: rich.plan ?? planName(planRoot["data"], planRoot),
+                                     usage: rich.usage, workspaceName: currency, layout: .structuredStack)
             if let wallet = try? await zhipuBalance(host: host, apiKey: apiKey, kind: isCN ? .zhipuCN : .zhipuGlobal, httpFetch: httpFetch) {
                 result.credits = wallet
             }

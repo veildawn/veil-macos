@@ -3,6 +3,17 @@ import VeilEngine
 import VeilProviders
 import VeilProtocol
 
+extension AgentLibrary {
+    func sharedQuotaCredentials(_ id: String) throws -> (ModelProviderQuotaKind, String) {
+        let (provider, key) = try sharedPreview(id, needsKey: true)
+        guard let provider, let key, !key.isEmpty,
+              let kind = ModelProviderQuotaKind(baseURL: provider.config.baseURL) else {
+            throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
+        }
+        return (kind, key)
+    }
+}
+
 extension HostContext {
     /// Plan quota and/or prepaid balance of one configured model provider inside a
     /// harness instance. Never exposes the API key itself; returns an empty payload
@@ -47,6 +58,11 @@ extension HostContext {
         guard let resolvedKind = kind else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
         }
+        return try await Self.fetchModelProviderUsage(kind: resolvedKind, keys: keys, driver: record.driver)
+    }
+
+    static func fetchModelProviderUsage(kind: ModelProviderQuotaKind, keys: [String],
+                                        driver: String) async throws -> VPProviderUsageResponse {
         guard !keys.isEmpty else {
             return .with { $0.checkedAtMs = VPMap.millis(Date()) }
         }
@@ -55,7 +71,7 @@ extension HostContext {
         var hadNonAuthResult = false
         for key in keys {
             do {
-                if let account = try await ModelProviderQuota.fetch(kind: resolvedKind, apiKey: key) {
+                if let account = try await ModelProviderQuota.fetch(kind: kind, apiKey: key) {
                     return .with {
                         $0.account = VPMap.account(account)
                         $0.checkedAtMs = VPMap.millis(Date())
@@ -65,11 +81,11 @@ extension HostContext {
             } catch let failure as ProviderFailure where failure.error.code == VPErrorCode.providerNotLoggedIn {
                 sawAuthFailure = true
             } catch {
-                throw DomainError(VPErrorCode.providerUsageNetwork, ["driver": record.driver])
+                throw DomainError(VPErrorCode.providerUsageNetwork, ["driver": driver])
             }
         }
         if sawAuthFailure && !hadNonAuthResult {
-            throw DomainError(VPErrorCode.providerNotLoggedIn, ["driver": record.driver])
+            throw DomainError(VPErrorCode.providerNotLoggedIn, ["driver": driver])
         }
         return .with { $0.checkedAtMs = VPMap.millis(Date()) }
     }

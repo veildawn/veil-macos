@@ -147,14 +147,6 @@ struct UsageAccountCard: View {
     private var name: String { VeilLabels.instance(provider) }
     private var accentColor: Color { UsageAccentPalette.color(for: account?.accent ?? .unspecified) }
 
-    private var subtitle: String {
-        let driverName = VeilLabels.driver(provider.driver)
-        let planLabel = account.map(VeilLabels.account) ?? ""
-        let needsDriver = showDriver || (siblingCount > 1 && !provider.displayName.isEmpty && !provider.displayName.localizedStandardContains(driverName))
-        let parts = [needsDriver ? driverName : nil, planLabel.isEmpty ? nil : planLabel].compactMap { $0 }
-        return parts.isEmpty ? String(localized: "usage.card.standard_instance") : parts.joined(separator: " · ")
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle()
@@ -207,10 +199,11 @@ struct UsageAccountCard: View {
                             .background(VeilTheme.accent.opacity(0.12), in: Capsule())
                     }
                 }
-                Text(verbatim: subtitle)
+                Text(verbatim: VeilLabels.usagePlan(account, instance: provider))
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .help(Text(verbatim: VeilLabels.driver(provider.driver)))
                 if let account {
                     UsageAccountIdentityRow(account: account)
                 }
@@ -361,13 +354,6 @@ struct UsageAccountListRow: View {
     private var isLoading: Bool { record?.loading == true }
     private var name: String { VeilLabels.instance(provider) }
 
-    private var subtitle: String {
-        let driverName = VeilLabels.driver(provider.driver)
-        let planLabel = account.map(VeilLabels.account) ?? ""
-        let parts = [showDriver ? driverName : nil, planLabel.isEmpty ? nil : planLabel].compactMap { $0 }
-        return parts.isEmpty ? String(localized: "usage.card.standard_instance") : parts.joined(separator: " · ")
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             mainRow
@@ -437,10 +423,11 @@ struct UsageAccountListRow: View {
                             .background(VeilTheme.accent.opacity(0.12), in: Capsule())
                     }
                 }
-                Text(verbatim: subtitle)
+                Text(verbatim: VeilLabels.usagePlan(account, instance: provider))
                     .font(.system(size: 11.5))
                     .foregroundStyle(VeilTheme.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .help(Text(verbatim: VeilLabels.driver(provider.driver)))
                 if let account, !account.accountName.isEmpty {
                     Text(verbatim: account.accountName)
                         .font(.system(size: 11))

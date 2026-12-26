@@ -26,13 +26,10 @@ enum MobileCommands {
             let key = action.operation == .back ? "4" : (action.operation == .home ? "3" : "187")
             return prefix + ["shell", "input", "keyevent", key]
         case .text:
-            guard android, !raw.isEmpty, raw.utf8.count <= 512, raw.utf8.allSatisfy({
-                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
-                    || [32, 43, 44, 45, 46, 47, 58, 64, 95].contains($0)
-            }) else { throw invalid }
+            guard android, VPMobileArguments.validText(raw, android: true) else { throw invalid }
             return prefix + ["shell", "input", "text", raw.replacingOccurrences(of: " ", with: "%s")]
         case .pasteText:
-            guard sim, !raw.isEmpty, raw.utf8.count <= 4096, !raw.contains("\0") else { throw invalid }
+            guard sim, VPMobileArguments.validPaste(raw) else { throw invalid }
             return prefix + ["pbcopy", target.address]
         case .hardwareKey:
             guard android else { throw invalid }
@@ -63,63 +60,55 @@ enum MobileCommands {
             guard let command = choices[raw] else { throw invalid }
             return prefix + ["shell", "svc"] + command
         case .setLocation:
-            guard sim, raw.utf8.count <= 64 else { throw invalid }
-            let coords = raw.split(separator: ",", omittingEmptySubsequences: false)
-            guard coords.count == 2, let lat = Double(coords[0].trimmingCharacters(in: .whitespaces)),
-                  let lon = Double(coords[1].trimmingCharacters(in: .whitespaces)),
-                  lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180 else { throw invalid }
+            guard sim, let (lat, lon) = VPMobileArguments.location(raw) else { throw invalid }
             return prefix + ["location", target.address, "set", "\(lat),\(lon)"]
         case .clearLocation:
             guard sim else { throw invalid }
             return prefix + ["location", target.address, "clear"]
         case .appPermission, .testPush:
-            guard sim, target.info.owned, MobileInventory.validName(action.bundleID),
-                  action.bundleID.contains("."), action.bundleID.first != "." else { throw invalid }
+            guard sim, target.info.owned, VPMobileArguments.validBundleID(action.bundleID) else { throw invalid }
             if action.operation == .appPermission {
                 guard ["grant", "revoke", "reset"].contains(raw),
                       ["photos", "photos-add", "location", "calendar", "contacts", "reminders"].contains(action.permissionService)
                 else { throw invalid }
                 return prefix + ["privacy", target.address, raw, action.permissionService, action.bundleID]
             }
-            guard raw.utf8.count <= 4096, let json = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-                  json["aps"] is [String: Any], json["Simulator Target Bundle"] == nil else { throw invalid }
+            guard VPMobileArguments.validPush(raw) else { throw invalid }
             return prefix + ["push", target.address, action.bundleID, "-"]
         case .openURL:
-            guard sim || android, raw.utf8.count <= 2048, let url = URLComponents(string: raw),
-                  let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-                  url.host?.isEmpty == false, url.user == nil, url.password == nil,
-                  raw.utf8.allSatisfy({ $0 > 32 && $0 < 127 && $0 != 39 && $0 != 92 }) else { throw invalid }
+            guard sim || android, VPMobileArguments.validURL(raw) else { throw invalid }
             if sim { return prefix + ["openurl", target.address, raw] }
             return prefix + ["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'\(raw)'"]
         case .install, .media:
             guard raw.hasPrefix("/"), !raw.contains("\0"), raw.utf8.count <= 4096 else { throw invalid }
             let url = URL(fileURLWithPath: raw).resolvingSymlinksInPath()
             let ext = url.pathExtension.lowercased()
-            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey]) else { throw invalid }
+            guard VPMobileArguments.fileOperation(for: target.info.kind, extension: ext) == action.operation,
+                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey]) else { throw invalid }
             if action.operation == .media {
-                guard values.isRegularFile == true, ["jpg", "jpeg", "png", "heic", "mp4", "mov"].contains(ext) else { throw invalid }
+                guard values.isRegularFile == true else { throw invalid }
                 if sim { return prefix + ["addmedia", target.address, url.path] }
                 if android { return prefix + ["push", url.path, "/sdcard/Download/"] }
                 throw invalid
             }
             if sim {
-                guard ext == "app", values.isDirectory == true else { throw invalid }
+                guard values.isDirectory == true else { throw invalid }
                 return prefix + ["install", target.address, url.path]
             }
             if ios {
                 guard (ext == "app" && values.isDirectory == true) || (ext == "ipa" && values.isRegularFile == true) else { throw invalid }
                 return prefix + ["device", "install", "app", "--device", target.address, url.path]
             }
-            guard android, ext == "apk", values.isRegularFile == true else { throw invalid }
+            guard android, values.isRegularFile == true else { throw invalid }
             return prefix + ["install", url.path]
         case .launch:
-            guard MobileInventory.validName(raw), raw.contains(".") else { throw invalid }
+            guard VPMobileArguments.validBundleID(raw) else { throw invalid }
             if sim { return prefix + ["launch", target.address, raw] }
             if ios { return prefix + ["device", "process", "launch", "--device", target.address, raw] }
             return prefix + ["shell", "am", "start", "-a", "android.intent.action.MAIN",
                              "-c", "android.intent.category.LAUNCHER", "-p", raw]
         case .terminate:
-            guard sim || android, MobileInventory.validName(raw), raw.contains(".") else { throw invalid }
+            guard sim || android, VPMobileArguments.validBundleID(raw) else { throw invalid }
             if sim { return prefix + ["terminate", target.address, raw] }
             return prefix + ["shell", "am", "force-stop", raw]
         case .reverse, .reverseRemove:

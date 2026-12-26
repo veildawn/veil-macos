@@ -45,4 +45,63 @@ struct MobileWorkspaceTests {
         #expect(l == CGPoint(x: 1000, y: 500))
         #expect(MobileWorkspace.touch(CGPoint(x: 10, y: 10), in: portraitRect, pixels: CGSize(width: 1000, height: 2000)) == nil)
     }
+
+    @Test func gesturesRespectTheBezelZoomAndControlHandoff() throws {
+        let size = CGSize(width: 1179, height: 2556)
+        let rect = CGRect(x: 30, y: 16, width: 393, height: 852)
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let jitter = CGPoint(x: center.x + 2, y: center.y - 1)
+        func gesture(_ end: CGPoint, _ seconds: Double, from: CGPoint = center, frame: String = "human") -> VPMobileAction? {
+            MobileWorkspace.gesture(from: from, to: end, seconds: seconds, in: rect, pixels: size, frameID: frame)
+        }
+        let tap = try #require(gesture(jitter, 0.08))
+        #expect(tap.operation == .tap && tap.x == 589 && tap.y == 1278)
+        let hold = try #require(gesture(jitter, 0.9))
+        #expect(hold.operation == .swipe && hold.durationMs == 900 && hold.x == hold.endX && hold.y == hold.endY)
+        let edge = try #require(gesture(CGPoint(x: 510, y: -65), 4))
+        #expect(edge.operation == .swipe && edge.durationMs == 3000 && edge.endX == 1178 && edge.endY == 0)
+        #expect(gesture(center, 0.1, from: .zero) == nil)
+        #expect(gesture(center, 0.1, frame: "") == nil)
+        #expect(gesture(center, .nan) == nil)
+    }
+
+    @Test func devicePickerSearchesNamesAndVersionsWithinEachFilter() {
+        var ipad = device("tablet", .simulator)
+        ipad.name = "iPad Air"; ipad.version = "18.5"; ipad.state = "stopped"
+        var iphone = device("phone", .simulator)
+        iphone.name = "iPhone 16"; iphone.version = "18.5"
+        var pixel = device("pixel", .emulator)
+        pixel.name = "Pixel"; pixel.state = "starting"
+        var avd = device("avd", .avd)
+        avd.state = "stopped"
+        var offline = device("offline", .android)
+        offline.state = "unavailable"
+        let devices = [iphone, ipad, device("usb", .ios), pixel, offline, avd]
+        func results(_ filter: MobileWorkspace.Filter, _ query: String = "") -> [String] {
+            MobileWorkspace.groups(in: devices, query: query, filter: filter, favorites: "pixel,offline")
+                .flatMap { $0.1.map(\.id) }
+        }
+        #expect(results(.all) == ["pixel", "phone", "offline", "usb", "tablet", "avd"])
+        #expect(results(.running) == ["pixel", "phone"])
+        #expect(results(.android) == ["pixel", "offline", "avd"])
+        #expect(results(.ios) == ["phone", "usb", "tablet"])
+        #expect(results(.all, "  IPadOS 18.5 ") == ["tablet"])
+        #expect(results(.ios, "18.5") == ["phone", "tablet"])
+        #expect(results(.android, "iPhone").isEmpty)
+        #expect(results(.running, "air").isEmpty)
+    }
+
+    @Test func controlsAdaptWithoutCoveringTheDisplay() {
+        typealias Controls = MobileWorkspace.Controls
+        #expect(Controls(size: .init(width: 360, height: 340)) == .popover)
+        #expect(Controls(size: .init(width: 430, height: 700)) == .drawer)
+        #expect(Controls(size: .init(width: 718, height: 500)) == .sidebar)
+        #expect(Controls(size: .init(width: 717, height: 510)) == .drawer)
+        for available: CGFloat in [510, 600, 840, 1200] {
+            #expect(Controls.height(-10, available: available) == 150)
+            let maxHeight = Controls.height(5000, available: available)
+            #expect(available - maxHeight >= 274 && maxHeight <= available * 0.54)
+            #expect(Controls.height(212, available: available) == 212)
+        }
+    }
 }

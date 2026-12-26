@@ -62,7 +62,7 @@ struct PiCustomProviderSheet: View {
         self.scope = scope
         self.option = option
         self.apiKeyMissing = apiKeyMissing
-        _presetTag = State(initialValue: initialPreset ?? (option.hasCustom ? ModelProviderPreset.customTag : ModelProviderPreset.china[0].slug))
+        _presetTag = State(initialValue: initialPreset ?? (option.hasCustom ? ModelProviderPreset.customTag : ModelProviderPreset.defaultPreset.slug))
         _slug = State(initialValue: String(option.id.dropFirst(VPCustomModelProvider.idPrefix.count)))
         _displayName = State(initialValue: option.hasCustom
             ? VPCustomModelProvider.resolvedDisplayName(option.custom.displayName, id: option.id)
@@ -208,13 +208,18 @@ struct PiCustomProviderSheet: View {
                 GridRow {
                     Text("providers.custom.preset")
                     Picker("providers.custom.preset", selection: $presetTag) {
-                        Section("providers.custom.preset.china") {
-                            ForEach(ModelProviderPreset.china) { preset in
+                        Section("providers.custom.preset.codingPlans") {
+                            ForEach(ModelProviderPreset.codingPlans) { preset in
                                 Text(verbatim: preset.name).tag(preset.slug)
                             }
                         }
-                        Section("providers.custom.preset.global") {
-                            ForEach(ModelProviderPreset.global) { preset in
+                        Section("providers.custom.preset.modelAPIs") {
+                            ForEach(ModelProviderPreset.modelAPIs) { preset in
+                                Text(verbatim: preset.name).tag(preset.slug)
+                            }
+                        }
+                        Section("providers.custom.preset.platforms") {
+                            ForEach(ModelProviderPreset.platforms) { preset in
                                 Text(verbatim: preset.name).tag(preset.slug)
                             }
                         }

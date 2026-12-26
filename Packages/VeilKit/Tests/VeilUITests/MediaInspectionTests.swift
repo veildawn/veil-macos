@@ -68,6 +68,41 @@ import Testing
         #expect(mediaTime(.nan) == "–:––")
     }
 
+    @Test @MainActor func playbackSwitchesOwnersAndIgnoresStaleSpeedChanges() {
+        let first = AVPlayer()
+        let second = AVPlayer()
+        defer { MediaPlayback.pauseCurrent() }
+
+        MediaPlayback.play(first, at: 1.5)
+        #expect(first.rate == 1.5)
+        MediaPlayback.play(second, at: 1)
+        #expect(first.rate == 0)
+        #expect(second.rate == 1)
+
+        MediaPlayback.updateSpeed(2, for: first)
+        #expect(first.rate == 0)
+        MediaPlayback.updateSpeed(1.25, for: second)
+        #expect(second.rate == 1.25)
+        second.pause()
+        MediaPlayback.updateSpeed(2, for: second)
+        #expect(second.rate == 0)
+
+        MediaPlayback.play(first, at: 1)
+        MediaPlayback.pauseCurrent()
+        #expect(first.rate == 0)
+        #expect(second.rate == 0)
+    }
+
+    @Test @MainActor func movieControlsDoNotReserveSpaceBelowThePicture() {
+        _ = NSApplication.shared
+        let url = URL(fileURLWithPath: "/example.mp4")
+        for width in [CGFloat(280), 520] {
+            let movie = MediaMovie(url: url, poster: nil, duration: 48, player: .constant(nil), save: {}, preview: {})
+            let host = NSHostingView(rootView: movie.frame(width: width))
+            #expect(abs(host.fittingSize.height - width * 9 / 16) < 1)
+        }
+    }
+
     @Test func officeAndMediaLinksAreClassified() {
         for ext in ["docx", "pptx", "key", "numbers", "XLSX", "pdf", "svg"] {
             #expect(MarkdownMedia.Kind(URL(fileURLWithPath: "/workspace/file." + ext)) == .document)

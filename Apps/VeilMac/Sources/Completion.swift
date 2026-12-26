@@ -32,12 +32,10 @@ enum CompletionTokenScanner {
                 let trigger: CompletionTrigger = char == 64 ? .at : (char == 36 ? .dollar : .slash)
                 let boundary = previous.map { charValue in
                     switch trigger {
-                    case .at, .dollar:
+                    case .at:
                         TeamPlan.isMentionBoundary(charValue) || !charValue.isASCII
-                    case .slash:
-                        // Mid-text `/` only after whitespace or CJK text so paths
-                        // (`src/a`), `./x` and URLs (`https://`) don't open the menu.
-                        charValue.isWhitespace || (!charValue.isASCII && !charValue.isPunctuation)
+                    case .slash, .dollar:
+                        TimelineCommand.isBoundary(charValue, before: trigger == .slash ? "/" : "$")
                     }
                 } ?? false
                 if atStart || boundary {
@@ -160,6 +158,26 @@ enum SlashCompletionResolver {
         }
 
         return (projectEntries, addedEntries, builtinEntries)
+    }
+
+    /// Keep the trigger in the key. Some providers offer /skill:name but $name.
+    @MainActor static func catalog(inThread: Bool, projectID: String?, provider: VPProviderInstance?,
+                                   library: VPAgentLibrary, libraryLoaded: Bool, workspaceSkills: [VPWorkspaceSkill],
+                                   matching tokens: Set<String>? = nil) -> [String: TimelineCommand] {
+        var result: [String: TimelineCommand] = [:]
+        for marker in ["/", "$"] {
+            if let tokens, !tokens.contains(where: { $0.hasPrefix(marker) }) { continue }
+            let groups = entries(trigger: marker == "/" ? .slash : .dollar, inThread: inThread,
+                                 projectID: projectID, provider: provider, library: library,
+                                 libraryLoaded: libraryLoaded, workspaceSkills: workspaceSkills)
+            for entry in groups.project + groups.added + groups.builtin {
+                let key = marker + entry.name.lowercased()
+                guard tokens?.contains(key) != false else { continue }
+                let icon = entry.source == .builtinCommand ? nil : SkillArtwork.commandIcon(entry.name, isSkill: true)
+                result[key] = TimelineCommand(icon: icon, detail: entry.detail)
+            }
+        }
+        return result
     }
 
     static func resolve(trigger: CompletionTrigger = .slash, query: String, inThread: Bool,
@@ -488,7 +506,9 @@ struct TimelineCommandCatalog: ViewModifier {
     }
 
     private var key: Key? {
-        guard !isChat, let thread, messages.contains(where: { !$0.turnID.isEmpty && $0.text.hasPrefix("/") }) else { return nil }
+        guard !isChat, let thread, messages.contains(where: {
+            !$0.turnID.isEmpty && !TimelineCommand.tokens(in: $0.text).isEmpty
+        }) else { return nil }
         return Key(threadID: thread.id, projectID: thread.projectID, workspace: thread.workspacePath,
                    provider: provider, revision: host.agentLibrary.catalog.revision,
                    loaded: host.agentLibrary.loaded, connected: host.connection == .connected)
@@ -508,15 +528,9 @@ struct TimelineCommandCatalog: ViewModifier {
     }
 
     private func lookup(_ key: Key, workspace: [VPWorkspaceSkill]) -> [String: TimelineCommand] {
-        let entries = SlashCompletionResolver.entries(
-            trigger: .slash, inThread: true, projectID: key.projectID, provider: key.provider,
+        SlashCompletionResolver.catalog(
+            inThread: true, projectID: key.projectID, provider: key.provider,
             library: host.agentLibrary.catalog, libraryLoaded: key.loaded, workspaceSkills: workspace
         )
-        var result: [String: TimelineCommand] = [:]
-        for entry in entries.project + entries.added + entries.builtin {
-            let icon = entry.source == .builtinCommand ? nil : SkillArtwork.commandIcon(entry.name, isSkill: true)
-            result[entry.name.lowercased()] = TimelineCommand(icon: icon, detail: entry.detail)
-        }
-        return result
     }
 }

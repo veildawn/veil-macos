@@ -14,7 +14,7 @@ struct MobileViewer: View {
     let device: VPMobileDevice
     let viewer: String
     let isActive: Bool
-    var selector: AnyView? = nil
+    var selector: MobilePicker? = nil
     var immersive: Binding<Bool> = .constant(false)
     var stop: (() -> Void)? = nil
     var refresh: (() -> Void)? = nil
@@ -23,215 +23,306 @@ struct MobileViewer: View {
     @State private var failed = false
     @State private var retry = 0
     @State private var pending = false
+    @State private var transfer: VPMobileOperation?
+    @State private var stageInputs = [VPMobileAction]()
+    @State private var sendingInput = false
     @State private var confirmingGrant = false
-    @State private var setting: VPMobileOperation?
+    @State private var setting: SimulatorTools.Action?
     @State private var entry = ""
     @State private var operation: VPMobileOperation = .launch
     @State private var proposed: URL?
+    @State private var unsupportedFile = false
     @State private var ports = [UInt32]()
     @State private var mapped = Set<UInt32>()
     @State private var exporting = false
-    @State private var captured = Data()
-    @State private var annotation: SurfaceCapture?
+    @State private var capturing = false
+    @State private var document: MobileScreenshot?
+    private var annotation: MobileMarkupDraft? { window.surfaceWindows.deviceMarkups[target] }
     @State var tab = 0
     @State private var history = false
     @State private var hovering = false
     @State private var compactOpen = false
-    @State private var pinned = true
+    @State private var popoverOpen = false
+    private var pinned: Bool { window.surfaceWindows.isPinned(target) }
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
     @State private var feedback: VPMobileActivity?
     @State private var flashing = false
     @GestureState private var dragHeight: CGFloat = 0
-    @AppStorage("devices.panelVisible") private var panelOpen = true
-    @AppStorage("devices.panelHeight") private var height = 268.0
+    @AppStorage("devices.panelVisible") private var panelOpen = false
+    @AppStorage("devices.panelHeight") private var height = 276.0
     @AppStorage("devices.showFrame") private var bezel = true
     @AppStorage("devices.feedback") private var showFeedback = true
 
     private var simulated: Bool { !device.physical }
     private var physical: Bool { device.physical }
     private var android: Bool { device.android }
-    private var agent: Bool { frame?.agentThreadID.isEmpty == false }
-    private var controls: Bool { isActive && frame?.controller == true && !agent && !pending && !failed }
+    private var nativeInput: Bool { device.kind == .simulator && frame?.simulatorInput == true }
+    private var supportsTouch: Bool { android || nativeInput }
+    private var agent: Bool { !(frame?.agentThreadID ?? device.agentThreadID).isEmpty }
+    private var controls: Bool { isActive && frame?.controller == true && !agent && !pending && !failed
+        && (transfer == nil || nativeInput) }
+    private var canSend: Bool { controls && !sendingInput && transfer == nil }
     private var focus: Bool { immersive.wrappedValue && annotation == nil }
     private var target: SurfaceWindows.Target { .device(threadID, device.id) }
 
     var body: some View {
         GeometryReader { proxy in
-            let wide = proxy.size.width >= 670
-            let open = wide ? panelOpen : compactOpen
+            let layout = MobileWorkspace.Controls(size: proxy.size)
+            let wide = layout == .sidebar
+            let short = layout == .popover
+            let open = wide ? panelOpen : short ? popoverOpen : compactOpen
+            let drawer = open && !short && !focus && annotation == nil
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if !focus || hovering || agent {
-                        header(wide, open)
+                    if !focus || agent {
+                        header(wide, short, open)
                         Divider()
                     }
                     if let annotation {
-                        MobileMarkup(capture: annotation, name: device.displayName,
-                                     cancel: { self.annotation = nil },
-                                     save: { captured = $0; exporting = true })
+                        MobileMarkup(edit: annotation, cancel: { closeMarkup(annotation.id) }, save: { data in
+                            document = MobileScreenshot(png: data, markupID: annotation.id)
+                            exporting = true
+                        })
                         .id(annotation.id)
                     } else {
                         stage
-                        if failed {
-                            HStack {
-                                Label("mobile.previewFailed", systemImage: "wifi.exclamationmark")
-                                Button("mobile.refresh") { retry += 1 }
-                            }.padding(6).font(.caption)
-                        }
-                        if (!focus || hovering) && image != nil { tools.padding(.top, 6).padding(.bottom, 14) }
-                    }
-                    if open && !wide && !focus && annotation == nil {
-                        let upper = max(95, proxy.size.height * 0.53)
-                        let base = min(upper, height)
-                        VStack(spacing: 0) {
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                            .overlay(alignment: .top) {
+                                if focus && hovering && !agent { header(wide, short, open) }
+                            }
+                            .overlay(alignment: .bottom) {
+                                if focus && hovering && image != nil { tools }
+                            }
+                        if !focus && image != nil {
                             Divider()
-                            Capsule().fill(.tertiary).frame(width: 35, height: 4)
-                                .frame(maxWidth: .infinity).frame(height: 14).contentShape(Rectangle())
-                                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                                    .updating($dragHeight) { value, state, _ in state = -value.translation.height }
-                                    .onEnded { height = min(upper, max(95, base - $0.translation.height)) })
-                            panel
+                            tools
                         }
-                        .frame(height: min(upper, max(95, base + dragHeight)))
-                        .background(.background).transition(.move(edge: .bottom))
                     }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary.opacity(0.24))
-                if wide && open && !focus && annotation == nil {
+                    if drawer && !wide { bottomPanel(height: proxy.size.height) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(VeilTheme.surface)
+                if drawer && wide {
                     Divider()
-                    panel.frame(width: 282).padding(.top, 12).padding(.bottom, 8).transition(.move(edge: .trailing))
+                    panel.frame(width: 286).transition(.move(edge: .trailing))
                 }
             }
             .onContinuousHover { phase in
-                if case let .active(p) = phase { hovering = p.y < 52 || p.y > proxy.size.height - 63 }
+                guard focus else { return }
+                if case let .active(p) = phase { hovering = p.y < 62 || p.y > proxy.size.height - 56 }
                 else { hovering = false }
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: open)
+            .onChange(of: short) { _, value in if !value { popoverOpen = false } }
+            .onChange(of: focus) { _, _ in hovering = false }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: drawer)
             .clipped()
             .background(VeilTheme.background)
         }
         .task(id: "\(isActive)-\(retry)") {
             guard isActive else { return }
+            let revision = retry
             failed = false
             if device.kind == .emulator { await refreshPorts() }
+            var missedFrames = 0
+            var unchanged = 0
             while !Task.isCancelled {
-                let next: VPMobileFrame? = try? await host.request(.mobilePreview, VPMobileWatch.with {
-                    $0.id = device.id; $0.viewer = viewer
+                let previous = image == nil ? "" : (frame?.imageID ?? "")
+                let response: VPMobileFrame? = try? await host.request(.mobilePreview, VPMobileWatch.with {
+                    $0.id = device.id; $0.viewer = viewer; $0.previousImageID = previous; $0.livePreview = true
                 })
-                guard !Task.isCancelled else { break }
-                guard let next, next.width > 0, next.height > 0, let bitmap = NSImage(data: next.png) else {
+                guard !Task.isCancelled, retry == revision else { break }
+                let reuse = response?.png.isEmpty == true && response?.previewJpeg.isEmpty == true
+                    && !previous.isEmpty && response?.imageID == previous
+                guard var next = response, next.width > 0, next.height > 0,
+                      let bitmap = reuse ? image : NSImage(data: next.previewJpeg.isEmpty ? next.png : next.previewJpeg) else {
+                    if let frame { suspendInput(owner: frame.agentThreadID) }
+                    // A newly booted simulator can report ready before it can capture its screen.
+                    if simulated && missedFrames < (image == nil ? 8 : 2) {
+                        missedFrames += 1
+                        do { try await Task.sleep(for: .seconds(1)) } catch { break }
+                        continue
+                    }
                     failed = true
                     refresh?()
+                    // Inventory still carries the current grant when no screen
+                    // can be captured, including in a detached preview.
+                    while !Task.isCancelled, retry == revision {
+                        let list: VPMobileInventory? = try? await host.request(.mobileList, VPEmpty())
+                        guard !Task.isCancelled, retry == revision else { return }
+                        if let list {
+                            let owner = list.devices.first { $0.id == device.id }?.agentThreadID ?? ""
+                            suspendInput(owner: owner)
+                        }
+                        do { try await Task.sleep(for: .seconds(12)) } catch { return }
+                    }
                     break
                 }
-                if let event = next.recent.first, event.agent, let prior = frame, prior.recent.first != event,
-                   showFeedback, annotation == nil { feedback = event }
+                missedFrames = 0
+                unchanged = reuse ? unchanged + 1 : 0
+                if reuse, let frame { next.png = frame.png; next.previewJpeg = frame.previewJpeg }
+                if next.agentThreadID.isEmpty || next.recent.first?.agent != true { feedback = nil }
+                else if let event = next.recent.first, frame?.recent.first != event,
+                        event.timestampMs > Int64(Date().timeIntervalSince1970 * 1000) - 3000,
+                        showFeedback, annotation == nil { feedback = event }
                 if frame?.width != next.width || frame?.height != next.height { reset() }
-                image = bitmap
-                frame = next
-                mapped = Set(next.mappedPorts)
-                do { try await Task.sleep(for: .milliseconds(450)) } catch { break }
+                if !reuse { image = bitmap }
+                if frame?.frameID != next.frameID { stageInputs.removeAll() }
+                if !next.agentThreadID.isEmpty {
+                    confirmingGrant = false
+                    setting = nil
+                    proposed = nil
+                }
+                if device.kind == .simulator && operation == .text && !next.simulatorInput {
+                    operation = .pasteText
+                }
+                if frame != next { frame = next }
+                if mapped != Set(next.mappedPorts) { mapped = Set(next.mappedPorts) }
+                let interval = next.imageID.isEmpty ? 450 : (unchanged > 8 ? 100 : 26)
+                do { try await Task.sleep(for: .milliseconds(interval)) } catch { break }
             }
         }
         .task(id: feedback?.timestampMs) {
-            guard feedback != nil else { return }
-            do { try await Task.sleep(for: .milliseconds(850)); feedback = nil } catch {}
+            guard let event = feedback else { return }
+            let elapsed = max(0, Int64(Date().timeIntervalSince1970 * 1000) - event.timestampMs)
+            let visible = max(850, Int64(min(3000, event.durationMs)) - elapsed + 350)
+            do { try await Task.sleep(for: .milliseconds(visible)); feedback = nil } catch {}
         }
         .onDisappear { release() }
         .confirmationDialog("mobile.grant", isPresented: $confirmingGrant) {
             Button("mobile.grant") { control(.grant, argument: physical ? "physical_confirmed" : "") }
         } message: { Text(physical ? "mobile.physical.grant_warning" : "mobile.consent") }
         .onChange(of: isActive) { _, active in if !active { release() } }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard controls, annotation == nil, urls.count == 1, let file = urls.first, file.isFileURL else { return false }
-            proposed = file
-            return true
+        .dropDestination(for: URL.self) { urls, _ in propose(urls) }
+        .alert("devices.unsupportedFile", isPresented: $unsupportedFile) {} message: {
+            Text(importFormats)
         }
         .confirmationDialog("mobile.import", isPresented: Binding(get: { proposed != nil }, set: { if !$0 { proposed = nil } }),
                             presenting: proposed) { url in
-            let ext = url.pathExtension.lowercased()
-            if (android ? ["apk"] : physical ? ["app", "ipa"] : ["app"]).contains(ext) {
-                Button("mobile.install") { send(.install, argument: url.path) }
-            } else if device.kind != .ios && ["jpg","jpeg","heic","png","mov","mp4"].contains(ext) {
-                Button("mobile.media") { send(.media, argument: url.path) }
-            } else { Text("mobile.unavailable") }
-        } message: { url in Text(verbatim: url.path) }
-        .sheet(isPresented: Binding(get: { setting != nil }, set: { if !$0 { setting = nil } })) {
-            SimulatorTools(device: device, canSend: controls, initial: setting ?? .fontSize) { input in
+            if let action = VPMobileArguments.fileOperation(for: device.kind, extension: url.pathExtension) {
+                Button(action == .install ? "mobile.install" : "mobile.media") { send(action, argument: url.path) }
+            }
+        } message: { url in Text(verbatim: HiddenControlVisuals.visualize(url.path)) }
+        .sheet(item: $setting) { action in
+            SimulatorTools(device: device, canSend: canSend, action: action) { input in
                 send(input.operation, argument: input.argument, touch: input)
             }
         }
-        .fileExporter(isPresented: $exporting, document: MobileScreenshot(png: captured),
-                      contentType: .png, defaultFilename: device.displayName) { outcome in
-            captured = Data()
-            if case .failure = outcome { host.presentedError = VPVeilError(code: VPErrorCode.mobileActionFailed) }
+        .fileExporter(isPresented: $exporting, document: document,
+                      contentTypes: [.png], defaultFilename: device.displayName) { result in
+            switch result {
+            case .success:
+                if let id = document?.markupID { closeMarkup(id) }
+            case .failure:
+                host.presentedError = VPVeilError(code: VPErrorCode.mobileActionFailed)
+            }
+            document = nil
+        } onCancellation: {
+            document = nil
         }
     }
 
+    private func bottomPanel(height available: CGFloat) -> some View {
+        func clamp(_ value: CGFloat) -> CGFloat { MobileWorkspace.Controls.height(value, available: available) }
+        let base = clamp(height)
+        return VStack(spacing: 0) {
+            Divider()
+            Capsule().fill(.tertiary).frame(width: 32, height: 4)
+                .frame(maxWidth: .infinity).frame(height: 14).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($dragHeight) { value, state, _ in state = -value.translation.height }
+                    .onEnded { height = clamp(base - $0.translation.height) })
+                .accessibilityLabel(Text("devices.resize"))
+                .accessibilityAdjustableAction { adjustment in
+                    height = clamp(base + (adjustment == .increment ? 30 : -30))
+                }
+            panel
+        }
+        .frame(height: clamp(base + dragHeight))
+        .background(VeilTheme.background).transition(.move(edge: .bottom))
+    }
+
     private var status: LocalizedStringKey {
-        if failed { return "devices.paused" }
         if agent { return "mobile.agent" }
-        if !android { return "devices.preview" }
+        if failed { return "devices.paused" }
+        if let transfer { return transfer == .media ? "devices.importing" : "devices.installing" }
+        if image == nil { return "mobile.connecting" }
+        if !supportsTouch { return "devices.preview" }
         return frame?.controller == true ? "mobile.control" : "mobile.watch"
     }
 
-    private func header(_ wide: Bool, _ open: Bool) -> some View {
-        HStack(spacing: 3) {
-            selector
-            if frame != nil || failed {
-                Button { history.toggle() } label: {
-                    HStack(spacing: 4) {
-                        Circle().fill(failed ? Color.orange : agent ? .purple : .green).frame(width: 6, height: 6)
-                        Text(status).lineLimit(1)
-                    }.font(.caption).foregroundStyle(.secondary).padding(4)
-                }.buttonStyle(.plain).popover(isPresented: $history) {
-                    ScrollView { recentView(showAgent: true) }.padding().frame(width: 288, height: 260)
-                }
-                if agent || (failed && (device.owned || physical)) {
-                    Button("mobile.takeover") { control(.takeover) }
-                        .buttonStyle(.borderedProminent).controlSize(.small).disabled(pending)
-                }
-            }
+    private func header(_ wide: Bool, _ short: Bool, _ open: Bool) -> some View {
+        HStack(spacing: 4) {
+            MobileIdentity(device: device, picker: selector, status: status,
+                           color: failed ? .orange : agent ? .accentColor : frame == nil ? .secondary : VeilTheme.added,
+                           agent: agent, gesture: showFeedback ? feedback : nil, deadline: frame?.grantDeadlineMs ?? 0)
             Spacer(minLength: 0)
+            if pending || transfer != nil { ProgressView().controlSize(.small) }
+            if agent {
+                Button("mobile.takeover") { control(.takeover) }
+                    .buttonStyle(.borderedProminent).controlSize(.regular)
+                    .fixedSize().disabled(pending).accessibilityIdentifier("device.takeover")
+                    .padding(.trailing, 4)
+            } else if (device.owned || physical) && annotation == nil && !focus {
+                Button { confirmingGrant = true } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Text("mobile.grant").font(.system(size: 12, weight: .medium)).fixedSize()
+                        Image(systemName: "hand.raised").frame(width: 18)
+                    }
+                    .padding(.horizontal, 9).frame(height: 27)
+                    .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 7))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HoverHighlightStyle()).help("mobile.grant")
+                .accessibilityLabel(Text("mobile.grant")).accessibilityIdentifier("device.grant")
+                .disabled(!canSend)
+            }
             if annotation == nil {
                 if selector == nil {
                     ChromeButton("pin", help: "devices.pin", active: pinned) {
-                        pinned.toggle()
-                        window.surfaceWindows.pin(target, pinned)
-                    }
-                    ChromeButton("sidebar.right", help: "surface.window.dock") { window.surfaceWindows.close(target) }
+                        window.surfaceWindows.pin(target, !pinned)
+                    }.accessibilityIdentifier("device.pin")
+                    ChromeButton("sidebar.right", help: "devices.dock") { window.surfaceWindows.close(target) }
+                        .accessibilityIdentifier("device.dock")
                 } else if !focus {
-                    ChromeButton("rectangle.portrait.and.arrow.right", help: "surface.window.detach") {
+                    ChromeButton("pip", help: "surface.window.detach") {
                         window.surfaceWindows.device(device, threadID: threadID, host: host, owner: window)
                     }.accessibilityIdentifier("device.detach")
                 }
                 if !focus {
                     ChromeButton("slider.horizontal.3", help: "devices.controls", active: open) {
-                        if wide { panelOpen.toggle() } else { compactOpen.toggle() }
+                        if wide { panelOpen.toggle() }
+                        else if short { popoverOpen.toggle() }
+                        else { compactOpen.toggle() }
                     }
+                    .accessibilityIdentifier("device.controls")
+                    .popover(isPresented: $popoverOpen) { panel.frame(width: 298, height: 324) }
                 }
                 if selector != nil && window.isInspectorExpanded(for: threadID) {
                     ChromeButton(focus ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                                 help: "devices.focus", active: focus) { immersive.wrappedValue.toggle() }
+                                 help: focus ? "devices.exitFocus" : "devices.focus", active: focus) {
+                        immersive.wrappedValue.toggle()
+                    }.accessibilityIdentifier("device.focus")
                 }
             }
         }
-        .padding(.horizontal, 8).frame(height: 42).background(.background)
+        .padding(.leading, 8).padding(.trailing, 10).frame(height: 54)
+        .background(VeilTheme.background)
     }
 
     @ViewBuilder private var stage: some View {
         if let image, let frame {
             MobileStage(image: image, frame: frame, device: device, bezel: bezel,
-                        enabled: controls && android, feedback: showFeedback ? feedback : nil,
+                        enabled: controls && supportsTouch, feedback: showFeedback ? feedback : nil,
                         zoom: $zoom, pan: $pan) { touch in
                 guard self.frame?.frameID == touch.frameID else { return }
-                send(touch.operation, touch: touch)
+                if nativeInput { enqueueInput(touch) }
+                else { send(touch.operation, touch: touch) }
             }
-            .opacity(failed ? 0.48 : 1)
+            .opacity(failed ? 0.26 : 1)
             .overlay { if flashing { RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 3) } }
-            .overlay(alignment: .bottom) {
-                if let feedback, showFeedback { Text(feedback.title).font(.caption).padding(6).background(.regularMaterial, in: Capsule()) }
-            }
+            .overlay { if failed { previewError } }
             .background {
                 if focus {
                     Button("devices.focus") { immersive.wrappedValue = false }.keyboardShortcut(.cancelAction).hidden()
@@ -240,165 +331,262 @@ struct MobileViewer: View {
         } else if !failed {
             ProgressView("mobile.connecting").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ContentUnavailableView("mobile.previewFailed", systemImage: "iphone.slash", description: Text("mobile.check"))
+            previewError
         }
+    }
+
+    private var previewError: some View {
+        VStack(spacing: 8) {
+            Label("mobile.previewFailed", systemImage: "wifi.exclamationmark").font(.headline)
+            Text("mobile.check").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("devices.retry") { retry += 1 }.accessibilityIdentifier("device.retry")
+        }
+        .padding(18)
+        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 12))
+        .padding(12)
     }
 
     private func reset() { zoom = 1; pan = .zero }
 
-    private var tools: some View {
-        HStack(spacing: 3) {
-            if android {
-                ChromeButton("chevron.left", help: "mobile.back") { send(.back) }.disabled(!controls)
-                ChromeButton("circle", help: "mobile.home") { send(.home) }.disabled(!controls)
-                ChromeButton("square", help: "mobile.recents") { send(.recents) }.disabled(!controls)
-                Divider().frame(height: 14)
-            }
-            ChromeButton("camera", help: "mobile.save") {
-                if let frame {
-                    captured = frame.png; exporting = true
-                    if !reduceMotion {
-                        flashing = true
-                        Task { try? await Task.sleep(for: .milliseconds(160)); flashing = false }
-                    }
-                }
-            }
-            ChromeButton("pencil.tip", help: "capture.title") {
-                if let frame { annotation = SurfaceCapture(threadID: threadID, png: frame.png) }
-            }
-            if simulated {
-                Menu {
-                    Button("mobile.light") { send(.appearanceLight) }
-                    Button("mobile.dark") { send(.appearanceDark) }
-                } label: { Image(systemName: "circle.lefthalf.filled") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(!controls)
-                .help("devices.appearance")
-            }
-            if device.kind == .emulator {
-                ChromeButton("rotate.right", help: "sim.rotation") { setting = .rotation }.disabled(!controls)
-            }
-            Menu {
-                Button("devices.zoom") { zoom = min(5, zoom * 1.25) }
-                Button("devices.fit") { reset() }.keyboardShortcut("0", modifiers: .command)
-                Toggle("devices.bezel", isOn: $bezel)
-                if let stop, device.owned {
-                    Divider()
-                    Button("mobile.stop", role: .destructive, action: stop).disabled(!controls)
-                }
-            } label: { Image(systemName: "ellipsis").frame(width: 22) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("devices.more")
-        }.padding(.horizontal, 10).frame(height: 38)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().stroke(.secondary.opacity(0.22))).shadow(color: .black.opacity(0.08), radius: 3, y: 2)
+    private func closeMarkup(_ id: UUID) {
+        guard annotation?.id == id else { return }
+        window.surfaceWindows.deviceMarkups[target] = nil
     }
 
-    @State private var fontSizeArg = "normal"
-    @State private var rotationArg = "free"
-    @State private var networkArg = "wifiOn"
+    private func screenshot(markup: Bool) {
+        guard let frame, !capturing else { return }
+        capturing = true
+        Task {
+            defer { capturing = false }
+            var png = frame.png
+            if png.isEmpty {
+                let capture: VPMobileFrame? = await host.call(.mobilePreview, VPMobileWatch.with {
+                    $0.id = device.id; $0.viewer = viewer
+                })
+                guard let capture, !capture.png.isEmpty, isActive, self.frame != nil else { return }
+                png = capture.png
+            }
+            if markup {
+                window.surfaceWindows.deviceMarkups[target] = MobileMarkupDraft(threadID: threadID, png: png)
+            } else {
+                document = MobileScreenshot(png: png)
+                exporting = true
+                if !reduceMotion {
+                    flashing = true
+                    try? await Task.sleep(for: .milliseconds(160))
+                    flashing = false
+                }
+            }
+        }
+    }
+
+    private var tools: some View {
+        HStack(spacing: 4) {
+            if supportsTouch {
+                if android {
+                    ChromeButton("chevron.left", help: "mobile.back") { send(.back) }.disabled(!canSend)
+                        .accessibilityIdentifier("device.back")
+                }
+                ChromeButton("circle", help: "mobile.home") { send(.home) }.disabled(!canSend)
+                    .accessibilityIdentifier("device.home")
+                if android {
+                    ChromeButton("square", help: "mobile.recents") { send(.recents) }.disabled(!canSend)
+                        .accessibilityIdentifier("device.recents")
+                }
+                Divider().frame(height: 15).padding(.horizontal, 2)
+            }
+            ChromeButton("camera", help: "mobile.save") { screenshot(markup: false) }
+                .disabled(capturing || failed).accessibilityIdentifier("device.save")
+            ChromeButton("pencil.and.outline", help: "capture.title") { screenshot(markup: true) }
+                .disabled(capturing || failed).accessibilityIdentifier("device.markup")
+            Spacer(minLength: 0)
+            Menu {
+                Button("devices.fit") { reset() }
+                ForEach([125, 150, 200, 300, 400, 500], id: \.self) { percent in
+                    Button { zoom = Double(percent) / 100; pan = .zero } label: {
+                        Text(verbatim: "\(percent)%")
+                    }
+                }
+                Divider()
+                Button("devices.zoom") { zoom = min(5, zoom * 1.25) }.disabled(zoom >= 5)
+                Button("devices.zoomOut") { zoom = max(1, zoom / 1.25); if zoom == 1 { reset() } }.disabled(zoom <= 1)
+            } label: {
+                HStack(spacing: 4) {
+                    if zoom == 1 { Text("devices.fitShort") }
+                    else { Text(verbatim: "\(Int((zoom * 100).rounded()))%") }
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                }.font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("devices.zoom").accessibilityLabel(Text("devices.zoom")).accessibilityIdentifier("device.zoom")
+            .padding(.horizontal, 5)
+            Divider().frame(height: 15).padding(.horizontal, 2)
+            ChromeButton("clock.arrow.circlepath", help: "devices.recent", active: history) { history.toggle() }
+                .accessibilityIdentifier("device.history")
+                .popover(isPresented: $history, arrowEdge: .top) { activityPanel }
+            Menu {
+                Toggle("devices.bezel", isOn: $bezel)
+                Toggle("devices.feedback", isOn: $showFeedback)
+                if simulated {
+                    Divider()
+                    Button("mobile.light") { send(.appearanceLight) }.disabled(!canSend)
+                    Button("mobile.dark") { send(.appearanceDark) }.disabled(!canSend)
+                    if device.kind == .emulator {
+                        Menu("sim.rotation") { rotations }.disabled(!canSend)
+                    }
+                }
+                if let stop, device.owned {
+                    Divider()
+                    Button("mobile.stop", role: .destructive, action: stop).disabled(!canSend)
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 14, weight: .medium))
+                    .frame(width: 26, height: 26)
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("devices.more").accessibilityLabel(Text("devices.more")).accessibilityIdentifier("device.more")
+        }
+        .padding(.horizontal, 11).frame(height: 44)
+        .foregroundStyle(VeilTheme.primaryText).background(VeilTheme.background)
+    }
+
     @State private var coords = ""
     @State private var commandFailed = false
-    @State var expandRecent = false
 
     private var panel: some View {
-        VStack(spacing: 8) {
-            Picker("devices.controls", selection: $tab) {
-                Text("devices.controls").tag(0)
-                Text("devices.apps").tag(1)
-                Text("devices.debug").tag(2)
-            }.labelsHidden().pickerStyle(.segmented)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Picker("devices.controls", selection: $tab) {
+                    Text("devices.settings").tag(0)
+                    Text("devices.apps").tag(1)
+                    if simulated { Text("devices.debug").tag(2) }
+                }
+                .labelsHidden().pickerStyle(.segmented).controlSize(.regular)
+                .accessibilityIdentifier("device.tabs")
+                Spacer(minLength: 0)
+                ChromeButton("xmark", help: "devices.closeControls") {
+                    popoverOpen = false; compactOpen = false; panelOpen = false
+                }.accessibilityIdentifier("device.closeControls")
+            }
+            .padding(.leading, 14).padding(.trailing, 9).padding(.vertical, 10)
+            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    if tab == 0 { controlSection }
-                    if tab == 1 { apps.disabled(!controls) }
-                    if tab == 2 { debugTools.disabled(!controls) }
                     if commandFailed {
                         Label("devices.actionFailed", systemImage: "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.callout).foregroundStyle(VeilTheme.warning)
                     }
-                    Divider()
-                    Text("devices.deviceInfo").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(verbatim: device.displayName).font(.callout).fontWeight(.medium)
-                    HStack {
-                        Text("mobile.lowRate")
-                        if let frame { Text(verbatim: "\(frame.width) × \(frame.height)").monospacedDigit() }
-                    }.font(.caption).foregroundStyle(.secondary)
-                    if !device.version.isEmpty { Text(verbatim: device.version).font(.caption).foregroundStyle(.secondary) }
-                    if device.owned { Text("mobile.resources.auto_stop").font(.caption).foregroundStyle(.secondary) }
-                }.font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+                    if tab == 0 { controlSection }
+                    if tab == 1 { apps.disabled(!canSend) }
+                    if tab == 2 && simulated { debugTools.disabled(!canSend) }
+                }
+                .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 15).padding(.vertical, 13)
             }
-        }.padding(.horizontal, 12).controlSize(.small)
-        .background(VeilTheme.background)
+        }
+        .controlSize(.small).background(VeilTheme.background)
+    }
+
+    private var activityPanel: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text("devices.recent").font(.headline)
+                Spacer()
+                if let frame {
+                    Text(verbatim: "\(frame.width) × \(frame.height)")
+                        .monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if agent { agentInfo }
+            Divider()
+            if let frame, !frame.recent.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(frame.recent.enumerated()), id: \.offset) { _, event in
+                            HStack(spacing: 8) {
+                                Text(Date(timeIntervalSince1970: Double(event.timestampMs) / 1000),
+                                     format: .dateTime.hour().minute().second())
+                                    .foregroundStyle(.secondary).monospacedDigit()
+                                Text(event.title).lineLimit(1)
+                                Spacer(minLength: 0)
+                                Text(event.agent ? "devices.agentName" : "devices.you")
+                                    .foregroundStyle(event.agent ? VeilTheme.link : VeilTheme.composerSecondaryText)
+                            }
+                        }
+                    }
+                }.frame(height: min(232, CGFloat(frame.recent.count * 26)))
+            } else {
+                Text("devices.noActivity").foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout).frame(width: 254, alignment: .leading).padding(16).background(VeilTheme.background)
+    }
+
+    @ViewBuilder private var rotations: some View {
+        Button("sim.auto") { send(.rotation, argument: "free") }
+        ForEach(0..<4) { i in
+            Button { send(.rotation, argument: String(i)) } label: { Text(verbatim: "\(i * 90)°") }
+        }
     }
 
     @ViewBuilder private var controlSection: some View {
-        if agent {
-            agentInfo
-        } else if device.owned || physical {
-            Button("mobile.grant") { confirmingGrant = true }.disabled(!controls)
-        }
-        if !android {
-            Label("mobile.noTouch", systemImage: "hand.raised.slash").font(.caption).foregroundStyle(.secondary)
-            Text("devices.previewHint").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if agent { agentInfo }
+        if frame != nil && !supportsTouch {
+            Label(device.kind == .simulator ? "mobile.hint.simulatorInput" : "mobile.noTouch", systemImage: "hand.raised.slash")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if simulated {
             settingRow("devices.appearance") {
-                HStack(spacing: 6) {
-                    Button("mobile.light") { send(.appearanceLight) }
-                    Button("mobile.dark") { send(.appearanceDark) }
-                }.buttonStyle(.bordered).disabled(!controls)
-            }
+                Button("devices.light") { send(.appearanceLight) }
+                Button("devices.dark") { send(.appearanceDark) }
+            }.disabled(!canSend)
             settingRow("sim.size") {
-                Picker("sim.size", selection: $fontSizeArg) {
-                    Text("sim.small").tag("small")
-                    Text("sim.normal").tag("normal")
-                    Text("sim.large").tag("large")
-                    Text("sim.accessibility").tag("accessibility")
-                }.labelsHidden().pickerStyle(.menu).frame(maxWidth: 128)
-            }.disabled(!controls)
+                Menu("devices.choose") {
+                    Button("sim.small") { send(.fontSize, argument: "small") }
+                    Button("sim.normal") { send(.fontSize, argument: "normal") }
+                    Button("sim.large") { send(.fontSize, argument: "large") }
+                    Button("sim.accessibility") { send(.fontSize, argument: "accessibility") }
+                }.fixedSize().accessibilityIdentifier("device.fontSize")
+            }.disabled(!canSend)
         }
         if android {
             settingRow("mobile.hardware_keys") {
-                Menu {
+                Menu("devices.choose") {
                     Button("mobile.key.power") { send(.hardwareKey, argument: "power") }
                     Button("mobile.key.volume_up") { send(.hardwareKey, argument: "volumeUp") }
                     Button("mobile.key.volume_down") { send(.hardwareKey, argument: "volumeDown") }
                     Button("mobile.key.enter") { send(.hardwareKey, argument: "enter") }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .labelsHidden().menuStyle(.borderlessButton).fixedSize().disabled(!controls)
-            }
+                }.fixedSize().accessibilityIdentifier("device.hardwareKey")
+            }.disabled(!canSend)
             if device.kind == .emulator {
                 settingRow("sim.rotation") {
-                    Picker("sim.rotation", selection: $rotationArg) {
-                        Text("sim.auto").tag("free")
-                        Text("0°").tag("0")
-                        Text("90°").tag("1")
-                        Text("180°").tag("2")
-                        Text("270°").tag("3")
-                    }.labelsHidden().pickerStyle(.menu).frame(maxWidth: 110)
-                }.disabled(!controls)
+                    Menu("devices.choose") { rotations }.fixedSize().accessibilityIdentifier("device.rotation")
+                }.disabled(!canSend)
                 settingRow("sim.network") {
-                    Picker("sim.network", selection: $networkArg) {
-                        Text("sim.wifiOn").tag("wifiOn")
-                        Text("sim.wifiOff").tag("wifiOff")
-                        Text("sim.dataOn").tag("dataOn")
-                        Text("sim.dataOff").tag("dataOff")
-                    }.labelsHidden().pickerStyle(.menu).frame(maxWidth: 128)
-                }.disabled(!controls)
+                    Menu("devices.choose") {
+                        Button("sim.wifiOn") { send(.network, argument: "wifiOn") }
+                        Button("sim.wifiOff") { send(.network, argument: "wifiOff") }
+                        Button("sim.dataOn") { send(.network, argument: "dataOn") }
+                        Button("sim.dataOff") { send(.network, argument: "dataOff") }
+                    }.fixedSize().accessibilityIdentifier("device.network")
+                }.disabled(!canSend)
             }
         }
         Divider()
-        Toggle("devices.feedback", isOn: $showFeedback).toggleStyle(.switch)
-        VStack(alignment: .leading, spacing: 4) {
-            Button { expandRecent.toggle() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: expandRecent ? "chevron.down" : "chevron.right").font(.caption2)
-                    Text("devices.recent")
-                    Spacer()
-                    if let frame, !frame.recent.isEmpty { Text(frame.recent.count, format: .number).foregroundStyle(.secondary) }
-                }.font(.callout).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if expandRecent { recentView(showAgent: false) }
+        settingRow("devices.bezel") {
+            Toggle("devices.bezel", isOn: $bezel).toggleStyle(.switch).labelsHidden().accessibilityIdentifier("device.bezel")
         }
+        settingRow("devices.feedback") {
+            Toggle("devices.feedback", isOn: $showFeedback).toggleStyle(.switch).labelsHidden().accessibilityIdentifier("device.feedback")
+        }
+        Divider()
+        HStack {
+            if frame?.imageID.isEmpty == false { Text("mobile.live") }
+            else { Text("mobile.lowRate") }
+            Spacer()
+            if let frame { Text(verbatim: "\(frame.width) × \(frame.height)").monospacedDigit() }
+        }.foregroundStyle(.secondary)
+        if device.owned { Text("mobile.resources.auto_stop").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        else if simulated { Text("devices.unmanaged").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
     }
 
     private func settingRow<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
@@ -412,49 +600,106 @@ struct MobileViewer: View {
     @ViewBuilder private var agentInfo: some View {
         if let frame, !frame.agentThreadID.isEmpty {
             Label {
-                Text(verbatim: host.shell.threads[frame.agentThreadID].map(VeilLabels.title) ?? frame.agentThreadID)
-            } icon: { Image(systemName: "sparkles") }
+                if let thread = host.shell.threads[frame.agentThreadID] {
+                    Text(verbatim: VeilLabels.title(thread)).lineLimit(2)
+                } else { Text("devices.otherThread") }
+            } icon: { Image(systemName: "bubble.left") }
             if frame.grantDeadlineMs > 0 {
                 HStack {
                     Text("devices.remaining").foregroundStyle(.secondary)
                     Text(Date(timeIntervalSince1970: Double(frame.grantDeadlineMs) / 1000), style: .timer)
-                }.font(.caption.monospacedDigit())
+                }.font(.callout.monospacedDigit())
             }
         }
     }
 
-    private func recentView(showAgent: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if showAgent { agentInfo }
-            if let frame, !frame.recent.isEmpty {
-                ForEach(Array(frame.recent.enumerated()), id: \.offset) { _, event in
-                    HStack(spacing: 7) {
-                        Text(Date(timeIntervalSince1970: Double(event.timestampMs) / 1000), format: .dateTime.hour().minute().second())
-                            .foregroundStyle(.secondary).monospacedDigit()
-                        Image(systemName: event.agent ? "sparkles" : "person")
-                            .foregroundStyle(event.agent ? .purple : .secondary)
-                        Text(event.title)
-                    }.font(.caption)
-                }
-            } else { Text("devices.noActivity").foregroundStyle(.secondary).font(.caption) }
-        }.padding(.top, 5)
-    }
-
     private var apps: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("mobile.operation", selection: $operation) {
-                if device.kind != .ios { Text("mobile.url").tag(VPMobileOperation.openURL) }
-                Text("mobile.launch").tag(VPMobileOperation.launch)
-                if device.kind != .ios { Text("mobile.terminate").tag(VPMobileOperation.terminate) }
-                if android { Text("mobile.text").tag(VPMobileOperation.text) }
-                if device.kind == .simulator { Text("mobile.paste_clipboard").tag(VPMobileOperation.pasteText) }
-            }.labelsHidden().onChange(of: operation) { _, _ in entry = "" }
-            TextField(placeholder, text: $entry)
-                .onSubmit { if !entry.isEmpty { send(operation, argument: entry) } }
-            Button("mobile.send") { send(operation, argument: entry) }.disabled(entry.isEmpty)
+            if device.kind != .ios {
+                Picker("mobile.operation", selection: $operation) {
+                    Text("mobile.launch").tag(VPMobileOperation.launch)
+                    Text("mobile.terminate").tag(VPMobileOperation.terminate)
+                    Text("mobile.url").tag(VPMobileOperation.openURL)
+                    if supportsTouch { Text("mobile.text").tag(VPMobileOperation.text) }
+                    if device.kind == .simulator {
+                        Text(nativeInput ? "mobile.paste" : "mobile.paste_clipboard").tag(VPMobileOperation.pasteText)
+                    }
+                }
+                .onChange(of: operation) { _, _ in entry = "" }
+                .accessibilityIdentifier("device.operation")
+            } else {
+                Text("mobile.launch").foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                TextField(placeholder, text: $entry)
+                    .textFieldStyle(.roundedBorder).onSubmit(submitEntry)
+                    .accessibilityIdentifier("device.argument")
+                Button(submitLabel, action: submitEntry)
+                    .fixedSize().disabled(entryIssue != nil)
+                    .accessibilityIdentifier("device.submit")
+            }
+            if !entry.isEmpty, let issue = entryIssue {
+                Text(issue).font(.callout).foregroundStyle(VeilTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if nativeInput && operation == .text {
+                Text("devices.typingHint").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Divider()
-            Button("mobile.file") { chooseFile() }
+            Button(action: chooseFile) {
+                Label(device.kind == .ios ? "devices.chooseApp" : "mobile.file", systemImage: "square.and.arrow.down")
+            }.accessibilityIdentifier("device.import")
+            Text(importFormats).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var submitLabel: LocalizedStringKey {
+        switch operation {
+        case .launch: "devices.launch"
+        case .terminate: "devices.quit"
+        case .openURL: "devices.open"
+        case .pasteText: nativeInput ? "devices.paste" : "devices.copy"
+        default: "devices.type"
+        }
+    }
+
+    private var argument: String {
+        operation == .text || operation == .pasteText ? entry : entry.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var entryIssue: LocalizedStringKey? {
+        switch operation {
+        case .launch, .terminate:
+            return VPMobileArguments.validBundleID(argument) ? nil : "devices.invalidBundle"
+        case .openURL:
+            return VPMobileArguments.validURL(argument) ? nil : "devices.invalidURL"
+        case .pasteText:
+            return VPMobileArguments.validPaste(argument) ? nil : "devices.invalidPaste"
+        default:
+            return VPMobileArguments.validText(argument, android: android) ? nil :
+                (android ? "devices.invalidAndroidText" : "devices.invalidText")
+        }
+    }
+
+    private func submitEntry() {
+        guard entryIssue == nil else { return }
+        send(operation, argument: argument)
+    }
+
+    private var importFormats: LocalizedStringKey {
+        if device.kind == .ios { return "devices.iosFiles" }
+        return android ? "devices.androidFiles" : "devices.simFiles"
+    }
+
+    @discardableResult
+    private func propose(_ urls: [URL]) -> Bool {
+        guard canSend, annotation == nil else { return false }
+        guard urls.count == 1, let url = urls.first, url.isFileURL,
+              VPMobileArguments.fileOperation(for: device.kind, extension: url.pathExtension) != nil else {
+            unsupportedFile = true
+            return false
+        }
+        proposed = url
+        return true
     }
 
     @ViewBuilder private var debugTools: some View {
@@ -464,12 +709,15 @@ struct MobileViewer: View {
                 HStack(spacing: 6) {
                     TextField("sim.coords", text: $coords).textFieldStyle(.roundedBorder)
                         .frame(minWidth: 0, maxWidth: .infinity)
-                        .onSubmit { applyLocation() }
+                        .onSubmit { applyLocation() }.accessibilityIdentifier("device.location")
                     Button("devices.apply") { applyLocation() }
-                        .fixedSize().disabled(coords.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .fixedSize().disabled(!validLocation).accessibilityIdentifier("device.applyLocation")
+                }
+                if !coords.isEmpty && !validLocation {
+                    Text("sim.example").font(.callout).foregroundStyle(VeilTheme.warning)
                 }
             }
-            Button("sim.clear") { send(.clearLocation) }
+            Button("sim.clear") { send(.clearLocation) }.accessibilityIdentifier("device.clearLocation")
             if device.owned {
                 Divider()
                 Button("sim.push") { setting = .testPush }
@@ -480,6 +728,9 @@ struct MobileViewer: View {
                 Text("devices.portMapping").foregroundStyle(.secondary)
                 Spacer()
                 Button("mobile.findPorts") { Task { await refreshPorts() } }.controlSize(.small)
+            }
+            if ports.isEmpty && mapped.isEmpty {
+                Text("devices.noPorts").foregroundStyle(.secondary)
             }
             ForEach(mapped.sorted(), id: \.self) { port in
                 let address = "localhost:\(port)"
@@ -514,14 +765,42 @@ struct MobileViewer: View {
         }
     }
 
+    private var location: String { coords.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var validLocation: Bool { VPMobileArguments.location(location) != nil }
+
     private func applyLocation() {
-        let value = coords.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        send(.setLocation, argument: value)
+        guard validLocation else { return }
+        send(.setLocation, argument: location)
+    }
+
+    /// Preserve rapid keystrokes and repeated taps in order. A change of
+    /// ownership or display invalidates the whole queue, including repeats.
+    private func enqueueInput(_ action: VPMobileAction) {
+        guard controls, nativeInput, stageInputs.count < 64 else { return }
+        guard transfer == nil || action.operation != .pasteText else { NSSound.beep(); return }
+        var input = action
+        input.id = device.id
+        input.viewer = viewer
+        input.threadID = threadID
+        stageInputs.append(input)
+        guard !sendingInput else { return }
+        sendingInput = true
+        Task {
+            defer { sendingInput = false }
+            while !stageInputs.isEmpty {
+                let next = stageInputs.removeFirst()
+                guard controls, nativeInput, next.frameID == frame?.frameID else {
+                    stageInputs.removeAll()
+                    return
+                }
+                let reply: VPEmpty? = await host.call(.mobileAction, next)
+                if reply == nil { stageInputs.removeAll(); return }
+            }
+        }
     }
 
     private func send(_ op: VPMobileOperation, argument: String = "", port: UInt32 = 0, touch: VPMobileAction? = nil) {
-        guard controls else { return }
+        guard canSend else { return }
         var input = touch ?? VPMobileAction()
         input.id = device.id
         input.viewer = viewer
@@ -530,14 +809,15 @@ struct MobileViewer: View {
         input.operation = op
         if !argument.isEmpty || touch == nil { input.argument = argument }
         if port != 0 { input.port = port }
-        pending = true
+        let isTransfer = op == .install || op == .media
+        if isTransfer { transfer = op } else { pending = true }
         commandFailed = false
         Task {
-            defer { pending = false }
             let result: VPEmpty? = await host.call(.mobileAction, input)
-            if let result {
-                _ = result
+            if isTransfer { transfer = nil } else { pending = false }
+            if result != nil {
                 if op == .text || op == .pasteText { entry = "" }
+                if op == .clearLocation { coords = "" }
                 if op == .reverse { mapped.insert(port) }
                 if op == .reverseRemove { mapped.remove(port) }
                 if op == .shutdown { refresh?() }
@@ -550,7 +830,7 @@ struct MobileViewer: View {
     }
 
     private func control(_ operation: VPMobileOperation, argument: String = "") {
-        guard !pending, operation == .takeover || controls else { return }
+        guard !pending, operation == .takeover || canSend else { return }
         let input = VPMobileAction.with {
             $0.id = device.id
             $0.operation = operation
@@ -561,13 +841,31 @@ struct MobileViewer: View {
         }
         pending = true
         Task {
-            let _: VPEmpty? = await host.call(.mobileAction, input)
+            let result: VPEmpty? = await host.call(.mobileAction, input)
             pending = false
+            if result != nil {
+                suspendInput(owner: operation == .grant ? threadID : "")
+                refresh?()
+            }
             retry += 1
         }
     }
 
+    // Only a fresh preview can enable input. Keep the last image for context,
+    // but never send a touch with an old frame or show its previous grant.
+    private func suspendInput(owner: String) {
+        stageInputs.removeAll()
+        feedback = nil
+        var paused = frame ?? VPMobileFrame()
+        paused.controller = false
+        paused.frameID = ""
+        if owner.isEmpty || owner != paused.agentThreadID { paused.grantDeadlineMs = 0 }
+        paused.agentThreadID = owner
+        frame = paused
+    }
+
     private func release() {
+        stageInputs.removeAll()
         frame = nil; image = nil; entry = ""
         let action = VPMobileAction.with { $0.id = device.id; $0.viewer = viewer; $0.operation = .release }
         Task { let _: VPEmpty? = try? await host.request(.mobileAction, action) }
@@ -579,25 +877,31 @@ struct MobileViewer: View {
     }
 
     private func chooseFile() {
+        // The key window can be the composer, a popover, or a different chat.
+        guard canSend, let owner = window.surfaceWindows.window(for: target) ?? window.nsWindow else { return }
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = device.kind == .simulator || device.kind == .ios
+        panel.treatsFilePackagesAsDirectories = false
+        panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        if device.kind == .simulator {
-            panel.allowedContentTypes = [.applicationBundle, .jpeg, .png, .heic, .mpeg4Movie, .quickTimeMovie]
-        } else if device.kind == .ios {
-            panel.allowedContentTypes = [.applicationBundle, UTType(filenameExtension: "ipa") ?? .data]
-        } else {
-            panel.allowedContentTypes = [UTType(filenameExtension: "apk") ?? .data, .jpeg, .png, .heic, .mpeg4Movie, .quickTimeMovie]
+        panel.allowedContentTypes = importTypes
+        panel.beginSheetModal(for: owner) { result in
+            if result == .OK { propose(panel.urls) }
         }
-        if panel.runModal() == .OK, let url = panel.url { proposed = url }
+    }
+
+    private var importTypes: [UTType] {
+        if device.kind == .ios { return [.applicationBundle, UTType(filenameExtension: "ipa") ?? .data] }
+        let app: UTType = android ? UTType(filenameExtension: "apk") ?? .data : .applicationBundle
+        return [app, .jpeg, .png, .heic, .mpeg4Movie, .quickTimeMovie]
     }
 }
 
 private struct MobileScreenshot: FileDocument {
     static var readableContentTypes: [UTType] { [.png] }
     var png: Data
-    init(png: Data) { self.png = png }
+    var markupID: UUID?
+    init(png: Data, markupID: UUID? = nil) { self.png = png; self.markupID = markupID }
     init(configuration: ReadConfiguration) throws {
         guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
         png = data
@@ -606,10 +910,14 @@ private struct MobileScreenshot: FileDocument {
 }
 
 extension VPMobileActivity {
+    var isHold: Bool {
+        operation == .swipe && x == endX && y == endY && durationMs >= 450
+    }
+
     var title: LocalizedStringKey {
         switch operation {
         case .tap: "mobile.tap"
-        case .swipe: "mobile.swipe"
+        case .swipe: isHold ? "mobile.hold" : "mobile.swipe"
         case .home: "mobile.home"
         case .back: "mobile.back"
         case .recents: "mobile.recents"
@@ -630,6 +938,7 @@ extension VPMobileActivity {
         case .takeover: "mobile.takeover"
         case .grant: "mobile.grant"
         case .hardwareKey: "mobile.hardware_keys"
+        case .reverse, .reverseRemove: "devices.portMapping"
         case .pasteText: "mobile.paste_clipboard"
         case .text: "mobile.text"
         case .boot: "mobile.start"
@@ -638,4 +947,3 @@ extension VPMobileActivity {
         }
     }
 }
-

@@ -35,6 +35,9 @@ final class AgentLibraryModel {
     }
 
     func load(_ host: HostStore) async {
+        // Resolve links before scheduling balances so a shared key is queried
+        // only once, even when several instances are ready at startup.
+        defer { host.syncProviderBalances() }
         do {
             let response: VPAgentLibrary = try await host.request(.environmentList, VPLibraryRequest())
             if response.revision >= catalog.revision || !loaded { catalog = response }

@@ -30,16 +30,34 @@ struct MarkdownRemoteImageCard: View {
     @State private var loading = false
     @State private var failed = false
     @State private var loadedImage: NSImage?
+    @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let loadedImage {
-                Image(nsImage: loadedImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 520, maxHeight: 360, alignment: .leading)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+                let shape = RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius)
+                Button { expanded = true } label: {
+                    Image(nsImage: loadedImage).resizable().scaledToFit()
+                        .clipShape(shape)
+                        .overlay(shape.strokeBorder(VeilTheme.border.opacity(0.55)))
+                        .frame(maxWidth: 520, maxHeight: 360, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: image.alt.isEmpty ? image.url.lastPathComponent : image.alt))
+                .mediaHoverOverlay { MediaFileActions(save: nil, preview: { expanded = true }) }
+                .sheet(isPresented: $expanded) {
+                    Image(nsImage: loadedImage).resizable().scaledToFit()
+                        .frame(minWidth: 320, idealWidth: 820, minHeight: 240, idealHeight: 580)
+                        .overlay(alignment: .topTrailing) {
+                            Button { expanded = false } label: {
+                                Image(systemName: "xmark")
+                            }
+                            .buttonStyle(MediaButtonStyle())
+                            .background(.black.opacity(0.58), in: Circle())
+                            .padding(10)
+                            .keyboardShortcut(.cancelAction)
+                        }
+                }
             } else {
                 placeholderCard
             }

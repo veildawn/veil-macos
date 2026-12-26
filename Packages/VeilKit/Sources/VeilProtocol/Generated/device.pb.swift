@@ -274,6 +274,57 @@ public nonisolated struct VPMobileInventory: Sendable {
   public init() {}
 }
 
+/// Resolve a local activity hint to a virtual device. Selectors are compared
+/// against inventory only, never forwarded to the SDK or used for control.
+public nonisolated struct VPMobileTargetQuery: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var threadID: String = String()
+
+  public var selector: VPMobileTargetQuery.OneOf_Selector? = nil
+
+  public var sharedID: String {
+    get {
+      if case .sharedID(let v)? = selector {return v}
+      return String()
+    }
+    set {selector = .sharedID(newValue)}
+  }
+
+  /// UDID, name or "booted"
+  public var simulator: String {
+    get {
+      if case .simulator(let v)? = selector {return v}
+      return String()
+    }
+    set {selector = .simulator(newValue)}
+  }
+
+  /// adb emulator serial, or empty for the sole emulator
+  public var emulator: String {
+    get {
+      if case .emulator(let v)? = selector {return v}
+      return String()
+    }
+    set {selector = .emulator(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum OneOf_Selector: Equatable, Sendable {
+    case sharedID(String)
+    /// UDID, name or "booted"
+    case simulator(String)
+    /// adb emulator serial, or empty for the sole emulator
+    case emulator(String)
+
+  }
+
+  public init() {}
+}
+
 public nonisolated struct VPMobileWatch: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -282,6 +333,12 @@ public nonisolated struct VPMobileWatch: Sendable {
   public var id: String = String()
 
   public var viewer: String = String()
+
+  /// A visible viewer may reuse its last bitmap when the content is unchanged.
+  public var previousImageID: String = String()
+
+  /// Opt in to a faster preview. Explicit screenshots default to PNG.
+  public var livePreview: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -312,6 +369,15 @@ public nonisolated struct VPMobileFrame: Sendable {
 
   public var mappedPorts: [UInt32] = []
 
+  /// Opaque image identity, independent of the control lease. Both image
+  /// fields may be omitted when this matches a nonempty previous_image_id.
+  public var imageID: String = String()
+
+  /// The current iOS simulator display has a working native input channel.
+  public var simulatorInput: Bool = false
+
+  public var previewJpeg: Data = Data()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -340,6 +406,9 @@ public nonisolated struct VPMobileActivity: Sendable {
   public var width: UInt32 = 0
 
   public var height: UInt32 = 0
+
+  /// Timed agent contacts start at timestamp_ms. A stationary swipe is a hold.
+  public var durationMs: UInt32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -511,9 +580,83 @@ nonisolated extension VPMobileInventory: SwiftProtobuf.Message, SwiftProtobuf._M
   }
 }
 
+nonisolated extension VPMobileTargetQuery: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MobileTargetQuery"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{3}shared_id\0\u{1}simulator\0\u{1}emulator\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
+      case 2: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.selector != nil {try decoder.handleConflictingOneOf()}
+          self.selector = .sharedID(v)
+        }
+      }()
+      case 3: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.selector != nil {try decoder.handleConflictingOneOf()}
+          self.selector = .simulator(v)
+        }
+      }()
+      case 4: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.selector != nil {try decoder.handleConflictingOneOf()}
+          self.selector = .emulator(v)
+        }
+      }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.threadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.threadID, fieldNumber: 1)
+    }
+    switch self.selector {
+    case .sharedID?: try {
+      guard case .sharedID(let v)? = self.selector else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    }()
+    case .simulator?: try {
+      guard case .simulator(let v)? = self.selector else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    }()
+    case .emulator?: try {
+      guard case .emulator(let v)? = self.selector else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    }()
+    case nil: break
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPMobileTargetQuery, rhs: VPMobileTargetQuery) -> Bool {
+    if lhs.threadID != rhs.threadID {return false}
+    if lhs.selector != rhs.selector {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension VPMobileWatch: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileWatch"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}viewer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}viewer\0\u{3}previous_image_id\0\u{3}live_preview\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -523,6 +666,8 @@ nonisolated extension VPMobileWatch: SwiftProtobuf.Message, SwiftProtobuf._Messa
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.viewer) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.previousImageID) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.livePreview) }()
       default: break
       }
     }
@@ -535,12 +680,20 @@ nonisolated extension VPMobileWatch: SwiftProtobuf.Message, SwiftProtobuf._Messa
     if !self.viewer.isEmpty {
       try visitor.visitSingularStringField(value: self.viewer, fieldNumber: 2)
     }
+    if !self.previousImageID.isEmpty {
+      try visitor.visitSingularStringField(value: self.previousImageID, fieldNumber: 3)
+    }
+    if self.livePreview != false {
+      try visitor.visitSingularBoolField(value: self.livePreview, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPMobileWatch, rhs: VPMobileWatch) -> Bool {
     if lhs.id != rhs.id {return false}
     if lhs.viewer != rhs.viewer {return false}
+    if lhs.previousImageID != rhs.previousImageID {return false}
+    if lhs.livePreview != rhs.livePreview {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -548,7 +701,7 @@ nonisolated extension VPMobileWatch: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileFrame"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}png\0\u{1}controller\0\u{1}width\0\u{1}height\0\u{3}frame_id\0\u{3}agent_thread_id\0\u{3}grant_deadline_ms\0\u{1}recent\0\u{3}mapped_ports\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}png\0\u{1}controller\0\u{1}width\0\u{1}height\0\u{3}frame_id\0\u{3}agent_thread_id\0\u{3}grant_deadline_ms\0\u{1}recent\0\u{3}mapped_ports\0\u{3}image_id\0\u{3}simulator_input\0\u{3}preview_jpeg\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -565,6 +718,9 @@ nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._Messa
       case 7: try { try decoder.decodeSingularInt64Field(value: &self.grantDeadlineMs) }()
       case 8: try { try decoder.decodeRepeatedMessageField(value: &self.recent) }()
       case 9: try { try decoder.decodeRepeatedUInt32Field(value: &self.mappedPorts) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.imageID) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.simulatorInput) }()
+      case 12: try { try decoder.decodeSingularBytesField(value: &self.previewJpeg) }()
       default: break
       }
     }
@@ -598,6 +754,15 @@ nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._Messa
     if !self.mappedPorts.isEmpty {
       try visitor.visitPackedUInt32Field(value: self.mappedPorts, fieldNumber: 9)
     }
+    if !self.imageID.isEmpty {
+      try visitor.visitSingularStringField(value: self.imageID, fieldNumber: 10)
+    }
+    if self.simulatorInput != false {
+      try visitor.visitSingularBoolField(value: self.simulatorInput, fieldNumber: 11)
+    }
+    if !self.previewJpeg.isEmpty {
+      try visitor.visitSingularBytesField(value: self.previewJpeg, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -611,6 +776,9 @@ nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._Messa
     if lhs.grantDeadlineMs != rhs.grantDeadlineMs {return false}
     if lhs.recent != rhs.recent {return false}
     if lhs.mappedPorts != rhs.mappedPorts {return false}
+    if lhs.imageID != rhs.imageID {return false}
+    if lhs.simulatorInput != rhs.simulatorInput {return false}
+    if lhs.previewJpeg != rhs.previewJpeg {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -618,7 +786,7 @@ nonisolated extension VPMobileFrame: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension VPMobileActivity: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileActivity"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}timestamp_ms\0\u{1}operation\0\u{1}agent\0\u{1}x\0\u{1}y\0\u{3}end_x\0\u{3}end_y\0\u{1}width\0\u{1}height\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}timestamp_ms\0\u{1}operation\0\u{1}agent\0\u{1}x\0\u{1}y\0\u{3}end_x\0\u{3}end_y\0\u{1}width\0\u{1}height\0\u{3}duration_ms\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -635,6 +803,7 @@ nonisolated extension VPMobileActivity: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 7: try { try decoder.decodeSingularUInt32Field(value: &self.endY) }()
       case 8: try { try decoder.decodeSingularUInt32Field(value: &self.width) }()
       case 9: try { try decoder.decodeSingularUInt32Field(value: &self.height) }()
+      case 10: try { try decoder.decodeSingularUInt32Field(value: &self.durationMs) }()
       default: break
       }
     }
@@ -668,6 +837,9 @@ nonisolated extension VPMobileActivity: SwiftProtobuf.Message, SwiftProtobuf._Me
     if self.height != 0 {
       try visitor.visitSingularUInt32Field(value: self.height, fieldNumber: 9)
     }
+    if self.durationMs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.durationMs, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -681,6 +853,7 @@ nonisolated extension VPMobileActivity: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.endY != rhs.endY {return false}
     if lhs.width != rhs.width {return false}
     if lhs.height != rhs.height {return false}
+    if lhs.durationMs != rhs.durationMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

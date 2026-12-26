@@ -4,6 +4,44 @@ import VeilProtocol
 @testable import VeilUI
 
 @Suite struct LabelsTests {
+    @Test func usageShowsTheCurrentMembershipWithoutInternalAccountCodes() {
+        var instance = VPProviderInstance.with {
+            $0.account.kind = "chatgpt"
+            $0.account.plan = "plus"
+            $0.account.accountName = "first"
+        }
+        #expect(VeilLabels.usagePlan(nil, instance: instance) == "ChatGPT Plus")
+        var account = VPAccountInfo.with { $0.kind = "chatgpt"; $0.plan = "PRO" }
+        #expect(VeilLabels.usagePlan(account, instance: instance) == "ChatGPT Pro")
+        account.plan = ""
+        account.accountName = "second"
+        #expect(VeilLabels.usagePlan(account, instance: instance) == VeilLabels.string("usage.plan.unreported"))
+        instance = VPProviderInstance()
+        account.kind = "opencode_go"
+        account.plan = "go"
+        #expect(VeilLabels.usagePlan(account, instance: instance) == "Go")
+        account.kind = "api_key"
+        account.plan = ""
+        #expect(VeilLabels.usagePlan(account, instance: instance) == VeilLabels.string("account.kind.api_key"))
+    }
+
+    @Test func usageProviderShowsReportedTitleOrProductWithoutCurrency() {
+        var account = VPAccountInfo.with { $0.kind = "provider_plan"; $0.plan = "  Max Plus  " }
+        #expect(VeilLabels.usagePlan(account, kind: .minimaxPlanCN) == "Max Plus")
+        account.plan = "pro_plus"
+        #expect(VeilLabels.usagePlan(account, kind: .zhipuCN) == "Pro+")
+        account.plan = ""
+        #expect(VeilLabels.usagePlan(account, kind: .minimaxPlanGlobal) == "Coding Plan")
+        #expect(VeilLabels.usagePlan(account, kind: .mimoTokenPlan) == "Token Plan")
+        #expect(VeilLabels.usagePlan(account, kind: .kimiCodingPlanCN) == "Kimi Code")
+        account.kind = "provider_balance"
+        account.plan = "CNY"
+        let wallet = VeilLabels.string("usage.plan.payAsYouGo")
+        #expect(VeilLabels.usagePlan(account, kind: .zhipuCN) == wallet)
+        #expect(VeilLabels.usagePlan(account, kind: .deepseekAPI) == wallet)
+        #expect(!wallet.hasPrefix("usage."))
+    }
+
     @Test func installationAndUpdateUseDistinctLabels() {
         let installing = VeilLabels.installingAgent(isInstall: true)
         let updating = VeilLabels.installingAgent(isInstall: false)
@@ -239,6 +277,11 @@ import VeilProtocol
         #expect(VeilLabels.selectionModel(selection, in: provider) == "GPT-6")
         let plain = VPModelInfo.with { $0.id = "gpt-6"; $0.displayName = "GPT-6" }
         #expect(VeilLabels.modelName(plain) == "GPT-6")
+    }
+
+    @Test func savedOpenCodeRefusalUsesTheContentFilterLabel() {
+        let saved = VPVeilError(code: VPErrorCode.providerTurnFailed, args: ["driver": "opencode", "reason": "refusal"])
+        #expect(VeilLabels.error(saved) == VeilLabels.string("error.provider.turn_failed.content_filter"))
     }
 
     @Test func turnFailedIncludesDetailAndTranslatesKnownReasons() {

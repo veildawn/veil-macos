@@ -360,7 +360,7 @@ struct ComposerCard<Accessory: View>: View {
 
     // Pasted and restored drafts can bypass the completion panel entirely.
     private var commandWorkspaceKey: String? {
-        guard draft.first == "/" || draft.first == "$" || completion.trigger == .slash || completion.trigger == .dollar else { return nil }
+        guard completion.trigger == .slash || completion.trigger == .dollar || !TimelineCommand.tokens(in: draft).isEmpty else { return nil }
         return "\(fileThreadID ?? "")|\(projectID ?? "")|\(workspace ?? "")|\(host.connection == .connected)"
     }
 
@@ -380,28 +380,19 @@ struct ComposerCard<Accessory: View>: View {
         refilterSlashLikeCompletion()
     }
 
-    private var commandToken: ComposerCommandToken? {
-        guard draft.first == "/" || draft.first == "$" else { return nil }
-        let token = draft.prefix { !$0.isWhitespace }
-        let name = token.dropFirst().lowercased()
-        guard !name.isEmpty, !name.contains("/") else { return nil }
-        let entries = SlashCompletionResolver.entries(
-            trigger: token.first == "/" ? .slash : .dollar, inThread: inThread, projectID: projectID,
-            provider: effectiveProvider, library: host.agentLibrary.catalog,
-            libraryLoaded: host.agentLibrary.loaded, workspaceSkills: workspaceSkills
+    private var draftCommands: [String: TimelineCommand] {
+        let tokens = Set(TimelineCommand.tokens(in: draft).map { $0.lowercased() })
+        guard !tokens.isEmpty else { return [:] }
+        return SlashCompletionResolver.catalog(
+            inThread: inThread, projectID: projectID, provider: effectiveProvider,
+            library: host.agentLibrary.catalog, libraryLoaded: host.agentLibrary.loaded,
+            workspaceSkills: workspaceSkills, matching: tokens
         )
-        for group in [entries.project, entries.added, entries.builtin] {
-            if let entry = group.first(where: { $0.name.lowercased() == name }) {
-                let icon = entry.source == .builtinCommand ? nil : SkillArtwork.commandImage(entry.name, isSkill: true)
-                return ComposerCommandToken(text: String(token), icon: icon)
-            }
-        }
-        return nil
     }
 
     private var editor: some View {
         ComposerTextView(text: $draft, threadRefs: $threadRefs, resolvingReferences: $resolvingReferences,
-                         commandToken: commandToken, currentThread: fileThreadID, resolveReference: { id in
+                         commands: draftCommands, currentThread: fileThreadID, resolveReference: { id in
                              if let thread = host.shell.threads[id] { return VeilLabels.title(thread) }
                              let response: VPThreadSearchResponse? = try? await host.request(.threadSearch, .with { $0.query = id })
                              return response?.matches.first(where: { $0.thread.id == id }).map { VeilLabels.title($0.thread) }

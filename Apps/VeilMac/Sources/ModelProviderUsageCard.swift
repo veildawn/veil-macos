@@ -3,8 +3,13 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
-/// Card on the Usage & Balance page for a built-in model provider's Plan quota
-/// and/or prepaid API balance.
+extension ProviderUsageTarget {
+    var sourceName: String {
+        instance.map { VeilLabels.instance($0) } ?? String(localized: "models.shared.badge")
+    }
+}
+
+/// Plan quota and/or prepaid API balance for an instance or shared provider.
 struct ModelProviderUsageCard: View {
     let target: ProviderUsageTarget
     let record: UsageRecord?
@@ -17,16 +22,6 @@ struct ModelProviderUsageCard: View {
     private var severity: UsageSeverity {
         if record?.failure != nil { return .error }
         return UsageMetrics.severity(for: record, now: now)
-    }
-
-    private var title: String {
-        target.modelProvider.hasCustom ? target.modelProvider.resolvedDisplayName : target.modelProvider.displayName
-    }
-
-    private var subtitle: String {
-        let instanceName = VeilLabels.instance(target.instance)
-        guard let account, account.kind == "provider_plan", !account.plan.isEmpty else { return instanceName }
-        return "\(instanceName) · \(account.plan.uppercased())"
     }
 
     var body: some View {
@@ -57,14 +52,15 @@ struct ModelProviderUsageCard: View {
             ModelProviderIcon(id: target.modelProvider.id, size: 30)
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
+                Text(verbatim: target.modelProvider.resolvedDisplayName)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(VeilTheme.primaryText)
                     .lineLimit(1)
-                Text(verbatim: subtitle)
+                Text(verbatim: VeilLabels.usagePlan(account, kind: target.kind))
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .help(Text(verbatim: target.sourceName))
             }
             Spacer(minLength: 6)
             HStack(spacing: 6) {

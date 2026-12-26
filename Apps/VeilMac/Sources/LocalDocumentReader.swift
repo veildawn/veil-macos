@@ -82,20 +82,44 @@ private struct PlayerReader: View {
     @State private var player: AVPlayer?
     @State private var fallback = false
     @State private var audio = false
+    @State private var videoSize = CGSize.zero
+    @State private var duration = 0.0
+    @State private var preview: URL?
+
     var body: some View {
         Group {
-            if fallback { SystemPreview(url: url) }
-            else if audio { AudioFilePreview(url: url) }
-            else if let player { NativeMoviePlayer(player: player) }
-            else { ProgressView() }
+            if fallback {
+                Button { preview = url } label: {
+                    Label("inspector.files.quick_look", systemImage: "eye")
+                }
+            } else if audio {
+                AudioFilePreview(url: url)
+            } else if player != nil {
+                MediaMovie(url: url, videoSize: videoSize, duration: duration, player: $player) {
+                    preview = url
+                }
+                .clipShape(RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius))
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else { ProgressView() }
         }
+        .veilQuickLookPreview($preview)
         .task {
             let asset = AVURLAsset(url: url)
             guard (try? await asset.load(.isPlayable)) == true else { fallback = true; return }
-            if (try? await asset.loadTracks(withMediaType: .video))?.isEmpty == true {
-                audio = true
+            guard let tracks = try? await asset.loadTracks(withMediaType: .video) else { fallback = true; return }
+            guard let track = tracks.first else { audio = true; return }
+            guard let (size, transform) = try? await track.load(.naturalSize, .preferredTransform),
+                  let seconds = try? await asset.load(.duration).seconds,
+                  seconds.isFinite, seconds > 0 else { fallback = true; return }
+            let display = size.applying(transform)
+            guard display.width.isFinite, display.height.isFinite, display.width != 0, display.height != 0 else {
+                fallback = true
                 return
             }
+            guard !Task.isCancelled else { return }
+            videoSize = CGSize(width: abs(display.width), height: abs(display.height))
+            duration = seconds
             player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         }
         .onDisappear { player?.pause() }

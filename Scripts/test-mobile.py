@@ -47,6 +47,8 @@ def main():
     for name in ("VEIL_AVD_LIVE", "VEIL_SIM_LIVE", "VEIL_TEST_AVD"):
         env.pop(name, None)
     if args.platform in ("ios", "both"):
+        # The native simulator test launches the actual worker next to the test bundle.
+        subprocess.run(["swift", "build", "--product", "veild"], cwd=ROOT, env=env, check=True)
         check("publicSimulatorPreviewAndOwnedShutdown", dict(env, VEIL_SIM_LIVE="1"))
     if args.platform in ("android", "both"):
         android(env, args.android_image)

@@ -98,6 +98,46 @@ public enum VeilLabels {
         return plan.isEmpty ? kind : string("account.with_plan \(kind) \(plan)")
     }
 
+    private static func planTitle(_ value: String) -> String? {
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.lowercased() != "unknown" else { return nil }
+        return dynamic("account.plan.\(name.lowercased())", fallback: name)
+    }
+
+    /// The live usage response may contain limits only, while the instance
+    /// already knows the plan from its account probe.
+    public static func usagePlan(_ account: VPAccountInfo?, instance: VPProviderInstance) -> String {
+        let live = account ?? VPAccountInfo()
+        let probed = instance.account
+        let sameIdentity = live.accountName.isEmpty || probed.accountName.isEmpty || live.accountName == probed.accountName
+        let fallback = sameIdentity && (live.kind.isEmpty || live.kind == probed.kind) ? probed : VPAccountInfo()
+        let kind = live.kind.isEmpty ? fallback.kind : live.kind
+        if let plan = planTitle(live.plan) ?? planTitle(fallback.plan) {
+            if kind == "chatgpt", !plan.localizedCaseInsensitiveContains("ChatGPT") {
+                let issuer = string("account.kind.chatgpt")
+                return string("account.with_plan \(issuer) \(plan)")
+            }
+            return plan
+        }
+        if kind == "api_key" || instance.authMode == .apiKey { return string("account.kind.api_key") }
+        return string("usage.plan.unreported")
+    }
+
+    public static func usagePlan(_ account: VPAccountInfo?, kind: ModelProviderQuotaKind) -> String {
+        // Wallet responses use the plan field for their currency.
+        if account?.kind == "provider_balance" { return string("usage.plan.payAsYouGo") }
+        if let name = planTitle(account?.plan ?? "") { return name }
+        switch kind {
+        case .minimaxPlanCN, .minimaxPlanGlobal: return "Coding Plan"
+        case .kimiCodingPlanCN, .kimiCodingPlanGlobal: return "Kimi Code"
+        case .mimoTokenPlan: return "Token Plan"
+        case .openCodeGoPlan: return "Go"
+        case .zhipuCN, .zhipuGlobal:
+            return account?.kind == "provider_plan" ? "Coding Plan" : string("usage.plan.unreported")
+        default: return string("usage.plan.payAsYouGo")
+        }
+    }
+
     /// Localized source label for the resolved account identity (`email` > `username` > `id`).
     public static func accountNameKind(_ kind: VPAccountInfo.AccountNameKind) -> String {
         switch kind {
@@ -310,7 +350,9 @@ public enum VeilLabels {
             case "error", "unknown", "unknown_error", "opencode_error":
                 return string("error.provider.turn_failed")
             case "refusal":
-                return string("error.provider.turn_failed.refusal")
+                // Older hosts saved the raw ACP stop reason. Allow a more specific localized label.
+                let driver = args["driver"] ?? ""
+                return dynamic("error.provider.turn_failed.refusal.\(driver)", fallback: string("error.provider.turn_failed.refusal"))
             case "content_filter":
                 return string("error.provider.turn_failed.content_filter")
             case "max_tokens", "contextwindowexceeded", "prompt_too_long":

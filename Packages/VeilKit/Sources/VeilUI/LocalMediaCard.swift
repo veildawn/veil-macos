@@ -1,8 +1,100 @@
 import AppKit
 import AVFoundation
-import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
+
+/// Keep controls in the focus order without reserving space over the media.
+public extension View {
+    func mediaHoverOverlay<Controls: View>(
+        alignment: Alignment = .topTrailing, pinned: Bool = false, idle: Bool = false,
+        @ViewBuilder controls: () -> Controls
+    ) -> some View {
+        modifier(MediaHoverOverlay(alignment: alignment, pinned: pinned, idle: idle, controls: controls()))
+    }
+}
+
+private struct MediaHoverOverlay<Controls: View>: ViewModifier {
+    let alignment: Alignment
+    let pinned: Bool
+    let idle: Bool
+    let controls: Controls
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let visible = (hovering && !idle) || focused || pinned || voiceOver
+        content
+            .overlay(alignment: alignment) {
+                controls
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(visible)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: visible)
+            }
+            .focused($focused)
+            .onHover { hovering = $0 }
+    }
+}
+
+struct MediaButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        LabelView(configuration: configuration)
+    }
+
+    private struct LabelView: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .frame(width: 26, height: 26)
+                .foregroundStyle(.white.opacity(enabled ? 1 : 0.4))
+                .background(.white.opacity(configuration.isPressed ? 0.28 : hovering && enabled ? 0.16 : 0), in: Circle())
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+struct MediaAction: View {
+    let symbol: String
+    let label: LocalizedStringKey
+    let action: () -> Void
+
+    init(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.label = label
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+        }
+        .buttonStyle(MediaButtonStyle())
+        .help(Text(label, bundle: .module))
+        .accessibilityLabel(Text(label, bundle: .module))
+    }
+}
+
+struct MediaFileActions: View {
+    let save: (() -> Void)?
+    let preview: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let save {
+                MediaAction("arrow.down.to.line", "media.save", action: save)
+                    .background(.black.opacity(0.58), in: Circle())
+            }
+            MediaAction("arrow.up.left.and.arrow.down.right", "media.preview", action: preview)
+                .background(.black.opacity(0.58), in: Circle())
+        }
+        .padding(10)
+    }
+}
 
 public struct ImageQuoteAction: Sendable {
     let threadID: String
@@ -198,7 +290,7 @@ public struct LocalMediaCard: View {
                 Button { reveal() } label: { Text("media.reveal", bundle: .module) }
             }
         }
-        .quickLookPreview($preview)
+        .mediaQuickLookPreview($preview)
         .onDisappear { player?.pause() }
     }
 
@@ -215,6 +307,7 @@ public struct LocalMediaCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: title))
             .help(Text("media.preview", bundle: .module))
+            .mediaHoverOverlay { fileActions }
         } else if loading && !knownUnavailable {
             imagePlaceholder
         } else {
@@ -235,8 +328,21 @@ public struct LocalMediaCard: View {
         }
     }
 
+    private var cardWidth: CGFloat {
+        let limit = imageLayout.size
+        switch content {
+        case .video(let poster?, _, _), .cover(let poster):
+            return min(limit.width, limit.height * CGFloat(poster.width) / CGFloat(poster.height))
+        case .image(let thumbnail) where thumbnail.aspectRatio >= 0.5 || fitLongImage:
+            return min(limit.width, limit.height * thumbnail.aspectRatio)
+        default:
+            return limit.width
+        }
+    }
+
     private var card: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let shape = RoundedRectangle(cornerRadius: VeilTheme.Metrics.cardRadius)
+        return VStack(alignment: .leading, spacing: 0) {
             switch content {
             case .image(let thumbnail):
                 let image = thumbnail.image
@@ -251,7 +357,9 @@ public struct LocalMediaCard: View {
                     picture(image, ratio: thumbnail.aspectRatio, transparent: alpha)
                 }
             case let .video(poster, duration, _):
-                MediaMovie(url: url, poster: poster, duration: duration, player: $player)
+                MediaMovie(url: url, poster: poster, duration: duration, player: $player,
+                           save: save, preview: { open() })
+                    .accessibilityLabel(Text(verbatim: title))
             case let .page(image, number, count):
                 document(image, number: number, count: count)
             case .cover(let image):
@@ -262,17 +370,29 @@ public struct LocalMediaCard: View {
                 imagePlaceholder
             } else if isImage && loading && !knownUnavailable {
                 ProgressView().controlSize(.small).padding(12)
-            } else if !isImage || content == nil || missing || isUnavailable {
+            } else if content == nil || missing || isUnavailable {
                 controls
             }
             if case let .audio(peaks, duration, _) = content {
+                Text(verbatim: title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1).truncationMode(.middle)
+                    .padding(.leading, 14).padding(.trailing, 82).padding(.vertical, 13)
                 MediaAudio(url: url, peaks: peaks, duration: duration, player: $player)
             }
         }
-        .frame(maxWidth: imageLayout.size.width)
+        .frame(maxWidth: cardWidth)
         .background(VeilTheme.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(VeilTheme.border))
+        .mediaHoverOverlay {
+            if content != nil, !missing, !isUnavailable, kind != .video { fileActions }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(VeilTheme.border.opacity(0.55)).allowsHitTesting(false))
+        .accessibilityHint(Text(verbatim: details))
+    }
+
+    private var fileActions: some View {
+        MediaFileActions(save: save, preview: { open() })
     }
 
     private var controls: some View {
@@ -351,23 +471,22 @@ public struct LocalMediaCard: View {
     }
 
     private func document(_ image: CGImage, number: Int, count: Int) -> some View {
-        VStack(spacing: 8) {
-            Button { open() } label: {
-                Image(decorative: image, scale: 2).resizable().scaledToFit()
-                    .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
-                    .frame(maxWidth: .infinity, maxHeight: 300)
-            }
-            .buttonStyle(.plain).accessibilityLabel(Text(verbatim: title))
+        Button { open() } label: {
+            Image(decorative: image, scale: 2).resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: 320)
+                .background(VeilTheme.surface)
+        }
+        .buttonStyle(.plain).accessibilityLabel(Text(verbatim: title))
+        .mediaHoverOverlay(alignment: .bottom) {
             if count > 1 {
-                HStack(spacing: 8) {
-                    action("chevron.left", "media.previous") { page -= 1 }.disabled(number <= 1 || loading)
-                    Text(verbatim: "\(number) / \(count)").font(.system(size: 12).monospacedDigit())
-                    action("chevron.right", "media.next") { page += 1 }.disabled(number >= count || loading)
+                HStack(spacing: 6) {
+                    MediaAction("chevron.left", "media.previous") { page -= 1 }.disabled(number <= 1 || loading)
+                    Text(verbatim: "\(number) / \(count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(.white)
+                    MediaAction("chevron.right", "media.next") { page += 1 }.disabled(number >= count || loading)
                 }
-                .padding(.horizontal, 5).background(VeilTheme.background, in: Capsule())
+                .padding(3).background(.black.opacity(0.68), in: Capsule()).padding(8)
             }
         }
-        .padding(12).background(VeilTheme.surface)
     }
 
     private func load() async {

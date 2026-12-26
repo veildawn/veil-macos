@@ -1,12 +1,12 @@
 import AppKit
-import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
+import VeilUI
 
 extension View {
     /// Attaches a system Quick Look preview sheet for a local file URL (MAC-06).
     func veilQuickLookPreview(_ url: Binding<URL?>) -> some View {
-        quickLookPreview(url)
+        mediaQuickLookPreview(url)
     }
 }
 

@@ -99,8 +99,10 @@ struct InspectorPanel: View {
                 },
                 onToggleSidebar: onToggleSidebar
             )
-            .guide(GuideTopic.inspector(deck.activeTab?.content))
             Rectangle().fill(VeilTheme.separator).frame(height: 1)
+            if pageActive, let topic = GuideTopic.inspector(deck.activeTab?.content), topic != .mobile {
+                InspectorGuide(topic: topic)
+            }
             tabsBody(children: children, changedFiles: changedFiles, running: running, deck: deck, activeTabID: activeTabID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in

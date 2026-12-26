@@ -144,13 +144,14 @@ public struct AccountUsageOverview: Equatable, Sendable {
 /// One configured model provider whose prepaid balance can be shown as a card.
 public struct ProviderUsageTarget: Identifiable, Equatable, Sendable {
     public let key: String
-    public let instance: VPProviderInstance
+    /// Shared providers own their credentials independently of any instance.
+    public let instance: VPProviderInstance?
     public let modelProvider: VPModelProviderOption
     public let kind: ModelProviderQuotaKind
 
     public var id: String { key }
 
-    public init(key: String, instance: VPProviderInstance,
+    public init(key: String, instance: VPProviderInstance?,
                 modelProvider: VPModelProviderOption, kind: ModelProviderQuotaKind) {
         self.key = key
         self.instance = instance
@@ -162,13 +163,28 @@ public struct ProviderUsageTarget: Identifiable, Equatable, Sendable {
         "\(instanceID)#\(modelProviderID)"
     }
 
-    /// Balance-capable providers that already have models connected on a ready harness instance.
-    public static func discover(instances: [VPProviderInstance]) -> [ProviderUsageTarget] {
+    public static func discover(instances: [VPProviderInstance],
+                                sharedProviders: [VPSharedModelProvider] = []) -> [ProviderUsageTarget] {
         var result: [ProviderUsageTarget] = []
+        var linked = Set<String>()
+        for entry in sharedProviders {
+            let option = entry.option
+            // Only suppress the exact links. Other instances may have a private
+            // provider with the same ID and a different key.
+            for id in entry.instanceIds {
+                linked.insert(requestKey(instanceID: id, modelProviderID: option.id))
+            }
+            guard !entry.apiKeyMissing, option.hasCustom,
+                  let kind = ModelProviderQuotaKind(baseURL: option.custom.baseURL) else { continue }
+            result.append(ProviderUsageTarget(
+                key: requestKey(instanceID: "", modelProviderID: option.id),
+                instance: nil, modelProvider: option, kind: kind))
+        }
         for instance in instances where !instance.isSynthetic && instance.isReady {
             var seen = Set<String>()
             for option in instance.capabilities.modelProviders {
-                guard seen.insert(option.id).inserted else { continue }
+                let key = requestKey(instanceID: instance.id, modelProviderID: option.id)
+                guard !linked.contains(key), seen.insert(option.id).inserted else { continue }
                 let kind: ModelProviderQuotaKind?
                 if option.hasCustom {
                     kind = ModelProviderQuotaKind(baseURL: option.custom.baseURL)
@@ -177,9 +193,7 @@ public struct ProviderUsageTarget: Identifiable, Equatable, Sendable {
                 }
                 guard let kind else { continue }
                 guard instance.models.contains(where: { $0.providerID == option.id }) else { continue }
-                result.append(ProviderUsageTarget(
-                    key: requestKey(instanceID: instance.id, modelProviderID: option.id),
-                    instance: instance, modelProvider: option, kind: kind))
+                result.append(ProviderUsageTarget(key: key, instance: instance, modelProvider: option, kind: kind))
             }
         }
         return result
@@ -187,6 +201,9 @@ public struct ProviderUsageTarget: Identifiable, Equatable, Sendable {
 
     /// Whether a target should still be shown after its latest query settles.
     public func isVisible(record: UsageRecord?) -> Bool {
+        // Explicitly saved shared providers can show "unavailable" and offer
+        // a retry even when the vendor returns no applicable plan.
+        if instance == nil { return true }
         if record?.failure != nil { return true }
         if record?.response?.hasAccount == true { return true }
         return record?.fetchedAt == nil || record?.loading == true
@@ -371,7 +388,8 @@ public final class UsageStore {
 
     // MARK: - Model provider balance queries
 
-    public func syncProviderBalances(_ targets: [ProviderUsageTarget], fetcher: @escaping Fetcher) {
+    public func syncProviderBalances(_ targets: [ProviderUsageTarget], refreshingSharedID: String? = nil,
+                                     fetcher: @escaping Fetcher) {
         balanceFetcher = fetcher
         trackedBalanceTargets = targets
         let validKeys = Set(targets.map(\.key))
@@ -382,7 +400,8 @@ public final class UsageStore {
         }
         let currentTime = now()
         for target in targets {
-            if let existing = providerBalances[target.key] {
+            if let existing = providerBalances[target.key],
+               !(target.instance == nil && target.modelProvider.id == refreshingSharedID) {
                 if !existing.loading && isDue(existing, at: currentTime) {
                     startBalanceRefresh(target, clearExisting: false, startedAt: currentTime)
                 }
@@ -415,7 +434,7 @@ public final class UsageStore {
     private func startBalanceRefresh(_ target: ProviderUsageTarget, clearExisting: Bool, startedAt: Date) {
         guard let balanceFetcher else { return }
         let key = target.key
-        let authMode = target.instance.authMode
+        let authMode = target.instance?.authMode ?? .apiKey
 
         balanceTasks[key]?.cancel()
         let existing = providerBalances[key]

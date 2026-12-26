@@ -281,7 +281,7 @@ enum UsageMetrics {
             if !query.isEmpty {
                 let instanceName = VeilLabels.instance(provider)
                 let driverName = VeilLabels.driver(provider.driver)
-                let planLabel = account.map(VeilLabels.account) ?? ""
+                let planLabel = VeilLabels.usagePlan(account, instance: provider)
                 let accountName = account?.accountName ?? ""
                 let workspaceName = account?.workspaceName ?? ""
                 let windowTexts = account?.usage.map(VeilLabels.usagePeriod).joined(separator: " ") ?? ""

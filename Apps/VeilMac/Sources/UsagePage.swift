@@ -44,14 +44,16 @@ struct UsagePage: View {
         let active = queryable.filter { $0.isVisibleOnUsagePage(record: store.records[$0.id]) }
         let activeDriverCounts = Dictionary(grouping: active, by: \.driver).mapValues(\.count)
         let activeDrivers = orderedDrivers(in: active)
-        let discoveredBalances = ProviderUsageTarget.discover(instances: providers).filter { target in
+        let discoveredBalances = host.providerBalanceTargets.filter { target in
             target.isVisible(record: store.providerBalances[target.key])
         }
         let query = searchText.trimmingCharacters(in: .whitespaces)
         let balanceTargets = query.isEmpty ? discoveredBalances : discoveredBalances.filter {
-            $0.modelProvider.displayName.localizedCaseInsensitiveContains(query)
+            $0.modelProvider.resolvedDisplayName.localizedCaseInsensitiveContains(query)
                 || $0.modelProvider.id.localizedCaseInsensitiveContains(query)
-                || VeilLabels.instance($0.instance).localizedCaseInsensitiveContains(query)
+                || $0.sourceName.localizedCaseInsensitiveContains(query)
+                || VeilLabels.usagePlan(store.providerBalances[$0.key]?.response?.account, kind: $0.kind)
+                    .localizedStandardContains(query)
         }
         let visibleLoadingCount = active.filter { store.records[$0.id]?.loading == true }.count
             + discoveredBalances.filter { store.providerBalances[$0.key]?.loading == true }.count
@@ -136,9 +138,6 @@ struct UsagePage: View {
                     }
                 }
             }
-        }
-        .task(id: host.connection) {
-            host.syncProviderBalances()
         }
         .onChange(of: activeDrivers) { _, drivers in
             if let driverFilter, !drivers.contains(driverFilter) {

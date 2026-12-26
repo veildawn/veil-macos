@@ -126,10 +126,15 @@ extension HostContext {
     }
 
     func handleProviderUsage(_ request: VPProviderUsageRequest, _ call: CallContext) async throws -> VPProviderUsageResponse {
-        // Composite target: "<instanceID>#<modelProviderID>" queries one model provider's balance.
+        // "<instanceID>#<modelProviderID>" addresses an instance provider.
+        // An empty instance prefix addresses the shared library exclusively.
         if let separator = request.instanceID.firstIndex(of: "#") {
             let instancePart = String(request.instanceID[..<separator])
             let providerPart = String(request.instanceID[request.instanceID.index(after: separator)...])
+            if instancePart.isEmpty {
+                let (kind, key) = try await library.sharedQuotaCredentials(providerPart)
+                return try await Self.fetchModelProviderUsage(kind: kind, keys: [key], driver: providerPart)
+            }
             return try await accountModelProviderUsage(
                 instanceID: Self.id(instancePart, "instance_id"), modelProviderID: providerPart)
         }

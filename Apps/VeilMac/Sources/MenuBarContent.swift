@@ -118,8 +118,8 @@ struct CompactUsageAccountCard: View {
         let identity = account.accountName
         let workspace = account.workspaceName
         return [
+            VeilLabels.usagePlan(account, instance: provider),
             name.localizedStandardContains(driver) ? "" : driver,
-            VeilLabels.account(account),
             identity == name ? "" : identity,
             workspace == identity ? "" : workspace,
         ].filter { !$0.isEmpty }.joined(separator: " · ")

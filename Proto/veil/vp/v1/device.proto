@@ -32,9 +32,24 @@ message MobileInventory {
   repeated string issues = 2;
 }
 
+// Resolve a local activity hint to a virtual device. Selectors are compared
+// against inventory only, never forwarded to the SDK or used for control.
+message MobileTargetQuery {
+  string thread_id = 1;
+  oneof selector {
+    string shared_id = 2;
+    string simulator = 3; // UDID, name or "booted"
+    string emulator = 4; // adb emulator serial, or empty for the sole emulator
+  }
+}
+
 message MobileWatch {
   string id = 1;
   string viewer = 2;
+  // A visible viewer may reuse its last bitmap when the content is unchanged.
+  string previous_image_id = 3;
+  // Opt in to a faster preview. Explicit screenshots default to PNG.
+  bool live_preview = 4;
 }
 message MobileFrame {
   bytes png = 1;
@@ -47,6 +62,12 @@ message MobileFrame {
   int64 grant_deadline_ms = 7;
   repeated MobileActivity recent = 8;
   repeated uint32 mapped_ports = 9;
+  // Opaque image identity, independent of the control lease. Both image
+  // fields may be omitted when this matches a nonempty previous_image_id.
+  string image_id = 10;
+  // The current iOS simulator display has a working native input channel.
+  bool simulator_input = 11;
+  bytes preview_jpeg = 12;
 }
 
 // Local preview only. Never include text, clipboard, file paths or command arguments.
@@ -60,6 +81,8 @@ message MobileActivity {
   uint32 end_y = 7;
   uint32 width = 8;
   uint32 height = 9;
+  // Timed agent contacts start at timestamp_ms. A stationary swipe is a hold.
+  uint32 duration_ms = 10;
 }
 
 enum MobileOperation {

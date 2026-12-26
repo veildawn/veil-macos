@@ -112,6 +112,23 @@ struct FailureClassifierTests {
         #expect(KimiSession.turnOutcome(["outcome": "failed"]) == .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": "kimi"])))
     }
 
+    @Test func openCodeACPRefusalReportsProviderFiltering() {
+        #expect(ACPMapping.outcome("refusal", driver: "opencode") == .failed(DomainError(
+            VPErrorCode.providerTurnFailed, ["driver": "opencode", "reason": "content_filter"]
+        )))
+        #expect(ACPMapping.outcome("refusal", driver: "grok") == .failed(DomainError(
+            VPErrorCode.providerTurnFailed, ["driver": "grok", "reason": "refusal"]
+        )))
+        #expect(ACPMapping.outcome("refusal", driver: "antigravity") == .limited(resetAt: nil))
+    }
+
+    @Test func openCodeServerErrorKeepsItsMessage() {
+        let error = JSONRPCConnection.RemoteError(code: -32603, message: "Internal server error (500)")
+        #expect(ACPMapping.promptOutcome(error, driver: "opencode", instance: instance) == .failed(DomainError(
+            VPErrorCode.providerTurnFailed, ["driver": "opencode", "message": error.message]
+        )))
+    }
+
     @Test func acpPromptFailuresBecomeLimitedTurns() {
         let kimi = JSONRPCConnection.RemoteError(code: -32603, message: "The turn failed.", data: ["code": "provider.rate_limit"])
         #expect(ACPMapping.promptOutcome(kimi, driver: "kimi", instance: instance) == .limited(resetAt: nil))

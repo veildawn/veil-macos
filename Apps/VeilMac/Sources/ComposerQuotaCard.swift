@@ -19,17 +19,6 @@ struct ComposerQuotaCard: View {
 
     private var name: String { VeilLabels.instance(provider) }
 
-    private var plan: String {
-        let driver = VeilLabels.driver(provider.driver)
-        // Omit a raw kind code when the issuer and plan already say the same thing.
-        var subscription = account
-        if subscription.kind == "\(provider.driver)_\(subscription.plan)" {
-            subscription.kind = ""
-        }
-        return [name.localizedStandardContains(driver) ? "" : driver, VeilLabels.account(subscription)]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
     static let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
     private static let danger = Color(red: 1, green: 0.66, blue: 0.64)
     private static let caution = Color(red: 1, green: 0.83, blue: 0.52)
@@ -111,13 +100,10 @@ struct ComposerQuotaCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var subtitle: some View {
-        let text = plan
-        if !text.isEmpty {
-            Text(verbatim: text)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.85))
-        }
+    private var subtitle: some View {
+        Text(verbatim: VeilLabels.usagePlan(account, instance: provider))
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.85))
     }
 
     @ViewBuilder private var status: some View {

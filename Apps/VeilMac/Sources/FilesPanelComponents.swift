@@ -42,16 +42,16 @@ struct TreeEntryRow: View {
                     ProgressView().controlSize(.mini)
                 }
             }
-            .padding(.leading, CGFloat(10 + depth * 14))
+            .padding(.leading, CGFloat(6 + depth * 14))
             .padding(.trailing, 10)
-            .padding(.vertical, 5.5)
-            .background(selected ? VeilTheme.accent.opacity(0.12) : Color.clear)
+            .frame(minHeight: 29)
+            .background(selected ? VeilTheme.link.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
         .buttonStyle(HoverHighlightStyle())
         .help(Text(verbatim: entry.path))
         .contextMenu {
-            if !entry.isDirectory, !WorkspaceImageKind.isRasterImagePath(entry.path) {
+            if !entry.isDirectory, FileReaderKind(entry.path) != .media, !WorkspaceImageKind.isRasterImagePath(entry.path) {
                 Button("inspector.files.edit", action: onEdit)
             }
             Button("inspector.files.copy_path", action: onCopyPath)
@@ -80,7 +80,7 @@ struct SearchFileRow: View {
                     Text(verbatim: name)
                         .font(.system(size: 12.5, weight: selected ? .medium : .regular))
                         .foregroundStyle(VeilTheme.primaryText)
-                        .lineLimit(1)
+                        .lineLimit(1).truncationMode(.middle)
                     if !directory.isEmpty {
                         Text(verbatim: directory)
                             .font(.system(size: 11))
@@ -93,13 +93,13 @@ struct SearchFileRow: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6.5)
-            .background(selected ? VeilTheme.accent.opacity(0.12) : Color.clear)
+            .background(selected ? VeilTheme.link.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
         .buttonStyle(HoverHighlightStyle())
         .help(Text(verbatim: path))
         .contextMenu {
-            if !WorkspaceImageKind.isRasterImagePath(path) {
+            if FileReaderKind(path) != .media, !WorkspaceImageKind.isRasterImagePath(path) {
                 Button("inspector.files.edit", action: onEdit)
             }
             Button("inspector.files.copy_path", action: onCopyPath)
@@ -397,10 +397,6 @@ struct FilesPanelConflictBanner: View {
 struct FilesPanelFooter: View {
     let file: VPFileReadResponse
     let draftContent: String
-    let isShowingImagePreview: Bool
-    let decodedImage: DecodedFileImage?
-    let imageViewportSize: CGSize
-    @Binding var imageZoom: FileImageZoomMode
     let isEffectivelyEditing: Bool
     let savingFile: Bool
     let savedBadge: Bool
@@ -415,111 +411,71 @@ struct FilesPanelFooter: View {
             countStyle: .file
         )
 
-        if isShowingImagePreview {
-            let formatBadge = WorkspaceImageKind.formatLabel(mediaType: file.mediaType, path: file.path)
-            HStack(spacing: 10) {
-                if let decoded = decodedImage {
-                    if let px = decoded.pixelDimensions {
-                        Text("inspector.files.footer.dimensions \(Int64(px.width)) \(Int64(px.height))")
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(VeilTheme.secondaryText)
-                    } else if let vec = decoded.vectorDimensions {
-                        Text("inspector.files.footer.vector_dimensions \(Int64(vec.width)) \(Int64(vec.height))")
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(VeilTheme.secondaryText)
-                    }
-                }
-                Text(verbatim: formattedSize)
+        HStack(spacing: 10) {
+            if !file.isBinary && !file.tooLarge {
+                Text("inspector.files.footer.lines \(lineCount)")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(VeilTheme.secondaryText)
-                Text(verbatim: formatBadge)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(VeilTheme.tertiaryText)
-                Spacer(minLength: 0)
-                if savingFile {
-                    ProgressView().controlSize(.mini)
-                } else if savedBadge {
-                    Text("inspector.files.saved")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(VeilTheme.added)
-                }
-                if let decoded = decodedImage {
-                    FileImageZoomControls(
-                        displaySize: decoded.displaySize,
-                        viewportSize: imageViewportSize,
-                        zoom: $imageZoom
-                    )
-                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-        } else {
-            HStack(spacing: 10) {
-                if !file.isBinary && !file.tooLarge {
-                    Text("inspector.files.footer.lines \(lineCount)")
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(VeilTheme.secondaryText)
-                }
-                Text(verbatim: formattedSize)
+            Text(verbatim: formattedSize)
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(VeilTheme.secondaryText)
+            if file.isBinaryPropertyList {
+                Text("inspector.files.binary.plist")
                     .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(VeilTheme.tertiaryText)
+                Text("inspector.files.read_only")
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(VeilTheme.secondaryText)
-                if file.isBinaryPropertyList {
-                    Text("inspector.files.binary.plist")
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(VeilTheme.tertiaryText)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(VeilTheme.secondaryText.opacity(0.12), in: Capsule())
+            } else if !file.isBinary && !file.tooLarge {
+                Text("inspector.files.encoding.utf8")
+                    .font(.system(size: 11))
+                    .foregroundStyle(VeilTheme.tertiaryText)
+            }
+            if !file.isBinary && !file.tooLarge {
+                if file.readOnly {
+                    Text("inspector.files.read_only")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(VeilTheme.warning)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(VeilTheme.warning.opacity(0.12), in: Capsule())
+                } else if isEffectivelyEditing {
+                    Text("inspector.files.editing")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(VeilTheme.accent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(VeilTheme.accent.opacity(0.12), in: Capsule())
+                } else {
                     Text("inspector.files.read_only")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(VeilTheme.secondaryText)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(VeilTheme.secondaryText.opacity(0.12), in: Capsule())
-                } else if !file.isBinary {
-                    Text("inspector.files.encoding.utf8")
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeilTheme.tertiaryText)
-                }
-                if !file.isBinary && !file.tooLarge {
-                    if file.readOnly {
-                        Text("inspector.files.read_only")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(VeilTheme.warning)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(VeilTheme.warning.opacity(0.12), in: Capsule())
-                    } else if isEffectivelyEditing {
-                        Text("inspector.files.editing")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(VeilTheme.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(VeilTheme.accent.opacity(0.12), in: Capsule())
-                    } else {
-                        Text("inspector.files.read_only")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(VeilTheme.secondaryText.opacity(0.12), in: Capsule())
-                            .help(Text("inspector.files.read_only.hint"))
-                    }
-                }
-                Spacer(minLength: 0)
-                if savingFile {
-                    ProgressView().controlSize(.mini)
-                } else if savedBadge {
-                    Text("inspector.files.saved")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(VeilTheme.added)
-                } else if let fileFailure, conflictError {
-                    Text(verbatim: ErrorText.describe(fileFailure))
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeilTheme.danger)
-                        .lineLimit(1)
+                        .help(Text("inspector.files.read_only.hint"))
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            Spacer(minLength: 0)
+            if savingFile {
+                ProgressView().controlSize(.mini)
+            } else if savedBadge {
+                Text("inspector.files.saved")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(VeilTheme.added)
+            } else if let fileFailure, conflictError {
+                Text(verbatim: ErrorText.describe(fileFailure))
+                    .font(.system(size: 11))
+                    .foregroundStyle(VeilTheme.danger)
+                    .lineLimit(1)
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 }
 

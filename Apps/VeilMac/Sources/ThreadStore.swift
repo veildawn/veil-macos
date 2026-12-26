@@ -24,6 +24,7 @@ final class ThreadStore {
     private(set) var openRequests: [VPRuntimeRequest] = []
     private(set) var resolvedQuestions: [VPRuntimeRequest] = []
     private(set) var recentDecisions: [VPDecisionReceipt] = []
+    private(set) var mobilePresentation: MobilePresentation?
     private(set) var browserSpace: VPBrowserSpace?
     private(set) var hostStartedAtMs: Int64 = 0
     private(set) var nativeSubagents: [VPItem] = []
@@ -69,6 +70,11 @@ final class ThreadStore {
                 let queuedTurns = model.queuedTurns
                 if self.queuedTurns != queuedTurns { self.queuedTurns = queuedTurns }
             }
+            if !delta.items.isEmpty || !delta.turns.isEmpty {
+                let next = MobilePresentation.latest(in: delta.items, threadID: threadID,
+                                                     activeTurnID: activeTurn?.id, previous: mobilePresentation)
+                if mobilePresentation != next { mobilePresentation = next }
+            }
             for append in delta.appends where append.replace && !searchablePreviews.isEmpty {
                 searchablePreviews.removeAll { $0 == append.itemID }
             }
@@ -88,6 +94,9 @@ final class ThreadStore {
         if thread != model.thread { thread = model.thread }
         let activeTurn = model.activeTurn
         if self.activeTurn != activeTurn { self.activeTurn = activeTurn }
+        if case let .snapshot(snapshot) = update?.kind {
+            mobilePresentation = MobilePresentation.latest(in: snapshot.items, threadID: threadID, activeTurnID: activeTurn?.id)
+        }
         if turns != model.turns { turns = model.turns }
         let openRequests = model.openRequests
         if self.openRequests != openRequests { self.openRequests = openRequests }

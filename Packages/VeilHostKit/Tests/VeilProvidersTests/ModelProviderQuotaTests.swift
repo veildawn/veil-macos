@@ -90,6 +90,7 @@ import VeilProtocol
         }
         let account = try #require(try await ModelProviderQuota.fetch(kind: .zhipuGlobal, apiKey: "k", httpFetch: mock.call))
         #expect(account.kind == "provider_plan")
+        #expect(account.plan == "pro")
         #expect(account.usage.count == 1)
         #expect(account.usage.first?.windowMinutes == 300)
         #expect(account.credits?.amount == "19.50")
@@ -108,6 +109,23 @@ import VeilProtocol
         #expect(account.credits?.amount == "5")
     }
 
+    @Test func readsMembershipNamesWithoutGuessingFromWindowSizes() async throws {
+        let examples: [(ModelProviderQuotaKind, String, String)] = [
+            (.minimaxPlanCN, #"{"current_subscribe_title":" Max Plus ","model_remains":[{"model_name":"general","current_interval_remaining_percent":100}]}"#, "Max Plus"),
+            (.minimaxPlanGlobal, #"{"data":{"plan_name":"Pro","model_remains":[{"model_name":"general","current_interval_remaining_percent":100}]}}"#, "Pro"),
+            (.minimaxPlanCN, #"{"plan_name":" ","model_remains":[{"model_name":"general","tier":"Ultra","current_interval_remaining_percent":100}]}"#, "Ultra"),
+            (.kimiCodingPlanCN, #"{"user":{"membership":{"level":"LEVEL_INTERMEDIATE"}},"usage":{"limit":100,"remaining":10}}"#, "Allegretto"),
+            (.kimiCodingPlanGlobal, #"{"user_level_name":"Vivace","usages":{"limit_5h":{"used_ratio":0.25}}}"#, "Vivace"),
+            (.mimoTokenPlan, #"{"plan":{"name":"Pro"},"quota":{"total_credits":100,"used_credits":10}}"#, "Pro")
+        ]
+        for (kind, body, expected) in examples {
+            let mock = MockHTTP { _ in (200, self.json(body)) }
+            let account = try #require(try await ModelProviderQuota.fetch(kind: kind, apiKey: "k", httpFetch: mock.call))
+            #expect(account.plan == expected)
+            #expect(!account.usage.isEmpty)
+        }
+    }
+
     @Test func minimaxPlanWindowsAndNonPlanKeyHidden() async throws {
         let plan = #"{"base_resp":{"status_code":0},"model_remains":[{"model_name":"general","current_interval_remaining_percent":80,"end_time":1780000000000,"current_weekly_status":1,"current_weekly_remaining_percent":40,"weekly_end_time":1781000000000},{"model_name":"video"}]}"#
         let mock = MockHTTP { req in
@@ -115,6 +133,7 @@ import VeilProtocol
             return (200, self.json(plan))
         }
         let account = try #require(try await ModelProviderQuota.fetch(kind: .minimaxPlanCN, apiKey: "k", httpFetch: mock.call))
+        #expect(account.plan == nil)
         #expect(account.usage.count == 2)
         #expect(account.usage.first?.usedPercent == 20)
         #expect(account.usage.last?.usedPercent == 60)

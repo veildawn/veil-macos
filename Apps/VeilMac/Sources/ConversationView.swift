@@ -210,9 +210,15 @@ struct ThreadPageContent: View, Equatable {
         .environment(\.chatTerminalTasksByMessage, chatTerminalTasksByMessage)
         .background {
             ActiveThreadOverlay {
-                Color.clear.onChange(of: store.browserSpace, initial: true) { _, space in
-                    applyBrowserPresentation(space)
-                }
+                let activity = chat == nil && !isSecondarySplitPane && window.splitThreadID == nil
+                    ? store.mobilePresentation : nil
+                Color.clear
+                    .onChange(of: store.browserSpace, initial: true) { _, space in
+                        applyBrowserPresentation(space)
+                    }
+                    .task(id: activity) {
+                        if let activity { await applyDevicePresentation(activity) }
+                    }
             }
         }
         .onDisappear {
@@ -241,6 +247,25 @@ struct ThreadPageContent: View, Equatable {
             TeamPlan.matchesChat($0, chatID: chatID) && $0.hasSource && !$0.source.messageItemID.isEmpty
         }) { $0.source.messageItemID }
         if chatTerminalTasksByMessage != grouped { chatTerminalTasksByMessage = grouped }
+    }
+
+    private func applyDevicePresentation(_ activity: MobilePresentation) async {
+        guard window.shouldPresentDevice(activity) else { return }
+        // A boot command can arrive before the simulator has joined the running inventory.
+        for attempt in 0..<12 {
+            if attempt > 0 {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+            let device = try? await host.request(.mobileResolve, activity.query)
+            guard !Task.isCancelled, store.mobilePresentation == activity else { return }
+            if let device, !device.id.isEmpty {
+                withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
+                    window.presentDevice(device, for: activity)
+                }
+                return
+            }
+            if case .sharedID = activity.query.selector { return }
+        }
     }
 
     private func applyBrowserPresentation(_ space: VPBrowserSpace?) {

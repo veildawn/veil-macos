@@ -21117,13 +21117,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preview a device"
+            "value" : "Device preview"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスをプレビュー"
+            "value" : "デバイスのプレビュー"
           }
         },
         "ko" : {
@@ -21135,13 +21135,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "预览设备"
+            "value" : "设备预览"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "預覽設備"
+            "value" : "裝置預覽"
           }
         }
       }
@@ -21152,31 +21152,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select a device to start a low-rate preview. Only simulators started by Veil can be shut down here."
+            "value" : "The preview opens when the agent uses a simulator. Click Take over to control it yourself."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスを選択すると低フレームレートのプレビューが開始されます。ここから終了できるのは Veil が起動したシミュレータのみです。"
+            "value" : "エージェントがシミュレータを使うと画面が開きます。「引き継ぐ」で自分で操作できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "기기를 선택하여 저프레임 미리보기를 시작하세요. Veil에서 시작한 시뮬레이터만 여기에서 종료할 수 있습니다."
+            "value" : "에이전트가 시뮬레이터를 사용하면 화면이 열립니다. 직접 조작하려면 ‘직접 제어’를 누르세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择设备后才开始低帧率预览。这里只能关闭 Veil 启动的模拟器。"
+            "value" : "智能体使用模拟器时，画面会自动打开。点「接管」就能自己操作。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇設備後才開始低幀率預覽。這裡只能關閉 Veil 啓動的模擬器。"
+            "value" : "代理程式使用模擬器時，畫面會自動開啟。按「接管」就能自己操作。"
           }
         }
       }
@@ -46472,31 +46472,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Launch an app or use Android gestures, keys and text."
+            "value" : "Launch apps and send supported gestures, keys and text to an iOS simulator or Android device."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリを起動するか、Android のジェスチャー、キー、テキスト入力を実行します。"
+            "value" : "アプリを起動し、iOS シミュレータや Android デバイスに対応するジェスチャー、キー、テキストを送信します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "앱을 실행하거나 Android 제스처, 키 및 텍스트 입력을 사용합니다."
+            "value" : "앱을 실행하고 iOS 시뮬레이터 또는 Android 기기에서 지원하는 제스처, 키 및 텍스트를 보냅니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启动应用或发送 Android 手势、按键与文本。"
+            "value" : "启动应用，向 iOS 模拟器或 Android 设备发送支持的手势、按键与文本。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "啓動應用或發送 Android 手勢、按鍵與文本。"
+            "value" : "啟動應用程式，向 iOS 模擬器或 Android 裝置傳送支援的手勢、按鍵與文字。"
           }
         }
       }
@@ -55580,7 +55580,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントが制御中"
+            "value" : "エージェントが操作中"
           }
         },
         "ko" : {
@@ -55592,13 +55592,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体控制中"
+            "value" : "智能体操作中"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能體控制中"
+            "value" : "代理程式操作中"
           }
         }
       }
@@ -55784,31 +55784,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App identifier"
+            "value" : "App ID"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリ識別子"
+            "value" : "アプリ ID"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "앱 식별자"
+            "value" : "앱 ID"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "应用标识符"
+            "value" : "应用标识"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "應用標識符"
+            "value" : "App 識別碼"
           }
         }
       }
@@ -55819,31 +55819,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check the device connection, unlock the screen and try again."
+            "value" : "Check the connection and unlock the device, then try again."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスの接続を確認し、画面のロックを解除してからもう一度お試しください。"
+            "value" : "接続を確認し、デバイスのロックを解除して再試行してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "기기 연결을 확인하고 화면 잠금을 해제한 후 다시 시도하세요."
+            "value" : "연결을 확인하고 기기 잠금을 해제한 뒤 다시 시도하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请检查设备连接，解锁屏幕后重试。"
+            "value" : "检查设备连接，解锁屏幕后重试。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請檢查設備連接，解鎖屏幕後重試。"
+            "value" : "檢查裝置連線，解鎖螢幕後再試一次。"
           }
         }
       }
@@ -55913,7 +55913,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在連接…"
+            "value" : "正在連線…"
           }
         }
       }
@@ -55924,31 +55924,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For 15 minutes, this thread’s selected agent can see the screen, launch apps and use supported input, even if you hide the viewer. Take control before entering private data. Physical devices are excluded."
+            "value" : "The agent in this chat can see the screen, open apps and use touch where supported. Access lasts 15 minutes, even if you close the preview. Take over before entering passwords or personal details."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "15 分間、このスレッドで選択中のエージェントは画面の表示、アプリの起動、および対応する入力操作を実行できます（ビューアを隠しても有効です）。個人情報を入力する前に制御を取り戻してください。実機は対象外です。"
+            "value" : "このチャットのエージェントが画面を見て、アプリを開いたり、対応するタッチ操作を行ったりできます。プレビューを閉じても許可は 15 分間有効です。パスワードなどの入力前に「引き継ぐ」を押してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "15분 동안 이 스레드에서 선택한 에이전트가 뷰어를 숨기더라도 화면을 보고, 앱을 실행하며, 지원되는 입력을 사용할 수 있습니다. 개인 정보를 입력하기 전에 제어권을 가져오세요. 실제 기기는 제외됩니다."
+            "value" : "이 대화의 에이전트가 화면을 보고 앱을 열며 지원되는 터치 동작을 할 수 있습니다. 미리보기를 닫아도 15분간 권한이 유지됩니다. 비밀번호나 개인 정보를 입력하기 전에 ‘직접 제어’를 누르세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "15 分钟内，此线程选中的智能体可以查看画面、启动应用并使用受支持的输入，即使隐藏预览也会继续生效。输入私人信息前请先接管。此授权不适用于真机。"
+            "value" : "当前对话的智能体可以查看屏幕、打开应用和模拟触控。授权持续 15 分钟，关闭预览后仍然有效。输入密码等隐私信息前，请先点「接管」。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "15 分鐘內，此線程選中的智能體可以查看畫面、啓動應用並使用受支持的輸入，即使隱藏預覽也會繼續生效。輸入私人信息前請先接管。此授權不適用於真機。"
+            "value" : "目前對話的代理程式可以檢視螢幕、開啟 App 和模擬觸控。授權持續 15 分鐘，關閉預覽後仍然有效。輸入密碼等私人資訊前，請先按「接管」。"
           }
         }
       }
@@ -55959,13 +55959,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You control"
+            "value" : "You’re in control"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ユーザーが制御中"
+            "value" : "自分で操作中"
           }
         },
         "ko" : {
@@ -55977,13 +55977,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由你控制"
+            "value" : "由你操作"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由你控制"
+            "value" : "由你操作"
           }
         }
       }
@@ -56099,31 +56099,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose file…"
+            "value" : "Install app or import media…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルを選択…"
+            "value" : "アプリのインストールまたはメディアの読み込み…"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "파일 선택…"
+            "value" : "앱 설치 또는 미디어 가져오기…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择文件…"
+            "value" : "安装应用或导入媒体…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇文件…"
+            "value" : "安裝 App 或匯入媒體…"
           }
         }
       }
@@ -56169,31 +56169,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hand this simulator to the current thread"
+            "value" : "Hand over"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このシミュレータを現在のスレッドに渡す"
+            "value" : "操作を任せる"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 시뮬레이터를 현재 스레드에 넘기기"
+            "value" : "제어 맡기기"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将模拟器交给当前线程"
+            "value" : "交给智能体"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將模擬器交給當前線程"
+            "value" : "交給代理程式"
           }
         }
       }
@@ -56449,31 +56449,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unlock the device to continue."
+            "value" : "Unlock the device and try again."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "続行するにはデバイスのロックを解除してください。"
+            "value" : "デバイスのロックを解除して再試行してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "계속하려면 기기의 잠금을 해제하세요."
+            "value" : "기기 잠금을 해제하고 다시 시도하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请解锁设备后重试。"
+            "value" : "解锁设备后重试。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請解鎖設備後重試。"
+            "value" : "解鎖裝置後再試一次。"
           }
         }
       }
@@ -56484,31 +56484,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reconnect the device, then refresh."
+            "value" : "Reconnect the device and refresh."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスを再接続してから更新してください。"
+            "value" : "デバイスを再接続して更新してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "기기를 다시 연결한 후 새로고침하세요."
+            "value" : "기기를 다시 연결하고 새로 고치세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请重新连接设备并刷新。"
+            "value" : "重新连接设备后刷新。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請重新連接設備並刷新。"
+            "value" : "重新連接裝置後重新整理。"
           }
         }
       }
@@ -56579,6 +56579,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Xcode 設置的“組件”中安裝 iOS 模擬器運行時。"
+          }
+        }
+      }
+    },
+    "mobile.hint.simulatorInput" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch is unavailable. Check your Xcode version and refresh the device list."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タッチ操作ができません。Xcode のバージョンを確認し、一覧を更新してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터치를 사용할 수 없습니다. Xcode 버전을 확인하고 기기 목록을 새로 고치세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触控暂不可用。检查 Xcode 版本后刷新设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "觸控暫時無法使用。檢查 Xcode 版本後重新整理裝置。"
           }
         }
       }
@@ -56729,31 +56764,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Send this file to the simulator?"
+            "value" : "Send this file to the device?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このファイルをシミュレータに送信しますか？"
+            "value" : "ファイルをデバイスに送信しますか？"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 파일을 시뮬레이터로 보낼까요?"
+            "value" : "파일을 기기로 보낼까요?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将文件发送到模拟器？"
+            "value" : "将这个文件传到设备？"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將文件發送到模擬器？"
+            "value" : "將這個檔案傳到裝置？"
           }
         }
       }
@@ -57073,6 +57108,41 @@
         }
       }
     },
+    "mobile.live" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live preview"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブプレビュー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실시간 미리보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時預覽"
+          }
+        }
+      }
+    },
     "mobile.lowRate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -57184,31 +57254,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No touch input"
+            "value" : "Remote touch isn’t available on this device."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タッチ入力なし"
+            "value" : "このデバイスはリモートタッチに対応していません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "터치 입력 불가"
+            "value" : "이 기기는 원격 터치를 지원하지 않습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不支持触摸"
+            "value" : "这台设备不支持远程触控。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不支持觸摸"
+            "value" : "這台裝置不支援遠端觸控。"
           }
         }
       }
@@ -57283,37 +57353,72 @@
         }
       }
     },
+    "mobile.paste" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste into Simulator"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シミュレータにペースト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시뮬레이터에 붙여넣기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴到模拟器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上至模擬器"
+          }
+        }
+      }
+    },
     "mobile.paste_clipboard" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Send to Clipboard"
+            "value" : "Copy to simulator clipboard"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "クリップボードに送信"
+            "value" : "シミュレータのクリップボードにコピー"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "클립보드로 보내기"
+            "value" : "시뮬레이터 클립보드에 복사"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写入剪贴板"
+            "value" : "复制到模拟器剪贴板"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "寫入剪貼板"
+            "value" : "拷貝到模擬器剪貼板"
           }
         }
       }
@@ -57324,31 +57429,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "UTF-8 / CJK text"
+            "value" : "Text to paste"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "UTF-8 / CJK テキスト"
+            "value" : "ペーストするテキスト"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "UTF-8 / CJK 텍스트"
+            "value" : "붙여넣을 텍스트"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "UTF-8 / 中日韩文本"
+            "value" : "要粘贴的文字"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "UTF-8 / 中日韓文本"
+            "value" : "要貼上的文字"
           }
         }
       }
@@ -57394,31 +57499,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Physical devices may contain personal data. Only grant an agent temporary control of this thread if you trust the task. App installs and system modifications remain blocked for agents."
+            "value" : "The agent can see personal data on this device and operate supported apps for 15 minutes, even after you close the preview. It can’t install apps or change system settings. Click Take over to revoke access immediately."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "実機には個人情報が含まれている場合があります。タスクを信頼できる場合にのみ、このスレッドのエージェントに一時的な制御を許可してください。アプリのインストールやシステム変更は引き続きブロックされます。"
+            "value" : "エージェントが実機の個人情報を見たり、対応するアプリを操作したりできます。プレビューを閉じても許可は 15 分間有効です。アプリのインストールやシステム設定の変更はできません。「引き継ぐ」で直ちに取り消せます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "실제 기기에는 개인 데이터가 포함되어 있을 수 있습니다. 작업을 신뢰할 수 있는 경우에만 이 스레드에서 에이전트에 임시 제어 권한을 부여하세요. 앱 설치 및 시스템 변경은 계속 차단됩니다."
+            "value" : "에이전트가 실제 기기의 개인 정보를 보고 지원되는 앱을 조작할 수 있습니다. 미리보기를 닫아도 15분간 권한이 유지됩니다. 앱 설치와 시스템 설정 변경은 차단됩니다. ‘직접 제어’를 누르면 즉시 권한을 회수합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "真机可能包含个人数据。请仅在信任当前任务时临时授予智能体控制权限；应用安装与系统设置修改仍将对智能体拦截。"
+            "value" : "智能体将能查看这台真机上的个人信息，并操作受支持的应用。授权持续 15 分钟，关闭预览后仍然有效。智能体无法安装应用或更改系统设置。点「接管」可立即收回权限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "真機可能包含個人數據。請僅在信任當前任務時臨時授予智能體控制權限；應用安裝與系統設置修改仍將對智能體攔截。"
+            "value" : "代理程式將能檢視這台實機上的個人資訊，並操作支援的 App。授權持續 15 分鐘，關閉預覽後仍然有效。代理程式無法安裝 App 或更改系統設定。按「接管」可立即收回權限。"
           }
         }
       }
@@ -57464,31 +57569,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This window can show personal information. Veil does not share this preview with agents."
+            "value" : "The screen may show personal information. Opening the preview doesn’t give the agent access."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このウィンドウには個人情報が表示される場合があります。Veil はこのプレビューをエージェントと共有しません。"
+            "value" : "画面に個人情報が表示される場合があります。プレビューを開いてもエージェントにアクセス権は付与されません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 창에는 개인 정보가 표시될 수 있습니다. Veil은 이 미리보기를 에이전트와 공유하지 않습니다."
+            "value" : "화면에 개인 정보가 표시될 수 있습니다. 미리보기를 열어도 에이전트에 접근 권한이 부여되지 않습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前窗口可能显示个人信息。Veil 不会把设备预览分享给智能体。"
+            "value" : "屏幕上可能有个人信息。打开预览不会授予智能体访问权限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "當前窗口可能顯示個人信息。Veil 不會把設備預覽分享給智能體。"
+            "value" : "螢幕上可能有個人資訊。開啟預覽不會授予代理程式存取權限。"
           }
         }
       }
@@ -57604,31 +57709,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil-managed simulators stop automatically after 15 minutes idle."
+            "value" : "Simulators started by Veil shut down after 15 minutes of inactivity."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil が管理するシミュレータは 15 分間操作がないと自動的に停止します。"
+            "value" : "Veil で起動したシミュレータは 15 分間使わないと自動で終了します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil이 관리하는 시뮬레이터는 15분 동안 유휴 상태이면 자동으로 중지됩니다."
+            "value" : "Veil에서 시작한 시뮬레이터는 15분 동안 사용하지 않으면 자동으로 종료됩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由 Veil 启动的模拟器/虚拟机在空闲 15 分钟后自动关闭。"
+            "value" : "Veil 启动的模拟器闲置 15 分钟后会自动关闭。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由 Veil 啓動的模擬器/虛擬機在空閒 15 分鐘後自動關閉。"
+            "value" : "Veil 啟動的模擬器閒置 15 分鐘後會自動關閉。"
           }
         }
       }
@@ -57639,31 +57744,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld running (%lld Veil-managed)"
+            "value" : "%lld running · %lld started by Veil"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 台実行中（Veil 管理 %lld 台）"
+            "value" : "起動中 %lld 台 · Veil で起動 %lld 台"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld대 실행 중 (Veil 관리 %lld대)"
+            "value" : "실행 중 %lld대 · Veil에서 시작 %lld대"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "运行中 %lld 台（Veil 托管 %lld 台）"
+            "value" : "运行中 %lld 台 · Veil 启动 %lld 台"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "運行中 %lld 台（Veil 托管 %lld 台）"
+            "value" : "執行中 %lld 台 · Veil 啟動 %lld 台"
           }
         }
       }
@@ -57849,31 +57954,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shut down"
+            "value" : "Shut down simulator"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "シャットダウン"
+            "value" : "シミュレータを終了"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "종료"
+            "value" : "시뮬레이터 종료"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭"
+            "value" : "关闭模拟器"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關閉"
+            "value" : "關閉模擬器"
           }
         }
       }
@@ -57919,31 +58024,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Take control"
+            "value" : "Take over"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "制御を引き継ぐ"
+            "value" : "引き継ぐ"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "제어권 가져오기"
+            "value" : "직접 제어"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "接管设备"
+            "value" : "接管"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "接管設備"
+            "value" : "接管"
           }
         }
       }
@@ -57954,31 +58059,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stop App"
+            "value" : "Quit app"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリを停止"
+            "value" : "アプリを終了"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "앱 중지"
+            "value" : "앱 종료"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "终止应用"
+            "value" : "退出应用"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "終止應用"
+            "value" : "結束 App"
           }
         }
       }
@@ -58182,13 +58287,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅观看"
+            "value" : "仅查看"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "僅觀看"
+            "value" : "僅檢視"
           }
         }
       }
@@ -93977,31 +94082,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apply to Simulator"
+            "value" : "Apply"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "シミュレータに適用"
+            "value" : "適用"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "시뮬레이터에 적용"
+            "value" : "적용"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "应用到模拟器"
+            "value" : "应用"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "應用到模擬器"
+            "value" : "套用"
           }
         }
       }
@@ -94170,13 +94275,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "纬度，经度"
+            "value" : "纬度, 经度"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "緯度，經度"
+            "value" : "緯度, 經度"
           }
         }
       }
@@ -94327,31 +94432,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use decimal degrees and a comma, e.g. 25.04,121.56"
+            "value" : "Use latitude (−90 to 90) and longitude (−180 to 180), e.g. 25.04, 121.56"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "10進数の度と半角カンマを使用してください（例: 25.04,121.56）"
+            "value" : "緯度（−90〜90）、経度（−180〜180）の順で入力してください。例 25.04, 121.56"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "십진수 도와 쉼표를 사용하세요(예: 25.04,121.56)"
+            "value" : "위도(−90~90), 경도(−180~180) 순서로 입력하세요. 예 25.04, 121.56"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用十进制度数和英文逗号，例如 25.04,121.56"
+            "value" : "纬度在 −90 到 90 之间，经度在 −180 到 180 之间。例如 25.04, 121.56"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用十進制度數和英文逗號，例如 25.04,121.56"
+            "value" : "緯度介於 −90 至 90，經度介於 −180 至 180。例如 25.04, 121.56"
           }
         }
       }
@@ -94537,31 +94642,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter a JSON object with an aps dictionary, up to 4 KB. Use the app ID field to specify the recipient."
+            "value" : "Allow notifications for this app first. Include an aps dictionary in the JSON, up to 4 KB."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "aps辞書を含む4 KB以内のJSONオブジェクトを入力してください。送信先はアプリID欄で指定します。"
+            "value" : "先にアプリの通知を許可してください。aps 辞書を含む 4 KB 以内の JSON を使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "aps 딕셔너리가 포함된 최대 4 KB의 JSON 객체를 입력하세요. 수신 대상은 앱 ID 필드로 지정합니다."
+            "value" : "먼저 앱의 알림을 허용하세요. aps 객체를 포함한 4KB 이하의 JSON을 사용하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请填写含有 aps 字典的 JSON 对象，最多 4 KB。用应用标识指定接收方。"
+            "value" : "先允许应用接收通知。JSON 需包含 aps 对象，最多 4 KB。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請填寫含有 aps 字典的 JSON 對象，最多 4 KB。用應用標識指定接收方。"
+            "value" : "先允許 App 接收通知。JSON 需包含 aps 物件，最多 4 KB。"
           }
         }
       }
@@ -94922,31 +95027,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Changing a permission may cause the simulator to quit the app. Save your work first."
+            "value" : "Changing permissions may quit the app. Save your work first."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "権限を変更すると、シミュレータでアプリが終了する場合があります。先に作業を保存してください。"
+            "value" : "権限を変更するとアプリが終了することがあります。先に保存してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "권한을 변경하면 시뮬레이터에서 앱이 종료될 수 있습니다. 먼저 작업을 저장하세요."
+            "value" : "권한을 변경하면 앱이 종료될 수 있습니다. 먼저 저장하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "修改权限可能导致模拟器退出该应用。请先保存工作。"
+            "value" : "更改权限可能会让应用退出。请先保存。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "修改權限可能導致模擬器退出該應用。請先保存工作。"
+            "value" : "更改權限可能會讓 App 結束。請先儲存。"
           }
         }
       }
@@ -120910,31 +121015,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add to conversation"
+            "value" : "Add to draft"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会話に追加"
+            "value" : "下書きに追加"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "대화에 추가"
+            "value" : "초안에 추가"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加到对话"
+            "value" : "加入草稿"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新增到對話"
+            "value" : "加入草稿"
           }
         }
       }
@@ -121295,31 +121400,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Controls"
+            "value" : "Device controls"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コントロール"
+            "value" : "デバイスツール"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "제어"
+            "value" : "기기 도구"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "控制"
+            "value" : "设备工具"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "控制"
+            "value" : "裝置工具"
           }
         }
       }
@@ -121435,31 +121540,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adjust here"
+            "value" : "Note"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ここを調整"
+            "value" : "メモ"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "여기 조정 필요"
+            "value" : "메모"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这里需要调整"
+            "value" : "备注"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這裡需要調整"
+            "value" : "備註"
           }
         }
       }
@@ -121505,31 +121610,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Touch feedback"
+            "value" : "Show agent gestures"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タッチフィードバック"
+            "value" : "エージェントの操作を表示"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "터치 피드백"
+            "value" : "에이전트 터치 표시"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "操作反馈"
+            "value" : "显示智能体的触控轨迹"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "操作回饋"
+            "value" : "顯示代理程式的觸控軌跡"
           }
         }
       }
@@ -121575,31 +121680,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Immersive view"
+            "value" : "Focus mode"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没入ビュー"
+            "value" : "集中モード"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "몰입형 보기"
+            "value" : "집중 모드"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沉浸查看"
+            "value" : "专注模式"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沉浸檢視"
+            "value" : "專注模式"
           }
         }
       }
@@ -121890,31 +121995,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recent activity"
+            "value" : "Recent actions"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最近のアクティビティ"
+            "value" : "操作履歴"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "최근 활동"
+            "value" : "조작 기록"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最近活动"
+            "value" : "操作记录"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最近活動"
+            "value" : "操作記錄"
           }
         }
       }
@@ -122065,31 +122170,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Label text"
+            "value" : "Type a label, then click to place it"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ラベル文字"
+            "value" : "テキストを入力し、画面をクリックして配置"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "레이블 텍스트"
+            "value" : "텍스트를 입력한 뒤 화면을 클릭해 배치"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "批注文字"
+            "value" : "输入文字，再点画面放置"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "標註文字"
+            "value" : "輸入文字，再按畫面放置"
           }
         }
       }
@@ -122374,6 +122479,41 @@
         }
       }
     },
+    "mobile.hold" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long press"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長押し"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "길게 누르기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "长按"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長按"
+          }
+        }
+      }
+    },
     "mobile.swipe" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -122514,37 +122654,37 @@
         }
       }
     },
-    "providers.custom.preset.china" : {
+    "providers.custom.preset.codingPlans" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Popular in China"
+            "value" : "Coding subscriptions"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "中国の主要プロバイダー"
+            "value" : "コーディング向けサブスクリプション"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "중국 주요 공급자"
+            "value" : "코딩 구독"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "国内常用"
+            "value" : "编程订阅"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "中國常用"
+            "value" : "程式設計訂閱"
           }
         }
       }
@@ -122584,37 +122724,282 @@
         }
       }
     },
-    "providers.custom.preset.global" : {
+    "providers.custom.preset.doubao" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "International"
+            "value" : "Doubao"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "海外の主要プロバイダー"
+            "value" : "Doubao"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "해외 주요 공급자"
+            "value" : "Doubao"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "国外常用"
+            "value" : "豆包 Doubao"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "國外常用"
+            "value" : "豆包 Doubao"
+          }
+        }
+      }
+    },
+    "providers.custom.preset.glm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GLM (Zhipu AI)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GLM (Zhipu AI)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GLM (Zhipu AI)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智谱 GLM"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智譜 GLM"
+          }
+        }
+      }
+    },
+    "providers.custom.preset.hunyuan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tencent Hunyuan"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tencent Hunyuan"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tencent Hunyuan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "腾讯混元 Hunyuan"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "騰訊混元 Hunyuan"
+          }
+        }
+      }
+    },
+    "providers.custom.preset.kimi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimi Open Platform"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimi オープンプラットフォーム"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimi 오픈 플랫폼"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimi 开放平台"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimi 開放平台"
+          }
+        }
+      }
+    },
+    "providers.custom.preset.modelAPIs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model APIs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル API"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 API"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型 API"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型 API"
+          }
+        }
+      }
+    },
+    "providers.custom.preset.platforms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inference platforms and gateways"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推論プラットフォームとゲートウェイ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추론 플랫폼 및 게이트웨이"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推理平台与网关"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推論平台與閘道"
+          }
+        }
+      }
+    },
+    "providers.custom.preset.qwen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通义千问 Qwen"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通義千問 Qwen"
+          }
+        }
+      }
+    },
+    "providers.custom.preset.siliconflow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SiliconFlow"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SiliconFlow"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SiliconFlow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "硅基流动 SiliconFlow"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "矽基流動 SiliconFlow"
           }
         }
       }
@@ -122765,31 +123150,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Action was not sent. Check control or device connection."
+            "value" : "Action failed. Check the connection and try again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "操作未执行，请检查控制权或设备连接。"
+            "value" : "操作失败。检查连接后重试。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "操作未執行，請檢查控制權或裝置連線。"
+            "value" : "操作失敗。檢查連線後再試一次。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "操作を実行できませんでした。制御権または接続を確認してください。"
+            "value" : "操作できませんでした。接続を確認して再試行してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "작업을 보냈습니다. 제어 권한이나 연결을 확인하세요."
+            "value" : "작업에 실패했습니다. 연결을 확인한 뒤 다시 시도하세요."
           }
         }
       }
@@ -122895,6 +123280,1966 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "매핑"
+          }
+        }
+      }
+    },
+    "devices.toggleList" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toggle device list"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイス一覧の表示を切り替える"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 목록 전환"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换设备列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換裝置列表"
+          }
+        }
+      }
+    },
+    "devices.switch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch device"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスを切り替える"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 전환"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換裝置"
+          }
+        }
+      }
+    },
+    "devices.hideList" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide device list"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイス一覧を閉じる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 목록 닫기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起设备列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合裝置列表"
+          }
+        }
+      }
+    },
+    "devices.floating" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Floating preview"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別ウインドウで表示中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "별도 창 미리보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浮窗预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浮動視窗預覽"
+          }
+        }
+      }
+    },
+    "devices.clearSearch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear search"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索をクリア"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 지우기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜索"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜尋"
+          }
+        }
+      }
+    },
+    "devices.searching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for devices…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスを検索中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기를 찾는 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找设备…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找裝置…"
+          }
+        }
+      }
+    },
+    "devices.noMatches" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching devices"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該当するデバイスはありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 기기 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配的设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有符合的裝置"
+          }
+        }
+      }
+    },
+    "devices.resetFilters" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear filters"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "絞り込みを解除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "필터 지우기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除篩選"
+          }
+        }
+      }
+    },
+    "devices.environment" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devices and developer tools"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスと開発ツール"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 및 개발 도구"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备与开发工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裝置與開發工具"
+          }
+        }
+      }
+    },
+    "devices.resize" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resize controls"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ツールの高さを変更"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 높이 조절"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整工具栏高度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調整工具列高度"
+          }
+        }
+      }
+    },
+    "devices.exitFocus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exit focus mode"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "集中モードを終了"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "집중 모드 종료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出专注模式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離開專注模式"
+          }
+        }
+      }
+    },
+    "devices.retry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再接続"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 연결"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新連線"
+          }
+        }
+      }
+    },
+    "devices.fitShort" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全体"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맞춤"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适应"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "符合"
+          }
+        }
+      }
+    },
+    "devices.settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定"
+          }
+        }
+      }
+    },
+    "devices.closeControls" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close controls"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ツールを閉じる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 닫기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合工具"
+          }
+        }
+      }
+    },
+    "devices.agentName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェント"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理程式"
+          }
+        }
+      }
+    },
+    "devices.you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你"
+          }
+        }
+      }
+    },
+    "devices.choose" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇…"
+          }
+        }
+      }
+    },
+    "devices.unmanaged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the simulator in Veil to hand it over to the agent."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントに操作を任せるには、Veil からシミュレータを起動してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트에 제어를 맡기려면 Veil에서 시뮬레이터를 시작하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 Veil 启动模拟器后，才能交给智能体操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從 Veil 啟動模擬器後，才能交給代理程式操作。"
+          }
+        }
+      }
+    },
+    "devices.color" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markup color"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マークアップの色"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마크업 색상"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标注颜色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標註顏色"
+          }
+        }
+      }
+    },
+    "devices.color.red" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Red"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "赤"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빨간색"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "红色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紅色"
+          }
+        }
+      }
+    },
+    "devices.color.yellow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yellow"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黄"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "노란색"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黄色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黃色"
+          }
+        }
+      }
+    },
+    "devices.color.green" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Green"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "緑"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "초록색"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "绿色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "綠色"
+          }
+        }
+      }
+    },
+    "devices.color.blue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blue"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "青"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파란색"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蓝色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "藍色"
+          }
+        }
+      }
+    },
+    "devices.color.violet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purple"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紫"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보라색"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紫色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紫色"
+          }
+        }
+      }
+    },
+    "devices.color.white" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "White"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "白"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "흰색"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "白色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "白色"
+          }
+        }
+      }
+    },
+    "devices.color.black" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Black"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黒"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검은색"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黑色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黑色"
+          }
+        }
+      }
+    },
+    "devices.launch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Launch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動"
+          }
+        }
+      }
+    },
+    "devices.quit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "종료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束"
+          }
+        }
+      }
+    },
+    "devices.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟"
+          }
+        }
+      }
+    },
+    "devices.paste" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペースト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "붙여넣기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上"
+          }
+        }
+      }
+    },
+    "devices.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝"
+          }
+        }
+      }
+    },
+    "devices.type" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入"
+          }
+        }
+      }
+    },
+    "devices.invalidBundle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an app ID such as com.example.app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "com.example.app のようにアプリ ID を入力してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "com.example.app과 같은 앱 ID를 입력하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填写完整的应用标识，如 com.example.app"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填寫完整的 App 識別碼，如 com.example.app"
+          }
+        }
+      }
+    },
+    "devices.invalidURL" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a full HTTP or HTTPS URL without a username or password."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ユーザ名やパスワードを含まない HTTP または HTTPS の URL を入力してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 이름과 암호가 없는 HTTP 또는 HTTPS 주소를 입력하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填写完整的 HTTP 或 HTTPS 地址，不含账号和密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填寫完整的 HTTP 或 HTTPS 網址，不含帳號和密碼。"
+          }
+        }
+      }
+    },
+    "devices.invalidPaste" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste up to 4 KB of plain text at a time."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一度にペーストできるテキストは 4 KB までです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일반 텍스트를 한 번에 최대 4KB까지 붙여넣을 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次最多粘贴 4 KB 纯文本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次最多貼上 4 KB 純文字。"
+          }
+        }
+      }
+    },
+    "devices.invalidText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type up to 512 ASCII characters. Use Paste for other languages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "半角英数字と記号を 512 文字まで入力できます。日本語にはペーストを使ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "영문과 기호를 최대 512자까지 입력할 수 있습니다. 한글은 붙여넣기를 사용하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多输入 512 个英文字符。中文请用「粘贴到模拟器」。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多輸入 512 個英文字元。中文請用「貼到模擬器」。"
+          }
+        }
+      }
+    },
+    "devices.invalidAndroidText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use up to 512 letters (A–Z), digits, spaces or + , - . / : @ _"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "半角英数字、スペース、+ , - . / : @ _ を 512 文字まで入力できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "영문, 숫자, 공백 및 + , - . / : @ _ 문자를 최대 512자까지 입력하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多 512 个字符，支持英文字母、数字、空格和 + , - . / : @ _"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多 512 個字元，支援英文字母、數字、空格和 + , - . / : @ _"
+          }
+        }
+      }
+    },
+    "devices.unsupportedFile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose one supported file"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対応するファイルを 1 つ選択してください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지원되는 파일을 하나만 선택하세요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次选择一个支持的文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次選擇一個支援的檔案"
+          }
+        }
+      }
+    },
+    "devices.chooseApp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose app…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリを選択…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 선택…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择应用…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇 App…"
+          }
+        }
+      }
+    },
+    "devices.iosFiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accepts .app and .ipa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".app と .ipa に対応"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".app 및 .ipa 지원"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支持 .app 和 .ipa"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支援 .app 和 .ipa"
+          }
+        }
+      }
+    },
+    "devices.simFiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drop an .app, JPG, PNG, HEIC, MOV or MP4 file here."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".app、JPG、PNG、HEIC、MOV、MP4 をドロップできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".app, JPG, PNG, HEIC, MOV 또는 MP4 파일을 끌어다 놓으세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可拖入 .app、JPG、PNG、HEIC、MOV 或 MP4 文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可拖入 .app、JPG、PNG、HEIC、MOV 或 MP4 檔案。"
+          }
+        }
+      }
+    },
+    "devices.androidFiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drop an APK, JPG, PNG, HEIC, MOV or MP4 file here."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "APK、JPG、PNG、HEIC、MOV、MP4 をドロップできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "APK, JPG, PNG, HEIC, MOV 또는 MP4 파일을 끌어다 놓으세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可拖入 APK、JPG、PNG、HEIC、MOV 或 MP4 文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可拖入 APK、JPG、PNG、HEIC、MOV 或 MP4 檔案。"
+          }
+        }
+      }
+    },
+    "devices.noPorts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No local ports available to map."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "転送可能なローカルポートがありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매핑할 로컬 포트가 없습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没找到可映射的本地端口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到可對應的本機連接埠。"
+          }
+        }
+      }
+    },
+    "devices.importing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importing media…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メディアを読み込み中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어 가져오는 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在导入媒体…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在匯入媒體…"
+          }
+        }
+      }
+    },
+    "devices.installing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installing app…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリをインストール中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 설치 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安装应用…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安裝 App…"
+          }
+        }
+      }
+    },
+    "devices.typingHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typing uses the simulator’s keyboard. Choose Paste to keep the exact text."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力にはシミュレータのキーボードを使います。原文どおり入力するにはペーストを選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 시 시뮬레이터의 키보드를 사용합니다. 원문을 그대로 유지하려면 붙여넣기를 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逐键输入会使用模拟器的输入法。要保留原文，请选择「粘贴到模拟器」。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逐鍵輸入會使用模擬器的輸入法。要保留原文，請選擇「貼到模擬器」。"
+          }
+        }
+      }
+    },
+    "devices.light" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라이트"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浅色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "淺色"
+          }
+        }
+      }
+    },
+    "devices.dark" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダーク"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다크"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色"
+          }
+        }
+      }
+    },
+    "devices.otherThread" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another conversation"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のチャット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 대화"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他對話"
+          }
+        }
+      }
+    },
+    "devices.permissionService" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対象"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访问项目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存取項目"
+          }
+        }
+      }
+    },
+    "devices.pushPayload" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notification payload"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知の内容"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 내용"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知內容"
+          }
+        }
+      }
+    },
+    "devices.sendPush" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send notification"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知を送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 보내기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送通知"
+          }
+        }
+      }
+    },
+    "devices.dock" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to sidebar"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバーに戻す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이드바로 이동"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移回侧栏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移回側邊欄"
+          }
+        }
+      }
+    },
+    "devices.bundleExample" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "e.g. com.example.app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例：com.example.app"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예: com.example.app"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如 com.example.app"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如 com.example.app"
+          }
+        }
+      }
+    },
+    "devices.payloadSize %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / 4096 bytes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / 4096 バイト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / 4096바이트"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / 4096 字节"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / 4096 位元組"
           }
         }
       }

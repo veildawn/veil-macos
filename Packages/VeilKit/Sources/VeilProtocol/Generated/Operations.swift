@@ -14,6 +14,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     case mobileRemoteRevoke = "phoneLink.revoke"
     case mobileRemoteStop = "phoneLink.stop"
     case mobileList = "mobile.list"
+    case mobileResolve = "mobile.resolve"
     case mobilePreview = "mobile.preview"
     case mobileAction = "mobile.action"
     case orchestratorGet = "orchestrator.get"
@@ -230,6 +231,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .mobileRemoteRevoke: VPMobileRemoteRevokeRequest.self
         case .mobileRemoteStop: VPEmpty.self
         case .mobileList: VPEmpty.self
+        case .mobileResolve: VPMobileTargetQuery.self
         case .mobilePreview: VPMobileWatch.self
         case .mobileAction: VPMobileAction.self
         case .orchestratorGet: VPOrchestratorScope.self
@@ -422,6 +424,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .mobileRemoteRevoke: VPEmpty.self
         case .mobileRemoteStop: VPEmpty.self
         case .mobileList: VPMobileInventory.self
+        case .mobileResolve: VPMobileDevice.self
         case .mobilePreview: VPMobileFrame.self
         case .mobileAction: VPEmpty.self
         case .orchestratorGet: VPOrchestratorState.self
@@ -652,6 +655,10 @@ extension VPOp where Request == VPEmpty, Response == VPEmpty {
 
 extension VPOp where Request == VPEmpty, Response == VPMobileInventory {
     public static var mobileList: Self { Self(.mobileList) }
+}
+
+extension VPOp where Request == VPMobileTargetQuery, Response == VPMobileDevice {
+    public static var mobileResolve: Self { Self(.mobileResolve) }
 }
 
 extension VPOp where Request == VPMobileWatch, Response == VPMobileFrame {
@@ -1320,5 +1327,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "6195febec19b53373ebf5016c311fe4037f5bbe930f5d27e2ecf356425af3559"
+    public static let schemaFingerprint = "53acc3eacece6e9dd2996d2ec494e8ef6a9ddf0985f594e9fbd6f59936bead76"
 }

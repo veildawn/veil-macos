@@ -136,12 +136,12 @@ import VeilProtocol
     @Test func slashCommandsKeepLiteralTextAndFileLinks() throws {
         let source = #"/Impeccable 优化 <ref_file file="UI.swift"/> 的 / 菜单"#
         let skill = TimelineCommand(icon: Image(systemName: "paintpalette"), detail: "Design")
-        let match = try #require(TimelineCommand.match(source, in: ["impeccable": skill]))
+        let match = try #require(TimelineCommand.matches(source, in: ["/impeccable": skill]).first)
         #expect(match.command == skill)
         #expect(match.token == "/Impeccable")
         let value = MarkdownFileLinks.renderReferences(AttributedString(source))
         let rendered = TimelineHighlight.apply(to: value, query: "impeccable", foreground: .primary)
-        let range = try #require(rendered.range(of: match.token))
+        let range = try #require(rendered.range(of: String(match.token)))
         #expect(rendered[range].runs.contains { $0.backgroundColor != nil && $0.foregroundColor == .primary })
         #expect(rendered.runs.compactMap { $0.link.flatMap(MarkdownFileLinks.parseURL)?.path } == ["UI.swift"])
     }
@@ -149,14 +149,43 @@ import VeilProtocol
     @Test func onlyAdvertisedSkillsGetArtwork() {
         let skill = TimelineCommand(icon: Image(systemName: "sparkles"), detail: "")
         let command = TimelineCommand(icon: nil, detail: "Help")
-        let entries = ["skill:ui-review": skill, "check_2": skill, "help": command]
-        for text in ["/skill:ui-review\n检查布局", "/check_2  test", "/check_2"] {
-            #expect(TimelineCommand.match(text, in: entries)?.command == skill)
+        let entries = ["/skill:ui-review": skill, "/check_2": skill, "/help": command]
+        for text in ["/skill:ui-review\n检查布局", "/check_2  test", "/check_2", "运行 /check_2"] {
+            #expect(TimelineCommand.matches(text, in: entries).first?.command == skill)
         }
-        #expect(TimelineCommand.match("/help", in: entries)?.command == command)
-        for text in ["/", "/ 使用技能", "运行 /check_2", "/tmp", "/tmp/UI.swift", "/README.md", "// comment", "/check_2?"] {
-            #expect(TimelineCommand.match(text, in: entries) == nil)
+        #expect(TimelineCommand.matches("/help", in: entries).first?.command == command)
+        for text in ["/", "/ 使用技能", "运行 /help", "/tmp", "/tmp/UI.swift", "/README.md", "// comment", "/check_2?",
+                     "src/check_2", "./check_2", "https://example.com/check_2", "/check_2/path", "使用/unknown"] {
+            #expect(TimelineCommand.matches(text, in: entries).isEmpty)
         }
+    }
+
+    @Test func inlineSkillsKeepLiteralRangesAndTriggerSpelling() {
+        let skill = TimelineCommand(icon: Image(systemName: "sparkles"), detail: "")
+        let entries = ["/papercraft": skill, "/impeccable": skill, "$design": skill]
+        for (source, expected) in [
+            ("使用/papercraft 创造一个动画片 白雪公主", ["/papercraft"]),
+            ("知道了 /impeccable ", ["/impeccable"]),
+            ("✨ 使用/PaperCraft 和 $design\n再用 /papercraft", ["/PaperCraft", "$design", "/papercraft"]),
+            ("$papercraft /design ${design} abc$design", [])
+        ] {
+            let matches = TimelineCommand.matches(source, in: entries)
+            #expect(matches.map { String($0.token) } == expected)
+            #expect(matches.map { (source as NSString).substring(with: NSRange($0.range, in: source)) } == expected)
+        }
+    }
+
+    @Test func inlineSkillBadgeRendersAlongsideThreadAndFileReferences() throws {
+        _ = NSApplication.shared
+        let skill = TimelineCommand(icon: Image(systemName: "sparkles"), detail: "Design")
+        let source = #"参考 @1「会话」 <ref_file file="UI.swift"/> 使用/papercraft 继续"#
+        let message = MessageFileText(source, highlightsSlashCommand: true, threadRefs: [.init(id: "t", title: "会话")])
+            .environment(\.veilOpenFileLink, MarkdownFileLinkAction { _ in })
+            .environment(\.timelineFindQuery, "paper")
+            .font(.system(size: 14)).fixedSize()
+        let plain = try #require(ImageRenderer(content: message).nsImage)
+        let styled = try #require(ImageRenderer(content: message.environment(\.timelineCommands, ["/papercraft": skill])).nsImage)
+        #expect(styled.size.width > plain.size.width)
     }
 
     @Test func fileTagsInPlainAndMarkdownMessages() {
