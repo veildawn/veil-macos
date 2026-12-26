@@ -289,6 +289,12 @@ public nonisolated struct VPSharedModelProvider: @unchecked Sendable {
     set {_uniqueStorage()._instanceIds = newValue}
   }
 
+  /// Read-only. The shared configuration survives a missing Keychain item.
+  public var apiKeyMissing: Bool {
+    get {_storage._apiKeyMissing}
+    set {_uniqueStorage()._apiKeyMissing = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1176,12 +1182,13 @@ nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 nonisolated extension VPSharedModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SharedModelProvider"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}option\0\u{3}model_ids\0\u{3}instance_ids\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}option\0\u{3}model_ids\0\u{3}instance_ids\0\u{3}api_key_missing\0")
 
   fileprivate class _StorageClass {
     var _option: VPModelProviderOption? = nil
     var _modelIds: [String] = []
     var _instanceIds: [String] = []
+    var _apiKeyMissing: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1195,6 +1202,7 @@ nonisolated extension VPSharedModelProvider: SwiftProtobuf.Message, SwiftProtobu
       _option = source._option
       _modelIds = source._modelIds
       _instanceIds = source._instanceIds
+      _apiKeyMissing = source._apiKeyMissing
     }
   }
 
@@ -1216,6 +1224,7 @@ nonisolated extension VPSharedModelProvider: SwiftProtobuf.Message, SwiftProtobu
         case 1: try { try decoder.decodeSingularMessageField(value: &_storage._option) }()
         case 2: try { try decoder.decodeRepeatedStringField(value: &_storage._modelIds) }()
         case 3: try { try decoder.decodeRepeatedStringField(value: &_storage._instanceIds) }()
+        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._apiKeyMissing) }()
         default: break
         }
       }
@@ -1237,6 +1246,9 @@ nonisolated extension VPSharedModelProvider: SwiftProtobuf.Message, SwiftProtobu
       if !_storage._instanceIds.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._instanceIds, fieldNumber: 3)
       }
+      if _storage._apiKeyMissing != false {
+        try visitor.visitSingularBoolField(value: _storage._apiKeyMissing, fieldNumber: 4)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1249,6 +1261,7 @@ nonisolated extension VPSharedModelProvider: SwiftProtobuf.Message, SwiftProtobu
         if _storage._option != rhs_storage._option {return false}
         if _storage._modelIds != rhs_storage._modelIds {return false}
         if _storage._instanceIds != rhs_storage._instanceIds {return false}
+        if _storage._apiKeyMissing != rhs_storage._apiKeyMissing {return false}
         return true
       }
       if !storagesAreEqual {return false}

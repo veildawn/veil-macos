@@ -135,8 +135,9 @@ actor AgentLibrary {
         guard !linked.contains(where: { $0.provider.id == target }) else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
         }
-        let providers = piProviders(for: record.id) + linked.map(\.provider)
-        return (revision(record.id), providers, try variables(record))
+        let env = try variables(record)
+        let active = linked.map(\.provider).filter { env[$0.variable] != nil }
+        return (revision(record.id), piProviders(for: record.id) + active, env)
     }
 
     /// Compare revisions so a slow catalog request cannot undo a later edit
@@ -332,11 +333,17 @@ actor AgentLibrary {
 
     func list(_ records: [InstanceRecord]) -> VPAgentLibrary {
         var result = catalog
-        result.sharedProviders = (state.sharedProviders ?? [:]).values.sorted { $0.provider.id < $1.provider.id }.map { entry in
+        let shared = (state.sharedProviders ?? [:]).values.sorted { $0.provider.id < $1.provider.id }
+        // Listing the library needs only Keychain metadata, never the secrets.
+        let names = shared.contains { $0.provider.usesKey } ? try? Set(apiKeys.listNames()) : nil
+        result.sharedProviders = shared.map { entry in
             VPSharedModelProvider.with {
                 $0.option = VPMap.modelProvider(entry.provider.option, modelIDs: entry.provider.modelIDs)
                 $0.modelIds = entry.provider.modelIDs
                 $0.instanceIds = entry.instances.sorted()
+                if entry.provider.usesKey, let names {
+                    $0.apiKeyMissing = entry.keyName.map(names.contains) != true
+                }
             }
         }
         result.environments = environmentsWithSkillImports(records)
@@ -469,14 +476,19 @@ actor AgentLibrary {
                         linked.append(entry)
                         linked.sort { $0.provider.id < $1.provider.id }
                     }
-                    try PiCustomProvider.inject(providers + linked.map(\.provider), into: &env, driver: record.driver)
-                    for entry in linked where entry.provider.usesKey {
-                        if let preview, preview.entry?.provider.id == entry.provider.id {
-                            env[entry.provider.variable] = preview.secret
-                        } else {
-                            env[entry.provider.variable] = try sharedKey(entry)
+                    // An absent key disables only that route. Keep its link so
+                    // users can repair multiple missing keys one at a time.
+                    var active = providers
+                    for entry in linked {
+                        if entry.provider.usesKey {
+                            let key = try preview?.entry?.provider.id == entry.provider.id
+                                ? preview?.secret : savedSharedKey(entry)
+                            guard let key, !key.isEmpty else { continue }
+                            env[entry.provider.variable] = key
                         }
+                        active.append(entry.provider)
                     }
+                    try PiCustomProvider.inject(active, into: &env, driver: record.driver)
                 }
                 for name in try apiKeys.listNames() where name.hasPrefix(prefix) {
                     let varName = String(name.dropFirst(prefix.count))
@@ -903,11 +915,14 @@ extension AgentLibrary {
         var promotedKey: String?
     }
 
+    private func savedSharedKey(_ entry: SharedProvider) throws -> String? {
+        guard let name = entry.keyName else { return nil }
+        return try apiKeys.get(name)
+    }
+
     private func sharedKey(_ entry: SharedProvider) throws -> String {
         guard entry.provider.usesKey else { return "" }
-        guard let name = entry.keyName, let key = try apiKeys.get(name), !key.isEmpty else {
-            throw DomainError(VPErrorCode.secretUnavailable)
-        }
+        guard let key = try savedSharedKey(entry), !key.isEmpty else { throw DomainError(VPErrorCode.secretUnavailable) }
         return key
     }
 

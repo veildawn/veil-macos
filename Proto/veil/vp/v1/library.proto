@@ -85,6 +85,8 @@ message SharedModelProvider {
   ModelProviderOption option = 1;
   repeated string model_ids = 2;
   repeated string instance_ids = 3;
+  // Read-only. The shared configuration survives a missing Keychain item.
+  bool api_key_missing = 4;
 }
 
 // Local management only. The API key is write-only.

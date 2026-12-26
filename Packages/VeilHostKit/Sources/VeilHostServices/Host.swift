@@ -280,6 +280,8 @@ final class HostContext: Sendable {
             // Discard cached routes when migrating to an isolated catalog or
             // changing accounts. A failed harvest must not revive them.
             next.models = []
+        } else {
+            next.models = record.cachedModels(availableIn: result.capabilities)
         }
         if !result.slashCommands.isEmpty {
             next.slashCommands = result.slashCommands
@@ -360,7 +362,7 @@ final class HostContext: Sendable {
         fresh.models = probe.models
         fresh = await harvester.afterSetup(fresh, previewEnvironment: previewEnvironment)
         guard fresh.state.isRunnable, fresh.models.contains(where: { $0.providerID == target }) else { return nil }
-        let other = previous.models.filter { $0.providerID != target }
+        let other = previous.cachedModels(availableIn: candidate.capabilities).filter { $0.providerID != target }
         let preserveDefault = other.contains(where: \.isDefault)
         var added = fresh.models.filter { $0.providerID == target }
         if preserveDefault {
@@ -377,7 +379,8 @@ final class HostContext: Sendable {
             let env = try await library.variables(record)
             return await driver.probe(ProbeContext(instanceID: record.id, environment: env, processObserver: observer))
         } catch {
-            return ProbeResult(state: .error, capabilities: Capabilities(), error: DomainError(VPErrorCode.isolationFailed))
+            let reason = (error as? DomainError) ?? DomainError(VPErrorCode.isolationFailed)
+            return ProbeResult(state: .error, capabilities: Capabilities(), error: reason)
         }
     }
 

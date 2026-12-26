@@ -31,6 +31,7 @@ struct ModelProvidersPanel: View {
     @State private var searchQuery = ""
     @State private var keySheetOption: KeySheetItem?
     @State private var customSheet: KeySheetItem?
+    @State private var sharedEditor: SharedProviderEditor?
     @State private var disconnectTarget: VPModelProviderOption?
     @State private var disconnectingID: String?
     @State private var planningTarget: String?
@@ -98,6 +99,22 @@ struct ModelProvidersPanel: View {
         VStack(alignment: .leading, spacing: 14) {
             isolationNotice
 
+            ForEach(shared.filter { $0.apiKeyMissing && $0.instanceIds.contains(live.id) }, id: \.option.id) { entry in
+                HStack(spacing: 10) {
+                    ModelProviderIcon(id: entry.option.id, size: 24)
+                    Text(verbatim: entry.option.resolvedDisplayName)
+                        .fontWeight(.medium)
+                    Text("models.connection.key_missing")
+                        .foregroundStyle(VeilTheme.warning)
+                    Spacer(minLength: 4)
+                    Button("providers.custom.keyPresetHint") {
+                        sharedEditor = SharedProviderEditor(entry: entry, revision: host.agentLibrary.catalog.revision)
+                    }
+                    .buttonStyle(SecondaryCapsuleStyle())
+                    .disabled(busy)
+                }
+            }
+
             if let actionError {
                 Text(verbatim: actionError)
                     .font(.system(size: 12))
@@ -143,6 +160,7 @@ struct ModelProvidersPanel: View {
             ModelProviderKeySheet(provider: live, option: item.option)
                 .environment(host)
         }
+        .sheet(item: $sharedEditor) { $0.environment(host) }
         .sheet(item: $customSheet) { item in
             PiCustomProviderSheet(scope: .instance(live), option: item.option)
                 .environment(host)
@@ -199,7 +217,7 @@ struct ModelProvidersPanel: View {
                 if live.capabilities.supportsCustomModelProviders {
                     Menu("models.shared.link") {
                         ForEach(shared, id: \.option.id) { entry in
-                            if !entry.instanceIds.contains(live.id), !options.contains(where: { $0.id == entry.option.id }) {
+                            if !entry.apiKeyMissing, !entry.instanceIds.contains(live.id), !options.contains(where: { $0.id == entry.option.id }) {
                                 Button(entry.option.resolvedDisplayName) { changeLink(.link, id: entry.option.id) }
                             }
                         }

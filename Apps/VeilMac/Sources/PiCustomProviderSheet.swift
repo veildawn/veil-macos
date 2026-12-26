@@ -21,11 +21,23 @@ enum ModelProviderScope {
     }
 }
 
+struct SharedProviderEditor: Identifiable, View {
+    let id = UUID()
+    let entry: VPSharedModelProvider
+    let revision: UInt64
+
+    var body: some View {
+        PiCustomProviderSheet(scope: .shared(revision: revision), option: entry.option,
+                              savedIDs: entry.modelIds, apiKeyMissing: entry.apiKeyMissing)
+    }
+}
+
 struct PiCustomProviderSheet: View {
     @Environment(HostStore.self) private var host
     @Environment(\.dismiss) private var dismiss
     let scope: ModelProviderScope
     let option: VPModelProviderOption
+    let apiKeyMissing: Bool
     @State private var slug: String
     @State private var displayName: String
     @State private var baseURL: String
@@ -46,9 +58,10 @@ struct PiCustomProviderSheet: View {
     @State private var fetchGeneration = 0
 
     init(scope: ModelProviderScope, option: VPModelProviderOption, savedIDs: [String] = [],
-         initialPreset: String? = nil) {
+         initialPreset: String? = nil, apiKeyMissing: Bool = false) {
         self.scope = scope
         self.option = option
+        self.apiKeyMissing = apiKeyMissing
         _presetTag = State(initialValue: initialPreset ?? (option.hasCustom ? ModelProviderPreset.customTag : ModelProviderPreset.china[0].slug))
         _slug = State(initialValue: String(option.id.dropFirst(VPCustomModelProvider.idPrefix.count)))
         _displayName = State(initialValue: option.hasCustom
@@ -114,7 +127,7 @@ struct PiCustomProviderSheet: View {
 
     private var busy: Bool { saving || preview != nil }
     private var canFetch: Bool {
-        let keyReady = !isPreset || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let keyReady = !(isPreset || apiKeyMissing) || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return !busy && host.connection == .connected && !effectiveSlug.isEmpty && endpointScheme != nil && keyReady
     }
     private var canSave: Bool {
@@ -278,7 +291,7 @@ struct PiCustomProviderSheet: View {
             }
             GridRow {
                 Text("providers.custom.key")
-                if isPreset {
+                if isPreset || apiKeyMissing {
                     SecureField(String(localized: "providers.custom.keyPresetHint"), text: $key)
                 } else {
                     SecureField(option.apiKeyEnvVar.isEmpty ? String(localized: "providers.custom.keyHint")

@@ -155,6 +155,67 @@ import VeilTransport
         await #expect(throws: DomainError.self) { try await save(request, to: provider) }
     }
 
+    @Test func missingSharedKeysCanBeRestoredIndependently() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try EngineStore(path: root.appendingPathComponent("host.sqlite").path)
+        let vault = InMemorySecretVault()
+        let environment = AgentEnvironment(data: root, base: { ["PATH": "/usr/bin:/bin"] })
+        let drivers = DriverRegistry([PiDriver(), DSHDriver(), OpenCodeDriver()])
+        let library = try AgentLibrary(store: store, environment: environment, drivers: drivers, apiKeys: vault)
+        let records = ["pi", "dsh", "opencode"].map {
+            InstanceRecord(id: .make(), driver: $0, authMode: .vendorCLI, state: .ready,
+                           capabilities: .init(), models: [], version: AgentIsolation.profiles[$0]?.version)
+        }
+        func change(_ input: VPSharedProviderChangeRequest) async throws {
+            var request = input
+            request.revision = await library.list(records).revision
+            let command = UUID().uuidString
+            let proposal = try #require(try await library.prepareSharedChange(request, command: command))
+            if request.action == .edit {
+                for record in records {
+                    let env = try await library.variables(record, preview: proposal)
+                    #expect(env[variable] == "replacement")
+                    #expect(env["VEIL_PI_CUSTOM_CATALOG"]?.contains("veil-second") == false)
+                }
+            }
+            _ = try await library.commitSharedChange(proposal, request: request, command: command)
+        }
+        for id in [target, "veil-second"] {
+            var request = createRequest()
+            request.id = id
+            try await change(request)
+            for record in records {
+                try await change(.with { $0.id = id; $0.action = .link; $0.instanceID = record.id.rawValue })
+            }
+        }
+        for name in try vault.listNames() { try vault.delete(name) }
+        let missing = await library.list(records).sharedProviders
+        #expect(missing.count == 2)
+        #expect(missing.allSatisfy { $0.apiKeyMissing && $0.instanceIds.count == 3 })
+        for record in records {
+            let env = try await library.variables(record)
+            #expect(env[PiCustomProvider.catalogVariable] == nil)
+            #expect(env[variable] == nil)
+        }
+        await #expect(throws: DomainError(VPErrorCode.secretUnavailable)) {
+            _ = try await library.sharedPreview(target, needsKey: true)
+        }
+        var edit = createRequest()
+        edit.action = .edit
+        edit.apiKey = "replacement"
+        try await change(edit)
+        let repaired = await library.list(records).sharedProviders
+        #expect(repaired.filter(\.apiKeyMissing).map(\.option.id) == ["veil-second"])
+        for record in records {
+            let (_, providers, env) = try await library.piPreview(record, editing: "veil-local")
+            #expect(providers.map(\.id) == [target])
+            #expect(env[variable] == "replacement")
+            #expect(env["VEIL_PI_VEIL_SECOND_API_KEY"] == nil)
+        }
+    }
+
     @Test func persistentLinksKeyRotationIsolationAndPromotion() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

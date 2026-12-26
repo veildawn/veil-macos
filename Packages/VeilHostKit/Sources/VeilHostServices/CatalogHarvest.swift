@@ -38,11 +38,27 @@ extension HostContext {
     }
 }
 
+private extension Capabilities {
+    var customProviderIDs: Set<String> {
+        Set(modelProviders.compactMap { $0.custom == nil ? nil : $0.id })
+    }
+}
+
+extension InstanceRecord {
+    // A Keychain item can disappear without a change to the library revision.
+    func cachedModels(availableIn current: Capabilities) -> [ModelInfo] {
+        let removed = capabilities.customProviderIDs.subtracting(current.customProviderIDs)
+        guard !removed.isEmpty else { return models }
+        return models.filter { model in !removed.contains(model.providerID ?? "") }
+    }
+}
+
 private extension InstanceRecord {
     func matchesCatalogSource(_ other: InstanceRecord) -> Bool {
         driver == other.driver && version == other.version && executablePath == other.executablePath
             && environmentRevision == other.environmentRevision
             && capabilities.accountLoginTargets == other.capabilities.accountLoginTargets
+            && capabilities.customProviderIDs == other.capabilities.customProviderIDs
     }
 
     func requireCatalogReady() throws {
@@ -117,6 +133,7 @@ actor CatalogHarvester {
         let becameRunnable = previous?.state.isRunnable == false
         let versionChanged = updated.version != nil && previous?.version != nil && updated.version != previous?.version
         let accountRouteChanged = (previous?.capabilities.accountLoginTargets ?? [:]) != updated.capabilities.accountLoginTargets
+            || (previous?.capabilities.customProviderIDs ?? []) != updated.capabilities.customProviderIDs
             || (previous?.state == .loggingIn && !updated.capabilities.accountLoginTargets.isEmpty)
         let needsSlashCommands = updated.slashCommands.isEmpty && driver.descriptor.harvestsSlashCommands
         guard updated.models.isEmpty || versionChanged || accountRouteChanged || needsSlashCommands else { return }

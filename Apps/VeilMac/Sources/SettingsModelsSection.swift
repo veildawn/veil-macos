@@ -4,12 +4,6 @@ import VeilProtocol
 import VeilUI
 
 struct SettingsModelsSection: View {
-    private struct Editor: Identifiable {
-        let id = UUID()
-        let entry: VPSharedModelProvider
-        let revision: UInt64
-    }
-
     private enum Selection: Hashable {
         case shared(String)
         case local(String)
@@ -23,7 +17,7 @@ struct SettingsModelsSection: View {
 
     @Environment(HostStore.self) private var host
     @State private var selection: Selection?
-    @State private var editor: Editor?
+    @State private var editor: SharedProviderEditor?
     @State private var deleting: String?
     @State private var modelFilter = ""
     @State private var expandedModelID: String?
@@ -83,10 +77,7 @@ struct SettingsModelsSection: View {
         .task(id: host.connection) {
             if host.isConnected { await library.load(host) }
         }
-        .sheet(item: $editor) { item in
-            PiCustomProviderSheet(scope: .shared(revision: item.revision), option: item.entry.option, savedIDs: item.entry.modelIds)
-                .environment(host)
-        }
+        .sheet(item: $editor) { $0.environment(host) }
         .confirmationDialog(Text("models.shared.delete_confirm \(deletingDisplayName)"),
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { id in
@@ -140,7 +131,7 @@ struct SettingsModelsSection: View {
                 .accessibilityLabel(Text("picker.catalog.refresh"))
 
                 Button {
-                    editor = Editor(entry: VPSharedModelProvider(), revision: library.catalog.revision)
+                    editor = SharedProviderEditor(entry: VPSharedModelProvider(), revision: library.catalog.revision)
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 11.5, weight: .semibold))
@@ -235,10 +226,16 @@ struct SettingsModelsSection: View {
                     Spacer(minLength: 0)
                 }
                 HStack(spacing: 6) {
-                    Text("agents.models \(entry.modelIds.count)")
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .lineLimit(1)
+                    if entry.apiKeyMissing {
+                        Text("models.connection.key_missing")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(VeilTheme.warning)
+                    } else {
+                        Text("agents.models \(entry.modelIds.count)")
+                            .font(.system(size: 10.5).monospacedDigit())
+                            .foregroundStyle(VeilTheme.secondaryText)
+                            .lineLimit(1)
+                    }
                     Spacer(minLength: 4)
                     if entry.instanceIds.isEmpty {
                         Text("models.unlinked")
@@ -388,7 +385,7 @@ struct SettingsModelsSection: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 340)
             Button {
-                editor = Editor(entry: VPSharedModelProvider(), revision: library.catalog.revision)
+                editor = SharedProviderEditor(entry: VPSharedModelProvider(), revision: library.catalog.revision)
             } label: {
                 Label("providers.custom.add", systemImage: "plus")
             }
@@ -459,16 +456,22 @@ struct SettingsModelsSection: View {
                                 .truncationMode(.middle)
                                 .textSelection(.enabled)
                                 .layoutPriority(1)
-                            Image(systemName: hasKey ? "key.fill" : "key.slash")
-                                .font(.system(size: 10))
-                                .foregroundStyle(hasKey ? VeilTheme.added : VeilTheme.tertiaryText)
-                                .help(hasKey ? "models.connection.key_saved" : "models.connection.no_key")
+                            if entry.apiKeyMissing {
+                                Label("models.connection.key_missing", systemImage: "key.slash")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(VeilTheme.warning)
+                            } else {
+                                Image(systemName: hasKey ? "key.fill" : "key.slash")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(hasKey ? VeilTheme.added : VeilTheme.tertiaryText)
+                                    .help(hasKey ? "models.connection.key_saved" : "models.connection.no_key")
+                            }
                         }
                     }
                     Spacer(minLength: 6)
                     HStack(spacing: 6) {
                         Button("providers.custom.edit") {
-                            editor = Editor(entry: entry, revision: library.catalog.revision)
+                            editor = SharedProviderEditor(entry: entry, revision: library.catalog.revision)
                         }
                         .buttonStyle(SecondaryCapsuleStyle())
                         Menu {
@@ -524,7 +527,7 @@ struct SettingsModelsSection: View {
                                         .overlay(Capsule().strokeBorder(linked ? VeilTheme.added.opacity(0.38) : VeilTheme.border.opacity(0.8)))
                                     }
                                     .buttonStyle(.plain)
-                                    .disabled(blocked)
+                                    .disabled(blocked || (!linked && entry.apiKeyMissing))
                                     .help(blocked ? "models.instances.conflict_hint" : (linked ? "models.instances.unlink_hint" : "models.instances.link_hint"))
                                 }
                                 ForEach(orphanedIDs, id: \.self) { raw in
