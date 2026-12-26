@@ -87,9 +87,15 @@ Markdown previews render common README markup, including centered headings, coll
 2. **Connect a CLI.** Veil detects installed agents and shows the commands for installation and sign-in. Use your existing provider account or API key.
 3. **Open a project.** Add a Git repository and start a thread from Home. Choose a separate worktree for each independent change.
 
+**Upgrading from 0.2.28 or earlier requires a one-time manual install.** Veil changed its update signing key in 0.2.29, so older versions cannot verify the new feed. Quit Veil, download the [latest DMG](https://github.com/veildawn/veil-macos/releases/latest), drag Veil into Applications and choose Replace. You can install subsequent updates in the app.
+
 Veil checks for app updates in the background at launch and every six hours while running. When a new version is available, Veil asks when to install it. To check manually, choose **Veil → Check for Updates…**.
 
-**Skills** includes [Impeccable](https://github.com/pbakaus/impeccable), the [Matt Pocock collection](https://github.com/mattpocock/skills), [Anthropic Documents](https://github.com/anthropics/skills) for DOCX, PDF, PPTX and XLSX files, and [Unslop](https://github.com/heydamir/unslop) for refining interface design. Built-in skills start disabled. Veil keeps existing imports with the same name. Open **Skill Updates** to compare versions and update packages. Updates preserve your settings and leave new skills disabled.
+Use `/veil-skill-creator` in a conversation to turn a workflow or reference into a skill. This guide updates with Veil and starts enabled. You can turn it off in **Skills**.
+
+The guide stages new packages in `.veil/skills/<name>/SKILL.md` under the current agent’s isolated home. In **Skills**, select **Global defaults** and **All**, then refresh. **Available to Import** also lists unregistered skills from each Veil Codex instance’s `.codex/skills` folder. Use the folder button to review the files in Finder. Choose **Import Skill** to enable a separate copy globally. For project-only use, place the skill in `.agents/skills` at the project root.
+
+**Skills** also includes [Impeccable](https://github.com/pbakaus/impeccable), the [Matt Pocock collection](https://github.com/mattpocock/skills), [Anthropic Documents](https://github.com/anthropics/skills) for DOCX, PDF, PPTX and XLSX files, and [Unslop](https://github.com/heydamir/unslop) for refining interface design. These four packages start disabled. Veil keeps existing imports with the same name. Open **Skill Updates** to compare versions and update packages. Updates preserve your settings and leave new skills disabled.
 
 Choose **Scope** above the skill list to view global defaults, a project, or an agent. Use the switches in the sidebar to change individual skills for that scope. Expand a package to see its switches, or select it for bulk actions. Changes save immediately. Open a skill to set project overrides or assign agents. Agent assignments apply across projects, and the skill must also be enabled in the project.
 
@@ -101,7 +107,7 @@ In **Skills → Install from GitHub**, paste a public repository, skill folder, 
 
 For local imports, select a folder to include scripts and references, or select `SKILL.md` to import only that file. Custom skills start enabled. Only install skills you trust. Type `/` in a compatible agent to see the skills available in the current project.
 
-Select a built-in skill and click **PDF Guide** to read its offline guide. Each of the four built-in packages has its own guide.
+Select a skill from one of these four packages and click **PDF Guide** to read its offline guide. Each of the four built-in packages has its own guide.
 
 Skill descriptions are translated with each Veil release. A new skill without a translation shows its original description. Updating a package does not translate its instructions or change the language of the source file.
 

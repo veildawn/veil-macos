@@ -257,27 +257,6 @@ final class ThreadStore {
         }
     }
 
-    /// A single imported reply can span hundreds of tools. Count the
-    /// conversation separately, with a hard cap on background paging.
-    var historyBackfillLimit: Int {
-        let count = model.order.count
-        guard count < 1_000, hasMoreBefore else { return 0 }
-        guard let first = model.order.first, model.items[first]?.turnID.isEmpty == true else {
-            return min(80, max(0, 200 - count))
-        }
-        // Bound the mounted window by the rendered rows, not the number
-        // of calls inside a single folded activity. Page deeper on demand.
-        var visible = 0
-        for row in timeline.rows where timeline.turnFoldsByAnchor[row.id] != nil
-            || !timeline.isRowHidden(row.id, expandedTurns: []) {
-            visible += 1
-            if visible >= 32 { return 0 }
-        }
-        // A sparse window often ends inside one long exchange. Reach farther
-        // for the preceding prompt so the next page can fold immediately.
-        return min(visible < 8 && count >= 80 ? 500 : 200, 1_000 - count)
-    }
-
     private func earlierPage(_ client: VPClient, before ordinal: UInt64, limit: Int) async throws -> VPThreadPageResponse {
         try await client.call(.threadPage, VPThreadPageRequest.with {
             $0.threadID = threadID
@@ -295,7 +274,7 @@ final class ThreadStore {
         }
     }
 
-    enum PagePurpose { case lookup, backfill, reading }
+    enum PagePurpose { case lookup, reading }
 
     /// Pages in older items (`thread.page`) ahead of the current window.
     @discardableResult
@@ -311,8 +290,8 @@ final class ThreadStore {
             defer { if !Task.isCancelled { earlierTask = nil } }
             do {
                 var page = try await earlierPage(client, before: first.ordinal, limit: limit)
-                if purpose != .lookup, !TimelinePresentation.alignHistoryPage(&page) {
-                    guard purpose == .reading, let boundary = page.items.first,
+                if purpose == .reading, !TimelinePresentation.alignHistoryPage(&page) {
+                    guard let boundary = page.items.first,
                           !Task.isCancelled, shouldApply() else { return false }
                     // The requested page is entirely inside one imported exchange.
                     // Try once to include its prompt before laying out the steps.

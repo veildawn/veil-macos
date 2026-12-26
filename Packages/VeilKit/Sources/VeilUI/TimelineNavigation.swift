@@ -42,15 +42,31 @@ public enum HistoryPrefetch {
         hasMoreBefore: Bool,
         isFollowingBottom: Bool,
         isRestoring: Bool,
-        isLoading: Bool,
+        isLoading: Bool = false,
         backoffUntil: ContinuousClock.Instant? = nil,
         now: ContinuousClock.Instant = .now
     ) -> Bool {
-        guard hasMoreBefore, !isFollowingBottom, !isRestoring, !isLoading else { return false }
-        guard metrics.scrollRange > 1 else { return false }
-        guard metrics.visibleMinY < threshold(viewportHeight: metrics.viewportHeight) else { return false }
+        guard hasMoreBefore, !isRestoring, !isLoading, metrics.viewportHeight > 0, metrics.contentHeight > 0 else { return false }
         if let backoffUntil, now < backoffUntil { return false }
-        return true
+        // While following the latest reply, the top is also visible on a
+        // short page. Use the range so a transient initial offset of zero
+        // on a long page doesn't cause a read before the bottom jump.
+        if isFollowingBottom { return metrics.scrollRange <= 1 }
+        return metrics.visibleMinY < threshold(viewportHeight: metrics.viewportHeight)
+    }
+
+    /// Folded tools can fill a whole page without changing the measured
+    /// height. Recheck after layout instead of waiting for another scroll.
+    @MainActor
+    public static func loadWhileNeeded(shouldLoad: () -> Bool, loadPage: () async -> Bool) async {
+        var failures = 0
+        while !Task.isCancelled, shouldLoad() {
+            let loaded = await loadPage()
+            guard !Task.isCancelled, shouldLoad() else { return }
+            failures = loaded ? 0 : failures + 1
+            let delay: Duration = loaded ? .milliseconds(32) : retryDelay(consecutiveFailures: failures)
+            do { try await Task.sleep(for: delay) } catch { return }
+        }
     }
 
     /// Exponential retry delay after failed or contended automatic pages (1s … 8s).
@@ -89,9 +105,8 @@ extension TimelinePresentation {
 
 extension TimelinePresentation {
     /// Avoid laying out a large partial exchange before its prompt is loaded.
-    /// The next explicit page starts at the retained ordinal, so every earlier
+    /// The next page starts at the retained ordinal, so every earlier
     /// item stays reachable. Never shorten the oldest page or a live turn.
-    /// A speculative read with no prompt can wait for an explicit request.
     @discardableResult
     public static func alignHistoryPage(_ page: inout VPThreadPageResponse) -> Bool {
         guard page.hasMoreBefore_p, page.items.allSatisfy({ $0.turnID.isEmpty }) else { return true }

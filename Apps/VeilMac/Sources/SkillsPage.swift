@@ -70,6 +70,14 @@ struct SkillPackageGroup: Identifiable {
     }
 }
 
+private struct SkillCandidate: Identifiable {
+    let skill: VPWorkspaceSkill
+    let agent: String
+    let folder: URL
+
+    var id: String { folder.path }
+}
+
 struct SkillsPage: View {
     @Environment(HostStore.self) private var host
     @State private var scope = SkillEditingScope.global
@@ -79,8 +87,8 @@ struct SkillsPage: View {
     @State private var selection: String?
     @State private var selectedPackageID: String?
     @State private var expandedPackages: Set<String> = []
-    @FocusState private var searchFocused: Bool
     @State private var removal: VPSkill?
+    @State private var pendingImport: SkillCandidate?
     @State private var showDetail = false
     @State private var showUpdates = false
     @State private var showGitHub = false
@@ -136,7 +144,7 @@ struct SkillsPage: View {
                     showDetail = true
                     showMarket = false
                 }
-            } else if library.catalog.skills.isEmpty {
+            } else if library.catalog.skills.isEmpty && !library.catalog.environments.contains(where: { !$0.importableSkills.isEmpty }) {
                 ContentUnavailableView {
                     Label("library.skills.empty", systemImage: "puzzlepiece.extension")
                 } description: { Text("library.skills.hint") }
@@ -162,6 +170,13 @@ struct SkillsPage: View {
         }
         .onChange(of: selection) { _, newValue in
             if newValue != nil { selectedPackageID = nil }
+        }
+        .alert("library.import", isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
+               presenting: pendingImport) { candidate in
+            Button("library.import") { saveImport(path: candidate.folder.path) }
+            Button("setup.confirm.cancel", role: .cancel) {}
+        } message: { candidate in
+            Text(verbatim: candidate.skill.name + "\n" + candidate.folder.path + "\n\n" + String(localized: "library.skills.import_confirm"))
         }
         .alert("library.remove.title", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { skill in
             Button("library.remove", role: .destructive) {
@@ -262,6 +277,20 @@ struct SkillsPage: View {
                 || skill.builtinVersion.localizedCaseInsensitiveContains(search)))
     }
 
+    private var importCandidates: [SkillCandidate] {
+        guard filter == .all, scope == .global else { return [] }
+        return library.catalog.environments.flatMap { row -> [SkillCandidate] in
+            let agent = host.shell.providers[row.instanceID].map { VeilLabels.instance($0) } ?? row.instanceID
+            return row.importableSkills.compactMap { skill in
+                guard search.isEmpty || skill.name.localizedCaseInsensitiveContains(search)
+                    || skill.summary.localizedCaseInsensitiveContains(search)
+                    || agent.localizedCaseInsensitiveContains(search) else { return nil }
+                return SkillCandidate(skill: skill, agent: agent,
+                                      folder: URL(fileURLWithPath: row.home).appendingPathComponent(skill.relativePath))
+            }
+        }
+    }
+
     private var providers: [VPProviderInstance] {
         let ids = Set(library.catalog.environments.filter(\.skills).map(\.instanceID))
         return AgentOrder.sorted(ids.compactMap { host.shell.providers[$0] })
@@ -280,10 +309,7 @@ struct SkillsPage: View {
         let projects = lookup.values.sorted {
             $0.displayName(in: lookup).localizedStandardCompare($1.displayName(in: lookup)) == .orderedAscending
         }
-        return HStack(spacing: 8) {
-            Label("library.skills.scope", systemImage: scope.icon)
-                .font(.callout.weight(.medium)).foregroundStyle(VeilTheme.secondaryText)
-                .fixedSize()
+        return Menu {
             Picker("library.skills.scope", selection: $scope) {
                 Text("library.skills.scope.global").tag(SkillEditingScope.global)
                 if !projects.isEmpty {
@@ -301,8 +327,34 @@ struct SkillsPage: View {
                     }
                 }
             }
-            .labelsHidden().pickerStyle(.menu)
+            .labelsHidden()
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: scope.icon)
+                    .frame(width: 14)
+                Text("library.skills.scope")
+                    .fixedSize()
+                Spacer(minLength: 4)
+                Text(verbatim: scopeName)
+                    .foregroundStyle(VeilTheme.primaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(VeilTheme.secondaryText)
+            .padding(.horizontal, 9)
+            .frame(minHeight: 24)
+            .contentShape(Rectangle())
         }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .accessibilityLabel(Text("library.skills.scope"))
+        .accessibilityValue(Text(verbatim: scopeName))
+        .help(Text(verbatim: scopeName))
         .disabled(library.saving)
         .onChange(of: scope) {
             tab = .scope
@@ -319,6 +371,7 @@ struct SkillsPage: View {
     private func columns(width: CGFloat) -> some View {
         let compact = width < 780
         let allGrouped = buildGroups(from: library.catalog.skills)
+        let candidates = importCandidates
         let matches = library.catalog.skills.filter(matchesSearch)
         let visible = matches.filter { filter.matches($0, in: scope) }
         let visibleIDs = Set(visible.map(\.id))
@@ -347,19 +400,24 @@ struct SkillsPage: View {
 
         return HStack(spacing: 0) {
             if !compact || !showDetail || !hasInspector {
-                VStack(spacing: 10) {
+                VStack(spacing: 0) {
                     VStack(spacing: 8) {
                         scopePicker
-                        searchField
+                        LibrarySearchField(text: $search, placeholder: "library.search")
                         filterRow(matches: matches)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(8)
+                    Divider()
 
-                    if visible.isEmpty {
+                    if visible.isEmpty && candidates.isEmpty {
                         if compact { noMatches }
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 3) {
+                                if !candidates.isEmpty {
+                                    treeSectionHeader("library.skills.importable").padding(.top, 4)
+                                    ForEach(candidates) { candidate in candidateRow(candidate) }
+                                }
                                 if !standaloneVisible.isEmpty {
                                     treeSectionHeader("library.skills.standalone")
                                         .padding(.top, 4)
@@ -406,11 +464,11 @@ struct SkillsPage: View {
                                     }
                                 }
                             }
+                            .padding(.top, 4)
                             .padding(.bottom, 16)
                         }
                     }
                 }
-                .padding(.top, 12)
                 .frame(width: compact ? width : 312)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .background(VeilTheme.surface.opacity(0.65))
@@ -418,7 +476,11 @@ struct SkillsPage: View {
 
             if !compact {
                 Divider()
-                if !hasInspector { noMatches }
+                if !hasInspector {
+                    if candidates.isEmpty { noMatches }
+                    else { ContentUnavailableView("library.skills.importable", systemImage: "tray.and.arrow.down",
+                                                  description: Text("library.skills.import_confirm")) }
+                }
             }
 
             if hasInspector && (!compact || showDetail) {
@@ -501,6 +563,27 @@ struct SkillsPage: View {
             .padding(.horizontal, 18)
     }
 
+    private func candidateRow(_ candidate: SkillCandidate) -> some View {
+        HStack(spacing: 8) {
+            SkillArtwork(name: candidate.skill.name, size: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: candidate.skill.name).fontWeight(.medium).lineLimit(1)
+                Text(verbatim: candidate.agent).font(.callout).foregroundStyle(VeilTheme.secondaryText).lineLimit(1)
+            }
+            .help(Text(verbatim: candidate.skill.summary + "\n" + candidate.folder.path))
+            Spacer(minLength: 0)
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([candidate.folder])
+            } label: {
+                Label("inspector.files.reveal", systemImage: "folder").labelStyle(.iconOnly)
+            }
+            .buttonStyle(.plain).help(Text("inspector.files.reveal"))
+            Button("library.import") { pendingImport = candidate }
+                .controlSize(.small).fixedSize().disabled(library.saving)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 7)
+    }
+
     private func packageRow(_ pkg: SkillPackageGroup, isSelected: Bool, expanded: Bool) -> some View {
         HStack(spacing: 6) {
             Button {
@@ -577,32 +660,20 @@ struct SkillsPage: View {
     }
 
     private func filterRow(matches: [VPSkill]) -> some View {
-        Picker("library.skills", selection: $filter) {
+        LibraryFilterBar {
             ForEach(SkillFilter.allCases, id: \.self) { state in
-                Text(verbatim: "\(String(localized: state.title(in: scope))) \(matches.filter { state.matches($0, in: scope) }.count)")
-                    .tag(state)
+                Button {
+                    filter = state
+                } label: {
+                    LibraryFilterSegment(
+                        label: String(localized: state.title(in: scope)),
+                        count: matches.filter { state.matches($0, in: scope) }.count,
+                        active: filter == state
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(filter == state ? .isSelected : [])
             }
-        }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("library.search", text: $search)
-                .textFieldStyle(.plain)
-                .focused($searchFocused)
-            if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).accessibilityLabel(Text("library.clear"))
-            }
-        }
-        .padding(.horizontal, 10).frame(height: 32)
-        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(searchFocused ? VeilTheme.link : VeilTheme.border)
         }
     }
 
@@ -614,7 +685,10 @@ struct SkillsPage: View {
         panel.message = String(localized: "library.skills.import_hint")
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let path = url.resolvingSymlinksInPath().path
+        saveImport(path: url.resolvingSymlinksInPath().path, replacing: id)
+    }
+
+    private func saveImport(path: String, replacing id: String = "") {
         let previous = Set(library.catalog.skills.map(\.id))
         Task {
             guard await library.save(host, .skillPut, .with { $0.id = id; $0.importPath = path }) else { return }

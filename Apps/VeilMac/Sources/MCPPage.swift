@@ -9,7 +9,7 @@ enum MCPFilter: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var label: LocalizedStringKey {
+    var label: LocalizedStringResource {
         switch self {
         case .all: "mcp.filter.all"
         case .enabled: "mcp.filter.enabled"

@@ -198,8 +198,86 @@ struct AgentLibraryPage: View {
     }
 }
 
+struct LibrarySearchField: View {
+    @Binding var text: String
+    let placeholder: LocalizedStringKey
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11.5))
+                .foregroundStyle(VeilTheme.secondaryText)
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .font(.system(size: 12))
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(VeilTheme.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .help(Text("action.clear_search"))
+                .accessibilityLabel(Text("action.clear_search"))
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(focused ? VeilTheme.link : VeilTheme.border))
+    }
+}
+
+struct LibraryFilterBar<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 2) { content }
+            .padding(3)
+            .background(VeilTheme.rowSelected, in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+struct LibraryFilterSegment: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let label: String
+    let count: Int?
+    let active: Bool
+    var alert = false
+    var showsMenu = false
+
+    var body: some View {
+        let fill = colorScheme == .dark ? Color.white.opacity(0.19) : VeilTheme.surfaceRaised
+        let title = Text(verbatim: count.map { "\(label) \($0)" } ?? label)
+        HStack(spacing: 3) {
+            ViewThatFits(in: .horizontal) {
+                title
+                title.font(.system(size: 10, weight: .medium))
+                Text(verbatim: label)
+            }
+            if showsMenu {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+        }
+        .font(.system(size: 11.5, weight: .medium))
+        .monospacedDigit()
+        .foregroundStyle(alert ? VeilTheme.danger : (active ? VeilTheme.primaryText : VeilTheme.composerSecondaryText))
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .padding(.horizontal, 3)
+        .frame(maxWidth: .infinity, minHeight: 24)
+        .background(active ? fill : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
 extension VPSkill {
-    var supportsUpdates: Bool { !builtinVersion.isEmpty || !githubURL.isEmpty }
+    var supportsUpdates: Bool { (!builtinVersion.isEmpty && source != "Veil") || !githubURL.isEmpty }
     var isMattPocock: Bool { !builtinVersion.isEmpty && source == "mattpocock/skills" }
     var isAnthropicDocuments: Bool { !builtinVersion.isEmpty && source == "anthropics/skills" }
     var isUnslop: Bool { !builtinVersion.isEmpty && source == "heydamir/unslop" }
@@ -217,6 +295,7 @@ extension VPSkill {
         guard !builtinVersion.isEmpty else { return summary }
         if source == "pbakaus/impeccable" { return String(localized: "library.skills.impeccable") }
         if isUnslop { return String(localized: "library.skills.unslop") }
+        if source == "Veil" && name == "veil-skill-creator" { return String(localized: "library.skills.creator") }
         guard isMattPocock || isAnthropicDocuments else { return summary }
         return Bundle.main.localizedString(forKey: "library.skills.summary.\(name)", value: summary, table: nil)
     }

@@ -65,75 +65,52 @@ final class ConversationViewport {
     private var prependPin: PrependPin?
     private var prependToken = 0
     private var lastPrependClipMinY: CGFloat = 0
-    private var loadingEarlierPage = false
+    var historyVisible = false
+    private var historyTask: Task<Void, Never>?
     private var lastMetrics: ScrollViewportMetrics?
-    private var autoPageBackoffUntil: ContinuousClock.Instant?
-    private var autoPageFailures = 0
 
-    /// Cancels an in-flight history page so it cannot move or settle the reader
-    /// after an explicit jump (jump to bottom, scrubber, search) or page teardown.
+    /// A jump or a hidden page must not let an outstanding read move the reader.
     func cancelPendingPrepend() {
         prependToken &+= 1
+        historyTask?.cancel()
+        historyTask = nil
         prependPin = nil
     }
 
-    /// Triggered from timeline geometry updates so upward scrolling loads the
-    /// next page before the reader reaches the oldest loaded message.
-    func loadEarlierIfNeeded(metrics: ScrollViewportMetrics, store: ThreadStore, expandedTurns: Set<String>,
-                             proxy: ScrollViewProxy, onLoadingChange: @escaping (Bool) -> Void) {
-        guard HistoryPrefetch.shouldLoad(
+    private func needsHistory(_ store: ThreadStore) -> Bool {
+        guard historyVisible, let metrics = lastMetrics, let firstID = store.model.order.first,
+              let first = store.model.items[firstID] else { return false }
+        // Rows before a chat reset can never fill the visible conversation.
+        if let thread = store.thread, thread.chatKind != .unspecified, first.ordinal <= thread.resetOrdinal { return false }
+        return HistoryPrefetch.shouldLoad(
             metrics: metrics,
             hasMoreBefore: store.hasMoreBefore,
             isFollowingBottom: atBottom,
-            isRestoring: pendingRestore != nil,
-            isLoading: loadingEarlierPage,
-            backoffUntil: autoPageBackoffUntil
-        ) else { return }
-        Task { await loadEarlier(store: store, expandedTurns: expandedTurns, proxy: proxy, automatic: true, onLoadingChange: onLoadingChange) }
+            isRestoring: pendingRestore != nil
+        )
     }
 
-    func loadEarlier(store: ThreadStore, expandedTurns: Set<String>, proxy: ScrollViewProxy,
-                     automatic: Bool = false, onLoadingChange: @escaping (Bool) -> Void = { _ in }) async {
-        guard !loadingEarlierPage else { return }
-        loadingEarlierPage = true
-        follow.pauseFollowing()
-        onLoadingChange(true)
-        defer {
-            loadingEarlierPage = false
-            onLoadingChange(false)
-        }
-
-        while true {
-            let loaded = await loadEarlierPage(store: store, expandedTurns: expandedTurns, proxy: proxy)
-            guard automatic, !Task.isCancelled else { return }
-            if loaded {
-                autoPageFailures = 0
-                autoPageBackoffUntil = nil
-            } else {
-                // Transient network errors or contended background reads back off
-                // briefly instead of retrying in a tight loop at the top edge.
-                autoPageFailures += 1
-                autoPageBackoffUntil = .now + HistoryPrefetch.retryDelay(consecutiveFailures: autoPageFailures)
-                return
+    func loadEarlierIfNeeded(store: ThreadStore, expandedTurns: Set<String>, proxy: ScrollViewProxy) {
+        guard historyTask == nil, needsHistory(store) else { return }
+        let token = prependToken
+        historyTask = Task {
+            defer { if prependToken == token { historyTask = nil } }
+            await HistoryPrefetch.loadWhileNeeded(shouldLoad: { needsHistory(store) }) {
+                await loadEarlierPage(store: store, expandedTurns: expandedTurns, proxy: proxy)
             }
-            // Keep filling until enough history sits above the reader (or all
-            // history is loaded), re-checking fresh geometry after each page.
-            try? await Task.sleep(for: .milliseconds(32))
-            guard !Task.isCancelled, let metrics = lastMetrics,
-                  HistoryPrefetch.shouldLoad(
-                      metrics: metrics,
-                      hasMoreBefore: store.hasMoreBefore,
-                      isFollowingBottom: atBottom,
-                      isRestoring: pendingRestore != nil,
-                      isLoading: false,
-                      backoffUntil: autoPageBackoffUntil
-                  ) else { return }
         }
     }
 
     private func loadEarlierPage(store: ThreadStore, expandedTurns: Set<String>, proxy: ScrollViewProxy) async -> Bool {
-        follow.pauseFollowing()
         let token = prependToken
+        let limit = store.timeline.rows.first?.turnID.isEmpty == true ? 300 : 100
+        if atBottom {
+            // Filling a short screen must keep following the latest reply.
+            // Only pin a reading anchor once the user has scrolled away.
+            return await store.loadEarlier(limit: limit, quietly: true, purpose: .reading, shouldApply: {
+                self.prependToken == token && self.atBottom && self.needsHistory(store)
+            })
+        }
         let anchor = readingAnchor
         prependPin = PrependPin(token: token, anchorID: anchor?.id, targetOffset: anchor?.offset ?? 0,
                                 distanceFromBottom: follow.tracker.distanceFromBottom)
@@ -148,9 +125,8 @@ final class ConversationViewport {
         }
         defer {
             if let observer { NotificationCenter.default.removeObserver(observer) }
-            prependPin = nil
+            if prependToken == token { prependPin = nil }
         }
-        let limit = store.timeline.rows.first?.turnID.isEmpty == true ? 300 : 100
         // Keep applying across new wheel gestures: prependToken, not
         // navigationEpoch, invalidates the page when the reader jumps elsewhere.
         guard await store.loadEarlier(limit: limit, quietly: true, purpose: .reading, shouldApply: {
@@ -214,7 +190,8 @@ final class ConversationViewport {
     }
 
     func jumpToBottom(proxy: ScrollViewProxy, animated: Bool) {
-        cancelPendingPrepend()
+        // Initial positioning can coincide with filling a short first page.
+        if !atBottom || prependPin != nil { cancelPendingPrepend() }
         cancelRestore()
         perform(follow.requestScrollToBottom(animated: animated), proxy: proxy)
     }

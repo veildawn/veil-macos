@@ -339,8 +339,7 @@ actor AgentLibrary {
                 $0.instanceIds = entry.instances.sorted()
             }
         }
-        result.environments = records.filter { isolation(for: $0.driver) != nil }
-            .sorted { $0.id < $1.id }.map(settings)
+        result.environments = environmentsWithSkillImports(records)
         return result
     }
 
@@ -621,8 +620,11 @@ actor AgentLibrary {
     }
 
     func installBundledSkills(source: String, records: [InstanceRecord]) async throws {
-        guard !catalog.skills.contains(where: { !$0.builtinVersion.isEmpty && $0.source == source }) else { return }
-        if let name = BuiltinSkillPackage.singleSkillName(for: source),
+        if let current = catalog.skills.first(where: { !$0.builtinVersion.isEmpty && $0.source == source }) {
+            // The first-party guide ships with the app. Third-party packages update on request.
+            guard source == VeilSkillCreator.source,
+                  current.builtinVersion.compare(VeilSkillCreator.bundledVersion, options: .numeric) == .orderedAscending else { return }
+        } else if let name = BuiltinSkillPackage.singleSkillName(for: source),
            catalog.skills.contains(where: { $0.name.lowercased() == name }) { return }
         let package = try await BuiltinSkillPackage.bundled(for: source)
         defer { package.discard() }
@@ -739,7 +741,7 @@ actor AgentLibrary {
                     item.source = package.source
                     item.sourcePath = ""
                     item.builtinVersion = package.version
-                    item.enabled = prior?.enabled ?? false
+                    item.enabled = prior?.enabled ?? (package.source == VeilSkillCreator.source)
                     item.excludedInstances = prior?.excludedInstances ?? []
                     item.projectOverrides = prior?.projectOverrides ?? [:]
                     lib.skills.append(item)
@@ -841,7 +843,7 @@ actor AgentLibrary {
             lib.builtinPolicies.sort { $0.groupID < $1.groupID }
         default: throw DomainError(VPErrorCode.protocolUnknownOp)
         }
-        // A fresh catalog includes the disabled default at revision zero.
+        // A fresh catalog includes bundled defaults at revision zero.
         if package == nil || !r.id.isEmpty || lib.revision != 0 { lib.revision += 1 }
         for id in affected {
             guard let profile = profiles[id] else { continue }

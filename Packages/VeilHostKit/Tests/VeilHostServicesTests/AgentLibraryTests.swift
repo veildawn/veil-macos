@@ -453,6 +453,71 @@ struct AgentLibraryTests {
         #expect(await reopened.list([t.a]).skills == updated.skills)
     }
 
+    @Test func creatorIsAvailableOfflineAndRespectsUserSettings() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        await t.library.prepareBundledSkills(records: [t.a, t.b])
+        let initial = await t.library.list([t.a, t.b])
+        let creator = try #require(initial.skills.first { $0.name == "veil-skill-creator" })
+        #expect(creator.enabled && creator.builtinVersion == VeilSkillCreator.bundledVersion)
+        #expect(initial.skills.filter(\.enabled) == [creator])
+        let preview = try await t.library.preview(creator.id)
+        #expect(SkillPackages.parseFrontmatter(preview.markdown)?.name == creator.name)
+        #expect(try await t.library.checkSkillUpdate(id: creator.id).latestVersion == creator.builtinVersion)
+        _ = try await t.library.launch(t.a)
+        let projected = t.environment.home(t.a.id).appendingPathComponent(".agents/skills/veil-skill-creator/SKILL.md")
+        #expect(try String(contentsOf: projected, encoding: .utf8) == preview.markdown)
+        let disabled = try await t.change(.skillPut, .with {
+            $0.revision = initial.revision; $0.id = creator.id; $0.skill.enabled = false
+        })
+        let reopened = try AgentLibrary(store: t.store, environment: t.environment, drivers: t.drivers)
+        try await reopened.installBundledSkills(source: VeilSkillCreator.source, records: [t.a])
+        #expect(await reopened.list([t.a]).skills == disabled.skills)
+        _ = try await reopened.launch(t.a)
+        #expect(!FileManager.default.fileExists(atPath: projected.path))
+    }
+
+    @Test func creatorPreservesSameNameUserImport() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let folder = try t.skillFolder("veil-skill-creator")
+        let manual = try await t.change(.skillPut, .with { $0.importPath = folder.path })
+        try await t.library.installBundledSkills(source: VeilSkillCreator.source, records: [t.a])
+        #expect(await t.library.list([t.a]).skills == manual.skills)
+    }
+
+    @Test func isolatedSkillsAreCandidatesUntilImported() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let home = t.environment.home(t.a.id)
+        let fm = FileManager.default
+        func write(_ relative: String, _ name: String) throws {
+            let folder = home.appendingPathComponent(relative)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try "---\nname: \(name)\ndescription: Example\n---\nBody".write(
+                to: folder.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        }
+        try write(".codex/skills/apple-hig-layout", "apple-hig-layout")
+        try write(".codex/skills/.system", "system")
+        try write(".agents/skills/external", "external")
+        try write(".veil/skills/draft", "draft")
+        try write(".veil/skills/invalid", "invalid name")
+        try fm.createSymbolicLink(at: home.appendingPathComponent(".veil/skills/link"),
+                                  withDestinationURL: home.appendingPathComponent(".agents/skills/external"))
+        let initial = await t.library.list([t.a, t.b])
+        let candidates = try #require(initial.environments.first { $0.instanceID == t.a.id.rawValue }).importableSkills
+        #expect(candidates.map(\.name) == ["draft", "apple-hig-layout"])
+        #expect(initial.environments.first { $0.instanceID == t.b.id.rawValue }?.importableSkills.isEmpty == true)
+        #expect(initial.skills.isEmpty && initial.revision == 0)
+        let folder = home.appendingPathComponent(try #require(candidates.last).relativePath)
+        let imported = try await t.change(.skillPut, .with { $0.importPath = folder.path })
+        #expect(imported.skills.map(\.name) == ["apple-hig-layout"])
+        #expect(imported.environments.flatMap(\.importableSkills).map(\.name) == ["draft"])
+        _ = try await t.library.launch(t.a)
+        #expect(fm.fileExists(atPath: home.appendingPathComponent(".agents/skills/apple-hig-layout/SKILL.md").path))
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("SKILL.md").path))
+    }
+
     @Test func impeccableLifecycle() async throws {
         let t = try TestLibrary()
         defer { t.clean() }
@@ -588,7 +653,7 @@ struct AgentLibraryTests {
         #expect(empty.skills.contains { $0.name == "unslop" && $0.source == Unslop.source })
         #expect(empty.skills.filter { $0.source == MattPocock.source }.count == 27)
         #expect(empty.skills.filter { $0.source == AnthropicDocuments.source }.count == 4)
-        #expect(empty.skills.allSatisfy { !$0.enabled })
+        #expect(empty.skills.filter(\.enabled).map(\.name) == [VeilSkillCreator.name])
         #expect(empty.servers.isEmpty)
         let dir = try t.skillFolder()
         let saved: VPAgentLibrary = try await client.call(.skillPut, VPLibraryRequest.with { $0.importPath = dir.path })

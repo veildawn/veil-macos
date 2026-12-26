@@ -27,6 +27,7 @@ public enum SlashCommandArtwork {
 
     // Common manifest names and provider-specific spellings for the same artwork.
     private static let aliases: [String: String] = [
+        "veil-skill-creator": "skill-creator",
         "vercel-react-best-practices": "react-best-practices", "react": "react-best-practices",
         "nextjs": "next-best-practices", "nextjs-best-practices": "next-best-practices",
         "tailwindcss": "tailwind-css", "tailwind-design-system": "tailwind-css",

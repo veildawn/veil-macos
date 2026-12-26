@@ -15099,6 +15099,41 @@
         }
       }
     },
+    "notice.idle_compaction_suggested" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context usage is high. Run /compact when ready."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンテキスト使用量が多くなっています。準備ができたら /compact を実行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨텍스트 사용량이 높습니다. 준비되면 /compact를 실행하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文占用较高，恢复后可运行 /compact 压缩"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文佔用較高，恢復後可運行 /compact 壓縮"
+          }
+        }
+      }
+    },
     "notice.idle_compaction_suggested %@ %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15130,6 +15165,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "線程空閒且上下文佔用較高（%@ / %@ tokens），恢復後可運行 /compact 壓縮"
+          }
+        }
+      }
+    },
+    "notice.idle_compaction_usage %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of context used"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンテキストを %@ 使用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨텍스트 %@ 사용"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文已用 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文已用 %@"
           }
         }
       }

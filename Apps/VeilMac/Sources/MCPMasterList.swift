@@ -20,25 +20,11 @@ struct MCPMasterList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                mcpSearchField(text: $search, placeholder: "mcp.search")
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 5) {
-                        filterPill(.all, count: counts[.all, default: 0])
-                        filterPill(.enabled, count: counts[.enabled, default: 0])
-                        filterPill(.error, count: counts[.error, default: 0], alert: counts[.error, default: 0] > 0)
-                        Spacer(minLength: 0)
-                    }
-                    HStack(spacing: 5) {
-                        filterPill(.builtin, count: counts[.builtin, default: 0])
-                        filterPill(.stdio, count: counts[.stdio, default: 0])
-                        filterPill(.http, count: counts[.http, default: 0])
-                        Spacer(minLength: 0)
-                    }
-                }
+            VStack(spacing: 8) {
+                LibrarySearchField(text: $search, placeholder: "mcp.search")
+                filterBar
             }
-            .padding(10)
+            .padding(8)
             Divider()
 
             ScrollView {
@@ -72,30 +58,49 @@ struct MCPMasterList: View {
         }
     }
 
-    private func filterPill(_ value: MCPFilter, count: Int, alert: Bool = false) -> some View {
-        let active = filter == value
-        let tint: Color = active ? VeilTheme.primaryText : (alert ? VeilTheme.danger : VeilTheme.secondaryText)
-        let bg: Color = active ? VeilTheme.rowSelected : (alert ? VeilTheme.danger.opacity(0.1) : Color.clear)
-        let border: Color = active ? VeilTheme.border : (alert ? VeilTheme.danger.opacity(0.28) : Color.clear)
+    private var filterBar: some View {
+        let types: [MCPFilter] = [.builtin, .stdio, .http]
+        let selectedType = types.contains(filter) ? filter : nil
 
-        return Button {
-            filter = value
-        } label: {
-            HStack(spacing: 3) {
-                Text(value.label)
-                Text(verbatim: "\(count)")
-                    .monospacedDigit()
-                    .foregroundStyle(active ? VeilTheme.primaryText : (alert ? VeilTheme.danger : VeilTheme.tertiaryText))
+        return LibraryFilterBar {
+            ForEach([MCPFilter.all, .enabled, .error]) { value in
+                Button {
+                    filter = value
+                } label: {
+                    let count = counts[value, default: 0]
+                    LibraryFilterSegment(
+                        label: String(localized: value.label), count: count, active: filter == value,
+                        alert: value == .error && count > 0
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(filter == value ? .isSelected : [])
             }
-            .font(.system(size: 11.5, weight: (active || alert) ? .semibold : .medium))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4.5)
-            .background(bg, in: Capsule())
-            .overlay(Capsule().strokeBorder(border))
-            .contentShape(Capsule())
+
+            Menu {
+                ForEach(types) { value in
+                    Button {
+                        filter = value
+                    } label: {
+                        let title = "\(String(localized: value.label)) \(counts[value, default: 0])"
+                        if filter == value {
+                            Label(title, systemImage: "checkmark")
+                        } else {
+                            Text(verbatim: title)
+                        }
+                    }
+                }
+            } label: {
+                LibraryFilterSegment(
+                    label: selectedType.map { String(localized: $0.label) } ?? String(localized: "mcp.filter.type"),
+                    count: selectedType.map { counts[$0, default: 0] }, active: selectedType != nil, showsMenu: true
+                )
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityAddTraits(selectedType != nil ? .isSelected : [])
         }
-        .buttonStyle(.plain)
     }
 
     private func builtinRow(_ group: VPBuiltinMcpGroup, policy: VPBuiltinMcpPolicy) -> some View {

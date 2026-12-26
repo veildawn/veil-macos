@@ -87,9 +87,15 @@ Markdown 预览支持 README 常用排版、折叠区块、章节跳转和工作
 2. **连接智能体。** Veil 会检测已安装的命令行工具，并展示安装和登录命令。使用你已有的服务商账号或 API 密钥即可。
 3. **打开项目。** 添加 Git 仓库，从首页新建线程。需要同时处理几项独立改动时，为每条线程选择单独的工作树。
 
+**从 0.2.28 或更早版本升级时，请先手动安装一次。** 0.2.29 更换了更新签名密钥，旧版无法验证新的更新源。退出 Veil，下载[最新 DMG](https://github.com/veildawn/veil-macos/releases/latest)，将 Veil 拖入「应用程序」并选择替换。后续版本可继续在应用内更新。
+
 Veil 启动时会在后台检查应用更新，运行期间每 6 小时检查一次。发现新版本时，Veil 会提示你选择何时安装。也可以随时在菜单栏选择「Veil → 检查更新…」。
 
-「技能」页内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及改进界面设计的 [Unslop](https://github.com/heydamir/unslop)。内置技能默认停用。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
+在对话中输入 `/veil-skill-creator`，可以让智能体把任务或参考资料整理成技能。这个创建指南随 Veil 更新，默认启用，可以在「技能」页关闭。
+
+指南会将新技能放在当前智能体隔离主目录的 `.veil/skills/<名称>/SKILL.md`。打开「技能」，选择「全局默认」和「全部」，刷新后在「待导入」查看。这里也会列出该应用内 Codex 实例的 `.codex/skills` 中尚未导入的技能。用文件夹按钮在访达中检查内容，确认可信后点击「导入技能」。Veil 会保留原目录并全局启用导入的副本。只供某个项目使用的技能可放在项目根目录的 `.agents/skills` 下。
+
+「技能」页还内置 [Impeccable](https://github.com/pbakaus/impeccable)、[Matt Pocock 技能集](https://github.com/mattpocock/skills)、处理 DOCX、PDF、PPTX 和 XLSX 文件的 [Anthropic Documents](https://github.com/anthropics/skills)，以及改进界面设计的 [Unslop](https://github.com/heydamir/unslop)。这四个技能包默认停用。Veil 会保留手动导入的同名技能。在「技能更新」中可对比版本并更新技能包。更新时保留原有设置，新增技能默认停用。
 
 在技能列表上方的「作用范围」中选择全局默认、某个项目或智能体。用左栏的开关调整当前范围内的技能。展开技能包可逐项调整，选中技能包可批量修改。改动即时保存。打开单个技能可设置项目覆盖和智能体分配。智能体分配对所有项目生效，使用时还需在对应项目中启用该技能。
 
@@ -101,7 +107,7 @@ Veil 启动时会在后台检查应用更新，运行期间每 6 小时检查一
 
 本地导入时，选择整个技能目录可保留脚本和参考资料，单独选择 `SKILL.md` 只导入该文件。自定义技能导入后默认启用。只安装信任的技能。在兼容的智能体中，输入 `/` 查看当前项目可用的技能。
 
-在「技能」中选中任一内置技能，点击「使用指南 PDF」即可离线预览。四个内置技能包各有一本指南。
+在「技能」中选中上述四个技能包中的任一技能，点击「使用指南 PDF」即可离线预览。四个内置技能包各有一本指南。
 
 技能简介的译文随 Veil 发版更新。在线更新技能包后，尚无译文的新技能会显示原始简介。预览和执行使用上游提供的原始指令。
 

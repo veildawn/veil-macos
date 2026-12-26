@@ -73,6 +73,9 @@ public enum TimelineSearch {
             if item.kind == .error, item.hasError {
                 return contains(VeilLabels.error(item.error), needle, locale: locale)
             }
+            if let usage = IdleCompactionUsage(item.notice) {
+                return contains(usage.summary, needle, locale: locale) || contains(usage.detail, needle, locale: locale)
+            }
             return contains(NoticeRowView.text(item.notice, status: item.status), needle, locale: locale)
         case let .agentSwitch(_, quota):
             guard let quota else { return false }

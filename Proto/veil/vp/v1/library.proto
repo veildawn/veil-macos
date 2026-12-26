@@ -45,6 +45,8 @@ message AgentEnvironment {
   bool http = 8;
   string reason = 9;
   string home = 10;
+  // Read-only import candidates relative to this isolated home, never active assignments.
+  repeated WorkspaceSkill importable_skills = 11;
 }
 message McpCatalogField {
   string key = 1;

@@ -5,6 +5,97 @@ public enum VeilNoticeAction: Sendable {
     case compactNow
 }
 
+struct IdleCompactionUsage {
+    let fraction: Double
+    let detail: String
+
+    static var fallback: String { VeilLabels.string("notice.idle_compaction_suggested") }
+
+    init?(_ notice: VPNotice) {
+        guard notice.code == "thread.idle_compaction_suggested",
+              let used = notice.args["used"].flatMap(UInt64.init),
+              let window = notice.args["window"].flatMap(UInt64.init), window > 0 else { return nil }
+        fraction = Double(used) / Double(window)
+        detail = VeilLabels.string("notice.idle_compaction_suggested \(String(used)) \(String(window))")
+    }
+
+    var summary: String {
+        // Match the composer's distinction between nearly full, full and over capacity.
+        let percent: String
+        if fraction > 1 {
+            percent = ">" + 1.0.formatted(.percent)
+        } else if fraction > 0.99, fraction < 1 {
+            percent = ">" + 0.99.formatted(.percent)
+        } else {
+            percent = fraction.formatted(.percent.precision(.fractionLength(0)))
+        }
+        return VeilLabels.string("notice.idle_compaction_usage \(percent)")
+    }
+}
+
+private struct IdleCompactionNotice: View {
+    let usage: IdleCompactionUsage?
+    let onAction: ((VeilNoticeAction) -> Void)?
+    @State private var hovering = false
+
+    var body: some View {
+        Group {
+            if let onAction {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        message
+                        action(onAction)
+                    }
+                    VStack(spacing: 8) {
+                        message
+                        action(onAction)
+                    }
+                }
+            } else {
+                Text(verbatim: usage?.detail ?? IdleCompactionUsage.fallback)
+            }
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(VeilTheme.composerSecondaryText)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder private var message: some View {
+        if let usage {
+            HStack(spacing: 7) {
+                ContextUsageRing(usage.fraction, tint: usage.fraction >= 1 ? VeilTheme.danger : VeilTheme.warning)
+                    .frame(width: 13, height: 13)
+                    .accessibilityHidden(true)
+                Text(verbatim: usage.summary).monospacedDigit()
+            }
+            .help(usage.detail)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(Text(verbatim: usage.detail))
+        } else {
+            Text(verbatim: IdleCompactionUsage.fallback)
+        }
+    }
+
+    private func action(_ onAction: @escaping (VeilNoticeAction) -> Void) -> some View {
+        Button {
+            onAction(.compactNow)
+        } label: {
+            Text(verbatim: VeilLabels.string("notice.action.compact_now"))
+                .foregroundStyle(VeilTheme.userCommand)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(VeilTheme.link.opacity(hovering ? 0.16 : 0.09), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hovering = $0 }
+    }
+}
+
 /// Host notices and errors, rendered from their codes (§19.1).
 public struct NoticeRowView: View {
     let item: VPItem
@@ -41,26 +132,13 @@ public struct NoticeRowView: View {
             .font(.system(size: 12))
             .foregroundStyle(VeilTheme.tertiaryText)
             .frame(maxWidth: .infinity, alignment: .center)
+        } else if item.notice.code == "thread.idle_compaction_suggested" {
+            IdleCompactionNotice(usage: IdleCompactionUsage(item.notice), onAction: onAction)
         } else {
-            HStack(spacing: 8) {
-                Text(verbatim: Self.text(item.notice, status: item.status))
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.tertiaryText)
-                if item.notice.code == "thread.idle_compaction_suggested", let onAction {
-                    Button {
-                        onAction(.compactNow)
-                    } label: {
-                        Text(verbatim: VeilLabels.string("notice.action.compact_now"))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(VeilTheme.accent)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(VeilTheme.accent.opacity(0.12), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
+            Text(verbatim: Self.text(item.notice, status: item.status))
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.tertiaryText)
+                .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
@@ -151,7 +229,7 @@ public struct NoticeRowView: View {
             let target = VeilLabels.driver(notice.args["to"] ?? "")
             return VeilLabels.string("notice.switch.recommended \(source) \(target)")
         case "thread.idle_compaction_suggested":
-            return VeilLabels.string("notice.idle_compaction_suggested \(notice.args["used"] ?? "") \(notice.args["window"] ?? "")")
+            return IdleCompactionUsage(notice)?.detail ?? IdleCompactionUsage.fallback
         default:
             return VeilLabels.dynamic("notice.\(notice.code)", fallback: VeilLabels.string("notice.unknown"))
         }

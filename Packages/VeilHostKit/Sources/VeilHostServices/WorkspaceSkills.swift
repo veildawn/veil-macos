@@ -18,19 +18,33 @@ enum WorkspaceSkills {
     }
 
     static func discover(in workspacePath: String, maxSkills: Int = 128) -> [VPWorkspaceSkill] {
+        scan(root: URL(fileURLWithPath: workspacePath).standardizedFileURL.resolvingSymlinksInPath(),
+             directories: candidateRelativeDirectories, maxSkills: maxSkills, forImport: false)
+    }
+
+    /// Only offer real packages in the isolated home. Never scan the projection
+    /// directory, follow links, or interpret a folder name as a valid manifest.
+    static func importable(in home: URL, profile: AgentIsolation, excluding installed: Set<String>,
+                           maxSkills: Int) -> [VPWorkspaceSkill] {
+        let directories = [".veil/skills"] + profile.skillImportDirectories.filter { $0 != profile.skillDirectory }
+        return scan(root: home, directories: directories, maxSkills: maxSkills, forImport: true, excluding: installed)
+    }
+
+    private static func scan(root rootURL: URL, directories: [String], maxSkills: Int, forImport: Bool,
+                             excluding installed: Set<String> = []) -> [VPWorkspaceSkill] {
         guard maxSkills > 0 else { return [] }
         let fm = FileManager.default
-        let rootURL = URL(fileURLWithPath: workspacePath).standardizedFileURL.resolvingSymlinksInPath()
         let rootPath = rootURL.path
         var rootIsDir: ObjCBool = false
         guard fm.fileExists(atPath: rootPath, isDirectory: &rootIsDir), rootIsDir.boolValue else { return [] }
 
         var results: [VPWorkspaceSkill] = []
-        var seenNames: Set<String> = []
+        var seenNames = installed
 
-        for relDir in candidateRelativeDirectories {
+        for relDir in directories {
             let dirURL = rootURL.appendingPathComponent(relDir).standardizedFileURL.resolvingSymlinksInPath()
             guard dirURL.path.hasPrefix(rootPath + "/"),
+                  !forImport || dirURL.path == rootURL.appendingPathComponent(relDir).path,
                   let dirAttrs = try? fm.attributesOfItem(atPath: dirURL.path),
                   dirAttrs[.type] as? FileAttributeType == .typeDirectory,
                   let children = try? fm.contentsOfDirectory(atPath: dirURL.path).sorted() else {
@@ -42,6 +56,7 @@ enum WorkspaceSkills {
                 let childURL = dirURL.appendingPathComponent(childName).standardizedFileURL
                 let resolvedChild = childURL.resolvingSymlinksInPath()
                 guard resolvedChild.path.hasPrefix(rootPath + "/"),
+                      !forImport || resolvedChild.path == childURL.path,
                       let childAttrs = try? fm.attributesOfItem(atPath: resolvedChild.path),
                       childAttrs[.type] as? FileAttributeType == .typeDirectory else {
                     continue
@@ -50,6 +65,7 @@ enum WorkspaceSkills {
                 let skillFile = resolvedChild.appendingPathComponent("SKILL.md")
                 let resolvedFile = skillFile.resolvingSymlinksInPath()
                 guard resolvedFile.path.hasPrefix(rootPath + "/"),
+                      !forImport || resolvedFile.path == skillFile.path,
                       let fileAttrs = try? fm.attributesOfItem(atPath: resolvedFile.path),
                       fileAttrs[.type] as? FileAttributeType == .typeRegular,
                       let size = fileAttrs[.size] as? Int, size <= maxPackageBytes,
@@ -62,7 +78,7 @@ enum WorkspaceSkills {
                 if let parsed = SkillPackages.parseFrontmatter(text) {
                     name = parsed.name
                     summary = String(parsed.summary.prefix(1000))
-                } else if childName.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/) != nil {
+                } else if !forImport, childName.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/) != nil {
                     name = childName
                     summary = ""
                 } else {

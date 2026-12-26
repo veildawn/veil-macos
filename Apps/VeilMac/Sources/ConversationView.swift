@@ -25,7 +25,6 @@ struct ThreadPageContent: View, Equatable {
     @State private var missingWorkspacePath: String?
     @State var viewport = ConversationViewport()
     @State private var scrollToBottomToken = 0
-    @State private var loadingEarlierPage = false
     @State private var requestHeight: CGFloat = 0
     @State private var composerHeight: CGFloat = 0
     @State private var dockedPlanHeight: CGFloat = 0
@@ -341,7 +340,8 @@ struct ThreadPageContent: View, Equatable {
         let epoch = viewport.navigationEpoch
         if let anchor = viewport.pendingRestore {
             while store.timeline.scrollRowID(for: anchor.id) == nil, store.hasMoreBefore {
-                guard !Task.isCancelled, viewport.navigationEpoch == epoch, await store.loadEarlier(quietly: true) else { return }
+                guard !Task.isCancelled, viewport.navigationEpoch == epoch else { return }
+                if !(await store.loadEarlier(quietly: true)) { break }
             }
             await Task.yield()
             guard !Task.isCancelled, viewport.navigationEpoch == epoch, viewport.pendingRestore == anchor else { return }
@@ -349,19 +349,8 @@ struct ThreadPageContent: View, Equatable {
                 await viewport.settle(.init(id: target, offset: anchor.offset), proxy: proxy, epoch: epoch)
             }
             if viewport.navigationEpoch == epoch { viewport.pendingRestore = nil }
-            return
         }
-        // Render the small first snapshot before backfilling. Avoid moving
-        // history under a reader, or eagerly paging through large tool output.
-        guard viewport.atBottom, store.historyBackfillLimit > 0 else { return }
-        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-        while viewport.navigationEpoch == epoch, viewport.atBottom, !find.isOpen,
-              !Task.isCancelled, store.historyBackfillLimit > 0 {
-            guard await store.loadEarlier(limit: store.historyBackfillLimit, quietly: true, purpose: .backfill, shouldApply: {
-                viewport.navigationEpoch == epoch && viewport.atBottom && !find.isOpen
-            }) else { return }
-            await Task.yield()
-        }
+        viewport.loadEarlierIfNeeded(store: store, expandedTurns: expandedTurns, proxy: proxy)
     }
 
     private func revealMatchedRow(_ rowID: String, proxy: ScrollViewProxy) {
@@ -433,26 +422,6 @@ struct ThreadPageContent: View, Equatable {
         let groups = chatGroups(expandedTurns: expandedTurns, separators: timeLeads, prompts: prompts)
         return ScrollView {
                 VStack(alignment: .leading, spacing: rowSpacing) {
-                    if store.hasMoreBefore {
-                        // Scrolling upward prefetches automatically; keep a fixed
-                        // height header with a quiet spinner/fallback button so
-                        // manual retry (and VoiceOver) still works at a short top.
-                        ZStack {
-                            if loadingEarlierPage {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Button("conversation.load_earlier") {
-                                    Task { await viewport.loadEarlier(store: store, expandedTurns: expandedTurns, proxy: proxy) }
-                                }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 12))
-                                .foregroundStyle(VeilTheme.secondaryText)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 20)
-                    }
                     TimelineRowStack(store.timeline, expandedTurns: expandedTurns, spacing: rowSpacing,
                                      measurements: historyMeasurements) { row in
                         if let gap = timeLeads[row.id] { ChatTimeSeparator(gap: gap) }
@@ -595,9 +564,7 @@ struct ThreadPageContent: View, Equatable {
                 })
                 .trackTimelineDocument(viewport.positions) { metrics in
                     viewport.syncMetrics(metrics, proxy: proxy)
-                    viewport.loadEarlierIfNeeded(metrics: metrics, store: store, expandedTurns: expandedTurns, proxy: proxy) { loading in
-                        loadingEarlierPage = loading
-                    }
+                    viewport.loadEarlierIfNeeded(store: store, expandedTurns: expandedTurns, proxy: proxy)
                 }
             }
     }
@@ -607,6 +574,20 @@ struct ThreadPageContent: View, Equatable {
         let workspaceRoot = thread?.workspacePath.isEmpty == false ? thread?.workspacePath : nil
         return ScrollViewReader { proxy in
             timelineScroll(viewportWidth: viewportSize.width, inset: inset, proxy: proxy)
+            .background {
+                // Retained pages can become visible again without a geometry change.
+                ActiveThreadOverlay {
+                    Color.clear
+                        .onAppear {
+                            viewport.historyVisible = true
+                            viewport.loadEarlierIfNeeded(store: store, expandedTurns: expandedTurns, proxy: proxy)
+                        }
+                        .onDisappear {
+                            viewport.historyVisible = false
+                            viewport.cancelPendingPrepend()
+                        }
+                }
+            }
             .modifier(TimelinePosition(memory: window.threadViewStates[store.threadID], follow: viewport.follow))
             .onChange(of: viewportSize) {
                 // The final line can move as the panel animates and text wraps.

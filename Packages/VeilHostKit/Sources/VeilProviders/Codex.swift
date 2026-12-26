@@ -11,7 +11,8 @@ public struct CodexDriver: ProviderDriver {
     /// Oldest CLI whose app-server surface this adapter was verified against.
     public static let minimumVersion = SemanticVersion("0.147.0")!
     public static let defaultDirectories = ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin"]
-    public static let isolation = AgentIsolation("0.175.0", ".agents/skills", supportsSkillReload: true,
+    public static let isolation = AgentIsolation("0.175.0", ".agents/skills", skillImportDirectories: [".codex/skills"],
+                                                 supportsSkillReload: true,
                                                  homeDirectories: [".codex"],
                                                  homePathVariables: ["CODEX_HOME": ".codex"])
     public static let descriptor = DriverDescriptor(sharesSessionProcess: true, receivesBuiltinMCP: true,

@@ -421,28 +421,7 @@ func mcpBadge(_ key: LocalizedStringKey, tint: Color) -> some View {
 }
 
 @MainActor func mcpSearchField(text: Binding<String>, placeholder: LocalizedStringKey) -> some View {
-    HStack(spacing: 6) {
-        Image(systemName: "magnifyingglass")
-            .font(.system(size: 11.5))
-            .foregroundStyle(VeilTheme.secondaryText)
-        TextField(placeholder, text: text)
-            .textFieldStyle(.plain)
-            .font(.system(size: 12))
-        if !text.wrappedValue.isEmpty {
-            Button { text.wrappedValue = "" } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(VeilTheme.secondaryText)
-            }
-            .buttonStyle(.plain)
-            .help(Text("action.clear_search"))
-            .accessibilityLabel(Text("action.clear_search"))
-        }
-    }
-    .padding(.horizontal, 9)
-    .padding(.vertical, 5)
-    .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VeilTheme.border))
+    LibrarySearchField(text: text, placeholder: placeholder)
 }
 
 func mcpCalloutBanner<Content: View>(

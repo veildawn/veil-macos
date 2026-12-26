@@ -4,13 +4,14 @@ import VeilProtocol
 import VeilSystem
 
 struct BuiltinSkillPackage: Sendable {
-    let directory: URL
+    // Plain app resources have no temporary extraction directory.
+    let directory: URL?
     let source: String
     let version: String
     let folders: [URL]
     private static let invalid = DomainError(VPErrorCode.invalidSkill)
 
-    func discard() { try? FileManager.default.removeItem(at: directory) }
+    func discard() { if let directory { try? FileManager.default.removeItem(at: directory) } }
 
     static func archive(_ name: String) throws -> URL {
         guard let url = HostBundle.resource(name, extension: "zip") else { throw invalid }
@@ -45,10 +46,11 @@ struct BuiltinSkillPackage: Sendable {
         guard result.succeeded else { throw invalid }
     }
 
-    static let sources = [Impeccable.source, MattPocock.source, AnthropicDocuments.source, Unslop.source]
+    static let sources = [VeilSkillCreator.source, Impeccable.source, MattPocock.source, AnthropicDocuments.source, Unslop.source]
 
     static func singleSkillName(for source: String) -> String? {
         switch source {
+        case VeilSkillCreator.source: VeilSkillCreator.name
         case Impeccable.source: Impeccable.name
         case Unslop.source: Unslop.name
         default: nil
@@ -61,6 +63,7 @@ struct BuiltinSkillPackage: Sendable {
 
     static func bundled(for source: String) async throws -> BuiltinSkillPackage {
         switch source {
+        case VeilSkillCreator.source: try VeilSkillCreator.bundled()
         case Impeccable.source: try await Impeccable.bundled()
         case MattPocock.source: try await MattPocock.bundled()
         case AnthropicDocuments.source: try await AnthropicDocuments.bundled()
@@ -71,6 +74,7 @@ struct BuiltinSkillPackage: Sendable {
 
     static func latestVersion(for source: String, access: SkillGitHubAccess? = nil) async throws -> String {
         switch source {
+        case VeilSkillCreator.source: VeilSkillCreator.bundledVersion
         case Impeccable.source: try await Impeccable.latestVersion(access: access)
         case MattPocock.source: try await MattPocock.latestVersion(access: access)
         case AnthropicDocuments.source: try await AnthropicDocuments.latestVersion(access: access)
@@ -81,12 +85,24 @@ struct BuiltinSkillPackage: Sendable {
 
     static func download(source: String, version: String) async throws -> BuiltinSkillPackage {
         switch source {
+        case VeilSkillCreator.source where version == VeilSkillCreator.bundledVersion: try VeilSkillCreator.bundled()
         case Impeccable.source: try await Impeccable.download(version: version)
         case MattPocock.source: try await MattPocock.download(version: version)
         case AnthropicDocuments.source: try await AnthropicDocuments.download(version: version)
         case Unslop.source: try await Unslop.download(version: version)
         default: throw invalid
         }
+    }
+}
+
+enum VeilSkillCreator {
+    static let name = "veil-skill-creator"
+    static let source = "Veil"
+    static let bundledVersion = "1.0.0"
+
+    static func bundled() throws -> BuiltinSkillPackage {
+        guard let folder = HostBundle.resource(name) else { throw DomainError(VPErrorCode.invalidSkill) }
+        return BuiltinSkillPackage(directory: nil, source: source, version: bundledVersion, folders: [folder])
     }
 }
 

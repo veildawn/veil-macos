@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / 'Scripts/browser-release.json'
 SWIFT = ROOT / 'Packages/VeilHostKit/Sources/VeilHostServices/BrowserRelease.swift'
 ARCHES = ('arm64', 'x86_64')
+# Browser feed signatures use BrowserFeed.key (pinned in BrowserUpdates.swift),
+# separate from the app's Sparkle SUPublicEDKey.
+BROWSER_FEED_PUBLIC_KEY = '3M3Q6rdvFs9eWQfolMe15Op2Ja2JTnysAK0PfqArjo0='
 
 
 def render(manifest):
@@ -38,7 +41,7 @@ def render(manifest):
     if len(base64.b64decode(signature, validate=True)) != 64:
         raise ValueError('invalid signature')
     encoded = base64.b64encode(payload.encode()).decode()
-    public_key = re.search(r'SUPublicEDKey: "([^"]+)"', (ROOT / 'project.yml').read_text()).group(1)
+    public_key = BROWSER_FEED_PUBLIC_KEY
     subprocess.run(['swift', '-', public_key, signature, encoded], check=True, text=True, input="""
 import CryptoKit
 import Foundation

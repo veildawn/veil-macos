@@ -19081,41 +19081,6 @@
         }
       }
     },
-    "conversation.load_earlier" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Load earlier messages"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以前のメッセージを読み込む"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이전 메시지 불러오기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加载更早的消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加載更早的消息"
-          }
-        }
-      }
-    },
     "conversation.offline" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36098,6 +36063,111 @@
         }
       }
     },
+    "library.skills.creator" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create and validate a skill from a task or reference, then prepare it for import into Veil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作業や参考資料からスキルを作成して検証し、Veil にインポートできるようにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업이나 참고 자료를 바탕으로 스킬을 만들고 검증한 후 Veil로 가져올 수 있도록 준비합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根据任务或参考资料创建技能，检查格式并指导你导入 Veil。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根據任務或參考資料建立技能，檢查格式並引導你匯入 Veil。"
+          }
+        }
+      }
+    },
+    "library.skills.importable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available to Import"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インポート可能"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져올 수 있는 스킬"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待导入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待匯入"
+          }
+        }
+      }
+    },
+    "library.skills.import_confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review the folder in Finder before importing. Veil copies the whole folder and enables the skill globally. The original stays in the agent’s home."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インポート前に Finder で内容を確認してください。Veil はフォルダ全体をコピーし、スキルをグローバルに有効にします。元のフォルダはエージェントのホームに残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져오기 전에 Finder에서 폴더를 확인하세요. Veil은 폴더 전체를 복사하고 스킬을 전역으로 활성화합니다. 원본은 에이전트의 홈에 남습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入前请在访达中检查文件。Veil 会复制整个文件夹并全局启用该技能。原文件仍保留在智能体的主目录中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入前請在 Finder 中檢查檔案。Veil 會複製整個資料夾並全域啟用這項技能。原始檔案仍保留在智慧體的個人專屬目錄中。"
+          }
+        }
+      }
+    },
     "library.skills.unslop" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51526,6 +51596,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "STDIO"
+          }
+        }
+      }
+    },
+    "mcp.filter.type" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "種類"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "유형"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "类型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "類型"
           }
         }
       }

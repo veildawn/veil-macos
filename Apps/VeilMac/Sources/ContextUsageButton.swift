@@ -34,7 +34,7 @@ struct ContextUsageButton: View {
         Button { showing.toggle() } label: {
             HStack(spacing: 5) {
                 if let fraction = usage.fractionUsed {
-                    ring(fraction, lineWidth: 2.2)
+                    ContextUsageRing(fraction, tint: tint)
                         .frame(width: 13, height: 13)
                 } else {
                     Image(systemName: "circle.dashed").font(.system(size: 14))
@@ -56,23 +56,11 @@ struct ContextUsageButton: View {
         .popover(isPresented: $showing, arrowEdge: .bottom) { details }
     }
 
-    private func ring(_ fraction: Double, lineWidth: CGFloat) -> some View {
-        Circle()
-            .stroke(VeilTheme.primaryText.opacity(0.13), lineWidth: lineWidth)
-            .overlay {
-                if fraction > 0 {
-                    Circle().trim(from: 0, to: min(1, fraction))
-                        .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-            }
-    }
-
     private var details: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let fraction = usage.fractionUsed, let remaining = usage.remainingTokens {
                 HStack(spacing: 18) {
-                    ring(fraction, lineWidth: 5.5)
+                    ContextUsageRing(fraction, tint: tint, lineWidth: 5.5)
                         .frame(width: 64, height: 64)
                         .overlay {
                             VStack(spacing: 1) {

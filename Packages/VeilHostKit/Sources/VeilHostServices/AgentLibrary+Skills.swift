@@ -19,6 +19,22 @@ extension AgentLibrary {
         return SessionConfiguration(environmentRevision: state.revisions[id.rawValue] ?? 0, startupSkillIDs: startupSkills)
     }
 
+    /// Attach import suggestions only to the response, never to the saved catalog.
+    func environmentsWithSkillImports(_ records: [InstanceRecord]) -> [VPAgentEnvironment] {
+        let installed = Set(catalog.skills.map { $0.name.lowercased() })
+        var remaining = 128
+        return records.sorted { $0.id < $1.id }.compactMap { record in
+            guard let profile = isolation(for: record.driver) else { return nil }
+            var row = settings(record)
+            if remaining > 0 {
+                row.importableSkills = WorkspaceSkills.importable(in: environment.home(record.id), profile: profile,
+                                                                  excluding: installed, maxSkills: remaining)
+                remaining -= row.importableSkills.count
+            }
+            return row
+        }
+    }
+
     func activeSkills(instanceID: String, project: ProjectID?) -> [VPSkill] {
         catalog.skills.filter { isEnabled($0, forProject: project) && !$0.excludedInstances.contains(instanceID) }
     }

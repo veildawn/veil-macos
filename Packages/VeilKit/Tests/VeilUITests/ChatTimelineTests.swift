@@ -7,6 +7,33 @@ import VeilProtocol
 /// MA-50/51. A team chat shows the conversation between the user and its
 /// members; the bookkeeping of catching a member up stays out of it.
 @Suite @MainActor struct ChatTimelineTests {
+    @Test func idleCompactionSummaryAndDetailsAreSearchable() throws {
+        var suggestion = item("compact", .notice, ordinal: 1, notice: "thread.idle_compaction_suggested")
+        suggestion.notice.args = ["used": "928709", "window": "1000000"]
+        let usage = try #require(IdleCompactionUsage(suggestion.notice))
+        let percent = 0.93.formatted(.percent)
+        #expect(usage.summary.contains(percent))
+        for needle in [percent, "928709", "1000000", "/compact"] {
+            #expect(TimelineSearch.matches(.notice(suggestion), needle: needle))
+        }
+    }
+
+    @Test func idleCompactionDistinguishesCapacityLimits() throws {
+        var notice = VPNotice.with { $0.code = "thread.idle_compaction_suggested" }
+        for (used, expected) in [("999", ">" + 0.99.formatted(.percent)),
+                                 ("1000", 1.0.formatted(.percent)),
+                                 ("1001", ">" + 1.0.formatted(.percent))] {
+            notice.args = ["used": used, "window": "1000"]
+            let usage = try #require(IdleCompactionUsage(notice))
+            #expect(usage.summary == VeilLabels.string("notice.idle_compaction_usage \(expected)"))
+        }
+        for args in [[:], ["used": "12", "window": "0"], ["used": "?", "window": "1000"]] {
+            notice.args = args
+            #expect(IdleCompactionUsage(notice) == nil)
+            #expect(NoticeRowView.text(notice, status: .completed).contains("/compact"))
+        }
+    }
+
     @Test func switchRecommendationUsesDisplayNamesInTimelineSearch() {
         var recommendation = item("switch", .notice, ordinal: 1, notice: "switch.recommended")
         recommendation.notice.args = ["from": "codex", "to": "kiro"]

@@ -86,7 +86,7 @@ let package = Package(
                            "VeilProtocol", "VeilTransport", protobuf, grdb],
             path: "\(hostKit)/Sources/VeilHostServices", resources: [
                 .copy("AnthropicDocuments.zip"), .copy("Impeccable.zip"), .copy("MattPocock.zip"),
-                .copy("Unslop.zip"), .copy("Qwen3.5-0.8B-Summary.gguf")
+                .copy("veil-skill-creator"), .copy("Unslop.zip"), .copy("Qwen3.5-0.8B-Summary.gguf")
             ]
         ),
 

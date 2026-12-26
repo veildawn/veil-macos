@@ -160,6 +160,9 @@ public nonisolated struct VPAgentEnvironment: Sendable {
 
   public var home: String = String()
 
+  /// Read-only import candidates relative to this isolated home, never active assignments.
+  public var importableSkills: [VPWorkspaceSkill] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -874,7 +877,7 @@ nonisolated extension VPMcpServer: SwiftProtobuf.Message, SwiftProtobuf._Message
 
 nonisolated extension VPAgentEnvironment: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentEnvironment"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}git_config\0\u{3}ssh_agent\0\u{3}npm_config\0\u{1}isolated\0\u{1}skills\0\u{1}stdio\0\u{1}http\0\u{1}reason\0\u{1}home\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}git_config\0\u{3}ssh_agent\0\u{3}npm_config\0\u{1}isolated\0\u{1}skills\0\u{1}stdio\0\u{1}http\0\u{1}reason\0\u{1}home\0\u{3}importable_skills\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -892,6 +895,7 @@ nonisolated extension VPAgentEnvironment: SwiftProtobuf.Message, SwiftProtobuf._
       case 8: try { try decoder.decodeSingularBoolField(value: &self.http) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.reason) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self.home) }()
+      case 11: try { try decoder.decodeRepeatedMessageField(value: &self.importableSkills) }()
       default: break
       }
     }
@@ -928,6 +932,9 @@ nonisolated extension VPAgentEnvironment: SwiftProtobuf.Message, SwiftProtobuf._
     if !self.home.isEmpty {
       try visitor.visitSingularStringField(value: self.home, fieldNumber: 10)
     }
+    if !self.importableSkills.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.importableSkills, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -942,6 +949,7 @@ nonisolated extension VPAgentEnvironment: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.http != rhs.http {return false}
     if lhs.reason != rhs.reason {return false}
     if lhs.home != rhs.home {return false}
+    if lhs.importableSkills != rhs.importableSkills {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

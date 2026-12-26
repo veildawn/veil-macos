@@ -10,6 +10,8 @@ import VeilSystem
 public struct AgentIsolation: Sendable, Equatable {
     public var version: String
     public var skillDirectory: String
+    /// Native CLI sources separate from the directory Veil projects into.
+    public var skillImportDirectories: [String]
     /// Skill files can be refreshed without replacing the session process.
     public var supportsSkillReload: Bool
     public var stdio: Bool
@@ -23,12 +25,13 @@ public struct AgentIsolation: Sendable, Equatable {
 
     public var minimumVersion: SemanticVersion? { SemanticVersion(version) }
 
-    public init(_ version: String, _ skills: String, supportsSkillReload: Bool = false, stdio: Bool = true, http: Bool = true,
+    public init(_ version: String, _ skills: String, skillImportDirectories: [String] = [], supportsSkillReload: Bool = false, stdio: Bool = true, http: Bool = true,
                 homeDirectories: [String] = [], homePathVariables: [String: String] = [:],
                 cachePathVariables: [String: String] = [:], staticVariables: [String: String] = [:],
                 usesShortSocketTempDir: Bool = false, socketFileVariables: [String: String] = [:]) {
         self.version = version
         skillDirectory = skills
+        self.skillImportDirectories = skillImportDirectories
         self.supportsSkillReload = supportsSkillReload
         self.stdio = stdio
         self.http = http

@@ -7,26 +7,77 @@ import VeilProtocol
 @Suite @MainActor struct TimelinePagingTests {
     @Test func historyPrefetchLoadsBeforeTopWithoutFightingBottomOrRestore() {
         let metrics = ScrollViewportMetrics(contentHeight: 4_000, viewportHeight: 800, visibleMinY: 500, visibleMaxY: 1_300)
-        #expect(HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false))
+        #expect(HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false))
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false))
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: true))
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: false, isFollowingBottom: false, isRestoring: false))
 
-        // Still well above the prefetch window: nothing to do yet.
         let farFromTop = ScrollViewportMetrics(contentHeight: 8_000, viewportHeight: 800, visibleMinY: 3_000, visibleMaxY: 3_800)
-        #expect(!HistoryPrefetch.shouldLoad(metrics: farFromTop, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false))
+        #expect(!HistoryPrefetch.shouldLoad(metrics: farFromTop, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false))
+        let beforeBottomJump = ScrollViewportMetrics(contentHeight: 4_000, viewportHeight: 800, visibleMinY: 0, visibleMaxY: 800)
+        #expect(!HistoryPrefetch.shouldLoad(metrics: beforeBottomJump, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false))
+    }
 
-        // Never auto-page when following the bottom, restoring an anchor, already
-        // paging, at the end of history, or when content fits on one screen.
-        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false, isLoading: false))
-        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: true, isLoading: false))
-        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: true))
-        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: false, isFollowingBottom: false, isRestoring: false, isLoading: false))
-        let fitsScreen = ScrollViewportMetrics(contentHeight: 700, viewportHeight: 800, visibleMinY: 0, visibleMaxY: 700)
-        #expect(!HistoryPrefetch.shouldLoad(metrics: fitsScreen, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false))
+    @Test func shortHistoryLoadsWithoutScrollingAndStopsWhenFilled() {
+        for height: CGFloat in [700, 800] {
+            let fits = ScrollViewportMetrics(contentHeight: height, viewportHeight: 800, visibleMinY: 0, visibleMaxY: 800)
+            for following in [true, false] {
+                #expect(HistoryPrefetch.shouldLoad(metrics: fits, hasMoreBefore: true, isFollowingBottom: following, isRestoring: false))
+                #expect(!HistoryPrefetch.shouldLoad(metrics: fits, hasMoreBefore: false, isFollowingBottom: following, isRestoring: false))
+                #expect(!HistoryPrefetch.shouldLoad(metrics: fits, hasMoreBefore: true, isFollowingBottom: following, isRestoring: true))
+            }
+        }
+        let filled = ScrollViewportMetrics(contentHeight: 950, viewportHeight: 800, visibleMinY: 150, visibleMaxY: 950)
+        #expect(!HistoryPrefetch.shouldLoad(metrics: filled, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false))
+        let unmounted = ScrollViewportMetrics(contentHeight: 0, viewportHeight: 0, visibleMinY: 0, visibleMaxY: 0)
+        #expect(!HistoryPrefetch.shouldLoad(metrics: unmounted, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false))
+    }
 
-        // Retry backoff blocks automatic retries until its deadline expires.
+    @Test(arguments: [127, 327])
+    func foldedTurnLoadsItsPromptWithoutAnotherGeometryEvent(itemCount: Int) async {
+        let turn = VPTurn.with { $0.id = "turn"; $0.status = .completed }
+        var items = imported([.userMessage] + Array(repeating: .toolCall, count: itemCount - 2) + [.assistantMessage])
+        for i in items.indices { items[i].turnID = turn.id }
+        var model = ThreadModel()
+        model.apply(.with {
+            $0.snapshot.turns = [turn]
+            $0.snapshot.items = Array(items.suffix(40))
+            $0.snapshot.hasMoreBefore_p = true
+        }, seq: 1)
+        let tail = TimelinePresentation(model.timeline, turns: model.turns)
+        #expect(tail.userMessages.isEmpty)
+        #expect(tail.turnFoldsByAnchor.count == 1)
+
+        let metrics = ScrollViewportMetrics(contentHeight: 400, viewportHeight: 800, visibleMinY: 0, visibleMaxY: 800)
+        var pages = 0
+        await HistoryPrefetch.loadWhileNeeded(shouldLoad: {
+            HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: model.hasMoreBefore, isFollowingBottom: true, isRestoring: false)
+        }) {
+            let end = items.count - model.order.count
+            let start = max(0, end - 100)
+            model.prepend(.with {
+                $0.items = Array(items[start..<end])
+                $0.hasMoreBefore_p = start > 0
+            })
+            pages += 1
+            return true
+        }
+
+        let filled = TimelinePresentation(model.timeline, turns: model.turns)
+        #expect(pages == (itemCount == 127 ? 1 : 3))
+        #expect(filled.userMessages.map(\.id) == [items[0].id])
+        #expect(filled.turnFoldsByAnchor.count == 1)
+        #expect(model.order == items.map(\.id))
+    }
+
+    @Test func automaticHistoryRetriesBackOff() {
+        let metrics = ScrollViewportMetrics(contentHeight: 700, viewportHeight: 800, visibleMinY: 0, visibleMaxY: 800)
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false, isLoading: true))
         let now = ContinuousClock.now
         let backoff = now + HistoryPrefetch.retryDelay(consecutiveFailures: 1)
-        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false, backoffUntil: backoff, now: now))
-        #expect(HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false, isLoading: false, backoffUntil: backoff, now: backoff))
+        #expect(!HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false, backoffUntil: backoff, now: now))
+        #expect(HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: true, isRestoring: false, backoffUntil: backoff, now: backoff))
+        #expect(HistoryPrefetch.retryDelay(consecutiveFailures: 1) == .seconds(1))
         #expect(HistoryPrefetch.retryDelay(consecutiveFailures: 1) < HistoryPrefetch.retryDelay(consecutiveFailures: 3))
         #expect(HistoryPrefetch.retryDelay(consecutiveFailures: 9) == HistoryPrefetch.retryDelay(consecutiveFailures: 4))
     }
@@ -439,8 +490,7 @@ import VeilProtocol
         #expect(TimelinePresentation().prepending(prefix, turns: [:], activeTurnID: nil, chat: nil) == nil)
     }
 
-    // Use only generated history. The Mac first subscribes to 40 items,
-    // backfills to 200 and loads older pages of 100 on demand.
+    // Use generated history and a fixed page sequence for comparable timings.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_PERF_BASELINE"] == "1"))
     func compareImportedPages() {
         let activity: [VPItemKind] = [.command, .reasoning, .toolCall]
