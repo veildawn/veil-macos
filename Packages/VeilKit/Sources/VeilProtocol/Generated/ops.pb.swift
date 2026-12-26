@@ -2581,6 +2581,105 @@ public nonisolated struct VPProviderCloudConfigDeleteRequest: Sendable {
   public init() {}
 }
 
+/// provider.proxy_config.detect / put / delete
+public nonisolated struct VPProviderLocalProxyDetectRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var instanceID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct VPProviderLocalProxyDetectResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var detected: Bool = false
+
+  /// Detected local source identifier, e.g. "magpie" or "local".
+  public var sourceKind: String = String()
+
+  /// Display path of the detected local config file (never a secret).
+  public var sourcePath: String = String()
+
+  public var baseURL: String = String()
+
+  public var authStyle: VPProxyAuthStyle = .unspecified
+
+  public var wireApi: String = String()
+
+  public var defaultModel: String = String()
+
+  public var modelIds: [String] = []
+
+  public var tierModels: Dictionary<String,String> = [:]
+
+  public var headerNames: [String] = []
+
+  public var hasSecret_p: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct VPProviderProxyConfigPutRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var instanceID: String = String()
+
+  public var source: VPProxyConfigSource = .unspecified
+
+  /// For MANUAL mode: when true and secret/custom_headers are omitted, import them
+  /// from the detected local CLI config directly on the host without exposing secrets.
+  public var importFromLocal: Bool = false
+
+  public var baseURL: String = String()
+
+  public var authStyle: VPProxyAuthStyle = .unspecified
+
+  /// Write-only credential; blank retains existing secret on edit when base_url is unchanged.
+  public var secret: String = String()
+
+  public var clearSecret_p: Bool = false
+
+  public var wireApi: String = String()
+
+  public var defaultModel: String = String()
+
+  public var modelIds: [String] = []
+
+  public var tierModels: Dictionary<String,String> = [:]
+
+  /// Write-only custom HTTP headers (values stored in Keychain, never returned).
+  public var customHeaders: Dictionary<String,String> = [:]
+
+  public var clearHeaders_p: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct VPProviderProxyConfigDeleteRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var instanceID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// provider.manifest.refresh (PRV-12, SEC-07)
 public nonisolated struct VPProviderManifestRefreshRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -8534,6 +8633,236 @@ nonisolated extension VPProviderCloudConfigDeleteRequest: SwiftProtobuf.Message,
   }
 
   public static func ==(lhs: VPProviderCloudConfigDeleteRequest, rhs: VPProviderCloudConfigDeleteRequest) -> Bool {
+    if lhs.instanceID != rhs.instanceID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPProviderLocalProxyDetectRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProviderLocalProxyDetectRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.instanceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPProviderLocalProxyDetectRequest, rhs: VPProviderLocalProxyDetectRequest) -> Bool {
+    if lhs.instanceID != rhs.instanceID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPProviderLocalProxyDetectResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProviderLocalProxyDetectResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}detected\0\u{3}source_kind\0\u{3}source_path\0\u{3}base_url\0\u{3}auth_style\0\u{3}wire_api\0\u{3}default_model\0\u{3}model_ids\0\u{3}tier_models\0\u{3}header_names\0\u{3}has_secret\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.detected) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.sourceKind) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.sourcePath) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
+      case 5: try { try decoder.decodeSingularEnumField(value: &self.authStyle) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.wireApi) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.defaultModel) }()
+      case 8: try { try decoder.decodeRepeatedStringField(value: &self.modelIds) }()
+      case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.tierModels) }()
+      case 10: try { try decoder.decodeRepeatedStringField(value: &self.headerNames) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.hasSecret_p) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.detected != false {
+      try visitor.visitSingularBoolField(value: self.detected, fieldNumber: 1)
+    }
+    if !self.sourceKind.isEmpty {
+      try visitor.visitSingularStringField(value: self.sourceKind, fieldNumber: 2)
+    }
+    if !self.sourcePath.isEmpty {
+      try visitor.visitSingularStringField(value: self.sourcePath, fieldNumber: 3)
+    }
+    if !self.baseURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 4)
+    }
+    if self.authStyle != .unspecified {
+      try visitor.visitSingularEnumField(value: self.authStyle, fieldNumber: 5)
+    }
+    if !self.wireApi.isEmpty {
+      try visitor.visitSingularStringField(value: self.wireApi, fieldNumber: 6)
+    }
+    if !self.defaultModel.isEmpty {
+      try visitor.visitSingularStringField(value: self.defaultModel, fieldNumber: 7)
+    }
+    if !self.modelIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.modelIds, fieldNumber: 8)
+    }
+    if !self.tierModels.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.tierModels, fieldNumber: 9)
+    }
+    if !self.headerNames.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.headerNames, fieldNumber: 10)
+    }
+    if self.hasSecret_p != false {
+      try visitor.visitSingularBoolField(value: self.hasSecret_p, fieldNumber: 11)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPProviderLocalProxyDetectResponse, rhs: VPProviderLocalProxyDetectResponse) -> Bool {
+    if lhs.detected != rhs.detected {return false}
+    if lhs.sourceKind != rhs.sourceKind {return false}
+    if lhs.sourcePath != rhs.sourcePath {return false}
+    if lhs.baseURL != rhs.baseURL {return false}
+    if lhs.authStyle != rhs.authStyle {return false}
+    if lhs.wireApi != rhs.wireApi {return false}
+    if lhs.defaultModel != rhs.defaultModel {return false}
+    if lhs.modelIds != rhs.modelIds {return false}
+    if lhs.tierModels != rhs.tierModels {return false}
+    if lhs.headerNames != rhs.headerNames {return false}
+    if lhs.hasSecret_p != rhs.hasSecret_p {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPProviderProxyConfigPutRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProviderProxyConfigPutRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{1}source\0\u{3}import_from_local\0\u{3}base_url\0\u{3}auth_style\0\u{1}secret\0\u{3}clear_secret\0\u{3}wire_api\0\u{3}default_model\0\u{3}model_ids\0\u{3}tier_models\0\u{3}custom_headers\0\u{3}clear_headers\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.source) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.importFromLocal) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
+      case 5: try { try decoder.decodeSingularEnumField(value: &self.authStyle) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.secret) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.clearSecret_p) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.wireApi) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.defaultModel) }()
+      case 10: try { try decoder.decodeRepeatedStringField(value: &self.modelIds) }()
+      case 11: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.tierModels) }()
+      case 12: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.customHeaders) }()
+      case 13: try { try decoder.decodeSingularBoolField(value: &self.clearHeaders_p) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.instanceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 1)
+    }
+    if self.source != .unspecified {
+      try visitor.visitSingularEnumField(value: self.source, fieldNumber: 2)
+    }
+    if self.importFromLocal != false {
+      try visitor.visitSingularBoolField(value: self.importFromLocal, fieldNumber: 3)
+    }
+    if !self.baseURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 4)
+    }
+    if self.authStyle != .unspecified {
+      try visitor.visitSingularEnumField(value: self.authStyle, fieldNumber: 5)
+    }
+    if !self.secret.isEmpty {
+      try visitor.visitSingularStringField(value: self.secret, fieldNumber: 6)
+    }
+    if self.clearSecret_p != false {
+      try visitor.visitSingularBoolField(value: self.clearSecret_p, fieldNumber: 7)
+    }
+    if !self.wireApi.isEmpty {
+      try visitor.visitSingularStringField(value: self.wireApi, fieldNumber: 8)
+    }
+    if !self.defaultModel.isEmpty {
+      try visitor.visitSingularStringField(value: self.defaultModel, fieldNumber: 9)
+    }
+    if !self.modelIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.modelIds, fieldNumber: 10)
+    }
+    if !self.tierModels.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.tierModels, fieldNumber: 11)
+    }
+    if !self.customHeaders.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.customHeaders, fieldNumber: 12)
+    }
+    if self.clearHeaders_p != false {
+      try visitor.visitSingularBoolField(value: self.clearHeaders_p, fieldNumber: 13)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPProviderProxyConfigPutRequest, rhs: VPProviderProxyConfigPutRequest) -> Bool {
+    if lhs.instanceID != rhs.instanceID {return false}
+    if lhs.source != rhs.source {return false}
+    if lhs.importFromLocal != rhs.importFromLocal {return false}
+    if lhs.baseURL != rhs.baseURL {return false}
+    if lhs.authStyle != rhs.authStyle {return false}
+    if lhs.secret != rhs.secret {return false}
+    if lhs.clearSecret_p != rhs.clearSecret_p {return false}
+    if lhs.wireApi != rhs.wireApi {return false}
+    if lhs.defaultModel != rhs.defaultModel {return false}
+    if lhs.modelIds != rhs.modelIds {return false}
+    if lhs.tierModels != rhs.tierModels {return false}
+    if lhs.customHeaders != rhs.customHeaders {return false}
+    if lhs.clearHeaders_p != rhs.clearHeaders_p {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPProviderProxyConfigDeleteRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProviderProxyConfigDeleteRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.instanceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPProviderProxyConfigDeleteRequest, rhs: VPProviderProxyConfigDeleteRequest) -> Bool {
     if lhs.instanceID != rhs.instanceID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true

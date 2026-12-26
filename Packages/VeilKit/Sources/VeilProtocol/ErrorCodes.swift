@@ -83,6 +83,7 @@ public enum VPErrorCode {
     public static let providerUnsupported = "provider.unsupported"
     public static let providerUnsupportedMode = "provider.unsupported_mode"
     public static let providerAuthModeNotAllowed = "provider.auth_mode_not_allowed"
+    public static let providerProxyConfigMissing = "provider.proxy_config_missing"
     public static let providerProcessExited = "provider.process_exited"
     public static let providerProtocolError = "provider.protocol_error"
     public static let providerRateLimited = "provider.rate_limited"

@@ -85,6 +85,10 @@ enum UsageHTTP {
 extension ClaudeDriver {
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
         guard let path = context.executablePath else { throw ProviderFailure(VPErrorCode.providerNotInstalled) }
+        let launch = try ClaudeProxy.prepareLaunch(environment: context.environment)
+        if launch.spec != nil || ClaudeProxy.hasCustomBaseURL(in: launch.environment) {
+            return AccountInfo(kind: "custom", layout: .structuredStack, accent: .terracotta)
+        }
         // --bare skips the CLI's own subscription login. Instead disable all
         // hooks and MCP servers; send control requests only, never a user frame.
         var arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -92,12 +96,12 @@ extension ClaudeDriver {
         if !FileManager.default.fileExists(atPath: "/Library/Application Support/ClaudeCode/managed-mcp.json") {
             arguments.append("--strict-mcp-config")
         }
-        let oauthAccount = Self.readOAuthAccount(environment: context.environment)
+        let oauthAccount = Self.readOAuthAccount(environment: launch.environment)
         return try await withManagedProcess(
             executable: path,
             arguments: arguments,
-            environment: context.environment,
-            directory: context.environment["HOME"],
+            environment: launch.environment,
+            directory: launch.environment["HOME"],
             driver: kind,
             owner: context.instanceID.rawValue,
             observer: context.processObserver
@@ -307,7 +311,7 @@ enum UsageMapping {
 
 extension InstanceRecord {
     package func canCheckQuota(for model: ModelInfo?) -> Bool {
-        capabilities.accountUsage && (driver != "opencode" || model?.providerID == "opencode-go")
+        authMode != .customProxy && capabilities.accountUsage && (driver != "opencode" || model?.providerID == "opencode-go")
     }
 }
 

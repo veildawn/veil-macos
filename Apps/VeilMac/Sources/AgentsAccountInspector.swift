@@ -22,6 +22,10 @@ struct AgentAccountInspector: View {
     @State private var modelProviderFilter = ""
     @State private var showAPIKeySheet = false
     @State private var showCloudAuthSheet = false
+    @State var showProxyConfigSheet = false
+    @State var detectedLocalProxy: VPProviderLocalProxyDetectResponse?
+    @State var enablingLocalProxy = false
+    @State var proxyActionError: String?
 
     var environment: VPAgentEnvironment? {
         host.agentLibrary.catalog.environments.first { $0.instanceID == provider.id }
@@ -63,6 +67,12 @@ struct AgentAccountInspector: View {
         }
         .sheet(isPresented: $showCloudAuthSheet) {
             CloudAuthSheet(provider: provider).environment(host)
+        }
+        .sheet(isPresented: $showProxyConfigSheet) {
+            ProxyConfigSheet(provider: provider, initialDetection: detectedLocalProxy).environment(host)
+        }
+        .task(id: proxyDetectTaskID) {
+            await refreshLocalProxyDetection()
         }
     }
 
@@ -282,11 +292,12 @@ struct AgentAccountInspector: View {
                     }
                 }
                 defaultRuntimeModeSection
-                if provider.capabilities.accountUsage || provider.hasAccount || liveUsage != nil {
+                if provider.authMode != .customProxy && (provider.capabilities.accountUsage || provider.hasAccount || liveUsage != nil) {
                     usageSection
                 }
                 if !provider.usesModelProviders && !setup.isRunning {
                     if !provider.capabilities.accountLoginTargets.isEmpty { loginTargetsSection }
+                    if provider.capabilities.supportsCustomProxy { proxyAuthSection }
                     if !provider.capabilities.apiKeyEnvVar.isEmpty { apiKeyAuthSection }
                     if !provider.capabilities.cloudProviders.isEmpty { cloudAuthSection }
                 }
@@ -320,7 +331,11 @@ struct AgentAccountInspector: View {
                         .font(.system(size: 12))
                         .foregroundStyle(VeilTheme.tertiaryText)
                 }
-                if !covered {
+                if failed && provider.error.code == VPErrorCode.providerProxyConfigMissing && provider.capabilities.supportsCustomProxy {
+                    Button("agents.proxy.configure") { showProxyConfigSheet = true }
+                        .buttonStyle(PrimaryCapsuleStyle())
+                        .disabled(host.connection != .connected)
+                } else if !covered {
                     HStack(spacing: 8) {
                         if failed {
                             Button("agents.retry") { onRefresh() }
@@ -396,35 +411,42 @@ struct AgentAccountInspector: View {
     }
 
     private var notLoggedInBanner: some View {
-        agentSectionCard {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("agents.config.login_required.title")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(VeilTheme.primaryText)
-                    Text("agents.config.login_required.body")
-                        .font(.system(size: 12))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                }
-                FlowWrap(spacing: 8) {
-                    if !provider.capabilities.accountLoginTargets.isEmpty {
-                        CapsuleMenu("setup.action.log_in") {
-                            AccountLoginButtons(provider: provider)
+        VStack(alignment: .leading, spacing: 12) {
+            localProxyDetectedBanner
+            agentSectionCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("agents.config.login_required.title")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(VeilTheme.primaryText)
+                        Text("agents.config.login_required.body")
+                            .font(.system(size: 12))
+                            .foregroundStyle(VeilTheme.secondaryText)
+                    }
+                    FlowWrap(spacing: 8) {
+                        if !provider.capabilities.accountLoginTargets.isEmpty {
+                            CapsuleMenu("setup.action.log_in") {
+                                AccountLoginButtons(provider: provider)
+                            }
+                        } else {
+                            Button("setup.action.log_in", action: onOpenSetupPlan)
+                                .buttonStyle(PrimaryCapsuleStyle())
                         }
-                    } else {
-                        Button("setup.action.log_in", action: onOpenSetupPlan)
-                            .buttonStyle(PrimaryCapsuleStyle())
+                        if provider.capabilities.supportsCustomProxy {
+                            Button("agents.proxy.use") { showProxyConfigSheet = true }
+                                .buttonStyle(SecondaryCapsuleStyle())
+                        }
+                        if !provider.capabilities.apiKeyEnvVar.isEmpty {
+                            Button("agents.apikey.use") { showAPIKeySheet = true }
+                                .buttonStyle(SecondaryCapsuleStyle())
+                        }
+                        if !provider.capabilities.cloudProviders.isEmpty {
+                            Button("agents.cloud.use") { showCloudAuthSheet = true }
+                                .buttonStyle(SecondaryCapsuleStyle())
+                        }
                     }
-                    if !provider.capabilities.apiKeyEnvVar.isEmpty {
-                        Button("agents.apikey.use") { showAPIKeySheet = true }
-                            .buttonStyle(SecondaryCapsuleStyle())
-                    }
-                    if !provider.capabilities.cloudProviders.isEmpty {
-                        Button("agents.cloud.use") { showCloudAuthSheet = true }
-                            .buttonStyle(SecondaryCapsuleStyle())
-                    }
+                    .disabled(host.connection != .connected)
                 }
-                .disabled(host.connection != .connected)
             }
         }
     }
@@ -446,7 +468,7 @@ struct AgentAccountInspector: View {
                                 .background(VeilTheme.background, in: Capsule())
                         }
                     }
-                    Text(provider.authMode == .apiKey ? "agents.apikey.mode.apikey" : "agents.apikey.mode.vendor")
+                    Text(apiKeyModeDescriptionKey)
                         .font(.system(size: 12))
                         .foregroundStyle(VeilTheme.secondaryText)
                 }
@@ -821,7 +843,7 @@ struct AgentAccountInspector: View {
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(VeilTheme.primaryText)
                         }
-                        if provider.capabilities.accountUsage && provider.isReady {
+                        if provider.canQueryUsage {
                             Button {
                                 host.usage.refresh(provider: provider)
                             } label: {

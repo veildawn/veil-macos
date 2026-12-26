@@ -1190,6 +1190,7 @@ public nonisolated enum VPAuthMode: SwiftProtobuf.Enum, Swift.CaseIterable {
   case apiKey // = 2
   case cloudProvider // = 3
   case partnerOauth // = 4
+  case customProxy // = 5
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -1203,6 +1204,7 @@ public nonisolated enum VPAuthMode: SwiftProtobuf.Enum, Swift.CaseIterable {
     case 2: self = .apiKey
     case 3: self = .cloudProvider
     case 4: self = .partnerOauth
+    case 5: self = .customProxy
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -1214,6 +1216,7 @@ public nonisolated enum VPAuthMode: SwiftProtobuf.Enum, Swift.CaseIterable {
     case .apiKey: return 2
     case .cloudProvider: return 3
     case .partnerOauth: return 4
+    case .customProxy: return 5
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -1225,6 +1228,87 @@ public nonisolated enum VPAuthMode: SwiftProtobuf.Enum, Swift.CaseIterable {
     .apiKey,
     .cloudProvider,
     .partnerOauth,
+    .customProxy,
+  ]
+
+}
+
+public nonisolated enum VPProxyConfigSource: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case localSync // = 1
+  case manual // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .localSync
+    case 2: self = .manual
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .localSync: return 1
+    case .manual: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [VPProxyConfigSource] = [
+    .unspecified,
+    .localSync,
+    .manual,
+  ]
+
+}
+
+public nonisolated enum VPProxyAuthStyle: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case none // = 1
+  case bearerToken // = 2
+  case apiKey // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .none
+    case 2: self = .bearerToken
+    case 3: self = .apiKey
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .none: return 1
+    case .bearerToken: return 2
+    case .apiKey: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [VPProxyAuthStyle] = [
+    .unspecified,
+    .none,
+    .bearerToken,
+    .apiKey,
   ]
 
 }
@@ -2712,6 +2796,38 @@ public nonisolated struct VPThreadReadScope: Sendable {
   fileprivate var _limit: Int64? = nil
 }
 
+/// Non-secret read projection of an instance's custom proxy configuration.
+public nonisolated struct VPProxyConfigSummary: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var source: VPProxyConfigSource = .unspecified
+
+  /// Detected local source identifier, e.g. "magpie" or "local".
+  public var detectedSource: String = String()
+
+  public var baseURL: String = String()
+
+  public var authStyle: VPProxyAuthStyle = .unspecified
+
+  public var wireApi: String = String()
+
+  public var defaultModel: String = String()
+
+  public var modelIds: [String] = []
+
+  public var tierModels: Dictionary<String,String> = [:]
+
+  public var headerNames: [String] = []
+
+  public var hasSecret_p: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// How one unified permission mode is realized by this agent (APR-08).
 public nonisolated struct VPRuntimeModeSupport: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -3049,6 +3165,31 @@ public nonisolated struct VPCapabilities: @unchecked Sendable {
     set {_uniqueStorage()._steeringMedia = newValue}
   }
 
+  public var supportsCustomProxy: Bool {
+    get {_storage._supportsCustomProxy}
+    set {_uniqueStorage()._supportsCustomProxy = newValue}
+  }
+
+  public var proxyWireApis: [String] {
+    get {_storage._proxyWireApis}
+    set {_uniqueStorage()._proxyWireApis = newValue}
+  }
+
+  public var proxyTierModelKeys: [String] {
+    get {_storage._proxyTierModelKeys}
+    set {_uniqueStorage()._proxyTierModelKeys = newValue}
+  }
+
+  public var proxySupportsCustomHeaders: Bool {
+    get {_storage._proxySupportsCustomHeaders}
+    set {_uniqueStorage()._proxySupportsCustomHeaders = newValue}
+  }
+
+  public var proxyAuthStyles: [VPProxyAuthStyle] {
+    get {_storage._proxyAuthStyles}
+    set {_uniqueStorage()._proxyAuthStyles = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3302,6 +3443,16 @@ public nonisolated struct VPProviderInstance: @unchecked Sendable {
     get {_storage._availableVersionChecked}
     set {_uniqueStorage()._availableVersionChecked = newValue}
   }
+
+  /// Non-secret summary of the active custom proxy configuration, if any.
+  public var proxyConfig: VPProxyConfigSummary {
+    get {_storage._proxyConfig ?? VPProxyConfigSummary()}
+    set {_uniqueStorage()._proxyConfig = newValue}
+  }
+  /// Returns true if `proxyConfig` has been explicitly set.
+  public var hasProxyConfig: Bool {_storage._proxyConfig != nil}
+  /// Clears the value of `proxyConfig`. Subsequent reads from it will return its default value.
+  public mutating func clearProxyConfig() {_uniqueStorage()._proxyConfig = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3761,7 +3912,15 @@ nonisolated extension VPInstallSource: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension VPAuthMode: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0AUTH_MODE_UNSPECIFIED\0\u{1}AUTH_MODE_VENDOR_CLI\0\u{1}AUTH_MODE_API_KEY\0\u{1}AUTH_MODE_CLOUD_PROVIDER\0\u{1}AUTH_MODE_PARTNER_OAUTH\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0AUTH_MODE_UNSPECIFIED\0\u{1}AUTH_MODE_VENDOR_CLI\0\u{1}AUTH_MODE_API_KEY\0\u{1}AUTH_MODE_CLOUD_PROVIDER\0\u{1}AUTH_MODE_PARTNER_OAUTH\0\u{1}AUTH_MODE_CUSTOM_PROXY\0")
+}
+
+nonisolated extension VPProxyConfigSource: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PROXY_CONFIG_SOURCE_UNSPECIFIED\0\u{1}PROXY_CONFIG_SOURCE_LOCAL_SYNC\0\u{1}PROXY_CONFIG_SOURCE_MANUAL\0")
+}
+
+nonisolated extension VPProxyAuthStyle: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PROXY_AUTH_STYLE_UNSPECIFIED\0\u{1}PROXY_AUTH_STYLE_NONE\0\u{1}PROXY_AUTH_STYLE_BEARER_TOKEN\0\u{1}PROXY_AUTH_STYLE_API_KEY\0")
 }
 
 nonisolated extension VPMcpSupport: SwiftProtobuf._ProtoNameProviding {
@@ -5984,6 +6143,81 @@ nonisolated extension VPThreadReadScope: SwiftProtobuf.Message, SwiftProtobuf._M
   }
 }
 
+nonisolated extension VPProxyConfigSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProxyConfigSummary"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}source\0\u{3}detected_source\0\u{3}base_url\0\u{3}auth_style\0\u{3}wire_api\0\u{3}default_model\0\u{3}model_ids\0\u{3}tier_models\0\u{3}header_names\0\u{3}has_secret\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.source) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.detectedSource) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.authStyle) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.wireApi) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.defaultModel) }()
+      case 7: try { try decoder.decodeRepeatedStringField(value: &self.modelIds) }()
+      case 8: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.tierModels) }()
+      case 9: try { try decoder.decodeRepeatedStringField(value: &self.headerNames) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.hasSecret_p) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.source != .unspecified {
+      try visitor.visitSingularEnumField(value: self.source, fieldNumber: 1)
+    }
+    if !self.detectedSource.isEmpty {
+      try visitor.visitSingularStringField(value: self.detectedSource, fieldNumber: 2)
+    }
+    if !self.baseURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 3)
+    }
+    if self.authStyle != .unspecified {
+      try visitor.visitSingularEnumField(value: self.authStyle, fieldNumber: 4)
+    }
+    if !self.wireApi.isEmpty {
+      try visitor.visitSingularStringField(value: self.wireApi, fieldNumber: 5)
+    }
+    if !self.defaultModel.isEmpty {
+      try visitor.visitSingularStringField(value: self.defaultModel, fieldNumber: 6)
+    }
+    if !self.modelIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.modelIds, fieldNumber: 7)
+    }
+    if !self.tierModels.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.tierModels, fieldNumber: 8)
+    }
+    if !self.headerNames.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.headerNames, fieldNumber: 9)
+    }
+    if self.hasSecret_p != false {
+      try visitor.visitSingularBoolField(value: self.hasSecret_p, fieldNumber: 10)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPProxyConfigSummary, rhs: VPProxyConfigSummary) -> Bool {
+    if lhs.source != rhs.source {return false}
+    if lhs.detectedSource != rhs.detectedSource {return false}
+    if lhs.baseURL != rhs.baseURL {return false}
+    if lhs.authStyle != rhs.authStyle {return false}
+    if lhs.wireApi != rhs.wireApi {return false}
+    if lhs.defaultModel != rhs.defaultModel {return false}
+    if lhs.modelIds != rhs.modelIds {return false}
+    if lhs.tierModels != rhs.tierModels {return false}
+    if lhs.headerNames != rhs.headerNames {return false}
+    if lhs.hasSecret_p != rhs.hasSecret_p {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension VPRuntimeModeSupport: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeModeSupport"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}mode\0\u{3}native_id\0\u{3}native_name\0\u{1}fallback\0")
@@ -6269,7 +6503,7 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Capabilities"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}permission_modes\0\u{1}steer\0\u{1}resume\0\u{1}rollback\0\u{1}fork\0\u{3}plan_mode\0\u{3}model_switch_in_session\0\u{3}native_history_injection\0\u{3}system_instructions\0\u{3}structured_output\0\u{3}image_input\0\u{1}mcp\0\u{3}native_subagents\0\u{3}usage_reporting\0\u{1}compaction\0\u{3}mode_support\0\u{4}\u{2}app_account_model_examples\0\u{3}account_login_targets\0\u{3}account_usage\0\u{3}is_synthetic\0\u{3}login_target_kind\0\u{3}api_key_env_var\0\u{3}decline_feedback_in_approval\0\u{3}skill_command_prefix\0\u{3}model_providers\0\u{3}supervised_read_only\0\u{3}native_compact_window\0\u{3}tool_free_generation\0\u{3}cloud_providers\0\u{3}long_running_goal\0\u{3}reports_cache_expiry\0\u{3}supports_custom_model_providers\0\u{3}account_usage_requires_quota\0\u{3}steering_media\0\u{b}account_models_require_app\0\u{c}\u{11}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}permission_modes\0\u{1}steer\0\u{1}resume\0\u{1}rollback\0\u{1}fork\0\u{3}plan_mode\0\u{3}model_switch_in_session\0\u{3}native_history_injection\0\u{3}system_instructions\0\u{3}structured_output\0\u{3}image_input\0\u{1}mcp\0\u{3}native_subagents\0\u{3}usage_reporting\0\u{1}compaction\0\u{3}mode_support\0\u{4}\u{2}app_account_model_examples\0\u{3}account_login_targets\0\u{3}account_usage\0\u{3}is_synthetic\0\u{3}login_target_kind\0\u{3}api_key_env_var\0\u{3}decline_feedback_in_approval\0\u{3}skill_command_prefix\0\u{3}model_providers\0\u{3}supervised_read_only\0\u{3}native_compact_window\0\u{3}tool_free_generation\0\u{3}cloud_providers\0\u{3}long_running_goal\0\u{3}reports_cache_expiry\0\u{3}supports_custom_model_providers\0\u{3}account_usage_requires_quota\0\u{3}steering_media\0\u{3}supports_custom_proxy\0\u{3}proxy_wire_apis\0\u{3}proxy_tier_model_keys\0\u{3}proxy_supports_custom_headers\0\u{3}proxy_auth_styles\0\u{b}account_models_require_app\0\u{c}\u{11}\u{1}")
 
   fileprivate class _StorageClass {
     var _permissionModes: [VPRuntimeMode] = []
@@ -6306,6 +6540,11 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
     var _supportsCustomModelProviders: Bool = false
     var _accountUsageRequiresQuota: Bool = false
     var _steeringMedia: VPSteeringMedia = .unspecified
+    var _supportsCustomProxy: Bool = false
+    var _proxyWireApis: [String] = []
+    var _proxyTierModelKeys: [String] = []
+    var _proxySupportsCustomHeaders: Bool = false
+    var _proxyAuthStyles: [VPProxyAuthStyle] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -6350,6 +6589,11 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
       _supportsCustomModelProviders = source._supportsCustomModelProviders
       _accountUsageRequiresQuota = source._accountUsageRequiresQuota
       _steeringMedia = source._steeringMedia
+      _supportsCustomProxy = source._supportsCustomProxy
+      _proxyWireApis = source._proxyWireApis
+      _proxyTierModelKeys = source._proxyTierModelKeys
+      _proxySupportsCustomHeaders = source._proxySupportsCustomHeaders
+      _proxyAuthStyles = source._proxyAuthStyles
     }
   }
 
@@ -6402,6 +6646,11 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
         case 33: try { try decoder.decodeSingularBoolField(value: &_storage._supportsCustomModelProviders) }()
         case 34: try { try decoder.decodeSingularBoolField(value: &_storage._accountUsageRequiresQuota) }()
         case 35: try { try decoder.decodeSingularEnumField(value: &_storage._steeringMedia) }()
+        case 36: try { try decoder.decodeSingularBoolField(value: &_storage._supportsCustomProxy) }()
+        case 37: try { try decoder.decodeRepeatedStringField(value: &_storage._proxyWireApis) }()
+        case 38: try { try decoder.decodeRepeatedStringField(value: &_storage._proxyTierModelKeys) }()
+        case 39: try { try decoder.decodeSingularBoolField(value: &_storage._proxySupportsCustomHeaders) }()
+        case 40: try { try decoder.decodeRepeatedEnumField(value: &_storage._proxyAuthStyles) }()
         default: break
         }
       }
@@ -6512,6 +6761,21 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
       if _storage._steeringMedia != .unspecified {
         try visitor.visitSingularEnumField(value: _storage._steeringMedia, fieldNumber: 35)
       }
+      if _storage._supportsCustomProxy != false {
+        try visitor.visitSingularBoolField(value: _storage._supportsCustomProxy, fieldNumber: 36)
+      }
+      if !_storage._proxyWireApis.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._proxyWireApis, fieldNumber: 37)
+      }
+      if !_storage._proxyTierModelKeys.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._proxyTierModelKeys, fieldNumber: 38)
+      }
+      if _storage._proxySupportsCustomHeaders != false {
+        try visitor.visitSingularBoolField(value: _storage._proxySupportsCustomHeaders, fieldNumber: 39)
+      }
+      if !_storage._proxyAuthStyles.isEmpty {
+        try visitor.visitPackedEnumField(value: _storage._proxyAuthStyles, fieldNumber: 40)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6555,6 +6819,11 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
         if _storage._supportsCustomModelProviders != rhs_storage._supportsCustomModelProviders {return false}
         if _storage._accountUsageRequiresQuota != rhs_storage._accountUsageRequiresQuota {return false}
         if _storage._steeringMedia != rhs_storage._steeringMedia {return false}
+        if _storage._supportsCustomProxy != rhs_storage._supportsCustomProxy {return false}
+        if _storage._proxyWireApis != rhs_storage._proxyWireApis {return false}
+        if _storage._proxyTierModelKeys != rhs_storage._proxyTierModelKeys {return false}
+        if _storage._proxySupportsCustomHeaders != rhs_storage._proxySupportsCustomHeaders {return false}
+        if _storage._proxyAuthStyles != rhs_storage._proxyAuthStyles {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -6810,7 +7079,7 @@ nonisolated extension VPProviderPreferences: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPProviderInstance: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderInstance"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}driver\0\u{3}display_name\0\u{1}state\0\u{1}version\0\u{3}executable_path\0\u{3}auth_mode\0\u{1}models\0\u{1}capabilities\0\u{1}error\0\u{3}checked_at_ms\0\u{3}install_source\0\u{1}account\0\u{3}available_version\0\u{3}is_default\0\u{3}created_at_ms\0\u{1}preferences\0\u{3}slash_commands\0\u{3}cloud_provider\0\u{3}installed_app_version\0\u{3}available_version_checked\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}driver\0\u{3}display_name\0\u{1}state\0\u{1}version\0\u{3}executable_path\0\u{3}auth_mode\0\u{1}models\0\u{1}capabilities\0\u{1}error\0\u{3}checked_at_ms\0\u{3}install_source\0\u{1}account\0\u{3}available_version\0\u{3}is_default\0\u{3}created_at_ms\0\u{1}preferences\0\u{3}slash_commands\0\u{3}cloud_provider\0\u{3}installed_app_version\0\u{3}available_version_checked\0\u{3}proxy_config\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -6834,6 +7103,7 @@ nonisolated extension VPProviderInstance: SwiftProtobuf.Message, SwiftProtobuf._
     var _cloudProvider: String = String()
     var _installedAppVersion: String = String()
     var _availableVersionChecked: Bool = false
+    var _proxyConfig: VPProxyConfigSummary? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -6865,6 +7135,7 @@ nonisolated extension VPProviderInstance: SwiftProtobuf.Message, SwiftProtobuf._
       _cloudProvider = source._cloudProvider
       _installedAppVersion = source._installedAppVersion
       _availableVersionChecked = source._availableVersionChecked
+      _proxyConfig = source._proxyConfig
     }
   }
 
@@ -6904,6 +7175,7 @@ nonisolated extension VPProviderInstance: SwiftProtobuf.Message, SwiftProtobuf._
         case 19: try { try decoder.decodeSingularStringField(value: &_storage._cloudProvider) }()
         case 20: try { try decoder.decodeSingularStringField(value: &_storage._installedAppVersion) }()
         case 21: try { try decoder.decodeSingularBoolField(value: &_storage._availableVersionChecked) }()
+        case 22: try { try decoder.decodeSingularMessageField(value: &_storage._proxyConfig) }()
         default: break
         }
       }
@@ -6979,6 +7251,9 @@ nonisolated extension VPProviderInstance: SwiftProtobuf.Message, SwiftProtobuf._
       if _storage._availableVersionChecked != false {
         try visitor.visitSingularBoolField(value: _storage._availableVersionChecked, fieldNumber: 21)
       }
+      try { if let v = _storage._proxyConfig {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 22)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -7009,6 +7284,7 @@ nonisolated extension VPProviderInstance: SwiftProtobuf.Message, SwiftProtobuf._
         if _storage._cloudProvider != rhs_storage._cloudProvider {return false}
         if _storage._installedAppVersion != rhs_storage._installedAppVersion {return false}
         if _storage._availableVersionChecked != rhs_storage._availableVersionChecked {return false}
+        if _storage._proxyConfig != rhs_storage._proxyConfig {return false}
         return true
       }
       if !storagesAreEqual {return false}

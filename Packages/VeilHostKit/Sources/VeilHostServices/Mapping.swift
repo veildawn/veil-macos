@@ -757,8 +757,10 @@ enum VPMap {
             case .apiKey: .apiKey
             case .cloudProvider: .cloudProvider
             case .partnerOAuth: .partnerOauth
+            case .customProxy: .customProxy
             }
             $0.cloudProvider = record.cloudProvider ?? ""
+            if let proxy = record.proxyConfig { $0.proxyConfig = proxyConfig(proxy) }
             let providerOptions = Dictionary(
                 record.capabilities.modelProviders.map { ($0.id, $0) },
                 uniquingKeysWith: { first, _ in first }
@@ -830,6 +832,7 @@ enum VPMap {
                 }
                 $0.apiKeyEnvVar = capabilities.apiKeyEnvVar ?? ""
                 $0.cloudProviders = capabilities.cloudProviders ?? []
+                applyCustomProxyCapabilities(capabilities.customProxy, to: &$0)
                 $0.skillCommandPrefix = capabilities.skillCommandPrefix ?? ""
                 $0.declineFeedbackInApproval = capabilities.declineFeedbackInApproval
                 $0.supportsCustomModelProviders = capabilities.supportsCustomModelProviders == true

@@ -221,7 +221,7 @@ public struct AccountInfo: Codable, Sendable, Equatable {
     }
 }
 
-public enum AuthMode: String, Codable, Sendable { case vendorCLI, apiKey, cloudProvider, partnerOAuth }
+public enum AuthMode: String, Codable, Sendable { case vendorCLI, apiKey, cloudProvider, partnerOAuth, customProxy }
 public enum McpSupport: String, Codable, Sendable { case none, stdio, http }
 public enum LoginTargetKind: String, Codable, Sendable, Equatable { case accountPlan, region, modelProvider }
 public enum SessionBinding: String, Codable, Sendable, Equatable { case shared, perModel, perModelAndEffort }
@@ -316,6 +316,7 @@ public struct Capabilities: Codable, Sendable, Equatable {
     public var loginTargetKind: LoginTargetKind = .accountPlan
     public var apiKeyEnvVar: String? = nil
     public var cloudProviders: [String]? = nil
+    public var customProxy: CustomProxyCapabilities? = nil
     public var skillCommandPrefix: String? = nil
     /// Skills are resolved per user input even when a separate handoff precedes it.
     public var structuredSkillInput: Bool?
@@ -836,6 +837,7 @@ public struct InstanceRecord: Codable, Sendable, Equatable {
     public var displayName: String?
     public var authMode: AuthMode
     public var cloudProvider: String? = nil
+    public var proxyConfig: ProxyConfigSummary? = nil
     public var state: ProviderSetupState
     public var capabilities: Capabilities
     public var models: [ModelInfo]

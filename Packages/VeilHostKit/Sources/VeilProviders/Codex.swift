@@ -23,7 +23,8 @@ public struct CodexDriver: ProviderDriver {
                                                   apiKeySupport: .vendorCLILogin(envLabel: "OPENAI_API_KEY",
                                                                                  loginArguments: ["login", "--with-api-key"],
                                                                                  logoutArguments: ["logout"]),
-                                                  cloudProviderSupport: CloudProviderSupport(providers: ["azure"]))
+                                                  cloudProviderSupport: CloudProviderSupport(providers: ["azure"]),
+                                                  customProxy: CodexProxy.capabilities)
     public var descriptor: DriverDescriptor { Self.descriptor }
     private let pool = CodexServerPool()
 
@@ -52,7 +53,31 @@ public struct CodexDriver: ProviderDriver {
         capabilities.nativeSubagents = true
         capabilities.apiKeyEnvVar = Self.descriptor.apiKeySupport?.environmentVariableLabel
         capabilities.cloudProviders = Self.descriptor.cloudProviderSupport?.providers
+        capabilities.customProxy = Self.descriptor.customProxy
         return capabilities
+    }
+
+    public func detectLocalProxy(baseEnvironment: [String: String]) -> ResolvedCustomProxy? {
+        CodexProxy.detectLocal(baseEnvironment: baseEnvironment)
+    }
+
+    public func validateCustomProxy(_ config: CustomProxyConfig, secret: String?, headers: [String: String]) throws -> CustomProxyConfig {
+        try CodexProxy.validate(config, secret: secret, headers: headers)
+    }
+
+    public func applyCustomProxy(
+        _ config: CustomProxyConfig,
+        secret: String?,
+        headers: [String: String],
+        baseEnvironment: [String: String],
+        isolatedHome: URL,
+        into environment: inout [String: String]
+    ) throws -> ProxyConfigSummary {
+        try CodexProxy.apply(config, secret: secret, headers: headers, baseEnvironment: baseEnvironment, isolatedHome: isolatedHome, into: &environment)
+    }
+
+    public func cleanupCustomProxy(isolatedHome: URL) {
+        CodexProxy.cleanup(isolatedHome: isolatedHome)
     }
 
     public func probe(_ context: ProbeContext) async -> ProbeResult {
@@ -61,19 +86,38 @@ public struct CodexDriver: ProviderDriver {
         case .ready(let verified): cli = verified
         case .failed(let result): return result
         }
+        let launch: CodexProxy.Launch
+        do {
+            launch = try CodexProxy.prepareLaunch(environment: context.environment)
+        } catch let failure as ProviderFailure {
+            return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path,
+                               capabilities: Self.capabilities, error: failure.error)
+        } catch {
+            return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path,
+                               capabilities: Self.capabilities,
+                               error: DomainError(VPErrorCode.providerProxyConfigMissing, ["driver": kind]))
+        }
         // `codex login status` is passive: it reads the local auth state only.
-        let login = try? await CommandRunner.run(cli.path, ["login", "status"], environment: context.environment, timeout: .seconds(20))
+        // Skip it when Veil's custom proxy mode explicitly bypasses OpenAI login.
+        let login = launch.spec == nil
+            ? (try? await CommandRunner.run(cli.path, ["login", "status"], environment: launch.environment, timeout: .seconds(20)))
+            : nil
         let probeData = await Self.listModels(executable: cli.path, environment: context.environment,
                                               instanceID: context.instanceID, observer: context.processObserver)
-        let hasAzureCloud = context.environment["AZURE_OPENAI_ENDPOINT"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        if login?.exitCode != 0 && probeData.requiresOpenaiAuth != false && !hasAzureCloud {
+        let hasAzureCloud = launch.environment["AZURE_OPENAI_ENDPOINT"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        if launch.spec == nil && login?.exitCode != 0 && probeData.requiresOpenaiAuth != false && !hasAzureCloud {
             return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities,
                                error: DomainError(VPErrorCode.providerNotLoggedIn, ["driver": kind],
                                                   recovery: [.runSetup(instance: context.instanceID, driver: kind)]))
         }
-        let account = probeData.account ?? (hasAzureCloud ? AccountInfo(kind: "azure") : (login?.stdout.localizedCaseInsensitiveContains("API key") == true ? AccountInfo(kind: "api_key") : nil))
+        let account: AccountInfo? = if launch.spec != nil {
+            AccountInfo(kind: "custom", layout: .cadenceArcs, accent: .emerald)
+        } else {
+            probeData.account ?? (hasAzureCloud ? AccountInfo(kind: "azure") : (login?.stdout.localizedCaseInsensitiveContains("API key") == true ? AccountInfo(kind: "api_key") : nil))
+        }
+        let models = CodexProxy.reconcileCatalog(probeData.models, spec: launch.spec)
         return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities,
-                           models: probeData.models, slashCommands: probeData.slashCommands, account: account)
+                           models: models, slashCommands: probeData.slashCommands, account: account)
     }
 
     /// `initialize` + `model/list` on a short-lived app-server. Verified on
@@ -85,18 +129,20 @@ public struct CodexDriver: ProviderDriver {
                            instanceID: InstanceID = InstanceID("probe"),
                            observer: (any ProcessObserver)? = nil) async -> (models: [ModelInfo], slashCommands: [SlashCommandInfo], account: AccountInfo?, requiresOpenaiAuth: Bool?) {
         do {
-            return try await withProbeServer(executable: executable, environment: environment,
+            let launch = try CodexProxy.prepareLaunch(environment: environment)
+            return try await withProbeServer(executable: executable, launch: launch,
                                              instanceID: instanceID, observer: observer) { rpc in
                 // Account data is optional for a general readiness probe, but checked first to avoid extra RPCs when logged out.
                 let account = try? await rpc.request("account/read", ["refreshToken": false], timeout: .seconds(10))
                 let requiresOpenAI = account?["requiresOpenaiAuth"]?.bool
-                if account != nil, account?["account"]?.isNull != false, requiresOpenAI != false {
+                if launch.spec == nil, account != nil, account?["account"]?.isNull != false, requiresOpenAI != false {
                     return ([], [], nil, requiresOpenAI)
                 }
-                let models = try await fetchModels(rpc)
-                let cwd = environment["VEIL_AGENT_INSTANCE"] == nil ? nil : environment["HOME"]
+                let rawModels = try await fetchModels(rpc)
+                let models = CodexProxy.reconcileCatalog(rawModels, spec: launch.spec)
+                let cwd = launch.environment["VEIL_AGENT_INSTANCE"] == nil ? nil : launch.environment["HOME"]
                 let skills = (try? await fetchSkills(rpc, cwd: cwd)) ?? []
-                let isChatGPT = account?["account"]?["type"]?.string == "chatgpt"
+                let isChatGPT = launch.spec == nil && account?["account"]?["type"]?.string == "chatgpt"
                 var limits: JSONValue?
                 if isChatGPT {
                     let config = try? await rpc.request("config/read", ["includeLayers": false], timeout: .seconds(5))
@@ -104,14 +150,21 @@ public struct CodexDriver: ProviderDriver {
                         limits = try? await rpc.request("account/rateLimits/read", timeout: .seconds(10))
                     }
                 }
-                return (models, CodexMapping.slashCommands(skills), CodexMapping.account(account, limits: limits), requiresOpenAI)
+                let mappedAccount = launch.spec != nil
+                    ? AccountInfo(kind: "custom", layout: .cadenceArcs, accent: .emerald)
+                    : CodexMapping.account(account, limits: limits)
+                return (models, CodexMapping.slashCommands(skills), mappedAccount, requiresOpenAI)
             }
         } catch { return ([], [], nil, nil) }
     }
 
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
         guard let path = context.executablePath else { throw ProviderFailure(VPErrorCode.providerNotInstalled) }
-        return try await Self.withProbeServer(executable: path, environment: context.environment,
+        let launch = try CodexProxy.prepareLaunch(environment: context.environment)
+        if launch.spec != nil {
+            return AccountInfo(kind: "custom", layout: .cadenceArcs, accent: .emerald)
+        }
+        return try await Self.withProbeServer(executable: path, launch: launch,
                                               instanceID: context.instanceID, observer: context.processObserver) { rpc in
             let read = try await rpc.request("account/read", ["refreshToken": false], timeout: .seconds(10))
             guard let type = read["account"]?["type"]?.string else {
@@ -131,14 +184,14 @@ public struct CodexDriver: ProviderDriver {
         }
     }
 
-    private static func withProbeServer<T>(executable: String, environment: [String: String],
+    private static func withProbeServer<T>(executable: String, launch: CodexProxy.Launch,
                                             instanceID: InstanceID, observer: (any ProcessObserver)?,
                                             read: (JSONRPCConnection) async throws -> T) async throws -> T {
-        let directory = environment["VEIL_AGENT_INSTANCE"] == nil ? NSTemporaryDirectory() : environment["HOME"]
+        let directory = launch.environment["VEIL_AGENT_INSTANCE"] == nil ? NSTemporaryDirectory() : launch.environment["HOME"]
         return try await withManagedProcess(
             executable: executable,
-            arguments: ["app-server"],
-            environment: environment,
+            arguments: launch.arguments,
+            environment: launch.environment,
             directory: directory,
             driver: "codex",
             owner: instanceID.rawValue,
@@ -211,9 +264,10 @@ actor CodexServerPool {
                                      stamp: AppServerPool<CodexAppServer>.fileStamp(of: path),
                                      revision: request.environmentRevision,
                                      settings: settings) {
+            let launch = try CodexProxy.prepareLaunch(environment: settings.environment)
             let process: ChildProcess
             do {
-                process = try ChildProcess(executable: path, arguments: ["app-server"], environment: settings.environment, directory: settings.directory)
+                process = try ChildProcess(executable: path, arguments: launch.arguments, environment: launch.environment, directory: settings.directory)
             } catch {
                 throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "codex", "reason": "spawn"])
             }
@@ -222,7 +276,7 @@ actor CodexServerPool {
             let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: "codex", owner: request.instanceID.rawValue)
             let server = CodexAppServer(rpc: JSONRPCConnection(process: process, trace: trace), process: process, instanceID: request.instanceID,
                                         observer: request.processObserver)
-            try await server.initialize()
+            try await server.initialize(readingCatalog: true, proxySpec: launch.spec)
             return server
         }
     }
@@ -276,7 +330,7 @@ final class CodexAppServer: PooledServer, Sendable {
 
     /// `readingCatalog`: also read the agent's model list for this
     /// connection's sessions to publish. Recordings made before that pass false.
-    func initialize(readingCatalog: Bool = true) async throws {
+    func initialize(readingCatalog: Bool = true, proxySpec: CodexProxyLaunchSpec? = nil) async throws {
         do {
             // A turn can switch to Full Access on this pooled connection.
             // Codex gates its granular approval policy at initialize time.
@@ -291,7 +345,10 @@ final class CodexAppServer: PooledServer, Sendable {
         }
         self.readingCatalog.withLock { $0 = readingCatalog }
         guard readingCatalog else { return }
-        if let models = try? await CodexDriver.fetchModels(rpc), !models.isEmpty { catalog.withLock { $0 = models } }
+        if let fetched = try? await CodexDriver.fetchModels(rpc) {
+            let models = CodexProxy.reconcileCatalog(fetched, spec: proxySpec)
+            if !models.isEmpty { catalog.withLock { $0 = models } }
+        }
     }
 
     func openThread(_ request: SessionRequest) async throws -> CodexSession {

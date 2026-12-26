@@ -12348,6 +12348,41 @@
         }
       }
     },
+    "error.provider.proxy_config_missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local proxy configuration could not be found. Configure your local CLI proxy or switch to Manual Proxy."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルプロキシ設定が見つかりません。ローカル CLI プロキシを設定するか、手動プロキシに切り替えてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 프록시 설정을 찾을 수 없습니다. 로컬 CLI 프록시를 설정하거나 수동 프록시로 전환하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到本地代理配置。请先配置本地 CLI 代理，或切换为手动配置代理。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到本機代理設定。請先設定本機 CLI 代理，或切換為手動設定代理。"
+          }
+        }
+      }
+    },
     "error.provider.rate_limited" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -290,7 +290,7 @@ final class HostContext: Sendable {
         }
         // A failed account read keeps the last one while the agent stays usable.
         next.account = result.account?.redactedForStorage() ?? (result.state.isRunnable ? record.account?.redactedForStorage() : nil)
-        if let kind = result.account?.kind, !kind.isEmpty {
+        if record.authMode != .cloudProvider && record.authMode != .customProxy, let kind = result.account?.kind, !kind.isEmpty {
             next.authMode = (kind == "api_key") ? .apiKey : .vendorCLI
         }
         next.error = result.error

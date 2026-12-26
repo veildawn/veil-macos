@@ -209,7 +209,7 @@ public enum Command: Sendable {
     case updateInstances([InstanceRecord])
     case createInstance(driver: String, displayName: String?)
     case updateInstance(id: InstanceID, displayName: String??, isDefault: Bool?, preferences: InstancePreferences? = nil)
-    case setInstanceAuthMode(id: InstanceID, authMode: AuthMode, cloudProvider: String? = nil)
+    indirect case setInstanceAuthMode(id: InstanceID, authMode: AuthMode, cloudProvider: String? = nil, proxyConfig: ProxyConfigSummary? = nil)
     case deleteInstance(id: InstanceID)
     case environmentRevisions([InstanceID: UInt64])
     case checkDelegationBudgets

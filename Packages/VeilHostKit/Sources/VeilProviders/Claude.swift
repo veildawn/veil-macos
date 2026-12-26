@@ -31,7 +31,8 @@ public struct ClaudeDriver: ProviderDriver {
                                                           "bedrock": ["CLAUDE_CODE_USE_BEDROCK": "1"],
                                                           "vertex": ["CLAUDE_CODE_USE_VERTEX": "1"],
                                                       ]
-                                                  ))
+                                                  ),
+                                                  customProxy: ClaudeProxy.capabilities)
     public var descriptor: DriverDescriptor { Self.descriptor }
 
     public init() {}
@@ -59,8 +60,32 @@ public struct ClaudeDriver: ProviderDriver {
         capabilities.nativeSubagents = true
         capabilities.apiKeyEnvVar = Self.descriptor.apiKeySupport?.environmentVariableLabel
         capabilities.cloudProviders = Self.descriptor.cloudProviderSupport?.providers
+        capabilities.customProxy = Self.descriptor.customProxy
         capabilities.declineFeedbackInApproval = true
         return capabilities
+    }
+
+    public func detectLocalProxy(baseEnvironment: [String: String]) -> ResolvedCustomProxy? {
+        ClaudeProxy.detectLocal(baseEnvironment: baseEnvironment)
+    }
+
+    public func validateCustomProxy(_ config: CustomProxyConfig, secret: String?, headers: [String: String]) throws -> CustomProxyConfig {
+        try ClaudeProxy.validate(config, secret: secret, headers: headers)
+    }
+
+    public func applyCustomProxy(
+        _ config: CustomProxyConfig,
+        secret: String?,
+        headers: [String: String],
+        baseEnvironment: [String: String],
+        isolatedHome: URL,
+        into environment: inout [String: String]
+    ) throws -> ProxyConfigSummary {
+        try ClaudeProxy.apply(config, secret: secret, headers: headers, baseEnvironment: baseEnvironment, isolatedHome: isolatedHome, into: &environment)
+    }
+
+    public func cleanupCustomProxy(isolatedHome: URL) {
+        ClaudeProxy.cleanup(isolatedHome: isolatedHome)
     }
 
     public func probe(_ context: ProbeContext) async -> ProbeResult {
@@ -69,22 +94,50 @@ public struct ClaudeDriver: ProviderDriver {
         case .ready(let verified): cli = verified
         case .failed(let result): return result
         }
+        let launch: ClaudeProxy.Launch
+        do {
+            launch = try ClaudeProxy.prepareLaunch(environment: context.environment)
+        } catch let failure as ProviderFailure {
+            return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path,
+                               capabilities: Self.capabilities, error: failure.error)
+        } catch {
+            return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path,
+                               capabilities: Self.capabilities,
+                               error: DomainError(VPErrorCode.providerProxyConfigMissing, ["driver": kind]))
+        }
+        if launch.spec != nil {
+            return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path,
+                               capabilities: Self.capabilities,
+                               account: AccountInfo(kind: "custom", layout: .structuredStack, accent: .terracotta))
+        }
         let setup = DomainError.Recovery.runSetup(instance: context.instanceID, driver: kind)
-        let customBase = context.environment["ANTHROPIC_BASE_URL"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        let hasAPIKeyEnv = context.environment["ANTHROPIC_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-            || context.environment["ANTHROPIC_AUTH_TOKEN"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        let cloudBackend: String? = if context.environment["CLAUDE_CODE_USE_BEDROCK"] == "1" {
+        let envBaseURL = launch.environment["ANTHROPIC_BASE_URL"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isolatedProxy = ClaudeProxy.isolatedSettingsProxyInfo(in: launch.environment)
+        let customBaseURL = (envBaseURL?.isEmpty == false ? envBaseURL : nil) ?? isolatedProxy.baseURL
+        let hasCustomNonFirstPartyBase = customBaseURL.map {
+            !CustomProxyValidation.isFirstPartyBaseURL($0, hosts: ClaudeProxy.firstPartyHosts)
+        } ?? false
+        let customBase = customBaseURL != nil
+        let hasAPIKeyEnv = launch.environment["ANTHROPIC_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            || launch.environment["ANTHROPIC_AUTH_TOKEN"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            || isolatedProxy.hasCredential
+        let cloudBackend: String? = if launch.environment["CLAUDE_CODE_USE_BEDROCK"] == "1" {
             "bedrock"
-        } else if context.environment["CLAUDE_CODE_USE_VERTEX"] == "1" {
+        } else if launch.environment["CLAUDE_CODE_USE_VERTEX"] == "1" {
             "vertex"
         } else {
             nil
         }
-        guard let auth = try? await CommandRunner.run(cli.path, ["auth", "status", "--json"], environment: context.environment, timeout: .seconds(20)),
+        guard let auth = try? await CommandRunner.run(cli.path, ["auth", "status", "--json"], environment: launch.environment, timeout: .seconds(20)),
               let json = try? JSONValue.parse(Data(auth.stdout.utf8)) else {
             if let cloudBackend {
                 return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path,
                                    capabilities: Self.capabilities, account: AccountInfo(kind: cloudBackend))
+            }
+            if hasCustomNonFirstPartyBase && hasAPIKeyEnv {
+                return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path,
+                                   capabilities: Self.capabilities,
+                                   account: AccountInfo(kind: "custom", layout: .structuredStack, accent: .terracotta))
             }
             if customBase && hasAPIKeyEnv {
                 return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path,
@@ -105,6 +158,8 @@ public struct ClaudeDriver: ProviderDriver {
         let rawAuthMethod = json["authMethod"]?.string
         let accountKind: String = if let cloudBackend {
             cloudBackend
+        } else if hasCustomNonFirstPartyBase {
+            "custom"
         } else if ["api_key", "apiKey", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].contains(rawAuthMethod ?? "")
             || (customBase && hasAPIKeyEnv) {
             "api_key"
@@ -124,11 +179,13 @@ public struct ClaudeDriver: ProviderDriver {
     public func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
         guard let path = locateExecutable(override: request.executablePath, environment: request.environment)
         else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": kind]) }
+        let launch = try ClaudeProxy.prepareLaunch(environment: Self.sessionEnvironment(request))
 
         let nativeID = request.resumeNativeSessionID ?? UUID().uuidString
         var arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                          "--include-partial-messages", "--permission-prompt-tool=stdio", "--permission-prompts", "host",
                          "--permission-mode", Self.permissionMode(request.runtimeMode)]
+        arguments += launch.settingsArguments
         if request.resumeNativeSessionID == nil { arguments += ["--session-id", nativeID] }
         arguments.append("--allow-dangerously-skip-permissions")
         if let resume = request.resumeNativeSessionID { arguments += ["--resume", resume] }
@@ -162,7 +219,7 @@ public struct ClaudeDriver: ProviderDriver {
 
         let process: ChildProcess
         do {
-            process = try ChildProcess(executable: path, arguments: arguments, environment: Self.sessionEnvironment(request), directory: request.workspacePath)
+            process = try ChildProcess(executable: path, arguments: arguments, environment: launch.environment, directory: request.workspacePath)
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "spawn"])
         }
@@ -171,7 +228,7 @@ public struct ClaudeDriver: ProviderDriver {
         stderrTail.drain(process.stderr)
         let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: kind, owner: request.sessionID.rawValue)
         let connection = ClaudeConnection(process: process, trace: trace)
-        let session = ClaudeSession(connection: connection, process: process, nativeID: nativeID, request: request, stderrTail: stderrTail)
+        let session = ClaudeSession(connection: connection, process: process, nativeID: nativeID, request: request, stderrTail: stderrTail, proxySpec: launch.spec)
         do {
             try await session.initialize()
             return session
@@ -283,6 +340,7 @@ final class ClaudeSession: ProviderSession {
     let instanceID: InstanceID
     let workspace: String
     private let exitReporter: ProcessExitReporter?
+    private let proxySpec: ClaudeProxyLaunchSpec?
 
     struct PendingApproval {
         var subtype: String
@@ -346,13 +404,14 @@ final class ClaudeSession: ProviderSession {
     let state = OSAllocatedUnfairLock(initialState: State())
 
     init(connection: ClaudeConnection, process: ChildProcess?, nativeID: String, request: SessionRequest,
-         stderrTail: StderrTailBuffer? = nil) {
+         stderrTail: StderrTailBuffer? = nil, proxySpec: ClaudeProxyLaunchSpec? = nil) {
         self.connection = connection
         self.process = process
         self.nativeID = nativeID
         instanceID = request.instanceID
         workspace = request.workspacePath
         exitReporter = ProcessExitReporter(observer: request.processObserver, process: process)
+        self.proxySpec = proxySpec
         (events, continuation) = AsyncStream<SessionEvent>.makeStream()
         if request.resumeNativeSessionID == nil, request.selection.model == nil {
             state.withLock { $0.appliedModel = "default" }
@@ -371,7 +430,7 @@ final class ClaudeSession: ProviderSession {
         do {
             let response = try await connection.control("initialize", timeout: .seconds(90))
             continuation.yield(SessionEvent(.sessionReady(nativeSessionID: nativeID)))
-            let models = ClaudeMapping.models(response["models"])
+            let models = ClaudeProxy.reconcileCatalog(ClaudeMapping.models(response["models"]), spec: proxySpec)
             let commands = ClaudeMapping.slashCommands(response["commands"])
             state.withLock {
                 $0.effortChoices = Dictionary(models.map { ($0.id, $0.efforts) }, uniquingKeysWith: { first, _ in first })
@@ -671,6 +730,14 @@ extension ClaudeDriver {
     public func harvestCatalog(_ context: HarvestContext) async -> HarvestResult {
         guard let path = locateExecutable(override: context.executablePath, environment: context.environment)
         else { return HarvestResult(models: [], error: DomainError(VPErrorCode.providerNotInstalled, ["driver": kind])) }
+        let launch: ClaudeProxy.Launch
+        do {
+            launch = try ClaudeProxy.prepareLaunch(environment: context.environment)
+        } catch let failure as ProviderFailure {
+            return HarvestResult(models: [], error: failure.error)
+        } catch {
+            return HarvestResult(models: [], error: DomainError(VPErrorCode.providerProxyConfigMissing, ["driver": kind]))
+        }
         // `--bare` (2.1.340, verified 2026-12-09): skips hooks, keychain reads,
         // plugin sync and prefetches, and the catalog the handshake publishes is
         // identical to a full session's — without it the user's SessionStart
@@ -680,6 +747,7 @@ extension ClaudeDriver {
         // cannot see; the session-time publish corrects the catalog on first use.
         var arguments = ["-p", "--bare", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                          "--permission-prompt-tool=stdio", "--permission-prompts", "host"]
+        arguments += launch.settingsArguments
         if !FileManager.default.fileExists(atPath: "/Library/Application Support/ClaudeCode/managed-mcp.json") {
             arguments.append("--strict-mcp-config")
         }
@@ -687,14 +755,15 @@ extension ClaudeDriver {
             return try await withManagedProcess(
                 executable: path,
                 arguments: arguments,
-                environment: context.environment,
+                environment: launch.environment,
                 directory: context.workspacePath,
                 driver: kind,
                 owner: context.instanceID.rawValue,
                 observer: context.processObserver
             ) { process, _ in
                 let harvested = try await Self.harvestResult(connection: ClaudeConnection(process: process, trace: nil))
-                return HarvestResult(models: harvested.models, slashCommands: harvested.slashCommands)
+                let models = ClaudeProxy.reconcileCatalog(harvested.models, spec: launch.spec)
+                return HarvestResult(models: models, slashCommands: harvested.slashCommands)
             }
         } catch let failure as ProviderFailure {
             return HarvestResult(models: [], error: failure.error)

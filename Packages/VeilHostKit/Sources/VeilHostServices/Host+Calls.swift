@@ -342,7 +342,7 @@ extension HostContext {
                   let source = state.instances[turn.selection.instance], !source.capabilities.isSynthetic else { return nil }
             let model = source.models.first { turn.selection.model == nil ? $0.isDefault : $0.id == turn.selection.model }
             let records = state.instances.values.filter { $0.driver == source.driver && $0.state.isRunnable &&
-                $0.authMode == source.authMode && $0.cloudProvider == source.cloudProvider && !$0.capabilities.isSynthetic }
+                $0.authMode == source.authMode && $0.cloudProvider == source.cloudProvider && $0.proxyConfig == source.proxyConfig && !$0.capabilities.isSynthetic }
             return (source, records, model)
         }) else { return [:] }
         return await quotaChecks(source: source, records: records, model: model, initial: false)
@@ -427,14 +427,16 @@ extension HostContext {
             guard drivers[record.driver] != nil, record.state != .notInstalled, let path = record.executablePath else { return nil }
             return AgentReleases.Target(record.driver, path: path)
         })) : nil
-        let results = await withTaskGroup(of: (InstanceID, ProbeResult)?.self) { group in
+        let results = await withTaskGroup(of: (InstanceID, ProbeResult, ProxyConfigSummary?)?.self) { group in
             for record in instances {
                 guard let driver = drivers[record.driver] else { continue }
                 group.addTask {
-                    (record.id, await Self.isolatedProbe(driver, record, self.library, observer: self.observer))
+                    let probe = await Self.isolatedProbe(driver, record, self.library, observer: self.observer)
+                    let proxySummary = record.authMode == .customProxy ? await self.library.resolvedProxySummary(for: record) : nil
+                    return (record.id, probe, proxySummary)
                 }
             }
-            var pairs: [(InstanceID, ProbeResult)] = []
+            var pairs: [(InstanceID, ProbeResult, ProxyConfigSummary?)] = []
             for await pair in group { if let pair { pairs.append(pair) } }
             return pairs
         }
@@ -446,7 +448,7 @@ extension HostContext {
         var failures = Set<String>()
         if checkUpdates {
             var targets = Set<AgentReleases.Target>()
-            for (id, result) in results {
+            for (id, result, _) in results {
                 guard let kind = before[id]?.driver, ReleaseSource.sources[kind] != nil,
                       result.state != .notInstalled else { continue }
                 guard let target = AgentReleases.Target(kind, path: result.executablePath),
@@ -460,13 +462,16 @@ extension HostContext {
         }
         let freshMap = await processor.read { $0.instances }
         var pending: [InstanceRecord] = []
-        let updated: [InstanceRecord] = results.compactMap { id, probeResult in
+        let updated: [InstanceRecord] = results.compactMap { id, probeResult, proxySummary in
             guard let current = freshMap[id] else { return nil }
             if current.state == .loggingIn || current.state == .installing { return nil }
             // A credential change or a newer probe can finish while any driver is reading its catalog.
             guard current.environmentRevision == before[id]?.environmentRevision,
                   current.checkedAt == before[id]?.checkedAt else { return nil }
             var merged = Self.applying(probeResult, to: current, entry: manifest.first { $0.driver == current.driver }, latest: releases.latest(current.driver, path: probeResult.executablePath))
+            if current.authMode == .customProxy, let proxySummary {
+                merged.proxyConfig = proxySummary
+            }
             if drivers[current.driver]?.descriptor.requiresSessionForLogin == true, merged.state.isRunnable {
                 if verifyLogin || current.state == .notInstalled || (current.state == .checking && current.checkedAt == nil) {
                     merged.models = []
