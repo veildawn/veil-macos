@@ -40,3 +40,34 @@ extension HostContext {
         return withBuiltinMCP(await library.list(records), records: records)
     }
 }
+
+extension AgentLibrary {
+    struct SharedProvider: Codable, Sendable {
+        var provider: PiCustomProvider
+        var instances: Set<String> = []
+        var keyName: String?
+
+        func savedKey(in vault: any SecretVault) throws -> String? {
+            guard let keyName else { return nil }
+            return try vault.get(keyName)
+        }
+
+        func summary(keyNames: Set<String>?) -> VPSharedModelProvider {
+            .with {
+                $0.option = VPMap.modelProvider(provider.option, modelIDs: provider.modelIDs)
+                $0.modelIds = provider.modelIDs
+                $0.instanceIds = instances.sorted()
+                if provider.usesKey, let keyNames {
+                    $0.apiKeyMissing = keyName.map(keyNames.contains) != true
+                }
+            }
+        }
+    }
+
+    struct SharedChange: Sendable {
+        var entry: SharedProvider?
+        var affected: Set<String>
+        var secret: String = ""
+        var promotedKey: String?
+    }
+}

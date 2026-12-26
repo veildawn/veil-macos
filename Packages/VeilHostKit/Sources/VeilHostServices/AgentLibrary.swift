@@ -336,16 +336,7 @@ actor AgentLibrary {
         let shared = (state.sharedProviders ?? [:]).values.sorted { $0.provider.id < $1.provider.id }
         // Listing the library needs only Keychain metadata, never the secrets.
         let names = shared.contains { $0.provider.usesKey } ? try? Set(apiKeys.listNames()) : nil
-        result.sharedProviders = shared.map { entry in
-            VPSharedModelProvider.with {
-                $0.option = VPMap.modelProvider(entry.provider.option, modelIDs: entry.provider.modelIDs)
-                $0.modelIds = entry.provider.modelIDs
-                $0.instanceIds = entry.instances.sorted()
-                if entry.provider.usesKey, let names {
-                    $0.apiKeyMissing = entry.keyName.map(names.contains) != true
-                }
-            }
-        }
+        result.sharedProviders = shared.map { $0.summary(keyNames: names) }
         result.environments = environmentsWithSkillImports(records)
         return result
     }
@@ -481,8 +472,12 @@ actor AgentLibrary {
                     var active = providers
                     for entry in linked {
                         if entry.provider.usesKey {
-                            let key = try preview?.entry?.provider.id == entry.provider.id
-                                ? preview?.secret : savedSharedKey(entry)
+                            let key: String?
+                            if let preview, preview.entry?.provider.id == entry.provider.id {
+                                key = preview.secret
+                            } else {
+                                key = try entry.savedKey(in: apiKeys)
+                            }
                             guard let key, !key.isEmpty else { continue }
                             env[entry.provider.variable] = key
                         }
@@ -902,27 +897,9 @@ actor AgentLibrary {
 }
 
 extension AgentLibrary {
-    struct SharedProvider: Codable, Sendable {
-        var provider: PiCustomProvider
-        var instances: Set<String> = []
-        var keyName: String?
-    }
-
-    struct SharedChange: Sendable {
-        var entry: SharedProvider?
-        var affected: Set<String>
-        var secret: String = ""
-        var promotedKey: String?
-    }
-
-    private func savedSharedKey(_ entry: SharedProvider) throws -> String? {
-        guard let name = entry.keyName else { return nil }
-        return try apiKeys.get(name)
-    }
-
     private func sharedKey(_ entry: SharedProvider) throws -> String {
         guard entry.provider.usesKey else { return "" }
-        guard let key = try savedSharedKey(entry), !key.isEmpty else { throw DomainError(VPErrorCode.secretUnavailable) }
+        guard let key = try entry.savedKey(in: apiKeys), !key.isEmpty else { throw DomainError(VPErrorCode.secretUnavailable) }
         return key
     }
 

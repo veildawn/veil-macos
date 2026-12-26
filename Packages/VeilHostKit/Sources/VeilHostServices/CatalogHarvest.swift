@@ -5,6 +5,26 @@ import VeilProtocol
 import VeilProviders
 
 extension HostContext {
+    /// A cached catalog is useful for display but never evidence for this attempt.
+    static func verifyProvider(_ target: String, previous: InstanceRecord, candidate: InstanceRecord,
+                               probe: ProbeResult, harvester: CatalogHarvester,
+                               previewEnvironment: [String: String]? = nil) async -> InstanceRecord? {
+        guard !target.isEmpty, candidate.state.isRunnable else { return nil }
+        var fresh = candidate
+        fresh.models = probe.models
+        fresh = await harvester.afterSetup(fresh, previewEnvironment: previewEnvironment)
+        guard fresh.state.isRunnable, fresh.models.contains(where: { $0.providerID == target }) else { return nil }
+        let other = previous.cachedModels(availableIn: candidate.capabilities).filter { $0.providerID != target }
+        let preserveDefault = other.contains(where: \.isDefault)
+        var added = fresh.models.filter { $0.providerID == target }
+        if preserveDefault {
+            for index in added.indices { added[index].isDefault = false }
+        }
+        fresh.models = other + added
+        if fresh.slashCommands.isEmpty { fresh.slashCommands = previous.slashCommands }
+        return fresh
+    }
+
     func refreshModelCatalog(_ id: InstanceID) async throws {
         guard let record = await processor.read({ $0.instances[id] }) else { throw DomainError(VPErrorCode.providerNotFound) }
         guard let driver = drivers[record.driver], !driver.descriptor.isPlaceholder else {

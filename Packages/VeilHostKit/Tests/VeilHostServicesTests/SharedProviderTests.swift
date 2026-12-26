@@ -155,6 +155,31 @@ import VeilTransport
         await #expect(throws: DomainError.self) { try await save(request, to: provider) }
     }
 
+    @Test func probeDistinguishesKeychainFailureFromUnsafeHome() async throws {
+        struct LockedVault: SecretVault {
+            func listNames() throws -> [String] { throw DomainError(VPErrorCode.secretUnavailable) }
+            func get(_ name: String) throws -> String? { throw DomainError(VPErrorCode.secretUnavailable) }
+            func set(_ name: String, value: String) throws { throw DomainError(VPErrorCode.secretUnavailable) }
+            func delete(_ name: String) throws { throw DomainError(VPErrorCode.secretUnavailable) }
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try EngineStore(path: root.appendingPathComponent("host.sqlite").path)
+        let environment = AgentEnvironment(data: root, base: { ["PATH": "/usr/bin:/bin"] })
+        let driver = PiDriver()
+        let library = try AgentLibrary(store: store, environment: environment, drivers: DriverRegistry([driver]), apiKeys: LockedVault())
+        let record = InstanceRecord(id: .make(), driver: driver.kind, authMode: .vendorCLI, state: .ready,
+                                    capabilities: .init(), models: [])
+        let locked = await HostContext.isolatedProbe(driver, record, library)
+        #expect(locked.error?.code == VPErrorCode.secretUnavailable)
+        let home = environment.home(record.id)
+        try FileManager.default.removeItem(at: home)
+        try FileManager.default.createSymbolicLink(at: home, withDestinationURL: root)
+        let unsafe = await HostContext.isolatedProbe(driver, record, library)
+        #expect(unsafe.error?.code == VPErrorCode.isolationFailed)
+    }
+
     @Test func missingSharedKeysCanBeRestoredIndependently() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -308,6 +333,23 @@ import VeilTransport
         #expect(await library.list(records).sharedProviders.first?.modelIds == ["local"])
     }
 
+    private func loseSharedKeyAndProbe(_ vault: InMemorySecretVault, host: VeilHost, client: VPClient) async throws {
+        let key = try #require(try vault.listNames().first)
+        try vault.delete(key)
+        try await host.probeProviders()
+        let library = try await client.call(.environmentList, VPLibraryRequest())
+        let entry = try #require(library.sharedProviders.first)
+        #expect(entry.apiKeyMissing)
+        let list = try await client.call(.providerList)
+        for id in entry.instanceIds {
+            let record = try #require(list.providers.first { $0.id == id })
+            #expect(record.state != .error)
+            #expect(!record.version.isEmpty)
+            #expect(record.capabilities.supportsCustomModelProviders)
+            #expect(!record.models.contains { $0.providerID == target })
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_OPENCODE"] == "1"))
     func openCodeLinksEditsAndUnlinksThroughRPC() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
@@ -317,7 +359,8 @@ import VeilTransport
                                             worktreesRoot: root.appendingPathComponent("worktrees").path,
                                             scratchRoot: root.appendingPathComponent("scratch").path, drivers: [OpenCodeDriver()],
                                             resolveLoginShell: false, appVersion: "test", probeOnStart: false)
-        config.apiKeyVault = InMemorySecretVault()
+        let vault = InMemorySecretVault()
+        config.apiKeyVault = vault
         config.secretVault = InMemorySecretVault()
         config.inboundMCPSecretVault = InMemorySecretVault()
         let host = try await VeilHost.start(config)
@@ -345,10 +388,10 @@ import VeilTransport
             #expect(library.sharedProviders.first?.instanceIds == [instance.id])
             let linked = try await client.call(.providerList)
             #expect(linked.providers.first?.models.contains { $0.id == target + "/demo" } == true)
+            try await loseSharedKeyAndProbe(vault, host: host, client: client)
             var edit = createRequest()
             edit.action = .edit
             edit.revision = library.revision
-            edit.apiKey = ""
             edit.custom.api = "openai-responses"
             edit.custom.manualModelIds = ["team/reasoner"]
             edit.custom.models = [.with { $0.id = "team/reasoner"; $0.efforts = ["off", "high"] }]
@@ -396,7 +439,8 @@ import VeilTransport
                                             worktreesRoot: root.appendingPathComponent("worktrees").path,
                                             scratchRoot: root.appendingPathComponent("scratch").path, drivers: [PiDriver(), DSHDriver()],
                                             resolveLoginShell: false, appVersion: "test", probeOnStart: false)
-        config.apiKeyVault = InMemorySecretVault()
+        let vault = InMemorySecretVault()
+        config.apiKeyVault = vault
         config.secretVault = InMemorySecretVault()
         config.inboundMCPSecretVault = InMemorySecretVault()
         let host = try await VeilHost.start(config)
@@ -425,13 +469,15 @@ import VeilTransport
                 library = try await client.call(.sharedProviderChange, request)
             }
             #expect(Set(library.sharedProviders.first?.instanceIds ?? []) == [pi.id, dsh.id])
+            try await loseSharedKeyAndProbe(vault, host: host, client: client)
             request = createRequest()
             request.custom.baseURL = "http://127.0.0.1:\(endpoint.port)/v1"
             request.revision = library.revision
             request.action = .edit
             request.custom.manualModelIds = ["updated", "alibaba/qwen3.8-flash"]
-            request.apiKey = ""
             library = try await client.call(.sharedProviderChange, request)
+            #expect(library.sharedProviders.first?.apiKeyMissing == false)
+            request.apiKey = ""
             request.action = .models
             request.custom.modelSettingsTarget = "updated"
             request.revision = library.revision
