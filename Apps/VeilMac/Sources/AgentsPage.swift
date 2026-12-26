@@ -442,6 +442,7 @@ struct AgentCard: View {
                 case .rename: RenameAccountSheet(provider: provider)
                 case .apiKey: APIKeySheet(provider: provider)
                 case .cloudAuth: CloudAuthSheet(provider: provider)
+                case .proxyConfig: ProxyConfigSheet(provider: provider)
                 }
             }
             .environment(host)
@@ -630,6 +631,9 @@ struct AgentCard: View {
             }
             if installed, !provider.isSynthetic, !setup.isRunning, !provider.capabilities.apiKeyEnvVar.isEmpty {
                 footerLink(provider.authMode == .apiKey ? "agents.apikey.manage" : "agents.apikey.use") { sheet = .apiKey }
+            }
+            if installed, !provider.isSynthetic, !setup.isRunning, provider.capabilities.supportsCustomProxy {
+                footerLink(provider.authMode == .customProxy ? "agents.proxy.manage" : "agents.proxy.use") { sheet = .proxyConfig }
             }
             if installed, !provider.isSynthetic, !setup.isRunning, !provider.capabilities.cloudProviders.isEmpty {
                 footerLink(provider.authMode == .cloudProvider ? "agents.cloud.manage" : "agents.cloud.use") { sheet = .cloudAuth }

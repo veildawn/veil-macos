@@ -7,6 +7,30 @@ import VeilProtocol
 
 @MainActor
 @Suite struct UsageStoreTests {
+    @Test func customProxyIsExcludedFromUsageQueries() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_000_000))
+        let fetcher = TestFetcher()
+        let store = UsageStore(now: { clock.now })
+        defer { store.detach() }
+
+        var proxy = makeProvider(id: "pin_proxy", driver: "codex")
+        proxy.authMode = .customProxy
+        #expect(!proxy.canQueryUsage)
+
+        let official = makeProvider(id: "pin_official", driver: "codex")
+        store.sync(providers: [proxy, official], fetcher: fetcher.fetch)
+        try await waitUntil { fetcher.callCount == 1 && !store.isAnyLoading }
+        #expect(fetcher.calls == ["pin_official"])
+        #expect(store.records["pin_proxy"] == nil)
+
+        // Switching an already-cached provider to customProxy clears its cached usage record.
+        var switched = official
+        switched.authMode = .customProxy
+        store.sync(providers: [switched], fetcher: fetcher.fetch)
+        #expect(store.records["pin_official"] == nil)
+        #expect(fetcher.callCount == 1)
+    }
+
     @Test func openCodeAppearsOnUsagePageOnlyWithQuotaData() {
         var provider = makeProvider(id: "pin_go", driver: "opencode")
         provider.capabilities.accountUsageRequiresQuota = true

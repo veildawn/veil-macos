@@ -108,6 +108,9 @@ public enum VPOperation: String, CaseIterable, Sendable {
     case providerAPIKeyDelete = "provider.apiKey.delete"
     case providerCloudConfigPut = "provider.cloud_config.put"
     case providerCloudConfigDelete = "provider.cloud_config.delete"
+    case providerLocalProxyDetect = "provider.proxy_config.detect"
+    case providerProxyConfigPut = "provider.proxy_config.put"
+    case providerProxyConfigDelete = "provider.proxy_config.delete"
     case providerManifestRefresh = "provider.manifest.refresh"
     case historyImportScan = "history.import.scan"
     case historyImportConfigure = "history.import.configure"
@@ -205,7 +208,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     /// Mutating calls carry a `command_id`; a retry with the same id returns the recorded response.
     public var requiresCommandID: Bool {
         switch self {
-        case .traceCapture, .mobileAction, .orchestratorPut, .pipelineStart, .roleTest, .delegationApply, .hostDatabaseArchive, .projectSetupTrust, .projectRun, .projectAdd, .projectUpdate, .projectDelete, .threadSideChat, .threadResume, .threadCreate, .threadDraftPut, .threadRename, .threadSetLifecycle, .threadSetSelection, .threadDismissRestartInterruption, .threadPromote, .threadFork, .threadRollback, .threadResumeOnReset, .turnSend, .turnInterrupt, .turnCancelQueued, .requestRespond, .fileWrite, .gitCommit, .gitPush, .gitPRCreate, .workspaceIntegrate, .workspaceCleanup, .waitCancel, .shareAnswer, .workCreate, .workUpdate, .workSlots, .taskCreate, .taskStart, .taskUpdate, .taskDeliver, .taskReview, .taskCancel, .taskReopen, .taskUntrack, .taskArchive, .taskVerify, .taskSetIntegration, .secretPut, .secretDelete, .providerCreate, .providerUpdate, .providerDelete, .providerAPIKeyPut, .providerAPIKeyDelete, .providerCloudConfigPut, .providerCloudConfigDelete, .historyImportConfigure, .historyImportRun, .triggerFire, .triggerWebhookConfigure, .providerSetupStart, .providerSetupCancel, .sharedProviderChange, .environmentPut, .skillPut, .skillDelete, .skillTokenSet, .mcpPut, .mcpDelete, .mcpBuiltinPut, .mcpInboundPut, .mcpInboundRotate, .settingsPut, .surfaceProfileDelete, .surfaceDataClear, .scheduleCreate, .scheduleUpdate, .scheduleDelete, .scheduleRun, .teamCreatePresets, .memberPut, .memberDelete, .chatCreate, .chatUpdate, .chatReset, .chatDelete, .memoryPut, .memoryRevert, .proposalAnswer, .rulePut, .ruleDelete, .ruleRun: true
+        case .traceCapture, .mobileAction, .orchestratorPut, .pipelineStart, .roleTest, .delegationApply, .hostDatabaseArchive, .projectSetupTrust, .projectRun, .projectAdd, .projectUpdate, .projectDelete, .threadSideChat, .threadResume, .threadCreate, .threadDraftPut, .threadRename, .threadSetLifecycle, .threadSetSelection, .threadDismissRestartInterruption, .threadPromote, .threadFork, .threadRollback, .threadResumeOnReset, .turnSend, .turnInterrupt, .turnCancelQueued, .requestRespond, .fileWrite, .gitCommit, .gitPush, .gitPRCreate, .workspaceIntegrate, .workspaceCleanup, .waitCancel, .shareAnswer, .workCreate, .workUpdate, .workSlots, .taskCreate, .taskStart, .taskUpdate, .taskDeliver, .taskReview, .taskCancel, .taskReopen, .taskUntrack, .taskArchive, .taskVerify, .taskSetIntegration, .secretPut, .secretDelete, .providerCreate, .providerUpdate, .providerDelete, .providerAPIKeyPut, .providerAPIKeyDelete, .providerCloudConfigPut, .providerCloudConfigDelete, .providerProxyConfigPut, .providerProxyConfigDelete, .historyImportConfigure, .historyImportRun, .triggerFire, .triggerWebhookConfigure, .providerSetupStart, .providerSetupCancel, .sharedProviderChange, .environmentPut, .skillPut, .skillDelete, .skillTokenSet, .mcpPut, .mcpDelete, .mcpBuiltinPut, .mcpInboundPut, .mcpInboundRotate, .settingsPut, .surfaceProfileDelete, .surfaceDataClear, .scheduleCreate, .scheduleUpdate, .scheduleDelete, .scheduleRun, .teamCreatePresets, .memberPut, .memberDelete, .chatCreate, .chatUpdate, .chatReset, .chatDelete, .memoryPut, .memoryRevert, .proposalAnswer, .rulePut, .ruleDelete, .ruleRun: true
         default: false
         }
     }
@@ -213,7 +216,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     /// Calls a connection runs in arrival order: every mutating call, plus these.
     public var isOrdered: Bool {
         switch self {
-        case .traceCapture, .mobileRemoteConfigure, .mobileRemoteBegin, .mobileRemoteDecide, .mobileRemoteSetAccess, .mobileRemoteRevoke, .mobileRemoteStop, .mobileAction, .orchestratorPut, .pipelineStart, .roleTest, .delegationApply, .hostDatabaseArchive, .projectSetupTrust, .projectRun, .projectAdd, .projectUpdate, .projectDelete, .threadSideChat, .threadResume, .threadCreate, .threadDraftPut, .threadRename, .threadSetLifecycle, .threadSetSelection, .threadDismissRestartInterruption, .threadPromote, .threadFork, .threadRollback, .threadResumeOnReset, .turnSend, .turnInterrupt, .turnCancelQueued, .requestRespond, .fileWrite, .blobPut, .gitCommit, .gitPush, .gitPRCreate, .workspaceIntegrate, .workspaceCleanup, .waitCancel, .shareAnswer, .workCreate, .workUpdate, .workSlots, .taskCreate, .taskStart, .taskUpdate, .taskDeliver, .taskReview, .taskCancel, .taskReopen, .taskUntrack, .taskArchive, .taskVerify, .taskSetIntegration, .secretPut, .secretDelete, .providerCreate, .providerUpdate, .providerDelete, .providerAPIKeyPut, .providerAPIKeyDelete, .providerCloudConfigPut, .providerCloudConfigDelete, .historyImportConfigure, .historyImportRun, .triggerFire, .triggerWebhookConfigure, .providerSetupStart, .providerSetupCancel, .providerSetupInput, .sharedProviderChange, .environmentPut, .skillPut, .skillDelete, .skillTokenSet, .mcpPut, .mcpDelete, .mcpBuiltinPut, .mcpInboundPut, .mcpInboundRotate, .settingsPut, .surfaceComponent, .surfaceOpen, .surfaceClose, .surfaceNavigate, .surfaceControl, .surfaceAdopt, .surfaceDialog, .surfaceConfigure, .surfaceFind, .surfaceProfileDelete, .surfaceDataClear, .terminalOpen, .terminalClose, .terminalResize, .scheduleCreate, .scheduleUpdate, .scheduleDelete, .scheduleRun, .teamCreatePresets, .memberPut, .memberDelete, .chatCreate, .chatUpdate, .chatReset, .chatDelete, .memoryPut, .memoryRevert, .proposalAnswer, .rulePut, .ruleDelete, .ruleRun: true
+        case .traceCapture, .mobileRemoteConfigure, .mobileRemoteBegin, .mobileRemoteDecide, .mobileRemoteSetAccess, .mobileRemoteRevoke, .mobileRemoteStop, .mobileAction, .orchestratorPut, .pipelineStart, .roleTest, .delegationApply, .hostDatabaseArchive, .projectSetupTrust, .projectRun, .projectAdd, .projectUpdate, .projectDelete, .threadSideChat, .threadResume, .threadCreate, .threadDraftPut, .threadRename, .threadSetLifecycle, .threadSetSelection, .threadDismissRestartInterruption, .threadPromote, .threadFork, .threadRollback, .threadResumeOnReset, .turnSend, .turnInterrupt, .turnCancelQueued, .requestRespond, .fileWrite, .blobPut, .gitCommit, .gitPush, .gitPRCreate, .workspaceIntegrate, .workspaceCleanup, .waitCancel, .shareAnswer, .workCreate, .workUpdate, .workSlots, .taskCreate, .taskStart, .taskUpdate, .taskDeliver, .taskReview, .taskCancel, .taskReopen, .taskUntrack, .taskArchive, .taskVerify, .taskSetIntegration, .secretPut, .secretDelete, .providerCreate, .providerUpdate, .providerDelete, .providerAPIKeyPut, .providerAPIKeyDelete, .providerCloudConfigPut, .providerCloudConfigDelete, .providerProxyConfigPut, .providerProxyConfigDelete, .historyImportConfigure, .historyImportRun, .triggerFire, .triggerWebhookConfigure, .providerSetupStart, .providerSetupCancel, .providerSetupInput, .sharedProviderChange, .environmentPut, .skillPut, .skillDelete, .skillTokenSet, .mcpPut, .mcpDelete, .mcpBuiltinPut, .mcpInboundPut, .mcpInboundRotate, .settingsPut, .surfaceComponent, .surfaceOpen, .surfaceClose, .surfaceNavigate, .surfaceControl, .surfaceAdopt, .surfaceDialog, .surfaceConfigure, .surfaceFind, .surfaceProfileDelete, .surfaceDataClear, .terminalOpen, .terminalClose, .terminalResize, .scheduleCreate, .scheduleUpdate, .scheduleDelete, .scheduleRun, .teamCreatePresets, .memberPut, .memberDelete, .chatCreate, .chatUpdate, .chatReset, .chatDelete, .memoryPut, .memoryRevert, .proposalAnswer, .rulePut, .ruleDelete, .ruleRun: true
         default: false
         }
     }
@@ -326,6 +329,9 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .providerAPIKeyDelete: VPProviderAPIKeyDeleteRequest.self
         case .providerCloudConfigPut: VPProviderCloudConfigPutRequest.self
         case .providerCloudConfigDelete: VPProviderCloudConfigDeleteRequest.self
+        case .providerLocalProxyDetect: VPProviderLocalProxyDetectRequest.self
+        case .providerProxyConfigPut: VPProviderProxyConfigPutRequest.self
+        case .providerProxyConfigDelete: VPProviderProxyConfigDeleteRequest.self
         case .providerManifestRefresh: VPProviderManifestRefreshRequest.self
         case .historyImportScan: VPEmpty.self
         case .historyImportConfigure: VPHistoryImportConfigureRequest.self
@@ -520,6 +526,9 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .providerAPIKeyDelete: VPProviderUpdateResponse.self
         case .providerCloudConfigPut: VPProviderUpdateResponse.self
         case .providerCloudConfigDelete: VPProviderUpdateResponse.self
+        case .providerLocalProxyDetect: VPProviderLocalProxyDetectResponse.self
+        case .providerProxyConfigPut: VPProviderUpdateResponse.self
+        case .providerProxyConfigDelete: VPProviderUpdateResponse.self
         case .providerManifestRefresh: VPProviderManifestRefreshResponse.self
         case .historyImportScan: VPHistoryImportScanResponse.self
         case .historyImportConfigure: VPEmpty.self
@@ -1024,6 +1033,18 @@ extension VPOp where Request == VPProviderCloudConfigDeleteRequest, Response == 
     public static var providerCloudConfigDelete: Self { Self(.providerCloudConfigDelete) }
 }
 
+extension VPOp where Request == VPProviderLocalProxyDetectRequest, Response == VPProviderLocalProxyDetectResponse {
+    public static var providerLocalProxyDetect: Self { Self(.providerLocalProxyDetect) }
+}
+
+extension VPOp where Request == VPProviderProxyConfigPutRequest, Response == VPProviderUpdateResponse {
+    public static var providerProxyConfigPut: Self { Self(.providerProxyConfigPut) }
+}
+
+extension VPOp where Request == VPProviderProxyConfigDeleteRequest, Response == VPProviderUpdateResponse {
+    public static var providerProxyConfigDelete: Self { Self(.providerProxyConfigDelete) }
+}
+
 extension VPOp where Request == VPProviderManifestRefreshRequest, Response == VPProviderManifestRefreshResponse {
     public static var providerManifestRefresh: Self { Self(.providerManifestRefresh) }
 }
@@ -1331,5 +1352,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "593bb31437a255932d4840db933f0f854a66e3ec124794e1afed5f46f5297be1"
+    public static let schemaFingerprint = "28a4904d7063db6ec8f1733524bd476b16b6e059ea35760817f5fa711a9383fc"
 }

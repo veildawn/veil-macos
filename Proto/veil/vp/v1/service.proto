@@ -246,6 +246,12 @@ service Host {
   rpc ProviderCloudConfigPut(ProviderCloudConfigPutRequest) returns (ProviderUpdateResponse);
   // @op provider.cloud_config.delete mutating
   rpc ProviderCloudConfigDelete(ProviderCloudConfigDeleteRequest) returns (ProviderUpdateResponse);
+  // @op provider.proxy_config.detect
+  rpc ProviderLocalProxyDetect(ProviderLocalProxyDetectRequest) returns (ProviderLocalProxyDetectResponse);
+  // @op provider.proxy_config.put mutating
+  rpc ProviderProxyConfigPut(ProviderProxyConfigPutRequest) returns (ProviderUpdateResponse);
+  // @op provider.proxy_config.delete mutating
+  rpc ProviderProxyConfigDelete(ProviderProxyConfigDeleteRequest) returns (ProviderUpdateResponse);
   // @op provider.manifest.refresh
   rpc ProviderManifestRefresh(ProviderManifestRefreshRequest) returns (ProviderManifestRefreshResponse);
   // @op history.import.scan

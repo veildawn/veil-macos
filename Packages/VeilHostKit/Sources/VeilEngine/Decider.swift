@@ -462,12 +462,14 @@ struct DecisionContext {
             try createInstance(driver: driver, displayName: displayName)
         case let .updateInstance(id, displayName, isDefault, preferences):
             try updateInstance(id: id, displayName: displayName, isDefault: isDefault, preferences: preferences)
-        case let .setInstanceAuthMode(id, authMode, cloudProvider):
+        case let .setInstanceAuthMode(id, authMode, cloudProvider, proxyConfig):
             guard var record = state.instances[id] else { throw DomainError(VPErrorCode.providerNotFound, ["instance": id.rawValue]) }
             let nextCloud = authMode == .cloudProvider ? cloudProvider : nil
-            if record.authMode != authMode || record.cloudProvider != nextCloud {
+            let nextProxy = authMode == .customProxy ? proxyConfig : nil
+            if record.authMode != authMode || record.cloudProvider != nextCloud || record.proxyConfig != nextProxy {
                 record.authMode = authMode
                 record.cloudProvider = nextCloud
+                record.proxyConfig = nextProxy
                 state.instances[id] = record
                 touch(.instance(id))
             }

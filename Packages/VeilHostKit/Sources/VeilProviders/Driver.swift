@@ -55,6 +55,7 @@ public struct DriverDescriptor: Sendable, Equatable {
     public var isolation: AgentIsolation?
     public var apiKeySupport: APIKeySupport?
     public var cloudProviderSupport: CloudProviderSupport?
+    public var customProxy: CustomProxyCapabilities?
     /// This driver can project a user-supplied OpenAI-compatible catalog.
     public var supportsCustomModelProviders: Bool
     /// True when logging in adds another provider to an already-runnable instance
@@ -71,6 +72,7 @@ public struct DriverDescriptor: Sendable, Equatable {
                 isolation: AgentIsolation? = nil,
                 apiKeySupport: APIKeySupport? = nil,
                 cloudProviderSupport: CloudProviderSupport? = nil,
+                customProxy: CustomProxyCapabilities? = nil,
                 supportsCustomModelProviders: Bool = false,
                 additiveLogin: Bool = false) {
         self.isSynthetic = isSynthetic
@@ -89,6 +91,7 @@ public struct DriverDescriptor: Sendable, Equatable {
         self.isolation = isolation
         self.apiKeySupport = apiKeySupport
         self.cloudProviderSupport = cloudProviderSupport
+        self.customProxy = customProxy
         self.supportsCustomModelProviders = supportsCustomModelProviders
         self.additiveLogin = additiveLogin
     }
@@ -174,6 +177,17 @@ public protocol ProviderDriver: Sendable {
 
     func openSession(_ request: SessionRequest) async throws -> any ProviderSession
     func closeInstance(_ instanceID: InstanceID) async
+
+    /// Read-only discovery of a locally configured proxy (e.g. Magpie) for this driver.
+    func detectLocalProxy(baseEnvironment: [String: String]) -> ResolvedCustomProxy?
+    /// Validates non-secret config, optional secret, and optional headers for this driver.
+    func validateCustomProxy(_ config: CustomProxyConfig, secret: String?, headers: [String: String]) throws -> CustomProxyConfig
+    /// Projects sanitized proxy settings into the instance's isolated home and environment.
+    func applyCustomProxy(_ config: CustomProxyConfig, secret: String?, headers: [String: String],
+                          baseEnvironment: [String: String], isolatedHome: URL,
+                          into environment: inout [String: String]) throws -> ProxyConfigSummary
+    /// Removes projected proxy files inside the instance's isolated home.
+    func cleanupCustomProxy(isolatedHome: URL)
 }
 
 extension ProviderDriver {
@@ -207,6 +221,17 @@ extension ProviderDriver {
         HarvestResult(models: [], error: DomainError(VPErrorCode.providerUnsupported, ["driver": kind]))
     }
     public func closeInstance(_ instanceID: InstanceID) async {}
+
+    public func detectLocalProxy(baseEnvironment: [String: String]) -> ResolvedCustomProxy? { nil }
+    public func validateCustomProxy(_ config: CustomProxyConfig, secret: String?, headers: [String: String]) throws -> CustomProxyConfig {
+        throw DomainError(VPErrorCode.providerUnsupported, ["driver": kind])
+    }
+    public func applyCustomProxy(_ config: CustomProxyConfig, secret: String?, headers: [String: String],
+                                 baseEnvironment: [String: String], isolatedHome: URL,
+                                 into environment: inout [String: String]) throws -> ProxyConfigSummary {
+        throw DomainError(VPErrorCode.providerUnsupported, ["driver": kind])
+    }
+    public func cleanupCustomProxy(isolatedHome: URL) {}
 }
 
 public struct ProbeContext: Sendable {

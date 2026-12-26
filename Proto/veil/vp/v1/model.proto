@@ -615,6 +615,35 @@ enum AuthMode {
   AUTH_MODE_API_KEY = 2;
   AUTH_MODE_CLOUD_PROVIDER = 3;
   AUTH_MODE_PARTNER_OAUTH = 4;
+  AUTH_MODE_CUSTOM_PROXY = 5;
+}
+
+enum ProxyConfigSource {
+  PROXY_CONFIG_SOURCE_UNSPECIFIED = 0;
+  PROXY_CONFIG_SOURCE_LOCAL_SYNC = 1;
+  PROXY_CONFIG_SOURCE_MANUAL = 2;
+}
+
+enum ProxyAuthStyle {
+  PROXY_AUTH_STYLE_UNSPECIFIED = 0;
+  PROXY_AUTH_STYLE_NONE = 1;
+  PROXY_AUTH_STYLE_BEARER_TOKEN = 2;
+  PROXY_AUTH_STYLE_API_KEY = 3;
+}
+
+// Non-secret read projection of an instance's custom proxy configuration.
+message ProxyConfigSummary {
+  ProxyConfigSource source = 1;
+  // Detected local source identifier, e.g. "magpie" or "local".
+  string detected_source = 2;
+  string base_url = 3;
+  ProxyAuthStyle auth_style = 4;
+  string wire_api = 5;
+  string default_model = 6;
+  repeated string model_ids = 7;
+  map<string, string> tier_models = 8;
+  repeated string header_names = 9;
+  bool has_secret = 10;
 }
 
 enum McpSupport {
@@ -754,6 +783,11 @@ message Capabilities {
   bool account_usage_requires_quota = 34;
   // Encoding used for attachments when guiding the running turn.
   SteeringMedia steering_media = 35;
+  bool supports_custom_proxy = 36;
+  repeated string proxy_wire_apis = 37;
+  repeated string proxy_tier_model_keys = 38;
+  bool proxy_supports_custom_headers = 39;
+  repeated ProxyAuthStyle proxy_auth_styles = 40;
 }
 
 enum SteeringMedia {
@@ -851,6 +885,8 @@ message ProviderInstance {
   string installed_app_version = 20;
   // True only when available_version came from the installation channel's release check.
   bool available_version_checked = 21;
+  // Non-secret summary of the active custom proxy configuration, if any.
+  ProxyConfigSummary proxy_config = 22;
 }
 
 // Key-value sub-detail within a usage window (e.g. MCP tool breakdown).

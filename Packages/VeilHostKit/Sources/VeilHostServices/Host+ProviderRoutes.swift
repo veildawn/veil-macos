@@ -21,6 +21,9 @@ extension HostContext {
         routes.on(.providerAPIKeyDelete) { host, request, call in try await host.handleProviderAPIKeyDelete(request, call) }
         routes.on(.providerCloudConfigPut) { host, request, call in try await host.handleProviderCloudConfigPut(request, call) }
         routes.on(.providerCloudConfigDelete) { host, request, call in try await host.handleProviderCloudConfigDelete(request, call) }
+        routes.on(.providerLocalProxyDetect) { host, request, _ in try await host.handleProviderLocalProxyDetect(request) }
+        routes.on(.providerProxyConfigPut) { host, request, call in try await host.handleProviderProxyConfigPut(request, call) }
+        routes.on(.providerProxyConfigDelete) { host, request, call in try await host.handleProviderProxyConfigDelete(request, call) }
         routes.on(.providerUsage) { host, request, call in try await host.handleProviderUsage(request, call) }
         routes.on(.providerRefresh) { host, request, call in try await host.handleProviderRefresh(request, call) }
         routes.on(.providerManifestRefresh) { host, request, call in try await host.handleProviderManifestRefresh(request, call) }
@@ -119,6 +122,18 @@ extension HostContext {
         return try await deleteProviderCloudConfig(
             request, commandID: call.commandID, origin: .local
         )
+    }
+
+    func handleProviderLocalProxyDetect(_ request: VPProviderLocalProxyDetectRequest) async throws -> VPProviderLocalProxyDetectResponse {
+        try await detectLocalProxyConfig(request)
+    }
+
+    func handleProviderProxyConfigPut(_ request: VPProviderProxyConfigPutRequest, _ call: CallContext) async throws -> VPProviderUpdateResponse {
+        try await putProviderProxyConfig(request, commandID: call.commandID, origin: .local)
+    }
+
+    func handleProviderProxyConfigDelete(_ request: VPProviderProxyConfigDeleteRequest, _ call: CallContext) async throws -> VPProviderUpdateResponse {
+        try await deleteProviderProxyConfig(request, commandID: call.commandID, origin: .local)
     }
 
     func handleProviderManifestRefresh(_ request: VPProviderManifestRefreshRequest, _ call: CallContext) async throws -> VPProviderManifestRefreshResponse {

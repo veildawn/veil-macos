@@ -155,6 +155,8 @@ actor CatalogHarvester {
         let accountRouteChanged = (previous?.capabilities.accountLoginTargets ?? [:]) != updated.capabilities.accountLoginTargets
             || (previous?.capabilities.customProviderIDs ?? []) != updated.capabilities.customProviderIDs
             || (previous?.state == .loggingIn && !updated.capabilities.accountLoginTargets.isEmpty)
+            || previous?.authMode != updated.authMode
+            || previous?.proxyConfig != updated.proxyConfig
         let needsSlashCommands = updated.slashCommands.isEmpty && driver.descriptor.harvestsSlashCommands
         guard updated.models.isEmpty || versionChanged || accountRouteChanged || needsSlashCommands else { return }
         if let pending = inFlight[updated.id] {

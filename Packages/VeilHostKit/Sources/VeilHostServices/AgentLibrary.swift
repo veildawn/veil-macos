@@ -55,19 +55,20 @@ actor AgentLibrary {
         var skillRevisions: [String: UInt64]?
         var commands: [String] = []
         var cloudConfigs: [String: CloudCredentialConfig]? = nil
+        var proxyConfigs: [String: CustomProxyConfig]? = nil
         var piProviders: [String: [PiCustomProvider]]?
         var sharedProviders: [String: SharedProvider]?
     }
     static let key = "provider.library.v1"
     let environment: AgentEnvironment
     let packages: SkillPackages
-    private let store: EngineStore
-    private let drivers: DriverRegistry
+    let store: EngineStore
+    let drivers: DriverRegistry
     private let secrets: any MCPSecretStore
     let skillAccess: SkillGitHubAccess
     var changingSkillToken = false
     var skillMarket: SkillMarket
-    private let apiKeys: any SecretVault
+    let apiKeys: any SecretVault
     private(set) var state: State
     private(set) var catalog: VPAgentLibrary
     // The isolated home is shared by projects, each of which may enable
@@ -199,6 +200,12 @@ actor AgentLibrary {
         state.cloudConfigs?[id.rawValue]
     }
 
+    /// Persists a state change prepared by an extension of this actor.
+    func commit(_ next: State) throws {
+        try store.setSetting(Self.key, next)
+        state = next
+    }
+
     /// A login or preferences terminal can change native state without
     /// changing any of the public library entries.
     func invalidate(_ id: InstanceID) throws -> UInt64 {
@@ -223,9 +230,7 @@ actor AgentLibrary {
             next.sharedProviders?[entry.provider.id]?.instances.remove(raw)
             changed = true
         }
-        if next.cloudConfigs?.removeValue(forKey: raw) != nil {
-            changed = true
-        }
+        if next.cloudConfigs?.removeValue(forKey: raw) != nil || next.proxyConfigs?.removeValue(forKey: raw) != nil { changed = true }
         if lib.environments.contains(where: { $0.instanceID == raw }) {
             lib.environments.removeAll { $0.instanceID == raw }
             changed = true
@@ -443,6 +448,8 @@ actor AgentLibrary {
             default:
                 break
             }
+        } else if record.authMode == .customProxy {
+            try applyProxyConfig(for: record, into: &env)
         } else {
             switch drivers[record.driver]?.descriptor.apiKeySupport {
             case let .environmentVariable(varName):

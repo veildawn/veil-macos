@@ -5,7 +5,7 @@ import VeilProtocol
 public extension VPProviderInstance {
     /// Whether this instance is eligible for PRV-09 subscription usage queries.
     var canQueryUsage: Bool {
-        !isSynthetic && isReady && capabilities.accountUsage
+        !isSynthetic && isReady && capabilities.accountUsage && authMode != .customProxy
     }
 
     func isVisibleOnUsagePage(record: UsageRecord?) -> Bool {

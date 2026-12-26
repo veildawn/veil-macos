@@ -711,6 +711,51 @@ message ProviderCloudConfigDeleteRequest {
   string instance_id = 1;
 }
 
+// provider.proxy_config.detect / put / delete
+message ProviderLocalProxyDetectRequest {
+  string instance_id = 1;
+}
+
+message ProviderLocalProxyDetectResponse {
+  bool detected = 1;
+  // Detected local source identifier, e.g. "magpie" or "local".
+  string source_kind = 2;
+  // Display path of the detected local config file (never a secret).
+  string source_path = 3;
+  string base_url = 4;
+  ProxyAuthStyle auth_style = 5;
+  string wire_api = 6;
+  string default_model = 7;
+  repeated string model_ids = 8;
+  map<string, string> tier_models = 9;
+  repeated string header_names = 10;
+  bool has_secret = 11;
+}
+
+message ProviderProxyConfigPutRequest {
+  string instance_id = 1;
+  ProxyConfigSource source = 2;
+  // For MANUAL mode: when true and secret/custom_headers are omitted, import them
+  // from the detected local CLI config directly on the host without exposing secrets.
+  bool import_from_local = 3;
+  string base_url = 4;
+  ProxyAuthStyle auth_style = 5;
+  // Write-only credential; blank retains existing secret on edit when base_url is unchanged.
+  string secret = 6;
+  bool clear_secret = 7;
+  string wire_api = 8;
+  string default_model = 9;
+  repeated string model_ids = 10;
+  map<string, string> tier_models = 11;
+  // Write-only custom HTTP headers (values stored in Keychain, never returned).
+  map<string, string> custom_headers = 12;
+  bool clear_headers = 13;
+}
+
+message ProviderProxyConfigDeleteRequest {
+  string instance_id = 1;
+}
+
 // provider.manifest.refresh (PRV-12, SEC-07)
 message ProviderManifestRefreshRequest {
   string url = 1;

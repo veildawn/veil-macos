@@ -6,7 +6,7 @@ import VeilUI
 
 /// What an agent card opens instead of growing.
 enum AgentSheet: String, Identifiable {
-    case output, details, diagnostics, environment, rename, apiKey, cloudAuth
+    case output, details, diagnostics, environment, rename, apiKey, cloudAuth, proxyConfig
     var id: String { rawValue }
 }
 

@@ -44,10 +44,11 @@ package final class InitialQuota: Sendable {
 }
 
 extension InstanceRecord {
-    fileprivate func canReplace(_ source: InstanceRecord, model: ModelInfo, selection: ModelSelection, mode: RuntimeMode) -> Bool {
+    func canReplace(_ source: InstanceRecord, model: ModelInfo, selection: ModelSelection, mode: RuntimeMode) -> Bool {
         let effective = source.capabilities.effectiveMode(mode)
         guard driver == source.driver, id != source.id, !capabilities.isSynthetic, state.isRunnable,
               authMode == source.authMode, cloudProvider == source.cloudProvider,
+              proxyConfig == source.proxyConfig,
               capabilities.effectiveMode(mode) == effective, capabilities.permissionModes.contains(effective),
               let target = models.first(where: { $0.id == model.id }),
               target.providerID == model.providerID, target.promptLoginTarget == model.promptLoginTarget,
