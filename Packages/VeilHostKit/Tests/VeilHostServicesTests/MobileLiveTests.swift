@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VeilEngine
 import VeilProtocol
+import VeilProviders
 import VeilSystem
 import VeilClientRuntime
 import VeilSurfaces
@@ -10,6 +11,15 @@ import VeilSurfaces
 /// DEV-01, DEV-05. Use a disposable device owned exclusively by this test.
 /// No existing simulator or physical device is selected for capture.
 @Suite(.serialized) struct MobileLiveTests {
+    private func firstDisplay(_ client: VPClient, id: String, viewer: String) async throws -> VPMobileFrame {
+        let subscription = client.subscribe(.mobileWatch, VPMobileWatch.with {
+            $0.id = id; $0.viewer = viewer; $0.layer = true
+        })
+        defer { client.cancel(stream: subscription.sid) }
+        for try await item in subscription.items { return try VPMobileFrame(serializedBytes: item.payload) }
+        throw DomainError(VPErrorCode.mobileUnavailable)
+    }
+
     private func checkAgentControl(_ client: VPClient, host: VeilHost, viewer: String, id: String,
                                    frame: String, android: Bool) async throws {
         let list: VPProviderListResponse = try await client.call(.providerList)
@@ -85,9 +95,7 @@ import VeilSurfaces
             var observed = false
             let deadline = ContinuousClock.now + .seconds(6)
             while ContinuousClock.now < deadline {
-                let view = try await client.call(.mobilePreview, VPMobileWatch.with {
-                    $0.id = id; $0.viewer = viewer; $0.livePreview = true
-                })
+                let view = try await firstDisplay(client, id: id, viewer: viewer)
                 if view.recent.first?.operation == .swipe {
                     #expect(view.recent.first?.agent == true && !view.controller && view.frameID.isEmpty)
                     #expect(view.recent.first?.durationMs == 3000)
@@ -115,6 +123,25 @@ import VeilSurfaces
         await #expect(throws: DomainError.self) {
             _ = try await mobile.agentCall(caller, id: id, tool: "veil_device_screenshot", arguments: [:])
         }
+    }
+
+    /// Metadata only, never issue a screenshot or open a capture session.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_USB_LIVE"] == "1"))
+    func wiredDisplayMetadata() async throws {
+        struct Observer: ProcessObserver {
+            func started(_ stamp: ProcessStamp, kind: String, owner: String) {}
+            func exited(_ stamp: ProcessStamp) {}
+        }
+        let sdk = MobileTools(environment: ProcessInfo.processInfo.environment, observer: Observer())
+        let phones = await sdk.apple().0.filter { $0.wiredScreen != nil }
+        try #require(phones.count == 1)
+        let target = phones[0]
+        let data = try await sdk.deviceFile(["device", "info", "displays", "--device", target.address],
+                                            option: "--json-output", ext: "json")
+        let viewer = UUID().uuidString
+        let screen = try #require(MobileFrames.usbScreen(data, target: target, viewer: viewer, uniqueName: true))
+        #expect(screen.png.isEmpty && screen.contextID == 0 && screen.width > 0 && screen.height > 0)
+        #expect(screen.usbScreenKeys.contains(MobileScreenKey.name(target.info.name, viewer: viewer)))
     }
 
     /// Only the AVD created under a caller-provided temporary SDK home is eligible.
@@ -206,11 +233,8 @@ import VeilSurfaces
                 let initial = try await target()
                 try #require(initial.state == "stopped" && !initial.owned)
                 let viewer = UUID().uuidString
-                func live(after previous: String = "") async throws -> VPMobileFrame {
-                    try await client.call(.mobilePreview, VPMobileWatch.with {
-                        $0.id = initial.id; $0.viewer = viewer
-                        $0.livePreview = true; $0.previousImageID = previous
-                    })
+                func live() async throws -> VPMobileFrame {
+                    try await firstDisplay(client, id: initial.id, viewer: viewer)
                 }
                 func perform(_ op: VPMobileOperation, argument: String = "") async throws {
                     // The viewer keeps renewing its lease between slow SDK operations.
@@ -237,26 +261,28 @@ import VeilSurfaces
                 let external = await fallback.resolve(query)
                 try #require(!external.id.isEmpty && !external.owned)
                 let still = try await fallback.preview(.with {
-                    $0.id = external.id; $0.viewer = viewer; $0.livePreview = true
-                })
-                #expect(still.controller && !still.simulatorInput && !still.png.isEmpty && still.previewJpeg.isEmpty)
+                    $0.id = external.id; $0.viewer = viewer
+                }, layer: true)
+                #expect(still.controller && !still.simulatorInput && !still.png.isEmpty && still.contextID == 0)
                 await #expect(throws: DomainError(VPErrorCode.mobileUnavailable)) {
                     try await fallback.perform(.with {
                         $0.id = external.id; $0.viewer = viewer; $0.frameID = still.frameID; $0.operation = .tap
                     })
                 }
                 await fallback.reap(stop: true)
+                // The live subscription carries geometry and a display handle,
+                // never image bytes. A separate capture still returns a real PNG.
+                let preview = try await live()
+                #expect(preview.contextID != 0 && preview.png.isEmpty)
                 let image: VPMobileFrame = try await client.call(.mobilePreview, VPMobileWatch.with {
                     $0.id = resolved.id; $0.viewer = viewer
                 })
                 try #require(image.width > 0 && image.height > 0 && image.controller && image.simulatorInput)
-                #expect(image.png.starts(with: [137, 80, 78, 71]) && !image.imageID.isEmpty)
-                let preview = try await live()
-                #expect(preview.previewJpeg.starts(with: [255, 216]) && preview.png.isEmpty)
+                #expect(image.png.starts(with: [137, 80, 78, 71]) && image.contextID == 0)
                 #expect(preview.width == image.width && preview.height == image.height && preview.frameID == image.frameID)
-                let next = try await live(after: preview.imageID)
+                let next = try await live()
                 #expect(next.simulatorInput && next.controller && next.frameID == preview.frameID)
-                #expect(next.previewJpeg.isEmpty == (next.imageID == preview.imageID))
+                #expect(next.contextID != 0 && next.png.isEmpty)
                 #expect(ready.idleDeadlineMs > 0)
                 try await perform(.appearanceDark)
                 try await perform(.appearanceLight)
@@ -281,7 +307,7 @@ import VeilSurfaces
                 })
                 try await perform(.home)
                 try await perform(.hardwareKey, argument: "escape")
-                let last = try await live(after: fresh.imageID)
+                let last = try await live()
                 let drag = try #require(last.recent.first { !$0.agent && $0.operation == .swipe })
                 #expect(drag.durationMs == 0 && drag.x == 0 && drag.endX == 0)
                 #expect(last.recent.contains { !$0.agent && $0.operation == .home })

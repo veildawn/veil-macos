@@ -6,6 +6,37 @@ import VeilTransport
 @testable import VeilClientRuntime
 
 @Suite struct ClientOversizedFrameTests {
+    @Test func slowMobileViewerKeepsOnlyTheNewestDisplayAndLease() async throws {
+        let (endpoint, peer) = InMemoryTransport.pair()
+        let client = VPClient(transport: endpoint)
+        defer { client.close(); peer.close() }
+        let (sid, updates) = client.subscribe(.mobileWatch, VPMobileWatch())
+        for index in 1...40 {
+            let snapshot = VPMobileFrame.with {
+                $0.contextID = UInt32(index)
+                $0.controller = index < 40
+                $0.frameID = index < 40 ? "old" : ""
+            }
+            let bytes = try snapshot.serializedData()
+            peer.send(.with {
+                $0.streamItem.sid = sid
+                $0.streamItem.seq = UInt64(index)
+                $0.streamItem.payload = bytes
+            })
+        }
+        // The ordered pong proves that the client processed the whole burst
+        // before the viewer starts reading, without relying on a sleep.
+        peer.send(.with { $0.ping.nonce = 42 })
+        for try await frame in peer.inbound where frame.pong.nonce == 42 { break }
+        var iterator = updates.makeAsyncIterator()
+        let item = try #require(try await iterator.next())
+        let latest = try VPMobileFrame(serializedBytes: item.payload)
+        #expect(item.seq == 40 && latest.contextID == 40)
+        #expect(!latest.controller && latest.frameID.isEmpty)
+        client.cancel(stream: sid)
+        #expect(try await iterator.next() == nil)
+    }
+
     @Test func oversizedCallThrowsFrameTooLargeWithoutClosingConnection() async throws {
         let (endpoint, peer) = InMemoryTransport.pair()
         let client = VPClient(transport: endpoint)

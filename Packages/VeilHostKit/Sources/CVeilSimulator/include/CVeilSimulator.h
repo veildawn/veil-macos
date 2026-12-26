@@ -17,10 +17,10 @@ NS_SWIFT_SENDABLE
 - (nullable instancetype)initWithDeveloperDirectory:(NSString *)directory udid:(NSUUID *)udid;
 @property(nonatomic, readonly, nullable) VLSimulatorHID *input;
 @property(nonatomic, readonly) NSString *displayID;
-@property(nonatomic, readonly) NSString *imageID;
+@property(nonatomic, readonly) uint32_t contextID;
 @property(nonatomic, readonly) uint32_t width;
 @property(nonatomic, readonly) uint32_t height;
-- (nullable NSData *)captureAfter:(NSString *)imageID live:(BOOL)live;
+- (nullable NSData *)captureWithLayer:(BOOL)layer NS_SWIFT_NAME(capture(layer:));
 - (BOOL)isCurrentDisplay:(NSString *)displayID;
 @end
 

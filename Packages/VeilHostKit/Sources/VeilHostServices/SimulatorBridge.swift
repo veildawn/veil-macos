@@ -43,20 +43,14 @@ public enum SimulatorBridge {
                     case .mobilePreview:
                         let watch = try VPMobileWatch(serializedBytes: request.payload)
                         let data = try autoreleasepool {
-                            guard let bytes = display.capture(after: watch.previousImageID, live: watch.livePreview) else {
+                            guard let bytes = display.capture(layer: watch.layer) else {
                                 throw DomainError(VPErrorCode.mobileUnavailable)
                             }
-                            var image = VPMobileFrame()
-                            if watch.livePreview {
-                                guard bytes.count <= 6 << 20 else { throw DomainError(VPErrorCode.mobileActionFailed) }
-                                image.previewJpeg = bytes
-                            } else if !bytes.isEmpty {
-                                image = try MobileFrames.decode(bytes)
-                            }
+                            var image = bytes.isEmpty ? VPMobileFrame() : try MobileFrames.decode(bytes)
+                            image.contextID = display.contextID
                             image.width = display.width
                             image.height = display.height
                             image.frameID = display.displayID
-                            image.imageID = display.imageID
                             image.simulatorInput = display.input != nil
                             return try image.serializedData()
                         }

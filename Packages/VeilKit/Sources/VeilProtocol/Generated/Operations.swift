@@ -16,6 +16,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
     case mobileList = "mobile.list"
     case mobileResolve = "mobile.resolve"
     case mobilePreview = "mobile.preview"
+    case mobileWatch = "mobile.watch"
     case mobileAction = "mobile.action"
     case orchestratorGet = "orchestrator.get"
     case orchestratorPut = "orchestrator.put"
@@ -195,7 +196,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
 
     public var shape: Shape {
         switch self {
-        case .shellSubscribe, .threadSubscribe, .itemOutputSubscribe, .providerSetupSubscribe, .surfaceWatch, .scheduleSubscribe, .teamSubscribe: .subscription
+        case .mobileWatch, .shellSubscribe, .threadSubscribe, .itemOutputSubscribe, .providerSetupSubscribe, .surfaceWatch, .scheduleSubscribe, .teamSubscribe: .subscription
         case .surfaceInput, .terminalAttach: .byteStream
         default: .call
         }
@@ -233,6 +234,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .mobileList: VPEmpty.self
         case .mobileResolve: VPMobileTargetQuery.self
         case .mobilePreview: VPMobileWatch.self
+        case .mobileWatch: VPMobileWatch.self
         case .mobileAction: VPMobileAction.self
         case .orchestratorGet: VPOrchestratorScope.self
         case .orchestratorPut: VPOrchestratorPutRequest.self
@@ -426,6 +428,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .mobileList: VPMobileInventory.self
         case .mobileResolve: VPMobileDevice.self
         case .mobilePreview: VPMobileFrame.self
+        case .mobileWatch: VPMobileFrame.self
         case .mobileAction: VPEmpty.self
         case .orchestratorGet: VPOrchestratorState.self
         case .orchestratorPut: VPEmpty.self
@@ -663,6 +666,7 @@ extension VPOp where Request == VPMobileTargetQuery, Response == VPMobileDevice 
 
 extension VPOp where Request == VPMobileWatch, Response == VPMobileFrame {
     public static var mobilePreview: Self { Self(.mobilePreview) }
+    public static var mobileWatch: Self { Self(.mobileWatch) }
 }
 
 extension VPOp where Request == VPMobileAction, Response == VPEmpty {
@@ -1327,5 +1331,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "53acc3eacece6e9dd2996d2ec494e8ef6a9ddf0985f594e9fbd6f59936bead76"
+    public static let schemaFingerprint = "593bb31437a255932d4840db933f0f854a66e3ec124794e1afed5f46f5297be1"
 }

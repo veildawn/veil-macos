@@ -302,6 +302,9 @@ final class Connection: Sendable {
                                                  send: send).runThread(resume: open.resumeCursor)
                 case .itemOutputSubscribe:
                     try await streamCommandOutput(payload: open.payload, send: send)
+                case .mobileWatch:
+                    let request = try VPMobileWatch(serializedBytes: open.payload)
+                    try await host.mobiles.watch(request, send: send)
                 case .surfaceWatch:
                     try await surfaces.watch(transport: transport, sid: open.sid, payload: open.payload) { seq, msg in
                         try? send(seq, msg)

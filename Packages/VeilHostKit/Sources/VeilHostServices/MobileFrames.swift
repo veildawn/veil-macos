@@ -4,6 +4,27 @@ import VeilEngine
 import VeilProtocol
 
 enum MobileFrames {
+    /// A one-time geometry query also verifies that a dormant wired device
+    /// still responds before offering a local capture session.
+    static func usbScreen(_ data: Data, target: MobileTarget, viewer: String, uniqueName: Bool) -> VPMobileFrame? {
+        typealias Object = MobileInventory.Object
+        guard target.info.kind == .ios, target.info.state == "ready", let udid = target.wiredScreen,
+              let root = try? JSONSerialization.jsonObject(with: data) as? Object,
+              let result = root["result"] as? Object, let displays = result["displays"] as? [Object],
+              let primary = displays.first(where: { $0["primary"] as? Bool == true }),
+              let size = primary["nativeSize"] as? [UInt32], size.count == 2,
+              size.allSatisfy({ (1...8192).contains($0) }) else { return nil }
+        return .with {
+            $0.width = size[0]
+            $0.height = size[1]
+            $0.usbScreenKeys = [MobileScreenKey.identifier(udid, viewer: viewer),
+                                MobileScreenKey.identifier(target.address, viewer: viewer)]
+            if uniqueName, !target.info.name.isEmpty, target.info.name.count < 140 {
+                $0.usbScreenKeys.append(MobileScreenKey.name(target.info.name, viewer: viewer))
+            }
+        }
+    }
+
     /// Keep VP messages well inside the frame limit. Coordinates always use
     /// the original panel size even if a high-resolution capture is reduced.
     static func decode(_ data: Data) throws -> VPMobileFrame {

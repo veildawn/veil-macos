@@ -30,7 +30,7 @@ if [[ ${3:-} != export ]]; then
   cmp .build/update-tools/LICENSE "$app/Contents/Resources/Licenses/LICENSE"
   # Drop both ad-hoc library-validation exceptions before export.
   codesign --force --sign - --options runtime --timestamp=none "$app/Contents/MacOS/veild"
-  codesign --force --sign - --options runtime --timestamp=none "$app"
+  codesign --force --sign - --options runtime --timestamp=none --entitlements Apps/VeilMac/Veil.entitlements "$app"
   python3 - "$archive" "$arch" "$version" "$team" <<'PY'
 import datetime, pathlib, plistlib, sys
 archive, arch, version, team = sys.argv[1:]

@@ -250,12 +250,12 @@ struct ThreadPageContent: View, Equatable {
     }
 
     private func applyDevicePresentation(_ activity: MobilePresentation) async {
-        guard window.shouldPresentDevice(activity) else { return }
         // A boot command can arrive before the simulator has joined the running inventory.
         for attempt in 0..<12 {
             if attempt > 0 {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
             }
+            guard window.shouldPresentDevice(activity) else { return }
             let device = try? await host.request(.mobileResolve, activity.query)
             guard !Task.isCancelled, store.mobilePresentation == activity else { return }
             if let device, !device.id.isEmpty {
@@ -293,7 +293,9 @@ struct ThreadPageContent: View, Equatable {
     }
 
     private func toggle(_ pane: RightPane) {
-        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.togglePane(pane, for: store.threadID) }
+        withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
+            window.togglePane(pane, for: store.threadID, activeTurnID: store.activeTurn?.id)
+        }
     }
 
     private func openFileDiff(_ path: String, turnID: String) {

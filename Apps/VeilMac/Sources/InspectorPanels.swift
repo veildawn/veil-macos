@@ -579,6 +579,9 @@ struct InspectorPanel: View {
     }
 
     private func closeTab(_ tab: InspectorTab) {
+        if tab.content == .tool(.devices) {
+            window.dismissDevicePresentation(for: thread.id, activeTurnID: host.cachedThreadStore(for: thread.id)?.activeTurn?.id)
+        }
         browser.installations.removeValue(forKey: tab.id)?.cancel()
         var result = InspectorTabDeck.CloseTabResult(closedSurfaceID: nil, closedTerminalID: nil, shouldHideSidebar: false)
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {

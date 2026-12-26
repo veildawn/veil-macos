@@ -435,7 +435,10 @@ public final class VPClient: Sendable {
 
     /// Opens a subscription. Cancel by ending iteration or calling `cancel(stream:)`.
     public func subscribe(_ op: VPOperation, _ request: some Message = VPEmpty(), resume cursor: UInt64 = 0) -> (sid: UInt64, items: AsyncThrowingStream<StreamItem, any Error>) {
-        let (stream, continuation) = AsyncThrowingStream<StreamItem, any Error>.makeStream()
+        // Device updates are complete snapshots. A slow window only needs the latest.
+        let (stream, continuation) = AsyncThrowingStream<StreamItem, any Error>.makeStream(
+            bufferingPolicy: op == .mobileWatch ? .bufferingNewest(1) : .unbounded
+        )
         let payload: Data = (try? request.serializedData()) ?? Data()
         let sid = state.withLock { state -> UInt64? in
             guard !state.closed else { return nil }

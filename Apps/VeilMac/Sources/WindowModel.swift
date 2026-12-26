@@ -270,7 +270,7 @@ final class WindowModel {
     private var rightPanes = ThreadRightPanes()
     @ObservationIgnored private var initialInspectorTabIDs: [String: UUID] = [:]
     private var browserPresentation = BrowserPresentationTracker()
-    @ObservationIgnored private var presentedDevices = [String: MobilePresentation]()
+    @ObservationIgnored private var devicePresentation = MobilePresentationTracker()
     var pendingDevices = [String: VPMobileDevice]()
     /// The window this model belongs to; captured once the view is in it.
     let surfaceWindows = SurfaceWindows()
@@ -466,9 +466,12 @@ final class WindowModel {
         rightPanes.setPane(pane, for: threadID)
     }
 
-    func togglePane(_ pane: RightPane, for threadID: String? = nil) {
-        guard let target = threadID ?? selectedThread else { return }
-        rightPanes.togglePane(pane, for: target)
+    func togglePane(_ pane: RightPane, for threadID: String, activeTurnID: String?) {
+        if pane == .tools, rightPane(for: threadID) == .tools,
+           inspectorDeck(for: threadID).activeTab?.content == .tool(.devices) {
+            dismissDevicePresentation(for: threadID, activeTurnID: activeTurnID)
+        }
+        rightPanes.togglePane(pane, for: threadID)
     }
 
     func toggleExpandInspector(for threadID: String? = nil) {
@@ -527,15 +530,21 @@ final class WindowModel {
     }
 
     func shouldPresentDevice(_ activity: MobilePresentation) -> Bool {
-        let last = presentedDevices[activity.query.threadID]
-        return last?.turnID != activity.turnID || last?.query != activity.query
+        devicePresentation.shouldPresent(activity)
+    }
+
+    func dismissDevicePresentation(for threadID: String, activeTurnID: String?) {
+        pendingDevices.removeValue(forKey: threadID)
+        if let activeTurnID {
+            devicePresentation.dismiss(threadID: threadID, turnID: activeTurnID)
+        }
     }
 
     func presentDevice(_ device: VPMobileDevice, for activity: MobilePresentation) {
         let threadID = activity.query.threadID
         guard shouldPresentDevice(activity), !device.id.isEmpty,
               device.kind == .simulator || device.kind == .emulator else { return }
-        presentedDevices[threadID] = activity
+        devicePresentation.didPresent(activity)
         let target = SurfaceWindows.Target.device(threadID, device.id)
         if surfaceWindows.contains(target) {
             surfaceWindows.show(target)
@@ -682,8 +691,8 @@ final class WindowModel {
         surfaceWindows.discard(ids)
         rightPanes.discard(ids)
         browserPresentation.discard(ids)
+        devicePresentation.discard(ids)
         for id in ids {
-            presentedDevices.removeValue(forKey: id)
             pendingDevices.removeValue(forKey: id)
             reviewWidths.removeValue(forKey: id)
             threadViewStates.removeValue(forKey: id)

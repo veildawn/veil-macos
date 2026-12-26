@@ -73,7 +73,8 @@ let package = Package(
         .target(name: "CVeilPTY", path: "\(hostKit)/Sources/CVeilPTY"),
         // Only the isolated veild simulator worker loads Xcode's frameworks.
         .target(name: "CVeilSimulator", path: "\(hostKit)/Sources/CVeilSimulator",
-                linkerSettings: [.linkedFramework("IOSurface"), .linkedFramework("CoreGraphics"), .linkedFramework("ImageIO")]),
+                linkerSettings: [.linkedFramework("IOSurface"), .linkedFramework("CoreGraphics"), .linkedFramework("ImageIO"),
+                                 .linkedFramework("QuartzCore")]),
         .target(name: "VeilSystem", dependencies: ["CVeilPTY"], path: "\(hostKit)/Sources/VeilSystem"),
         .target(name: "VeilEngine", dependencies: ["VeilProtocol", grdb, hashTrees], path: "\(hostKit)/Sources/VeilEngine"),
         .target(name: "VeilProviders", dependencies: ["VeilEngine", "VeilSystem", "VeilProtocol"], path: "\(hostKit)/Sources/VeilProviders"),

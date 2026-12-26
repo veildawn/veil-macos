@@ -8,6 +8,7 @@ struct MobileTarget: Sendable {
     let address: String
     let transport: String?
     var avd: String?
+    var wiredScreen: String?
     var key: String { "\(info.kind.rawValue)/\(address)/\(transport ?? "")" }
     var adbSelector: [String] { transport.map { ["-t", $0] } ?? ["-s", address] }
 
@@ -67,17 +68,23 @@ enum MobileInventory {
             let version = (os?["osVersionNumber"] ?? legacy?["osVersionNumber"]) as? String ?? ""
             var issues = [String]()
             let connected = (conn?["state"] ?? conn?["tunnelState"]) as? String
-            if ["disconnected", "unavailable"].contains(connected ?? "") { issues.append("offline") }
+            // CoreDevice tears down an idle developer tunnel even while USB
+            // mirroring and on-demand display queries are still available.
+            let wired = conn?["transportType"] as? String == "wired" && connected != "unavailable"
+            if connected == "unavailable" || (connected == "disconnected" && !wired) { issues.append("offline") }
             if (conn?["pairingState"] as? String) != "paired" { issues.append("pairing") }
-            if (state?["developerModeStatus"] ?? legacy?["developerModeStatus"]) as? String == "disabled" {
+            let mode = state?["developerModeStatus"] ?? legacy?["developerModeStatus"]
+            if mode as? String == "disabled" || (mode as? Object)?["disabled"] != nil {
                 issues.append("developer")
             }
-            if (state?["ddiServicesAvailable"] ?? legacy?["ddiServicesAvailable"]) as? Bool == false {
+            if !wired, (state?["ddiServicesAvailable"] ?? legacy?["ddiServicesAvailable"]) as? Bool == false {
                 issues.append("diskImage")
             }
             if state?["locked"] as? Bool == true { issues.append("locked") }
-            return .init(kind: .ios, name: name, address: id, state: issues.isEmpty ? "ready" : "unavailable",
-                         version: version, issues: issues)
+            var phone = MobileTarget(kind: .ios, name: name, address: id, state: issues.isEmpty ? "ready" : "unavailable",
+                                     version: version, issues: issues)
+            if wired, issues.isEmpty { phone.wiredScreen = hardware?["udid"] as? String ?? id }
+            return phone
         }
     }
 

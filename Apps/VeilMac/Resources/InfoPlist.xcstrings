@@ -175,6 +175,41 @@
           }
         }
       }
+    },
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veil uses camera access to show the screen of the USB-connected iPhone or iPad you select."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veil 需要相机权限才能实时显示你选择的 USB 连接的 iPhone 或 iPad 屏幕。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veil 需要相機權限才能即時顯示你選擇的 USB 連接的 iPhone 或 iPad 螢幕。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veil は、選択した USB 接続の iPhone または iPad の画面を表示するためにカメラへのアクセスを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veil은 선택한 USB 연결 iPhone 또는 iPad의 화면을 표시하기 위해 카메라 접근 권한을 사용합니다."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

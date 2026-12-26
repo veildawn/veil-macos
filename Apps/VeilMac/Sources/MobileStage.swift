@@ -6,7 +6,8 @@ import VeilUI
 /// Device canvas: thin optional bezel, aspect-preserving fit/zoom/pan, and
 /// native mouse/trackpad routing that never confuses touch with zoom.
 struct MobileStage: View {
-    let image: NSImage
+    let image: CGImage?
+    let usb: MobileUSBPreview?
     let frame: VPMobileFrame
     let device: VPMobileDevice
     let bezel: Bool
@@ -17,7 +18,7 @@ struct MobileStage: View {
     let onTouch: (VPMobileAction) -> Void
 
     private var source: CGSize {
-        frame.width > 0 && frame.height > 0 ? CGSize(width: CGFloat(frame.width), height: CGFloat(frame.height)) : image.size
+        usb?.pixels ?? CGSize(width: CGFloat(frame.width), height: CGFloat(frame.height))
     }
 
     var body: some View {
@@ -42,11 +43,18 @@ struct MobileStage: View {
                         .position(x: rect.midX, y: rect.midY)
                         .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
                 }
-                Image(nsImage: image)
-                    .resizable().interpolation(.high)
-                    .frame(width: max(0, rect.width), height: max(0, rect.height))
-                    .clipShape(RoundedRectangle(cornerRadius: innerCorner, style: .continuous))
-                    .position(x: rect.midX, y: rect.midY)
+                Group {
+                    if let usb {
+                        MobileUSBLayer(preview: usb, radius: innerCorner).id(usb.id)
+                    } else if frame.contextID != 0 {
+                        MobilePreviewLayer(contextID: frame.contextID, pixels: source, radius: innerCorner)
+                    } else if let image {
+                        Image(decorative: image, scale: 1).resizable().interpolation(.medium)
+                            .clipShape(RoundedRectangle(cornerRadius: innerCorner, style: .continuous))
+                    }
+                }
+                .frame(width: max(0, rect.width), height: max(0, rect.height))
+                .position(x: rect.midX, y: rect.midY)
                 if let feedback, feedback.width == frame.width, feedback.height == frame.height,
                    feedback.width > 0, feedback.height > 0 {
                     MobileTouchFeedback(event: feedback, rect: rect, cornerRadius: innerCorner)

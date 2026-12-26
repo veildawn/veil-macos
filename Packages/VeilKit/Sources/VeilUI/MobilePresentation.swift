@@ -6,7 +6,8 @@ import VeilProtocol
 public struct MobilePresentation: Equatable, Sendable {
     public let turnID: String
     public let query: VPMobileTargetQuery
-    private let ordinal: UInt64
+    fileprivate let ordinal: UInt64
+    fileprivate let startsTest: Bool
 
     public static func latest(in items: [VPItem], threadID: String, activeTurnID: String?,
                               previous: Self? = nil) -> Self? {
@@ -15,24 +16,25 @@ public struct MobilePresentation: Equatable, Sendable {
         for item in items where item.threadID == threadID && item.turnID == activeTurnID {
             if let latest, item.ordinal <= latest.ordinal { continue }
             guard item.status == .inProgress || item.status == .completed,
-                  let selector = selector(for: item) else { continue }
-            let query = VPMobileTargetQuery.with { $0.threadID = threadID; $0.selector = selector }
-            latest = Self(turnID: activeTurnID, query: query, ordinal: item.ordinal)
+                  let operation = operation(for: item) else { continue }
+            let query = VPMobileTargetQuery.with { $0.threadID = threadID; $0.selector = operation.selector }
+            latest = Self(turnID: activeTurnID, query: query, ordinal: item.ordinal, startsTest: operation.startsTest)
         }
         return latest
     }
 
     private typealias Selector = VPMobileTargetQuery.OneOf_Selector
+    private typealias Operation = (selector: Selector, startsTest: Bool)
 
-    private static func selector(for item: VPItem) -> Selector? {
+    private static func operation(for item: VPItem) -> Operation? {
         switch item.kind {
         case .toolCall:
             let tool = item.toolCall
             guard let name = ToolCallPresentation.canonicalVeilTool(server: tool.server, tool: tool.tool),
                   ["veil_device_open", "veil_device_screenshot", "veil_device_input",
-                   "veil_device_snapshot", "veil_device_logs"].contains(name) else { return nil }
+                   "veil_device_snapshot"].contains(name) else { return nil }
             let args = ToolCallPresentation.jsonObject(from: tool.argumentsSummary)
-            return .sharedID(args?["id"] as? String ?? "")
+            return (.sharedID(args?["id"] as? String ?? ""), false)
         case .command:
             let command = item.command.command
             guard command.utf8.count <= 64 * 1024,
@@ -42,7 +44,7 @@ public struct MobilePresentation: Equatable, Sendable {
         }
     }
 
-    private static func commandTarget(_ command: String) -> Selector? {
+    private static func commandTarget(_ command: String) -> Operation? {
         // Only substitute literal assignments in this script. Never evaluate shell code.
         var variables = [String: String]()
         func literal(_ word: String) -> String? {
@@ -52,6 +54,7 @@ public struct MobilePresentation: Equatable, Sendable {
         }
 
         var last: Selector?
+        var testTarget: Selector?
         for segment in ShellSegments.parse(command) {
             var words = segment.words[...]
             if words.first.map({ ($0 as NSString).lastPathComponent }) == "env" || words.first == "export" {
@@ -75,11 +78,15 @@ public struct MobilePresentation: Equatable, Sendable {
                 guard let action = words.popFirst(),
                       ["boot", "bootstatus", "install", "launch", "terminate", "openurl", "io", "ui",
                        "push", "addmedia", "pbcopy", "location", "privacy", "status_bar"].contains(action),
-                      let target = words.first(where: { !$0.hasPrefix("-") }), let value = literal(target) else { continue }
+                      let target = words.firstIndex(where: { !$0.hasPrefix("-") }), let value = literal(words[target]) else { continue }
+                // "ui <device> content_size" only reads a setting. A setter has a value too.
+                let args = words[(target + 1)...]
+                if action == "ui" && args.count < 2 { continue }
+                if action == "status_bar" && (args.isEmpty || args.first == "list") { continue }
                 last = .simulator(value)
             case "xcodebuild":
                 guard words.contains("test") || words.contains("test-without-building"),
-                      let destination = argument("-destination", in: words) else { continue }
+                      let specifier = argument("-destination", in: words), let destination = literal(specifier) else { continue }
                 let fields = destination.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
                 let platform = fields.first { $0.hasPrefix("platform=") }
                 guard platform == nil || platform == "platform=iOS Simulator" else { continue }
@@ -89,7 +96,8 @@ public struct MobilePresentation: Equatable, Sendable {
                 } else if platform != nil, let spec = fields.first(where: { $0.hasPrefix("name=") }),
                           let name = literal(String(spec.dropFirst(5))) {
                     last = .simulator(name)
-                }
+                } else { continue }
+                testTarget = last
             case "axe", "idb":
                 // Recognize commands a thread ran independently. Veil never launches these tools.
                 if let udid = argument("--udid", in: words), let value = literal(udid),
@@ -107,11 +115,49 @@ public struct MobilePresentation: Equatable, Sendable {
             default: continue
             }
         }
-        return last
+        // A trailing screenshot of the same target belongs to the test run.
+        return last.map { ($0, $0 == testTarget) }
     }
 
     private static func argument(_ flag: String, in words: ArraySlice<String>) -> String? {
         guard let index = words.firstIndex(of: flag) else { return nil }
         return words[(index + 1)...].first
+    }
+}
+
+/// Per-window follow policy. Only a successful presentation consumes an event.
+public struct MobilePresentationTracker: Sendable {
+    private enum State: Sendable {
+        case presented(MobilePresentation)
+        case dismissed(turnID: String)
+    }
+
+    private var states = [String: State]()
+
+    public init() {}
+
+    public func shouldPresent(_ activity: MobilePresentation) -> Bool {
+        switch states[activity.query.threadID] {
+        case .dismissed(let turnID):
+            return turnID != activity.turnID
+        case .presented(let last) where last.turnID == activity.turnID:
+            // A new test run can follow setup or a previous run on the same device.
+            // Individual gestures and repeated snapshots should not keep stealing focus.
+            return activity.ordinal > last.ordinal && (activity.startsTest || last.query != activity.query)
+        default:
+            return true
+        }
+    }
+
+    public mutating func didPresent(_ activity: MobilePresentation) {
+        states[activity.query.threadID] = .presented(activity)
+    }
+
+    public mutating func dismiss(threadID: String, turnID: String) {
+        states[threadID] = .dismissed(turnID: turnID)
+    }
+
+    public mutating func discard(_ threadIDs: Set<String>) {
+        for id in threadIDs { states.removeValue(forKey: id) }
     }
 }

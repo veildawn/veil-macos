@@ -151,7 +151,7 @@ actor MobileDevices {
         simulators.removeValue(forKey: id)?.close()
     }
 
-    private func capture(_ target: MobileTarget, previous: String = "", live: Bool = false) async throws -> VPMobileFrame {
+    private func capture(_ target: MobileTarget, layer: Bool = false) async throws -> VPMobileFrame {
         let sdk = tools()
         let id = target.info.id
         if target.info.kind == .simulator, let simulatorBridge, retryAfter[id].map({ $0 <= .now }) ?? true {
@@ -160,7 +160,7 @@ actor MobileDevices {
                 let session = try simulators[id] ?? SimulatorSession(executable: simulatorBridge, target: target, sdk: sdk)
                 attempted = session
                 simulators[id] = session
-                let image = try await session.capture(after: previous, live: live)
+                let image = try await session.capture(layer: layer)
                 guard simulators[id] === session, !stopped else { throw DomainError(VPErrorCode.mobileUnavailable) }
                 if image.simulatorInput { interactive.insert(id) } else { interactive.remove(id) }
                 return image
@@ -178,15 +178,54 @@ actor MobileDevices {
         return try MobileFrames.decode(try await sdk.capture(target))
     }
 
-    func preview(_ input: VPMobileWatch) async throws -> VPMobileFrame {
+    /// The layer presents independently at display cadence. Renew the input
+    /// lease and report changes of ownership, geometry and touches separately.
+    func watch(_ input: VPMobileWatch, send: StreamSender) async throws {
+        var screen: VPMobileFrame?
+        if input.layer, UUID(uuidString: input.viewer) != nil, !stopped,
+           let target = targets[input.id], target.wiredScreen != nil, target.info.state == "ready",
+           let data = try? await tools().deviceFile(["device", "info", "displays", "--device", target.address],
+                                                    option: "--json-output", ext: "json") {
+            let unique = !targets.values.contains {
+                $0.info.kind == .ios && $0.info.id != input.id && $0.info.name == target.info.name
+            }
+            screen = MobileFrames.usbScreen(data, target: target, viewer: input.viewer, uniqueName: unique)
+        }
+        var previous: VPMobileFrame?
+        var seq: UInt64 = 0
+        while !Task.isCancelled {
+            let started = ContinuousClock.now
+            if targets[input.id]?.wiredScreen == nil { screen = nil }
+            let frame = try await preview(input, layer: input.layer, screen: screen)
+            let native = frame.contextID != 0 || screen != nil
+            if !native || frame != previous {
+                seq &+= 1
+                try send(seq, frame)
+                previous = native ? frame : nil
+            }
+            // A PNG-only SDK cannot publish a layer. Pace those captures at
+            // the source and never run two commands in parallel per viewer.
+            let android = targets[input.id]?.info.kind == .emulator || targets[input.id]?.info.kind == .android
+            let interval: Duration = native || android ? .milliseconds(100) : .milliseconds(450)
+            try await Task.sleep(until: started + interval)
+        }
+    }
+
+    func preview(_ input: VPMobileWatch, layer: Bool = false) async throws -> VPMobileFrame {
+        try await preview(input, layer: layer, screen: nil)
+    }
+
+    private func preview(_ input: VPMobileWatch, layer: Bool, screen: VPMobileFrame?) async throws -> VPMobileFrame {
         guard !stopped, UUID(uuidString: input.viewer) != nil,
               let target = targets[input.id], target.info.state == "ready" else {
             throw DomainError(VPErrorCode.mobileUnavailable)
         }
         let key = Self.resource(target)
         owned[key]?.touched = .now
-        let previous = UUID(uuidString: input.previousImageID) == nil ? "" : input.previousImageID
-        var image = try await capture(target, previous: previous, live: input.livePreview)
+        var image: VPMobileFrame
+        if let screen { image = screen }
+        else { image = try await capture(target, layer: layer) }
+        try Task.checkCancellation()
         guard !stopped, targets[input.id]?.info.state == "ready" else { throw DomainError(VPErrorCode.mobileUnavailable) }
         if let grant = agents[input.id], grant.expires > .now {
             image.frameID = ""

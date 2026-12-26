@@ -4,7 +4,7 @@ import VeilProtocol
 import VeilUI
 import UniformTypeIdentifiers
 
-/// A visible viewer has at most one capture in flight. Preview and input
+/// One subscription per visible viewer. Preview and input
 /// ownership are independent: never infer touch capability from the lease.
 struct MobileViewer: View {
     @Environment(HostStore.self) private var host
@@ -19,7 +19,10 @@ struct MobileViewer: View {
     var stop: (() -> Void)? = nil
     var refresh: (() -> Void)? = nil
     @State var frame: VPMobileFrame?
-    @State var image: NSImage?
+    @State private var image: CGImage?
+    @State private var usb: MobileUSBPreview?
+    @State private var fallback = false
+    private var hasDisplay: Bool { (frame?.contextID ?? 0) != 0 || image != nil || (usb?.pixels ?? .zero) != .zero }
     @State private var failed = false
     @State private var retry = 0
     @State private var pending = false
@@ -53,6 +56,8 @@ struct MobileViewer: View {
     @AppStorage("devices.panelHeight") private var height = 276.0
     @AppStorage("devices.showFrame") private var bezel = true
     @AppStorage("devices.feedback") private var showFeedback = true
+    @AppStorage("devices.livePreview") private var livePreview = true
+    private var supportsLayer: Bool { device.kind == .ios || (device.kind == .simulator && MobilePreviewLayer.available) }
 
     private var simulated: Bool { !device.physical }
     private var physical: Bool { device.physical }
@@ -93,9 +98,9 @@ struct MobileViewer: View {
                                 if focus && hovering && !agent { header(wide, short, open) }
                             }
                             .overlay(alignment: .bottom) {
-                                if focus && hovering && image != nil { tools }
+                                if focus && hovering && hasDisplay { tools }
                             }
-                        if !focus && image != nil {
+                        if !focus && hasDisplay {
                             Divider()
                             tools
                         }
@@ -120,69 +125,17 @@ struct MobileViewer: View {
             .clipped()
             .background(VeilTheme.background)
         }
-        .task(id: "\(isActive)-\(retry)") {
-            guard isActive else { return }
-            let revision = retry
-            failed = false
-            if device.kind == .emulator { await refreshPorts() }
-            var missedFrames = 0
-            var unchanged = 0
-            while !Task.isCancelled {
-                let previous = image == nil ? "" : (frame?.imageID ?? "")
-                let response: VPMobileFrame? = try? await host.request(.mobilePreview, VPMobileWatch.with {
-                    $0.id = device.id; $0.viewer = viewer; $0.previousImageID = previous; $0.livePreview = true
-                })
-                guard !Task.isCancelled, retry == revision else { break }
-                let reuse = response?.png.isEmpty == true && response?.previewJpeg.isEmpty == true
-                    && !previous.isEmpty && response?.imageID == previous
-                guard var next = response, next.width > 0, next.height > 0,
-                      let bitmap = reuse ? image : NSImage(data: next.previewJpeg.isEmpty ? next.png : next.previewJpeg) else {
-                    if let frame { suspendInput(owner: frame.agentThreadID) }
-                    // A newly booted simulator can report ready before it can capture its screen.
-                    if simulated && missedFrames < (image == nil ? 8 : 2) {
-                        missedFrames += 1
-                        do { try await Task.sleep(for: .seconds(1)) } catch { break }
-                        continue
-                    }
-                    failed = true
-                    refresh?()
-                    // Inventory still carries the current grant when no screen
-                    // can be captured, including in a detached preview.
-                    while !Task.isCancelled, retry == revision {
-                        let list: VPMobileInventory? = try? await host.request(.mobileList, VPEmpty())
-                        guard !Task.isCancelled, retry == revision else { return }
-                        if let list {
-                            let owner = list.devices.first { $0.id == device.id }?.agentThreadID ?? ""
-                            suspendInput(owner: owner)
-                        }
-                        do { try await Task.sleep(for: .seconds(12)) } catch { return }
-                    }
-                    break
-                }
-                missedFrames = 0
-                unchanged = reuse ? unchanged + 1 : 0
-                if reuse, let frame { next.png = frame.png; next.previewJpeg = frame.previewJpeg }
-                if next.agentThreadID.isEmpty || next.recent.first?.agent != true { feedback = nil }
-                else if let event = next.recent.first, frame?.recent.first != event,
-                        event.timestampMs > Int64(Date().timeIntervalSince1970 * 1000) - 3000,
-                        showFeedback, annotation == nil { feedback = event }
-                if frame?.width != next.width || frame?.height != next.height { reset() }
-                if !reuse { image = bitmap }
-                if frame?.frameID != next.frameID { stageInputs.removeAll() }
-                if !next.agentThreadID.isEmpty {
-                    confirmingGrant = false
-                    setting = nil
-                    proposed = nil
-                }
-                if device.kind == .simulator && operation == .text && !next.simulatorInput {
-                    operation = .pasteText
-                }
-                if frame != next { frame = next }
-                if mapped != Set(next.mappedPorts) { mapped = Set(next.mappedPorts) }
-                let interval = next.imageID.isEmpty ? 450 : (unchanged > 8 ? 100 : 26)
-                do { try await Task.sleep(for: .milliseconds(interval)) } catch { break }
-            }
+        .task(id: "\(device.id)-\(isActive)-\(retry)-\(supportsLayer && livePreview)-\(fallback)") {
+            await watchDevice()
         }
+        .task(id: usb?.id) {
+            guard let usb else { return }
+            await usb.run()
+            guard !Task.isCancelled, self.usb === usb else { return }
+            self.usb = nil
+            fallback = true
+        }
+        .onChange(of: livePreview) { fallback = false }
         .task(id: feedback?.timestampMs) {
             guard let event = feedback else { return }
             let elapsed = max(0, Int64(Date().timeIntervalSince1970 * 1000) - event.timestampMs)
@@ -223,6 +176,85 @@ struct MobileViewer: View {
         }
     }
 
+    private func watchDevice() async {
+        guard isActive else { return }
+        let revision = retry
+        usb = nil
+        failed = false
+        if device.kind == .emulator { await refreshPorts() }
+        let decoder = MobilePreviewDecoder()
+        var failures = 0
+        while !Task.isCancelled, retry == revision {
+            if let client = host.surfaceClient {
+                let subscription = client.subscribe(.mobileWatch, VPMobileWatch.with {
+                    $0.id = device.id
+                    $0.viewer = viewer
+                    $0.layer = supportsLayer && livePreview && !fallback
+                })
+                defer { client.cancel(stream: subscription.sid) }
+                do {
+                    for try await item in subscription.items {
+                        guard !Task.isCancelled, retry == revision else { return }
+                        let next = try VPMobileFrame(serializedBytes: item.payload)
+                        guard next.width > 0, next.height > 0 else { break }
+                        if !next.usbScreenKeys.isEmpty {
+                            guard device.kind == .ios, livePreview, !fallback else { break }
+                            if usb == nil || frame?.usbScreenKeys != next.usbScreenKeys {
+                                usb = MobileUSBPreview(keys: next.usbScreenKeys, viewer: viewer)
+                            }
+                            present(next, bitmap: nil)
+                            continue
+                        }
+                        usb = nil
+                        let bitmap = next.contextID == 0 ? await decoder.decode(next.png) : nil
+                        guard !Task.isCancelled, retry == revision else { return }
+                        guard next.contextID != 0 || bitmap != nil else { break }
+                        failures = 0
+                        present(next, bitmap: bitmap)
+                    }
+                } catch {
+                    // A lost subscription revokes local input before reconnecting.
+                }
+            }
+            guard !Task.isCancelled, retry == revision else { return }
+            usb = nil
+            if let frame { suspendInput(owner: frame.agentThreadID) }
+            // A booted simulator can appear before its display becomes available.
+            guard simulated, failures < (hasDisplay ? 2 : 8) else { break }
+            failures += 1
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        }
+        guard !Task.isCancelled, retry == revision else { return }
+        failed = true
+        refresh?()
+        // Keep the takeover button up to date while the display is unavailable.
+        while !Task.isCancelled, retry == revision {
+            let list: VPMobileInventory? = try? await host.request(.mobileList, VPEmpty())
+            guard !Task.isCancelled, retry == revision else { return }
+            if let list { suspendInput(owner: list.devices.first { $0.id == device.id }?.agentThreadID ?? "") }
+            do { try await Task.sleep(for: .seconds(12)) } catch { return }
+        }
+    }
+
+    private func present(_ next: VPMobileFrame, bitmap: CGImage?) {
+        if next.agentThreadID.isEmpty || next.recent.first?.agent != true {
+            feedback = nil
+        } else if let event = next.recent.first, frame?.recent.first != event,
+                  event.timestampMs > Int64(Date().timeIntervalSince1970 * 1000) - 3000,
+                  showFeedback, annotation == nil { feedback = event }
+        if frame?.width != next.width || frame?.height != next.height { reset() }
+        if frame?.frameID != next.frameID { stageInputs.removeAll() }
+        if !next.agentThreadID.isEmpty {
+            confirmingGrant = false
+            setting = nil
+            proposed = nil
+        }
+        if device.kind == .simulator && operation == .text && !next.simulatorInput { operation = .pasteText }
+        if bitmap != nil || image != nil { image = bitmap }
+        frame = next
+        if mapped != Set(next.mappedPorts) { mapped = Set(next.mappedPorts) }
+    }
+
     private func bottomPanel(height available: CGFloat) -> some View {
         func clamp(_ value: CGFloat) -> CGFloat { MobileWorkspace.Controls.height(value, available: available) }
         let base = clamp(height)
@@ -247,7 +279,7 @@ struct MobileViewer: View {
         if agent { return "mobile.agent" }
         if failed { return "devices.paused" }
         if let transfer { return transfer == .media ? "devices.importing" : "devices.installing" }
-        if image == nil { return "mobile.connecting" }
+        if !hasDisplay { return "mobile.connecting" }
         if !supportsTouch { return "devices.preview" }
         return frame?.controller == true ? "mobile.control" : "mobile.watch"
     }
@@ -312,8 +344,8 @@ struct MobileViewer: View {
     }
 
     @ViewBuilder private var stage: some View {
-        if let image, let frame {
-            MobileStage(image: image, frame: frame, device: device, bezel: bezel,
+        if hasDisplay, let frame {
+            MobileStage(image: image, usb: usb, frame: frame, device: device, bezel: bezel,
                         enabled: controls && supportsTouch, feedback: showFeedback ? feedback : nil,
                         zoom: $zoom, pan: $pan) { touch in
                 guard self.frame?.frameID == touch.frameID else { return }
@@ -339,7 +371,7 @@ struct MobileViewer: View {
         VStack(spacing: 8) {
             Label("mobile.previewFailed", systemImage: "wifi.exclamationmark").font(.headline)
             Text("mobile.check").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button("devices.retry") { retry += 1 }.accessibilityIdentifier("device.retry")
+            Button("devices.retry") { fallback = false; retry += 1 }.accessibilityIdentifier("device.retry")
         }
         .padding(18)
         .background(VeilTheme.background, in: RoundedRectangle(cornerRadius: 12))
@@ -427,6 +459,9 @@ struct MobileViewer: View {
             Menu {
                 Toggle("devices.bezel", isOn: $bezel)
                 Toggle("devices.feedback", isOn: $showFeedback)
+                if supportsLayer {
+                    Toggle("mobile.live", isOn: $livePreview).accessibilityIdentifier("device.livePreview")
+                }
                 if simulated {
                     Divider()
                     Button("mobile.light") { send(.appearanceLight) }.disabled(!canSend)
@@ -580,10 +615,17 @@ struct MobileViewer: View {
         }
         Divider()
         HStack {
-            if frame?.imageID.isEmpty == false { Text("mobile.live") }
-            else { Text("mobile.lowRate") }
-            Spacer()
-            if let frame { Text(verbatim: "\(frame.width) × \(frame.height)").monospacedDigit() }
+            if let usb {
+                if usb.fps > 0 { Text("mobile.usbRate \(String(usb.fps))").monospacedDigit() }
+                else { Text("mobile.live") }
+                Spacer()
+                Text(verbatim: "\(Int(usb.pixels.width)) × \(Int(usb.pixels.height))").monospacedDigit()
+            } else {
+                if (frame?.contextID ?? 0) != 0 { Text("mobile.live") }
+                else { Text("mobile.lowRate") }
+                Spacer()
+                if let frame { Text(verbatim: "\(frame.width) × \(frame.height)").monospacedDigit() }
+            }
         }.foregroundStyle(.secondary)
         if device.owned { Text("mobile.resources.auto_stop").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         else if simulated { Text("devices.unmanaged").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -866,6 +908,7 @@ struct MobileViewer: View {
 
     private func release() {
         stageInputs.removeAll()
+        usb = nil; fallback = false
         frame = nil; image = nil; entry = ""
         let action = VPMobileAction.with { $0.id = device.id; $0.viewer = viewer; $0.operation = .release }
         Task { let _: VPEmpty? = try? await host.request(.mobileAction, action) }

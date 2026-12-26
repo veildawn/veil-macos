@@ -45,8 +45,11 @@ struct MainView: View {
                 window.sidebarVisible.toggle()
             }
             .onReceive(NotificationCenter.default.publisher(for: .veilTogglePanel)) { note in
-                guard WindowRegistry.key === window, let pane = note.object as? RightPane else { return }
-                withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { window.togglePane(pane) }
+                guard WindowRegistry.key === window, let pane = note.object as? RightPane,
+                      let threadID = window.selectedThread else { return }
+                withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) {
+                    window.togglePane(pane, for: threadID, activeTurnID: host.cachedThreadStore(for: threadID)?.activeTurn?.id)
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .veilToggleTerminal)) { _ in
                 toggleTerminalFromNotification()

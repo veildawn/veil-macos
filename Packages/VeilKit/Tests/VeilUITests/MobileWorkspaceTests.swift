@@ -1,9 +1,37 @@
 import Foundation
+import ImageIO
 import Testing
 import VeilProtocol
-import VeilUI
+@testable import VeilUI
 
 struct MobileWorkspaceTests {
+    @Test func usbScreenMatchesIdentityAndRejectsAmbiguousNames() {
+        let first = MobileScreenSource(id: "abc", name: "Phone")
+        let second = MobileScreenSource(id: "def", name: "Phone")
+        let name = MobileScreenKey.name("Phone", viewer: "A")
+        let id = MobileScreenKey.identifier("DEF", viewer: "A")
+        #expect(MobileScreenSource.index(in: [first, second], keys: [name, id], viewer: "A") == 1)
+        #expect(MobileScreenSource.index(in: [first, second], keys: [name], viewer: "A") == nil)
+        #expect(MobileScreenSource.index(in: [first], keys: [name], viewer: "A") == 0)
+        #expect(MobileScreenSource.index(in: [first], keys: [name], viewer: "B") == nil)
+        #expect(MobileScreenSource.index(in: [first], keys: [id], viewer: "A") == nil)
+    }
+
+    @Test func fallbackPreviewDecodesPNGAndRejectsBadFrames() async throws {
+        let decoder = MobilePreviewDecoder()
+        let context = try #require(CGContext(data: nil, width: 32, height: 64, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try #require(context.makeImage())
+        let data = NSMutableData()
+        let target = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, image, nil)
+        try #require(CGImageDestinationFinalize(target))
+        let decoded = try #require(await decoder.decode(data as Data))
+        #expect(decoded.width == 32 && decoded.height == 64)
+        #expect(await decoder.decode(Data([0, 1])) == nil)
+        #expect(await decoder.decode(Data()) == nil)
+    }
+
     private func device(_ id: String, _ kind: VPMobileKind, _ agent: String = "") -> VPMobileDevice {
         .with { $0.id = id; $0.kind = kind; $0.state = "ready"; $0.agentThreadID = agent }
     }

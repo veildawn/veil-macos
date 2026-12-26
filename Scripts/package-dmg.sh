@@ -29,7 +29,9 @@ app="$derived/Build/Products/Release/Veil.app"
 codesign --force --sign - --options runtime --timestamp=none --entitlements Apps/VeilMac/AdHoc.entitlements "$app/Contents/MacOS/veild"
 # Incremental Xcode builds can update SwiftPM resource plists after sealing
 # the app. Seal only the outer bundle, preserving the helpers' entitlements.
-codesign --force --sign - --options runtime --timestamp=none --entitlements Apps/VeilMac/AdHoc.entitlements "$app"
+cp Apps/VeilMac/AdHoc.entitlements "$derived/Veil.entitlements"
+/usr/libexec/PlistBuddy -c "Merge Apps/VeilMac/Veil.entitlements" "$derived/Veil.entitlements"
+codesign --force --sign - --options runtime --timestamp=none --entitlements "$derived/Veil.entitlements" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 Scripts/check-app-identity.sh "$app" Release
 contents="$app/Contents"

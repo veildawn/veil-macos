@@ -60,7 +60,9 @@ service Host {
   // @op mobile.resolve
   rpc MobileResolve(MobileTargetQuery) returns (MobileDevice);
   // @op mobile.preview
-  rpc MobilePreview(MobileWatch) returns (MobileFrame);
+  rpc MobilePreview(veil.vp.v1.MobileWatch) returns (MobileFrame);
+  // @op mobile.watch subscription
+  rpc MobileWatch(veil.vp.v1.MobileWatch) returns (stream MobileFrame);
   // @op mobile.action mutating
   rpc MobileAction(veil.vp.v1.MobileAction) returns (Empty);
   // @op orchestrator.get

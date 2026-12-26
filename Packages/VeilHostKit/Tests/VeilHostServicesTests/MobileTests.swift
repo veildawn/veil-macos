@@ -144,6 +144,35 @@ import VeilSurfaces
         #expect(phones[0].info.issues == ["developer", "locked"])
     }
 
+    @Test func pairedUSBScreenDoesNotRequireAPersistentDeveloperTunnel() throws {
+        let id = UUID().uuidString, udid = "ABCDE-01234"
+        func phone(_ transport: String = "wired", _ pairing: String = "paired", _ state: String = "disconnected") throws -> MobileTarget {
+            let device: [String: Any] = [
+                "identifier": id, "deviceProperties": ["ddiServicesAvailable": false],
+                "properties": [
+                    "hardware": ["reality": "physical", "platform": "iOS", "udid": udid],
+                    "connection": ["state": state, "transportType": transport, "pairingState": pairing],
+                    "state": ["name": "Phone", "developerModeStatus": ["enabled": ["mode": 1]]] as [String: Any]
+                ] as [String: Any]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: ["result": ["devices": [device]]])
+            return try #require(MobileInventory.phones(data)?.first)
+        }
+        let target = try phone()
+        #expect(target.info.state == "ready")
+        #expect(try phone("localNetwork").info.state == "unavailable")
+        #expect(try phone("wired", "unpaired").wiredScreen == nil)
+        #expect(try phone("wired", "paired", "unavailable").wiredScreen == nil)
+        let data = Data(#"{"result":{"displays":[{"primary":false,"nativeSize":[1,1]},{"primary":true,"nativeSize":[1320,2868]}]}}"#.utf8)
+        let screen = try #require(MobileFrames.usbScreen(data, target: target, viewer: "A", uniqueName: false))
+        #expect(screen.width == 1320 && screen.height == 2868 && screen.png.isEmpty)
+        #expect(screen.usbScreenKeys.contains(MobileScreenKey.identifier("abcde01234", viewer: "A")))
+        #expect(!screen.usbScreenKeys.contains(MobileScreenKey.identifier(udid, viewer: "B")))
+        #expect(!screen.usbScreenKeys.contains(MobileScreenKey.name("Phone", viewer: "A")))
+        #expect(try !screen.jsonString().contains(udid))
+        #expect(MobileFrames.usbScreen(Data(), target: target, viewer: "A", uniqueName: true) == nil)
+    }
+
     @Test func transportAndCommandsStayWithinViewerCapabilities() throws {
         let rows = MobileInventory.android("""
         List of devices attached

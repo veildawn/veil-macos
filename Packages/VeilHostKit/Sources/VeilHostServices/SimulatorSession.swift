@@ -52,12 +52,14 @@ final class SimulatorSession: Sendable {
         state.withLock { $0.closed || (!granted && $0.requests.isEmpty && $0.lastUse.duration(to: .now) > .seconds(15)) }
     }
 
-    func capture(after imageID: String, live: Bool) async throws -> VPMobileFrame {
-        let watch = VPMobileWatch.with { $0.previousImageID = imageID; $0.livePreview = live }
+    func capture(layer: Bool) async throws -> VPMobileFrame {
+        let watch = VPMobileWatch.with { $0.layer = layer }
         let stream = try start(.mobilePreview, payload: watch.serializedData())
         let frame = try VPMobileFrame(serializedBytes: await Self.reply(stream))
-        guard !frame.frameID.isEmpty, !frame.imageID.isEmpty, frame.width > 0, frame.height > 0,
-              !(live ? frame.previewJpeg : frame.png).isEmpty || frame.imageID == imageID else { throw DomainError(VPErrorCode.mobileActionFailed) }
+        guard !frame.frameID.isEmpty, frame.width > 0, frame.height > 0,
+              frame.contextID == 0 ? !frame.png.isEmpty : layer && frame.png.isEmpty else {
+            throw DomainError(VPErrorCode.mobileActionFailed)
+        }
         return frame
     }
 
