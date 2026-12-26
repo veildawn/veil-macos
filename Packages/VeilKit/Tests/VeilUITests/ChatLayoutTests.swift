@@ -105,6 +105,31 @@ import VeilTestSupport
         #expect(follow.followsSizeChanges && follow.isFollowing)
     }
 
+    @Test func jumpButtonRemovesGlowWhenTurnEndsWithoutHidingButton() async throws {
+        _ = NSApplication.shared
+        let follow = AutoScrollBox(following: false)
+        _ = follow.handleMetrics(.init(contentHeight: 1000, viewportHeight: 400, visibleMinY: 300, visibleMaxY: 700))
+        func button(running: Bool) -> TimelineJumpButton {
+            TimelineJumpButton(follow: follow, title: Text(verbatim: "Jump"), isRunning: running) {}
+        }
+        func hasGlow(_ view: NSView) -> Bool {
+            view is JumpGlowLayerView || view.subviews.contains { hasGlow($0) }
+        }
+
+        let host = NSHostingView(rootView: button(running: true))
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: 0, width: 80, height: 80),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        try await waitUntil { hasGlow(host) }
+        host.rootView = button(running: false)
+        try await waitUntil { !hasGlow(host) }
+        #expect(host.fittingSize == CGSize(width: 30, height: 30))
+        host.rootView = button(running: true)
+        try await waitUntil { hasGlow(host) }
+    }
+
     @Test func jumpButtonGlowAnimatesOnGPUAndRespectsReduceMotion() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200),

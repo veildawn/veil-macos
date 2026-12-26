@@ -5,6 +5,7 @@ extension ThreadPageContent {
     func bottomOverlays(proxy: ScrollViewProxy) -> some View {
         let member = waitingMemberName
         return TimelineJumpButton(follow: viewport.follow, title: Text("conversation.scroll_to_bottom"),
+                                  isRunning: store.activeTurn?.status == .running,
                                   hint: member.isEmpty ? nil : Text("team.waiting.hint \(member)")) {
             viewport.jumpToBottom(proxy: proxy, animated: true)
         }

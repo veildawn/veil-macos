@@ -380,6 +380,7 @@ public final class AutoScrollBox {
 public struct TimelineJumpButton: View {
     let follow: AutoScrollBox
     let title: Text
+    let isRunning: Bool
     let hint: Text?
     let action: () -> Void
 
@@ -387,14 +388,16 @@ public struct TimelineJumpButton: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
 
-    public init(follow: AutoScrollBox, title: Text, hint: Text? = nil, action: @escaping () -> Void) {
+    public init(follow: AutoScrollBox, title: Text, isRunning: Bool = false, hint: Text? = nil, action: @escaping () -> Void) {
         self.follow = follow
         self.title = title
+        self.isRunning = isRunning
         self.hint = hint
         self.action = action
     }
 
     private var isVisible: Bool { follow.showsJump || (hint != nil && !follow.isFollowing) }
+    private var canAnimate: Bool { isRunning && !reduceMotion }
 
     public var body: some View {
         Group {
@@ -417,25 +420,28 @@ public struct TimelineJumpButton: View {
                     }
                     .overlay(Capsule().strokeBorder(VeilTheme.border))
                     .overlay {
-                        JumpButtonGlow(animated: !reduceMotion, hovering: hovering)
+                        if isRunning {
+                            JumpButtonGlow(animated: canAnimate, hovering: hovering)
+                        }
                     }
                     .shadow(color: VeilTheme.badge.opacity(glowAlpha), radius: hovering ? 13 : 8, y: 3)
                     .shadow(color: .black.opacity(colorScheme == .dark ? 0.18 : 0.12), radius: 5, y: 2)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovering)
+                    .animation(canAnimate ? .easeOut(duration: 0.18) : nil, value: hovering)
                 }
-                .buttonStyle(JumpButtonStyle(hovering: hovering, reduceMotion: reduceMotion))
+                .buttonStyle(JumpButtonStyle(hovering: hovering, animated: canAnimate))
                 .onHover { hovering = $0 }
                 .help(title)
                 .accessibilityLabel(hint ?? title)
-                .transition(reduceMotion
-                    ? .opacity
-                    : .opacity.combined(with: .scale(scale: 0.84)).combined(with: .offset(y: 6)))
+                .transition(canAnimate
+                    ? .opacity.combined(with: .scale(scale: 0.84)).combined(with: .offset(y: 6))
+                    : .identity)
             }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.38, bounce: 0.2), value: isVisible)
+        .animation(canAnimate ? .spring(duration: 0.38, bounce: 0.2) : nil, value: isVisible)
     }
 
     private var glowAlpha: Double {
+        guard isRunning else { return 0 }
         let base = colorScheme == .dark ? 0.26 : 0.16
         return hovering ? base + 0.14 : base
     }
@@ -443,9 +449,9 @@ public struct TimelineJumpButton: View {
     @ViewBuilder private var arrowIcon: some View {
         let icon = Image(systemName: "arrow.down")
             .font(.system(size: 12, weight: .semibold))
-            .shadow(color: VeilTheme.badge.opacity(hovering ? 0.45 : 0), radius: 3)
-            .offset(y: hovering && !reduceMotion ? 1.2 : 0)
-        if reduceMotion {
+            .shadow(color: VeilTheme.badge.opacity(isRunning && hovering ? 0.45 : 0), radius: 3)
+            .offset(y: hovering && canAnimate ? 1.2 : 0)
+        if !canAnimate {
             icon
         } else {
             // A brief downward nudge every ~2.8s; phase 0 holds still at offset 0.
@@ -464,13 +470,13 @@ public struct TimelineJumpButton: View {
 
 private struct JumpButtonStyle: ButtonStyle {
     let hovering: Bool
-    let reduceMotion: Bool
+    let animated: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.92 : (hovering ? 1.05 : 1)))
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovering)
+            .scaleEffect(animated ? (configuration.isPressed ? 0.92 : (hovering ? 1.05 : 1)) : 1)
+            .animation(animated ? .easeOut(duration: 0.14) : nil, value: configuration.isPressed)
+            .animation(animated ? .easeOut(duration: 0.18) : nil, value: hovering)
     }
 }
 
