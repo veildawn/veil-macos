@@ -26,8 +26,6 @@ struct ThreadPageContent: View, Equatable {
     @State var viewport = ConversationViewport()
     @State private var scrollToBottomToken = 0
     @State private var requestHeight: CGFloat = 0
-    @State private var composerHeight: CGFloat = 0
-    @State private var dockedPlanHeight: CGFloat = 0
     @State private var expandedPlanID: String?
     @State var dockHeight: CGFloat = 0
     @State private var expandedTurns: Set<String> = []
@@ -121,12 +119,16 @@ struct ThreadPageContent: View, Equatable {
                                 }
                                 .accessibilityAddTraits(showsOverview ? .isSelected : [])
                                 .accessibilityIdentifier("thread.overview")
-                                if !showsInspector {
+                                if !showsInspector && window.splitThreadID == nil {
                                     InspectorButton(icon: .rightPanel, help: "menu.toggle_panel") {
                                         toggle(.tools)
                                     }
                                     .accessibilityIdentifier("thread.tools")
                                 }
+                            }
+                            if isSecondarySplitPane && window.selectedThread != nil && window.splitThreadID == store.threadID {
+                                ChromeButton("xmark", help: "split.close") { window.closeSplit() }
+                                    .accessibilityIdentifier("thread.split.close")
                             }
                         }
                         TaskThreadBar(thread: thread, onOpenChanges: {
@@ -157,6 +159,9 @@ struct ThreadPageContent: View, Equatable {
                             bottomDock(availableHeight: size.height, inset: inset, draft: draft, dockedPlan: activePlan)
                                 .modifier(ThreadDockAvailability(failed: store.failed != nil))
                                 .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockHeight = $0 }
+                                // Measure the actual controls inside the height limit.
+                                // Keep the find bar and last message clear of the dock.
+                                .frame(maxHeight: max(0, size.height - 104), alignment: .bottom)
                         }
                     } overview: {
                         if let thread {
@@ -660,7 +665,7 @@ struct ThreadPageContent: View, Equatable {
                         }
                     )
                     .padding(.top, 10)
-                    .padding(.trailing, 16)
+                    .padding(.horizontal, inset)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             })
@@ -688,10 +693,8 @@ struct ThreadPageContent: View, Equatable {
             $0.hasStatusError && [.failed, .cannotRun, .limited, .interrupted].contains($0.status) ? $0 : nil
         }
         let hasRequests = !store.openRequests.isEmpty || !host.requestDrafts.withdrawnNotices(for: store.threadID).isEmpty
-        let hasRequestArea = errorThread != nil || hasRequests
-        let effectivePlanHeight = dockedPlan == nil ? 0 : dockedPlanHeight
-        // Keep a few lines of conversation visible even with a multiline draft.
-        let maxRequestHeight = max(104, min(availableHeight / 2, availableHeight - composerHeight - effectivePlanHeight - 160))
+        let showsDeliveryStatus = host.connection != .connected || draft.pending != nil || !draft.saved.isEmpty || draft.saveFailed
+        let maxRequestHeight = min(availableHeight / 2, requestHeight > 0 ? requestHeight : .infinity)
         let activeQuestionOpen: Bool = {
             guard let activeID = host.requestDrafts.activeRequestID(for: store.threadID, among: store.openRequests),
                   let active = store.openRequests.first(where: { $0.id == activeID }),
@@ -699,7 +702,7 @@ struct ThreadPageContent: View, Equatable {
             return !host.requestDrafts.draft(for: active.id).isCollapsed
         }()
         return VStack(spacing: 12) {
-            if hasRequestArea {
+            if errorThread != nil || hasRequests || showsDeliveryStatus || !store.queuedTurns.isEmpty {
                 // Keep the same answer fields mounted as the window resizes.
                 // Long requests scroll independently of both editor and timeline.
                 ScrollView {
@@ -725,6 +728,7 @@ struct ThreadPageContent: View, Equatable {
                                 nil
                             }
                             StatusBanner(thread: errorThread, openAgents: { window.go(.agents) }, onRetry: retryFailed, onDismiss: dismiss)
+                                .disabled(host.connection != .connected)
                         }
                         if hasRequests {
                             if host.requestDrafts.activeApproval(in: store.threadID, among: store.openRequests) {
@@ -736,31 +740,31 @@ struct ThreadPageContent: View, Equatable {
                                 draftStore: host.requestDrafts,
                                 respond: { id, decision in await host.respond(request: id, decision: decision) }
                             )
+                            .disabled(host.connection != .connected)
                             .environment(\.veilOpenBrowser, viewport.openBrowserAction)
                             .environment(\.veilBrowserVisible, window.rightPane(for: store.threadID) == .tools && window.splitThreadID == nil && window.isShowingBrowser(for: store.threadID))
+                        }
+                        if showsDeliveryStatus {
+                            ConversationDeliveryStatus(draft: draft, store: store, retry: submit)
+                        }
+                        if !store.queuedTurns.isEmpty {
+                            QueuedTurnsStrip(
+                                items: queuedDisplayItems,
+                                canSteer: canSteerActiveTurn,
+                                onSteer: { turnID in
+                                    Task { _ = await host.cancelQueuedTurn(thread: store.threadID, turnID: turnID, steer: true) }
+                                },
+                                onCancel: { turnID in
+                                    Task { _ = await host.cancelQueuedTurn(thread: store.threadID, turnID: turnID, steer: false) }
+                                }
+                            )
+                            .disabled(host.connection != .connected)
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { requestHeight = $0 }
                 }
-                .disabled(host.connection != .connected)
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(height: requestHeight > 0 ? min(maxRequestHeight, requestHeight) : maxRequestHeight)
-            }
-            if host.connection != .connected || draft.pending != nil || !draft.saved.isEmpty || draft.saveFailed {
-                ConversationDeliveryStatus(draft: draft, store: store, retry: submit)
-            }
-            if !store.queuedTurns.isEmpty {
-                QueuedTurnsStrip(
-                    items: queuedDisplayItems,
-                    canSteer: canSteerActiveTurn,
-                    onSteer: { turnID in
-                        Task { _ = await host.cancelQueuedTurn(thread: store.threadID, turnID: turnID, steer: true) }
-                    },
-                    onCancel: { turnID in
-                        Task { _ = await host.cancelQueuedTurn(thread: store.threadID, turnID: turnID, steer: false) }
-                    }
-                )
-                .disabled(host.connection != .connected)
+                .frame(minHeight: min(104, maxRequestHeight), maxHeight: maxRequestHeight)
             }
             if let thread, !thread.pipelineTemplate.isEmpty {
                 PipelineControls(thread: thread)
@@ -769,11 +773,9 @@ struct ThreadPageContent: View, Equatable {
             } else if let thread {
                 VStack(spacing: 0) {
                     if let dockedPlan {
-                        let maxPlanHeight = max(120, min(320, availableHeight - composerHeight - (hasRequestArea ? 200 : 120)))
                         PlanPanel(item: dockedPlan, threadStatus: planThreadStatus, currentTurnID: currentTurnID,
-                                  maxHeight: maxPlanHeight, expandedPlanID: $expandedPlanID)
+                                  maxHeight: 320, expandedPlanID: $expandedPlanID)
                             .padding(.bottom, 10)
-                            .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { dockedPlanHeight = $0 }
                     }
                     TaskComposerBanner(thread: thread) {
                         guard !thread.taskID.isEmpty else { return }
@@ -803,7 +805,6 @@ struct ThreadPageContent: View, Equatable {
                         }
                     }
                         .opacity(activeQuestionOpen ? 0.65 : 1)
-                        .onGeometryChange(for: CGFloat.self) { ($0.size.height * 2).rounded() / 2 } action: { composerHeight = $0 }
                         .zIndex(1)
                 }
             }

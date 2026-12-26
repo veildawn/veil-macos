@@ -87,9 +87,8 @@ public struct QueuedTurnsStrip: View {
                             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { collapsed = true }
                         }
                     }
-                    if items.count > 3 {
-                        ScrollView { rows }.frame(maxHeight: 160)
-                    } else { rows }
+                    // The thread dock scrolls the queue together with pending requests.
+                    rows
                 }
                 .requestCardSurface()
             }

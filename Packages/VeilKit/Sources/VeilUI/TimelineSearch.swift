@@ -411,7 +411,7 @@ public struct TimelineFindBar: View {
             TextField(VeilLabels.string("timeline.find.placeholder"), text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
-                .frame(width: 170)
+                .frame(minWidth: 0, maxWidth: 170)
                 .focused($focused)
                 .onKeyPress(.return, phases: .down) { key in
                     guard !searching else { return .handled }
@@ -423,6 +423,7 @@ public struct TimelineFindBar: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(matchCount > 0 ? VeilTheme.secondaryText : VeilTheme.tertiaryText)
                     .monospacedDigit()
+                    .fixedSize()
             }
             Button(action: onPrevious) {
                 Image(systemName: "chevron.up")

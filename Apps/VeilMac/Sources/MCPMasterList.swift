@@ -299,11 +299,10 @@ struct MCPMasterList: View {
                     }
                 }
 
-                HStack(spacing: 5) {
+                let scope = HStack(spacing: 5) {
                     Text(tag)
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(highlighted ? VeilTheme.link : VeilTheme.secondaryText)
-                        .lineLimit(1)
                     Text(verbatim: "·")
                         .font(.system(size: 10.5))
                         .foregroundStyle(VeilTheme.tertiaryText)
@@ -311,8 +310,8 @@ struct MCPMasterList: View {
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(scopeTint)
-                        .lineLimit(1)
-                    Spacer(minLength: 2)
+                }
+                let status = HStack(spacing: 5) {
                     if hasSecrets {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 10))
@@ -322,13 +321,23 @@ struct MCPMasterList: View {
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(trailingTint)
-                        .lineLimit(1)
-                        .layoutPriority(1)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        scope
+                        Spacer(minLength: 2)
+                        status
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        scope
+                        status
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 9)
+        .padding(.vertical, 7)
         .opacity(dimmed ? 0.72 : 1)
         .background(
             selected ? VeilTheme.rowSelected : (hovered ? VeilTheme.rowHover : Color.clear),

@@ -306,20 +306,21 @@ struct GuideMemberPicker: View {
             "guide.team.setup"
         }
         return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: expanded ? 4 : 2)
+            LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(TeamPresets.all) { preset in
-                    Button {
-                        editor = Editor(template: preset)
-                    } label: {
-                        memberLabel(
-                            author: MessageAuthor(name: "", glyph: preset.glyph, color: preset.color),
-                            name: String(localized: preset.name), duty: String(localized: preset.duty)
-                        )
+                    let label = memberLabel(
+                        author: MessageAuthor(name: "", glyph: preset.glyph, color: preset.color),
+                        name: String(localized: preset.name), duty: String(localized: preset.duty)
+                    )
+                    if hasAgent {
+                        Button { editor = Editor(template: preset) } label: { label }
+                            .buttonStyle(HoverHighlightStyle())
+                            .help(Text("team.action.new_member"))
+                            .accessibilityHint(Text("team.action.new_member"))
+                    } else {
+                        label.accessibilityElement(children: .combine)
                     }
-                    .buttonStyle(HoverHighlightStyle())
-                    .disabled(!hasAgent)
-                    .help(Text("team.action.new_member"))
-                    .accessibilityHint(Text("team.action.new_member"))
                 }
             }
             Divider()

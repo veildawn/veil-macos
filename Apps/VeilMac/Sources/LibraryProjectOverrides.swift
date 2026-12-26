@@ -97,6 +97,7 @@ struct ProjectOverridesEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(VeilTheme.border))
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func choice(for projectID: String) -> ProjectOverrideChoice {
@@ -139,8 +140,11 @@ struct ProjectOverridesEditor: View {
                     Text(verbatim: project.displayName(in: lookup))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(VeilTheme.primaryText)
-                        .lineLimit(1)
+                        .lineLimit(3)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                     mcpBadge(effectiveLabelKey(for: project.id), tint: effective ? VeilTheme.added : VeilTheme.secondaryText)
+                        .fixedSize()
                 }
                 Text(verbatim: project.rootPath)
                     .font(.system(size: 11, design: .monospaced))

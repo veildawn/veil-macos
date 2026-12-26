@@ -142,11 +142,14 @@ final class ChromeProbeView: NSView {
         let trailingButton = window.standardWindowButton(.zoomButton) ?? window.standardWindowButton(.miniaturizeButton) ?? close
         let closeFrame = close.convert(close.bounds, to: nil)
         let trailingFrame = trailingButton.convert(trailingButton.bounds, to: nil)
+        // AppKit mirrors the window controls in right-to-left interfaces.
+        let buttons = closeFrame.union(trailingFrame)
+        let occupiedWidth = min(buttons.maxX, window.frame.width - buttons.minX)
         let centerFromTop = window.frame.height - closeFrame.midY
         let titlebarHeight = max(0, (window.frame.height - window.contentLayoutRect.maxY).rounded())
         report?(
             WindowChrome(
-                leadingInset: (trailingFrame.maxX + 14).rounded(),
+                leadingInset: (occupiedWidth + 14).rounded(),
                 barHeight: max(36, (centerFromTop * 2).rounded()),
                 titlebarHeight: titlebarHeight
             )

@@ -168,16 +168,20 @@ struct SettingsWorkflowSection: View {
                 retry: retry
             ) {
                 if settings != nil {
-                    SettingsRow("settings.reply_language.label") {
-                        Picker("settings.reply_language.label", selection: replyLanguageBinding) {
-                            Text("settings.reply_language.system").tag(VPReplyLanguage.system)
-                            Text("settings.reply_language.zh_hans").tag(VPReplyLanguage.zhHans)
-                            Text("settings.reply_language.en").tag(VPReplyLanguage.en)
-                            Text("settings.reply_language.match").tag(VPReplyLanguage.matchUser)
+                    let language = Picker("settings.reply_language.label", selection: replyLanguageBinding) {
+                        Text("settings.reply_language.system").tag(VPReplyLanguage.system)
+                        Text("settings.reply_language.zh_hans").tag(VPReplyLanguage.zhHans)
+                        Text("settings.reply_language.en").tag(VPReplyLanguage.en)
+                        Text("settings.reply_language.match").tag(VPReplyLanguage.matchUser)
+                    }
+                    .labelsHidden()
+                    ViewThatFits(in: .horizontal) {
+                        SettingsRow("settings.reply_language.label") {
+                            language.pickerStyle(.segmented).fixedSize()
                         }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .fixedSize()
+                        SettingsRow("settings.reply_language.label") {
+                            language.pickerStyle(.menu).fixedSize()
+                        }
                     }
                 }
             }

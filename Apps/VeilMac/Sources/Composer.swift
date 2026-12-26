@@ -420,7 +420,9 @@ struct ComposerCard<Accessory: View>: View {
                          completionChanged: completionChanged, completionKey: completionKey,
                          completionReplacement: { acceptReplacementText() })
             .padding(.horizontal, -ComposerTextView.horizontalInset)
-            .frame(height: height)
+            // Let a crowded thread dock shorten a long draft without
+            // replacing the text view or losing its selection.
+            .frame(minHeight: inThread ? ComposerTextView.minHeight : height, idealHeight: height, maxHeight: height)
             .overlay(alignment: .topLeading) {
                 if draft.isEmpty && threadRefs.isEmpty && !isComposing {
                     Text(verbatim: placeholder)

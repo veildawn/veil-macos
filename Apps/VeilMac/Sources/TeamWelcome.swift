@@ -80,7 +80,7 @@ struct ChatWelcome: View {
             Button { window.go(.members) } label: {
                 HStack(spacing: 8) {
                     Text("team.chats.go_members")
-                    Image(systemName: "arrow.right").accessibilityHidden(true)
+                    Image(systemName: "arrow.forward").accessibilityHidden(true)
                 }
             }
             .buttonStyle(WelcomeActionStyle())
@@ -182,34 +182,39 @@ struct MembersWelcome: View {
         .frame(maxWidth: 410)
     }
 
-    private func templateRow(_ preset: TeamPresets.Member, canEdit: Bool) -> some View {
-        Button { create(preset) } label: {
-            HStack(spacing: 14) {
-                MemberAvatarView(MessageAuthor(name: "", glyph: preset.glyph, color: preset.color), size: 40)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: String(localized: preset.name))
-                        .font(.system(size: 14 * scale, weight: .semibold))
-                        .foregroundStyle(VeilTheme.primaryText)
-                    Text(verbatim: String(localized: preset.duty))
-                        .font(.system(size: 13 * scale))
-                        .foregroundStyle(VeilTheme.chatInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
+    @ViewBuilder private func templateRow(_ preset: TeamPresets.Member, canEdit: Bool) -> some View {
+        let label = HStack(spacing: 14) {
+            MemberAvatarView(MessageAuthor(name: "", glyph: preset.glyph, color: preset.color), size: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: String(localized: preset.name))
+                    .font(.system(size: 14 * scale, weight: .semibold))
+                    .foregroundStyle(VeilTheme.primaryText)
+                Text(verbatim: String(localized: preset.duty))
+                    .font(.system(size: 13 * scale))
+                    .foregroundStyle(VeilTheme.chatInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if canEdit {
+                Image(systemName: "chevron.forward")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(VeilTheme.chatInk)
                     .accessibilityHidden(true)
             }
-            .multilineTextAlignment(.leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(HoverHighlightStyle(cornerRadius: 6))
-        .disabled(!canEdit)
-        .accessibilityHint(Text("team.action.new_member"))
-        .accessibilityIdentifier("members.template.\(preset.id)")
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+
+        if canEdit {
+            Button { create(preset) } label: { label }
+                .buttonStyle(HoverHighlightStyle(cornerRadius: 6))
+                .accessibilityHint(Text("team.action.new_member"))
+                .accessibilityIdentifier("members.template.\(preset.id)")
+        } else {
+            label.accessibilityElement(children: .combine)
+        }
     }
 }
 

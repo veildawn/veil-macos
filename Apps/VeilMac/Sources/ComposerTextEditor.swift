@@ -55,7 +55,7 @@ struct ComposerTextView: NSViewRepresentable {
         let scroll = PastingTextView.scrollableTextView()
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
-        scroll.hasVerticalScroller = false
+        scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         let textView = scroll.documentView as! NSTextView
@@ -354,7 +354,6 @@ struct ComposerTextView: NSViewRepresentable {
             }
             let natural = ceil(contentHeight) + textView.textContainerInset.height * 2
             let next = min(max(natural, ComposerTextView.minHeight), ComposerTextView.maxHeight)
-            textView.enclosingScrollView?.hasVerticalScroller = natural > ComposerTextView.maxHeight
             guard abs(next - parent.height) > 0.5 else { return }
             Task { @MainActor [weak self] in self?.parent.height = next }
         }

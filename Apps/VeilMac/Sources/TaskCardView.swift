@@ -61,8 +61,10 @@ struct TaskCardView: View {
                         Text(verbatim: task.title)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(VeilTheme.primaryText)
-                            .lineLimit(2)
+                            .lineLimit(compact ? 2 : 5)
                             .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(Text(verbatim: task.title))
                         Spacer(minLength: 4)
                         if task.roundCount > 1 {
                             Text("task.round.short \(Int(task.roundCount))")
@@ -71,41 +73,7 @@ struct TaskCardView: View {
                         }
                     }
 
-                    // Assignee + project/branch metadata row.
-                    HStack(spacing: 6) {
-                        if let member {
-                            MemberAvatarView(member.author, size: 15, animate: false)
-                        } else if task.hasAssignee, !task.assignee.driver.isEmpty {
-                            AgentLogo(task.assignee.driver, size: 12).foregroundStyle(VeilTheme.secondaryText)
-                        }
-                        Text(verbatim: unassigned ? String(localized: "task.substate.unassigned") : TaskStageStyle.assigneeName(for: task, host: host))
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(unassigned ? VeilTheme.warning : VeilTheme.secondaryText)
-                            .lineLimit(1)
-                        if task.hasAssignee, task.assignee.usedFallback, !task.assignee.fallbackFrom.isEmpty {
-                            Text("task.fallback_from \(task.assignee.fallbackFrom)")
-                                .font(.system(size: 10))
-                                .foregroundStyle(VeilTheme.warning)
-                                .lineLimit(1)
-                        }
-                        if let project {
-                            Text(verbatim: "·").foregroundStyle(VeilTheme.tertiaryText)
-                            Text(verbatim: project.displayName(in: host.shell.projects))
-                                .font(.system(size: 11))
-                                .foregroundStyle(VeilTheme.tertiaryText)
-                                .lineLimit(1)
-                                .help(Text(verbatim: project.rootPath))
-                        }
-                        if !task.branch.isEmpty {
-                            Text(verbatim: "·").foregroundStyle(VeilTheme.tertiaryText)
-                            Text(verbatim: task.branch)
-                                .font(.system(size: 10.5).monospaced())
-                                .foregroundStyle(VeilTheme.tertiaryText)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer(minLength: 0)
-                    }
+                    metadata
 
                     // Substate + timing row.
                     HStack(spacing: 6) {
@@ -197,6 +165,57 @@ struct TaskCardView: View {
                 .environment(host)
                 .environment(window)
             }
+        }
+    }
+
+    private var metadata: some View {
+        let owner = HStack(spacing: 6) {
+            if let member {
+                MemberAvatarView(member.author, size: 15, animate: false)
+            } else if task.hasAssignee, !task.assignee.driver.isEmpty {
+                AgentLogo(task.assignee.driver, size: 12).foregroundStyle(VeilTheme.secondaryText)
+            }
+            Text(verbatim: unassigned ? String(localized: "task.substate.unassigned") : TaskStageStyle.assigneeName(for: task, host: host))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(unassigned ? VeilTheme.warning : VeilTheme.secondaryText)
+                .lineLimit(1)
+            if task.hasAssignee, task.assignee.usedFallback, !task.assignee.fallbackFrom.isEmpty {
+                Text("task.fallback_from \(task.assignee.fallbackFrom)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(VeilTheme.warning)
+                    .lineLimit(1)
+            }
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                owner
+                if project != nil || !task.branch.isEmpty {
+                    Text(verbatim: "·")
+                    workspaceLabel
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                owner
+                workspaceLabel
+            }
+        }
+        .foregroundStyle(VeilTheme.secondaryText)
+    }
+
+    @ViewBuilder private var workspaceLabel: some View {
+        if let project {
+            Text(verbatim: project.displayName(in: host.shell.projects))
+                .font(.system(size: 11))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(Text(verbatim: project.rootPath))
+        }
+        if !task.branch.isEmpty {
+            Label { Text(verbatim: task.branch) } icon: { Image(systemName: "arrow.triangle.branch") }
+                .font(.system(size: 10.5).monospaced())
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(Text(verbatim: task.branch))
         }
     }
 

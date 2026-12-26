@@ -121,9 +121,15 @@ struct ScheduledTasksPage: View {
     // MARK: - Header & Banners
 
     private var pageHeroHeader: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(spacing: 16) {
+            if !hasAnyTasksOnHost {
+                Image(decorative: "scheduleCalendar")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 64, height: 64)
+            }
             VStack(alignment: .leading, spacing: 4) {
-                Text("scheduled.heading")
+                Text(hasAnyTasksOnHost ? "scheduled.heading" : "scheduled.empty.title")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(VeilTheme.primaryText)
                     .accessibilityAddTraits(.isHeader)
@@ -373,67 +379,47 @@ struct ScheduledTasksPage: View {
     // MARK: - Empty State & Starter Templates
 
     private var emptyStateView: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            VStack(spacing: 8) {
-                Image(decorative: "scheduleCalendar")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 80, height: 80)
-                Text("scheduled.empty.title")
-                    .font(.system(size: 19, weight: .semibold))
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("scheduled.templates.heading")
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(VeilTheme.primaryText)
+                    .accessibilityAddTraits(.isHeader)
                 Text("scheduled.empty.description")
                     .font(.system(size: 13))
                     .foregroundStyle(VeilTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 480)
-                Button {
-                    openNewTask()
-                } label: {
-                    Label("scheduled.new_task", systemImage: "plus")
-                }
-                .buttonStyle(PrimaryCapsuleStyle())
-                .padding(.top, 8)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text("scheduled.templates.heading")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(VeilTheme.primaryText)
-                    .accessibilityAddTraits(.isHeader)
-
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
-                    starterTemplateCard(
-                        icon: "scheduleHealth",
-                        titleKey: "scheduled.template.health.title",
-                        descKey: "scheduled.template.health.desc",
-                        promptKey: "scheduled.template.health.prompt",
-                        rule: .with { $0.frequency = .daily; $0.hour = 9; $0.minute = 0 }
-                    )
-                    starterTemplateCard(
-                        icon: "scheduleWeekly",
-                        titleKey: "scheduled.template.weekly.title",
-                        descKey: "scheduled.template.weekly.desc",
-                        promptKey: "scheduled.template.weekly.prompt",
-                        rule: .with { $0.frequency = .weekly; $0.weekdays = [5]; $0.hour = 17; $0.minute = 0 }
-                    )
-                    starterTemplateCard(
-                        icon: "scheduleTodo",
-                        titleKey: "scheduled.template.todo.title",
-                        descKey: "scheduled.template.todo.desc",
-                        promptKey: "scheduled.template.todo.prompt",
-                        rule: .with { $0.frequency = .weekly; $0.weekdays = [1]; $0.hour = 10; $0.minute = 0 }
-                    )
-                    starterTemplateCard(
-                        icon: "scheduleOnce",
-                        titleKey: "scheduled.template.once.title",
-                        descKey: "scheduled.template.once.desc",
-                        promptKey: "scheduled.template.once.prompt",
-                        rule: tomorrowOnceRule(hour: 10, minute: 0)
-                    )
-                }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
+                starterTemplateCard(
+                    icon: "scheduleHealth",
+                    titleKey: "scheduled.template.health.title",
+                    descKey: "scheduled.template.health.desc",
+                    promptKey: "scheduled.template.health.prompt",
+                    rule: .with { $0.frequency = .daily; $0.hour = 9; $0.minute = 0 }
+                )
+                starterTemplateCard(
+                    icon: "scheduleWeekly",
+                    titleKey: "scheduled.template.weekly.title",
+                    descKey: "scheduled.template.weekly.desc",
+                    promptKey: "scheduled.template.weekly.prompt",
+                    rule: .with { $0.frequency = .weekly; $0.weekdays = [5]; $0.hour = 17; $0.minute = 0 }
+                )
+                starterTemplateCard(
+                    icon: "scheduleTodo",
+                    titleKey: "scheduled.template.todo.title",
+                    descKey: "scheduled.template.todo.desc",
+                    promptKey: "scheduled.template.todo.prompt",
+                    rule: .with { $0.frequency = .weekly; $0.weekdays = [1]; $0.hour = 10; $0.minute = 0 }
+                )
+                starterTemplateCard(
+                    icon: "scheduleOnce",
+                    titleKey: "scheduled.template.once.title",
+                    descKey: "scheduled.template.once.desc",
+                    promptKey: "scheduled.template.once.prompt",
+                    rule: tomorrowOnceRule(hour: 10, minute: 0)
+                )
             }
         }
     }

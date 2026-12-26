@@ -79,6 +79,7 @@ struct MainView: View {
                 ResizeBenchmark.startIfRequested()
                 #if DEBUG
                 // Development and screenshots: `-VeilOpenThread thr_…` opens a thread at launch,
+                // `-VeilSplitThread thr_…` adds a second thread beside it,
                 // `-VeilInspector review` opens the review panel, `-VeilRoute board|agents|usage|skills|mcp|chats|members` a page,
                 // `-VeilSnapshot prefix` saves PNGs, `-VeilSidebarProbe dir` records the thread list moving.
                 applyDebugLaunchDefaults()
@@ -109,7 +110,7 @@ struct MainView: View {
                             HomePage(active: home)
                         }
                     }
-                    routedPage(columns: columns, totalWidth: geometry.size.width)
+                    routedPage(columns: columns)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 .background(VeilTheme.background)
@@ -125,47 +126,24 @@ struct MainView: View {
     }
 
     @ViewBuilder
-    private func routedPage(columns: WorkspaceColumns, totalWidth: CGFloat) -> some View {
+    private func routedPage(columns: WorkspaceColumns) -> some View {
         switch window.route {
         case .home:
             EmptyView()
         case let .thread(id):
             if let splitID = window.splitThreadID, splitID != id {
-                let leftWidth = VeilTheme.Metrics.railWidth + (window.showsSidebarList ? columns.sidebarWidth : 0)
-                let availableWidth = max(480, totalWidth - leftWidth)
-                let halfWidth = max(432, availableWidth / 2)
-                let primaryCols = WorkspaceColumns(width: halfWidth, sidebar: nil, inspector: .hidden)
-                let secondaryCols = WorkspaceColumns(width: halfWidth, sidebar: nil, inspector: .hidden)
                 HSplitView {
                     ThreadPages(selection: id, excluding: splitID) { store in
-                        ThreadPage(store: store, columns: primaryCols)
+                        ThreadPage(store: store, columns: columns)
                     }
-                    .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
-                    VStack(spacing: 0) {
-                        HStack(spacing: 8) {
-                            Text(verbatim: host.shell.threads[splitID].map(VeilLabels.title) ?? splitID)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(VeilTheme.secondaryText)
-                                .lineLimit(1)
-                            Spacer()
-                            Button {
-                                window.closeSplit()
-                            } label: {
-                                Label("split.close", systemImage: "xmark")
-                                    .labelStyle(.iconOnly)
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(VeilTheme.background)
-                        Divider()
-                        ThreadPages(selection: splitID, excluding: id) { store in
-                            ThreadPage(store: store, columns: secondaryCols)
-                        }
-                        .environment(\.isSecondarySplitPane, true)
+                    .ignoresSafeArea(.container, edges: .top)
+                    .frame(minWidth: WorkspaceColumns.splitPaneMinimum, maxWidth: .infinity, maxHeight: .infinity)
+                    ThreadPages(selection: splitID, excluding: id) { store in
+                        ThreadPage(store: store, columns: columns)
                     }
-                    .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(\.isSecondarySplitPane, true)
+                    .ignoresSafeArea(.container, edges: .top)
+                    .frame(minWidth: WorkspaceColumns.splitPaneMinimum, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         case let .compose(projectID, fromHome):
@@ -348,6 +326,9 @@ struct MainView: View {
     #if DEBUG
     private func applyDebugLaunchDefaults() {
         if let id = UserDefaults.standard.string(forKey: "VeilOpenThread") { window.go(.thread(id)) }
+        if let splitID = UserDefaults.standard.string(forKey: "VeilSplitThread") {
+            window.toggleSplit(fallbackThreadID: splitID)
+        }
         if let value = UserDefaults.standard.string(forKey: "VeilInspector"),
            let threadID = window.selectedThread {
             if value == "overview" {
@@ -400,7 +381,8 @@ struct MainView: View {
         }
         let list = id == nil ? window.showsSidebarList : window.sidebarVisible
         return WorkspaceColumns(width: list ? totalWidth : max(0, totalWidth - VeilTheme.Metrics.railWidth),
-                                sidebar: list ? window.sidebarWidth : nil, inspector: inspector)
+                                sidebar: list ? window.sidebarWidth : nil, inspector: inspector,
+                                split: id != nil && window.splitThreadID != nil)
     }
 
     private func handlePromptLink(_ link: PromptLink) {

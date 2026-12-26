@@ -28,6 +28,33 @@ import VeilTestSupport
         #expect(layout.sidebarRange == 200...200)
     }
 
+    @Test func splitReservesBothThreadsAndDividerBeforeSizingTheList() {
+        for width in stride(from: CGFloat(960), through: 1320, by: 1) {
+            let layout = WorkspaceColumns(width: width, sidebar: 380, inspector: .hidden, split: true)
+            let required = 2 * WorkspaceColumns.splitPaneMinimum + 1
+            #expect(layout.conversationWidth >= required)
+            #expect(layout.sidebarWidth >= VeilTheme.Metrics.sidebarMinWidth)
+            #expect(layout.sidebarRange.upperBound == min(380, width - VeilTheme.Metrics.railWidth - required))
+            #expect(layout.conversationWidth + layout.sidebarWidth + VeilTheme.Metrics.railWidth == width)
+        }
+        let hidden = WorkspaceColumns(width: 908, sidebar: nil, inspector: .hidden, split: true)
+        #expect(hidden.conversationWidth == 908)
+    }
+
+    @MainActor
+    @Test func findBarFitsNarrowReadingColumnWithLongQueryAndMatchCount() {
+        let bar = TimelineFindBar(
+            query: .constant(String(repeating: "检查会话内容", count: 10)),
+            matchCount: 12999, currentIndex: 12345, hasEarlier: true,
+            onPrevious: {}, onNext: {}, onClose: {}
+        )
+        let renderer = ImageRenderer(content: bar)
+        renderer.proposedSize = ProposedViewSize(width: 296, height: nil)
+        let size = renderer.nsImage?.size
+        #expect(size?.width == 296)
+        #expect((size?.height ?? 0) > 0)
+    }
+
     @Test func hiddenPanesReturnTheirSpaceToTheEditor() {
         let layout = WorkspaceColumns(width: 960, sidebar: nil, inspector: .expanded(preferredWidth: 1400))
         #expect(layout.inspectorWidth == 528)
@@ -58,8 +85,8 @@ import VeilTestSupport
         }
 
         let host = NSHostingView(rootView: root(open: false))
-        func layout(width: CGFloat, open: Bool, progress: CGFloat? = nil) {
-            host.frame = NSRect(x: 0, y: 0, width: width, height: 720)
+        func layout(width: CGFloat, height: CGFloat = 720, open: Bool, progress: CGFloat? = nil) {
+            host.frame = NSRect(x: 0, y: 0, width: width, height: height)
             host.rootView = root(open: open, progress: progress)
             host.layoutSubtreeIfNeeded()
         }
@@ -82,6 +109,17 @@ import VeilTestSupport
         layout(width: 528, open: true)
         #expect(frames.conversation.width >= 296)
         #expect(frames.conversation.maxX < frames.overview.minX)
+        layout(width: 527, height: 564, open: true)
+        #expect(frames.overview.maxY <= frames.conversation.minY)
+        #expect(frames.conversation.height >= 450)
+        #expect(frames.conversation.maxY == 564)
+
+        for step in 0...8 {
+            let progress = CGFloat(step) / 8
+            layout(width: 360, open: true, progress: progress)
+            #expect(frames.conversation.minY == 240 * progress)
+            #expect(frames.conversation.maxY == 720)
+        }
         layout(width: 360, open: true)
         #expect(frames.conversation.width == 328)
         #expect(frames.overview.height > 0)

@@ -328,11 +328,15 @@ struct SettingsView: View {
                             .fill(host.connection.statusColor)
                             .frame(width: 7, height: 7)
                         Text(host.connection.statusKey)
+                            .layoutPriority(1)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(VeilTheme.primaryText)
                         Spacer(minLength: 0)
                         if !host.hostVersion.isEmpty {
                             Text(verbatim: host.hostVersion)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(Text(verbatim: host.hostVersion))
                                 .font(.system(size: 11.5).monospaced())
                                 .foregroundStyle(VeilTheme.secondaryText)
                         }

@@ -14,11 +14,15 @@ public struct WorkspaceColumns: Equatable, Sendable {
     public let conversationWidth: CGFloat
     public let hidesConversation: Bool
 
-    public init(width: CGFloat, sidebar: CGFloat?, inspector: Inspector) {
+    // Two panes and the thin HSplitView divider fit beside the rail and
+    // the minimum thread list even at the window's 960 pt minimum.
+    public static let splitPaneMinimum: CGFloat = 350
+
+    public init(width: CGFloat, sidebar: CGFloat?, inspector: Inspector, split: Bool = false) {
         typealias Metrics = VeilTheme.Metrics
         // Reserve space for the editor, shrink the expanded inspector first,
         // then the thread list. Only below both minima does the editor narrow.
-        let readingWidth: CGFloat = inspector == .fullWidth ? 0 : 432
+        let readingWidth: CGFloat = split ? 2 * Self.splitPaneMinimum + 1 : (inspector == .fullWidth ? 0 : 432)
         let panelMinimum: CGFloat
         switch inspector {
         case .hidden: panelMinimum = 0
@@ -87,10 +91,12 @@ public struct ConversationWithOverview<Conversation: View, Overview: View>: View
             let availableWidth = size.width - 328
             let stacked = availableWidth < 200
             let panelWidth = stacked ? size.width : min(VeilTheme.Metrics.panelWidth, availableWidth)
-            let panelHeight = stacked ? size.height / 3 : size.height
+            // Keep the editor, an approval and the latest message on screen
+            // together in short windows. The overview scrolls independently.
+            let panelHeight = stacked ? min(size.height / 3, max(110, size.height - 450)) : size.height
             let progress = min(1, max(0, animatableData))
             let reservedWidth = stacked ? 0 : panelWidth * progress
-            let reservedHeight = stacked && progress > 0 ? panelHeight : 0
+            let reservedHeight = stacked ? panelHeight * progress : 0
             let viewport = CGSize(width: size.width - reservedWidth, height: size.height - reservedHeight)
             conversation(viewport)
                 .frame(width: viewport.width, height: viewport.height)
@@ -99,7 +105,8 @@ public struct ConversationWithOverview<Conversation: View, Overview: View>: View
                     if progress > 0 {
                         overview()
                             .frame(width: panelWidth, height: panelHeight, alignment: .top)
-                            .frame(width: stacked ? panelWidth : reservedWidth, alignment: .leading)
+                            .frame(width: stacked ? panelWidth : reservedWidth,
+                                   height: stacked ? reservedHeight : panelHeight, alignment: .topLeading)
                             .clipped()
                             .opacity(progress)
                     }
