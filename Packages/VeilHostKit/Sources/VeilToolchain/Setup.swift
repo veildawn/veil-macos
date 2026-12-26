@@ -83,8 +83,9 @@ public enum SetupPlanner {
     /// How one install may be updated (§7.8). Veil runs the update itself only
     /// when the install's owner is provable: the CLI's own updater for a
     /// standalone install, `brew upgrade` for Homebrew, the install's own npm
-    /// for npm. Anything else — unknown, read-only, pinned by a version
-    /// manager — gets the vendor's update command to run by hand.
+    /// for npm, including a global package inside an nvm-style Node runtime.
+    /// Anything else — unknown, read-only, pinned by a version manager — gets
+    /// the vendor's update command to run by hand.
     public enum UpdateResolution: Equatable, Sendable {
         case automatic(step: SetupStep, domains: [String])
         case manual(command: String)
@@ -101,10 +102,8 @@ public enum SetupPlanner {
                 return .automatic(step: step, domains: entry.updateDomains + ["ghcr.io"])
             }
         case let .packageManager(root):
-            if let package = entry.npmPackage, let npm = npmExecutable(near: executablePath, root: root, fileManager: fileManager) {
-                let display = "\(npm) install -g \(package)@latest"
-                let step = SetupStep(action: .update, display: display, executable: npm,
-                                     arguments: ["install", "-g", "\(package)@latest"], viaShell: false, acceptsTerminalInput: true)
+            if let package = entry.npmPackage,
+               let step = npmUpdateStep(package: package, near: executablePath, root: root, fileManager: fileManager) {
                 return .automatic(step: step, domains: entry.updateDomains + ["registry.npmjs.org"])
             }
         case .versionManager, .unknown:
@@ -120,9 +119,35 @@ public enum SetupPlanner {
         let besideBinary = ((executablePath as NSString).deletingLastPathComponent as NSString).appendingPathComponent("npm")
         let besideRoot = (((root as NSString).deletingLastPathComponent) as NSString).appendingPathComponent("bin/npm")
         return [besideBinary, besideRoot].first { candidate in
+            // Usually a link to npm-cli.js, which node runs whether or not the
+            // script itself carries an executable bit.
             var isDir: ObjCBool = false
-            return fileManager.fileExists(atPath: candidate, isDirectory: &isDir) && !isDir.boolValue && fileManager.isExecutableFile(atPath: candidate)
+            return fileManager.fileExists(atPath: candidate, isDirectory: &isDir) && !isDir.boolValue
         }
+    }
+
+    /// How the owning npm updates its package. npm takes its global prefix
+    /// from the node that runs it (`process.execPath`), and its
+    /// `#!/usr/bin/env node` line takes whichever node the PATH offers first,
+    /// so a login shell whose node is another runtime would send the install
+    /// there. Behind a link to npm-cli.js, run that script on the node beside
+    /// it; `display` still names that npm, which is what runs. Otherwise the
+    /// npm runs itself as before; a npm that cannot proves nothing.
+    static func npmUpdateStep(package: String, near executablePath: String, root: String, fileManager: FileManager) -> SetupStep? {
+        guard let npm = npmExecutable(near: executablePath, root: root, fileManager: fileManager) else { return nil }
+        let arguments = ["install", "-g", "\(package)@latest"]
+        let display = "\(npm) \(arguments.joined(separator: " "))"
+        let script = (npm as NSString).resolvingSymlinksInPath
+        let node = ((npm as NSString).deletingLastPathComponent as NSString).appendingPathComponent("node")
+        var nodeIsDirectory: ObjCBool = false
+        if script.hasSuffix("/npm-cli.js"), fileManager.fileExists(atPath: node, isDirectory: &nodeIsDirectory),
+           !nodeIsDirectory.boolValue, fileManager.isExecutableFile(atPath: node) {
+            return SetupStep(action: .update, display: display, executable: node,
+                             arguments: [script] + arguments, viaShell: false, acceptsTerminalInput: true)
+        }
+        guard fileManager.isExecutableFile(atPath: npm) else { return nil }
+        return SetupStep(action: .update, display: display, executable: npm,
+                         arguments: arguments, viaShell: false, acceptsTerminalInput: true)
     }
 
     /// `codex login` → run `codex` (resolved later) with `login`.

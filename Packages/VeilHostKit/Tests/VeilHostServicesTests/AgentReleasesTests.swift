@@ -42,6 +42,45 @@ struct AgentReleasesTests {
         #expect(probe(.ready, version: "0.100.0").state == .versionTooLow)
     }
 
+    @Test func npmPackageUnderNodeVersionManagerOffersUpdate() throws {
+        // The same nvm layout as on disk: bin/dsh links into the runtime's
+        // node_modules, and that runtime's npm sits beside it.
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("veil-apply-\(UUID().uuidString.prefix(8))").path
+        let runtime = "\(base)/.nvm/versions/node/v24.15.0"
+        let modules = "\(runtime)/lib/node_modules/@deepseek-ai/dsh/lib"
+        let npmScripts = "\(runtime)/lib/node_modules/npm/bin"
+        try FileManager.default.createDirectory(atPath: modules, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: npmScripts, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: "\(runtime)/bin", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        FileManager.default.createFile(atPath: "\(modules)/bin.js", contents: Data())
+        FileManager.default.createFile(atPath: "\(npmScripts)/npm-cli.js", contents: Data())
+        let nodeBinary = "\(runtime)/bin/node"
+        FileManager.default.createFile(atPath: nodeBinary, contents: Data(), attributes: [.posixPermissions: 0o755])
+        try FileManager.default.createSymbolicLink(atPath: "\(runtime)/bin/npm", withDestinationPath: "../lib/node_modules/npm/bin/npm-cli.js")
+        try FileManager.default.createSymbolicLink(atPath: "\(runtime)/bin/dsh", withDestinationPath: "../lib/node_modules/@deepseek-ai/dsh/lib/bin.js")
+        let entry = try #require(ProviderManifest.entry(for: "dsh"))
+        let record = InstanceRecord(id: InstanceID("dsh_test"), driver: "dsh", authMode: .vendorCLI,
+                                    state: .ready, capabilities: Capabilities(), models: [])
+
+        // Behind the latest but above the minimum: Update, not Copy Command.
+        let outdated = HostContext.applying(
+            ProbeResult(state: .ready, version: "0.3.0", executablePath: "\(runtime)/bin/dsh", capabilities: Capabilities()),
+            to: record, entry: entry, latest: SemanticVersion("0.3.1"))
+        #expect(outdated.state == .updateAvailable)
+        #expect(outdated.installSource == .packageManager)
+        #expect(outdated.availableVersion == "0.3.1")
+
+        // Below the minimum the agent is blocked either way, and the plan still runs.
+        let blocked = HostContext.applying(
+            ProbeResult(state: .ready, version: "0.2.2-rc.5", executablePath: "\(runtime)/bin/dsh", capabilities: Capabilities()),
+            to: record, entry: entry, latest: SemanticVersion("0.3.1"))
+        #expect(blocked.state == .versionTooLow)
+        let plan = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: blocked.executablePath))
+        #expect(!plan.manual)
+        #expect(plan.steps.first?.executable == nodeBinary)
+    }
+
     @Test func versionSourceIsIndependentOfCompatibilityAndRecommendation() throws {
         let record = InstanceRecord(id: InstanceID("codex_test"), driver: "codex", authMode: .vendorCLI,
                                     state: .versionTooLow, capabilities: Capabilities(), models: [])
