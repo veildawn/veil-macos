@@ -42,7 +42,7 @@ public struct DSHDriver: ProviderDriver {
         descriptor.requiresSessionForLogin = false
         descriptor.supportsCustomModelProviders = true
         descriptor.additiveLogin = true
-        descriptor.harvestsSlashCommands = false
+        descriptor.harvestsSlashCommands = true
         return descriptor
     }
 
@@ -68,7 +68,7 @@ public struct DSHDriver: ProviderDriver {
 
         // JSON is valid Cordis YAML. Never interpolate model IDs into YAML
         // expressions or put credentials in the patch or process arguments.
-        func patch(steering: Bool = false) throws -> Data {
+        func patch(bridge: Bool = false) throws -> Data {
             var routes: [String: Any] = [:]
             for provider in providers {
                 let settings = provider.settings
@@ -83,13 +83,13 @@ public struct DSHDriver: ProviderDriver {
                 rows.append(["id": "llm-deepseek", "disabled": true])
                 rows.append(["id": "llm-deepseek-account", "disabled": true])
             }
-            if steering { rows.append(["insert": [["id": "veil-steer", "name": "./steer.mjs"]]]) }
+            if bridge { rows.append(["insert": [["id": "veil-steer", "name": "./steer.mjs"]]]) }
             return try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys, .withoutEscapingSlashes])
         }
 
-        func launch<T>(steering: Bool = false, _ body: (ACPDriver) async throws -> T) async throws -> T {
+        func launch<T>(bridge: Bool = false, _ body: (ACPDriver) async throws -> T) async throws -> T {
             guard configured else { throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": profile.kind]) }
-            guard steering || !providers.isEmpty else { return try await body(ACPDriver(profile)) }
+            guard bridge || !providers.isEmpty else { return try await body(ACPDriver(profile)) }
             // Per-launch files keep concurrent catalog previews and running
             // worktrees independent. DSH reads the patch once before initialize.
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("veil-dsh-" + UUID().uuidString)
@@ -97,10 +97,10 @@ public struct DSHDriver: ProviderDriver {
                                                     attributes: [.posixPermissions: 0o700])
             defer { try? FileManager.default.removeItem(at: directory) }
             let file = directory.appendingPathComponent("routes.yml")
-            if steering {
+            if bridge {
                 try DSHDriver.sessionPlugin.write(to: directory.appendingPathComponent("steer.mjs"), atomically: true, encoding: .utf8)
             }
-            try patch(steering: steering).write(to: file, options: .withoutOverwriting)
+            try patch(bridge: bridge).write(to: file, options: .withoutOverwriting)
             var launch = profile
             launch.arguments += ["--patch", file.path]
             return try await body(ACPDriver(launch))
@@ -128,14 +128,14 @@ public struct DSHDriver: ProviderDriver {
         request.environment["DSH_PERMISSION_MODE"] = Self.permissionMode(request.runtimeMode)
         var routes = try Routes(&request.environment)
         routes.profile.providerRelays = try ProviderRelay.start(for: routes.providers, environment: &request.environment)
-        return try await routes.launch(steering: true) { try await $0.openSession(request) }
+        return try await routes.launch(bridge: true) { try await $0.openSession(request) }
     }
 
     public func harvestCatalog(_ context: HarvestContext) async -> HarvestResult {
         do {
             var context = context
             let routes = try Routes(&context.environment)
-            return try await routes.launch { await $0.harvestCatalog(context) }
+            return try await routes.launch(bridge: true) { await $0.harvestCatalog(context) }
         } catch let failure as ProviderFailure {
             return HarvestResult(models: [], error: failure.error)
         } catch {

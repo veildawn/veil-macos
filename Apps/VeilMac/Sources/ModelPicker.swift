@@ -821,7 +821,7 @@ struct ModelPickerPanel: View {
     }
 
     /// Before a thread moves to another agent (MA-21, MA-25): it gets the
-    /// thread's context, and modes, tools, attachments, or slash commands it lacks are disclosed.
+    /// thread's context, and modes, tools, or attachments it lacks are disclosed.
     private var switchNote: String? {
         guard let target = showsAgentNames ? highlightedRow?.provider : browsedProvider,
               target.isReady, target.id != current.instanceID else { return nil }
@@ -839,9 +839,7 @@ struct ModelPickerPanel: View {
         if diff.losesImageInput {
             parts.append(String(localized: "picker.switch.no_images \(name)"))
         }
-        if diff.losesSlashCommands {
-            parts.append(String(localized: "picker.switch.no_slash \(name)"))
-        } else if diff.losesCompaction {
+        if diff.losesCompaction {
             parts.append(String(localized: "picker.switch.no_compact \(name)"))
         }
         return parts.joined(separator: " ")

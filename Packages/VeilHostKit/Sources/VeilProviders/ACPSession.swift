@@ -259,6 +259,7 @@ final class ACPSession: ProviderSession {
             }
         }
         continuation.yield(SessionEvent(.sessionReady(nativeSessionID: id)))
+        if profile.kind == "dsh" { rpc.notify("_veil/commandList", ["sessionId": .string(id)]) }
         publishCatalog()
         let initialCommands = state.withLock { state -> [SlashCommandInfo] in
             state.opened = true
@@ -322,6 +323,13 @@ final class ACPSession: ProviderSession {
         let instructions = state.withLock { state -> String? in
             defer { state.instructionsPending = nil }
             return state.instructionsPending
+        }
+        if profile.kind == "dsh", let line = dshCommandLine(in: turn.input) {
+            await runTurn { [self] native, queued in
+                try await runDshCommand(line: line, input: turn.input, instructions: instructions,
+                                        native: native, onQueued: queued)
+            }
+            return
         }
         let supportsImages = capabilities.imageInput && (features.imageAdvertised ?? true)
         let params: JSONValue = ["sessionId": sessionID, "prompt": ACPMapping.prompt(turn.input, images: supportsImages, instructions: instructions)]
@@ -469,7 +477,7 @@ final class ACPSession: ProviderSession {
         }
     }
 
-    private func promptOutcome(_ result: JSONValue, turn: String) -> TurnOutcome {
+    func promptOutcome(_ result: JSONValue, turn: String) -> TurnOutcome {
         let usage = result["usage"] ?? result["_meta"]?["usage"]
         if let usage = ACPMapping.usage(usage, driver: profile.kind) { emit(.usageUpdated(usage), turn: turn) }
         return ACPMapping.outcome(result["stopReason"]?.string, driver: profile.kind)
@@ -479,7 +487,7 @@ final class ACPSession: ProviderSession {
     /// session/prompt. Only turn.agent_busy guarantees the input was rejected.
     /// Its background turn ends with usage_update. Fall back to a bounded backoff
     /// if that notification races the error or no usage is reported.
-    private func requestPrompt(_ params: JSONValue, turn: String, onQueued: @escaping @Sendable () -> Void) async throws -> JSONValue {
+    func requestPrompt(_ params: JSONValue, turn: String, onQueued: @escaping @Sendable () -> Void) async throws -> JSONValue {
         // Up to about 15 minutes if all waits expire without a usage update.
         let maxRetries: Int64 = 35
         var attempt: Int64 = 0
@@ -599,10 +607,7 @@ final class ACPSession: ProviderSession {
                 handleOpenCodeChildUpdate(params)
                 return
             }
-            if profile.kind == "dsh", method == "_veil/steerResult" || method == "_veil/compactResult", let seq = params["seq"]?.int {
-                dshReplies.resolve(seq, returning: params)
-                return
-            }
+            if profile.kind == "dsh", handleDshBridgeNotification(method, params) { return }
             if method == profile.modelMetadataUpdate {
                 // Process-scoped, without a sessionId. It can race session/new.
                 let publish = state.withLock { state in

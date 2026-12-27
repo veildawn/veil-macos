@@ -382,7 +382,7 @@ private let tier = VPSelectionOption.serviceTier
         #expect(favorites.rows(in: all).map(\.id) == [workLuna.id])
     }
 
-    @Test func switchDiffReportsModeToolsImagesAndSlashCommands() {
+    @Test func switchDiffReportsModeToolsImagesAndCompaction() {
         var source = provider("pin_src", driver: "claude", models: [luna])
         source.capabilities.permissionModes = [.supervised, .autoAcceptEdits, .fullAccess]
         source.capabilities.mcp = .http
@@ -405,7 +405,6 @@ private let tier = VPSelectionOption.serviceTier
         #expect(diff.nativeModeLabel == "Ask")
         #expect(diff.losesMCP)
         #expect(diff.losesImageInput)
-        #expect(diff.losesSlashCommands)
         #expect(diff.losesCompaction)
     }
 }

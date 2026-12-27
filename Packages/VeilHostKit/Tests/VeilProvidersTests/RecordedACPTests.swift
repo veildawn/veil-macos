@@ -454,7 +454,7 @@ import VeilProtocol
                                          mcp: .init(url: "http://127.0.0.1:9/mcp", token: "private", bridgeExecutable: "/app/veild"))
             let session = try await ACPSession.open(rpc: rpc, process: nil, profile: profile, request: request)
             #expect(session.capabilities.mcp == (http ? .http : .stdio))
-            let message = try #require(server.requests.withLock { $0.last })
+            let message = try #require(server.requests.withLock { $0.last { $0["method"]?.string == method } })
             #expect(message["method"]?.string == method)
             let servers = try #require(message["params"]?["mcpServers"]?.array)
             #expect(servers.count == 1 && servers.first?["name"]?.string == "veil")

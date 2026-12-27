@@ -276,7 +276,6 @@ public struct ModelPickerSwitchDiff: Equatable, Sendable {
     public var nativeModeLabel: String?
     public var losesMCP: Bool
     public var losesImageInput: Bool
-    public var losesSlashCommands: Bool
     public var losesCompaction: Bool
 
     public init(
@@ -284,14 +283,12 @@ public struct ModelPickerSwitchDiff: Equatable, Sendable {
         nativeModeLabel: String? = nil,
         losesMCP: Bool = false,
         losesImageInput: Bool = false,
-        losesSlashCommands: Bool = false,
         losesCompaction: Bool = false
     ) {
         self.fallbackMode = fallbackMode
         self.nativeModeLabel = nativeModeLabel
         self.losesMCP = losesMCP
         self.losesImageInput = losesImageInput
-        self.losesSlashCommands = losesSlashCommands
         self.losesCompaction = losesCompaction
     }
 
@@ -330,14 +327,12 @@ public struct ModelPickerSwitchDiff: Equatable, Sendable {
         let targetMCP = target.capabilities.mcp
         let losesMCP = currentMCP != .none && currentMCP != .unspecified && (targetMCP == .none || targetMCP == .unspecified)
         let losesImageInput = (current?.capabilities.imageInput ?? false) && !target.capabilities.imageInput
-        let losesSlashCommands = !(current?.slashCommands.isEmpty ?? true) && target.slashCommands.isEmpty
         let losesCompaction = (current?.capabilities.compaction ?? false) && !target.capabilities.compaction
         return ModelPickerSwitchDiff(
             fallbackMode: fallbackMode,
             nativeModeLabel: nativeLabel,
             losesMCP: losesMCP,
             losesImageInput: losesImageInput,
-            losesSlashCommands: losesSlashCommands,
             losesCompaction: losesCompaction
         )
     }

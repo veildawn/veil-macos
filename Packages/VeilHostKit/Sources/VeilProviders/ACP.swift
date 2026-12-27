@@ -512,6 +512,8 @@ extension ACPDriver {
                     default:
                         break
                     }
+                } else if method == "_veil/commands", profile.kind == "dsh" {
+                    await absorbed.setCommands(ACPMapping.slashCommands(params["commands"]))
                 } else if method == profile.modelMetadataUpdate {
                     await absorbed.replaceModels(params)
                 }
@@ -529,6 +531,9 @@ extension ACPDriver {
         }
 
         await absorbed.seed(configOptions: result["configOptions"], models: result["models"])
+        if profile.kind == "dsh", let sessionID = result["sessionId"]?.string {
+            rpc.notify("_veil/commandList", ["sessionId": .string(sessionID)])
+        }
         var catalog = await absorbed.catalog(profile: profile)
 
         // Some agents publish the catalog after the answer rather than inside

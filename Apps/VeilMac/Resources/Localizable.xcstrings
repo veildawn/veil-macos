@@ -67183,41 +67183,6 @@
         }
       }
     },
-    "picker.switch.no_slash %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ does not expose native slash commands."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ はネイティブのスラッシュコマンドを提供していません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@은(는) 기본 슬래시 명령어를 제공하지 않습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 不提供原生斜杠命令。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 不提供原生斜槓命令。"
-          }
-        }
-      }
-    },
     "picker.switch.permission %@ %@ %@" : {
       "extractionState" : "manual",
       "localizations" : {
