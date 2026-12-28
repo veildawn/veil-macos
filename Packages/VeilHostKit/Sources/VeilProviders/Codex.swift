@@ -7,53 +7,42 @@ import VeilSystem
 /// Codex via `codex app-server` (JSON-RPC on stdio, §7.4). One app-server
 /// process per agent instance hosts all of that instance's threads.
 public struct CodexDriver: ProviderDriver {
-    public let kind = "codex"
+    static let cli = DriverCLI("codex")
+    public var kind: String { Self.cli.kind }
     /// Oldest CLI whose app-server surface this adapter was verified against.
-    public static let minimumVersion = SemanticVersion("0.147.0")!
-    public static let defaultDirectories = ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin"]
+    public static let minimumVersion = cli.minimumVersion
+    public static let defaultDirectories = cli.defaultDirectories
     public static let isolation = AgentIsolation("0.175.0", ".agents/skills", skillImportDirectories: [".codex/skills"],
                                                  supportsSkillReload: true,
                                                  homeDirectories: [".codex"],
                                                  homePathVariables: ["CODEX_HOME": ".codex"])
-    public static let descriptor = DriverDescriptor(sharesSessionProcess: true, receivesBuiltinMCP: true,
-                                                  executable: "codex",
-                                                  defaultDirectories: defaultDirectories,
-                                                  minimumVersion: minimumVersion,
+    public static let descriptor = DriverDescriptor(cli: cli, sharesSessionProcess: true, receivesBuiltinMCP: true,
                                                   isolation: isolation,
                                                   apiKeySupport: .vendorCLILogin(envLabel: "OPENAI_API_KEY",
                                                                                  loginArguments: ["login", "--with-api-key"],
                                                                                  logoutArguments: ["logout"]),
                                                   cloudProviderSupport: CloudProviderSupport(providers: ["azure"]),
                                                   supportsCustomModelProviders: true, exclusiveProviderAPI: "openai-responses")
+        .withPolicy(.init(steeringMedia: .sampledVideo, rollback: .nativeID))
+    public var declaredCapabilities: Capabilities { Self.capabilities }
     public var descriptor: DriverDescriptor { Self.descriptor }
     private let pool = CodexServerPool()
 
     public init() {}
 
     public static var capabilities: Capabilities {
-        var capabilities = Capabilities(permissionModes: [.supervised, .autoAcceptEdits, .auto, .fullAccess])
-        capabilities.exclusiveProviderAPI = descriptor.exclusiveProviderAPI
+        var capabilities = descriptor.capabilities(
+            nativeModes: [
+                .supervised: "approvalPolicy=untrusted; approvalsReviewer=user; sandbox=read-only",
+                .autoAcceptEdits: "approvalPolicy=on-request; approvalsReviewer=user; sandbox=workspace-write",
+                .auto: "approvalPolicy=on-request; approvalsReviewer=auto_review; sandbox=workspace-write",
+                .fullAccess: "approvalPolicy=granular; approvalsReviewer=user; sandbox=danger-full-access",
+            ],
+            resume: true, steer: true, imageInput: true, usageReporting: true, compaction: true,
+            accountUsage: true, nativeSubagents: true, modelSwitchInSession: true,
+            systemInstructions: true, rollback: true)
         capabilities.supervisedReadOnly = true
-        capabilities.modeSupport = [
-            .supervised: RuntimeModeSupport(nativeID: "approvalPolicy=untrusted; approvalsReviewer=user; sandbox=read-only"),
-            .autoAcceptEdits: RuntimeModeSupport(nativeID: "approvalPolicy=on-request; approvalsReviewer=user; sandbox=workspace-write"),
-            .auto: RuntimeModeSupport(nativeID: "approvalPolicy=on-request; approvalsReviewer=auto_review; sandbox=workspace-write"),
-            .fullAccess: RuntimeModeSupport(nativeID: "approvalPolicy=granular; approvalsReviewer=user; sandbox=danger-full-access"),
-        ]
-        capabilities.mcp = .http
-        capabilities.steer = true
-        capabilities.resume = true
-        capabilities.rollback = true
-        capabilities.modelSwitchInSession = true
-        capabilities.systemInstructions = true
-        capabilities.usageReporting = true
-        capabilities.accountUsage = true
-        capabilities.compaction = true
         capabilities.structuredSkillInput = true
-        capabilities.imageInput = true
-        capabilities.nativeSubagents = true
-        capabilities.apiKeyEnvVar = Self.descriptor.apiKeySupport?.environmentVariableLabel
-        capabilities.cloudProviders = Self.descriptor.cloudProviderSupport?.providers
         return capabilities
     }
 
@@ -146,7 +135,7 @@ public struct CodexDriver: ProviderDriver {
     }
 
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
-        if context.environment[PiCustomProvider.catalogVariable] != nil { return nil }
+        if context.environment[ModelProviderBinding.catalogVariable] != nil { return nil }
         guard let path = context.executablePath else { throw ProviderFailure(VPErrorCode.providerNotInstalled) }
         return try await Self.withProbeServer(executable: path, environment: context.environment,
                                               instanceID: context.instanceID, observer: context.processObserver) { rpc in
@@ -235,11 +224,11 @@ public struct CodexDriver: ProviderDriver {
 struct CodexLaunch {
     var environment: [String: String]
     var arguments = ["app-server"]
-    let provider: PiCustomProvider?
+    let provider: ModelProviderBinding?
 
     init(_ env: [String: String]) throws {
         environment = env
-        let providers = try PiCustomProvider.take(from: &environment)
+        let providers = try ModelProviderBinding.take(from: &environment)
         provider = providers.first
         guard let provider else { return }
         guard providers.count == 1, IsolatedStorage.hasNoCodexCredentials(env),

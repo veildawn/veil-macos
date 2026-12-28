@@ -2,9 +2,12 @@ import Foundation
 import VeilEngine
 import VeilProtocol
 
-/// Only public configuration is persisted. Credentials enter Pi via an
-/// instance-scoped variable; models.json contains only the variable reference.
-public struct PiCustomProvider: Codable, Sendable, Equatable {
+/// Source compatibility for clients of the original Pi-only catalog.
+public typealias PiCustomProvider = ModelProviderBinding
+
+/// Shared public configuration. The legacy environment variable names stay
+/// stable so existing instance keys and isolated launch environments work.
+public struct ModelProviderBinding: Codable, Sendable, Equatable {
     public let id: String
     public let config: CustomModelProvider
     public let modelIDs: [String]
@@ -25,11 +28,15 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         return result
     }
 
-    // A dedicated namespace prevents a custom endpoint from shadowing a Pi
-    // built-in and inheriting an unrelated subscription or environment key.
+    // Protect every driver's built-ins against a custom endpoint inheriting
+    // an unrelated subscription or environment key.
+    private static let reservedIDs = Set(DriverRegistry.builtInDrivers().flatMap {
+        $0.declaredCapabilities.modelProviders.map(\.id)
+    })
+
     public static func validated(id: String, config: CustomModelProvider) throws -> CustomModelProvider {
         guard id.wholeMatch(of: /veil-[a-z0-9][a-z0-9-]{0,39}/) != nil,
-              !PiProviders.options.contains(where: { $0.id == id }) else {
+              !reservedIDs.contains(id) else {
             throw invalid("model_provider")
         }
         let messages = config.api == VPCustomModelProvider.messagesAPI
@@ -149,11 +156,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         DomainError(VPErrorCode.invalidArgument, ["field": field])
     }
 
-    public static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool, driver: String = "pi") async throws -> Self {
+    public static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool, driver: String? = nil) async throws -> Self {
         try await prepare(id: id, config: config, key: key, manualOnly: manualOnly, driver: driver, fetch: nil)
     }
 
-    static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool, driver: String = "pi",
+    static func prepare(id: String, config: CustomModelProvider, key: String, manualOnly: Bool, driver: String? = nil,
                         fetch: UsageHTTPFetch?) async throws -> Self {
         var config = try validated(id: id, config: config)
         config.manualOnly = manualOnly
@@ -234,7 +241,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
 
     /// A public catalog or a manually supplied model ID cannot authenticate a key.
     /// Send only a fixed prompt, never a conversation, to the exact inference route.
-    package func verifyConnection(key: String, probeLocal: Bool = false, fetch: UsageHTTPFetch? = nil) async throws {
+    package func verifyConnection(key: String, driver: String? = nil, probeLocal: Bool = false, fetch: UsageHTTPFetch? = nil) async throws {
         guard !usesKey || !key.isEmpty else { throw Self.invalid("api_key") }
         guard let model = probeModel(for: config.api) else { throw Self.invalid("api") }
         let messages = config.api == VPCustomModelProvider.messagesAPI
@@ -269,7 +276,6 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         }
         request.httpBody = try body.serialized()
-        let driver = messages ? "claude" : "pi"
         let data = try await Self.verificationData(request, driver: driver, skipTLS: config.skipCertificateVerification, fetch: fetch)
         let incompatible = Self.unavailable(messages ? "anthropic_messages" : "verification_failed", driver: driver)
         if messages {
@@ -290,7 +296,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         }
     }
 
-    static func verificationData(_ request: URLRequest, driver: String, skipTLS: Bool = false,
+    static func verificationData(_ request: URLRequest, driver: String?, skipTLS: Bool = false,
                                  fetch: UsageHTTPFetch?) async throws -> Data {
         let response: (statusCode: Int, data: Data)
         do {
@@ -321,8 +327,10 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         return false
     }
 
-    static func unavailable(_ reason: String, driver: String) -> DomainError {
-        DomainError(VPErrorCode.providerModelUnavailable, ["driver": driver, "reason": reason])
+    static func unavailable(_ reason: String, driver: String?) -> DomainError {
+        var args = ["reason": reason]
+        args["driver"] = driver
+        return DomainError(VPErrorCode.providerModelUnavailable, args)
     }
 
     var settings: [String: CustomModelSettings] {
@@ -333,86 +341,17 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         return effective
     }
 
-    var entry: JSONValue { entry(baseURL: nil) }
-
-    /// pi-ai's Anthropic SDK appends /v1/messages. OpenCode and the
-    /// verification client append only /messages to the normalized base.
-    func piBaseURL(_ relay: String?) -> String {
-        let url = relay ?? config.baseURL
-        return config.api == VPCustomModelProvider.messagesAPI && url.hasSuffix("/v1") ? String(url.dropLast(3)) : url
-    }
-
-    func entry(baseURL: String?) -> JSONValue {
-        let settings = settings
-        let groups = runtimeGroups
-        let primary = groups.first ?? self
-        let routes = Dictionary(uniqueKeysWithValues: groups.flatMap { group in
-            group.modelIDs.map { ($0, (group.config.api, group.piBaseURL(baseURL))) }
-        })
-        let models = modelIDs.compactMap { id -> JSONValue? in
-            guard let (api, url) = routes[id] else { return nil }
-            var row = Self.piModel(id, settings[id])
-            if api != primary.config.api {
-                row["api"] = .string(api)
-                row["baseUrl"] = .string(url)
-            }
-            return .object(row)
-        }
-        return ["baseUrl": .string(primary.piBaseURL(baseURL)), "api": .string(primary.config.api),
-                "apiKey": .string("$" + variable), "models": .array(models)]
-    }
-
-    /// Pi offers off through high for any reasoning model and treats xhigh
-    /// and max as opt-in, so hide the former with null and name the latter.
-    static func piModel(_ id: String, _ settings: CustomModelSettings?) -> [String: JSONValue] {
-        var model: [String: JSONValue] = ["id": .string(id)]
-        guard let settings else { return model }
-        if !settings.efforts.isEmpty {
-            var map: [String: JSONValue] = [:]
-            for level in CustomModelSettings.levels {
-                let optIn = level == "xhigh" || level == "max"
-                if !settings.efforts.contains(level) {
-                    if !optIn { map[level] = .null }
-                } else if let value = settings.effortValues[level] {
-                    map[level] = .string(value)
-                } else if optIn {
-                    map[level] = .string(level)
-                }
-            }
-            model["reasoning"] = true
-            if !map.isEmpty { model["thinkingLevelMap"] = .object(map) }
-        }
-        if settings.imageInput { model["input"] = ["text", "image"] }
-        if let window = settings.contextWindow { model["contextWindow"] = .int(Int64(window)) }
-        if let tokens = settings.maxOutputTokens { model["maxTokens"] = .int(Int64(tokens)) }
-        return model
-    }
-
-    /// DSH offers exactly the declared levels. An empty `off` sends no parameter.
-    static func dshModel(_ id: String, _ settings: CustomModelSettings?) -> [String: Any] {
-        var model: [String: Any] = ["id": id]
-        guard let settings else { return model }
-        if !settings.efforts.isEmpty {
-            model["reasoningEfforts"] = Dictionary(uniqueKeysWithValues: settings.efforts.map { level -> (String, Any) in
-                (level, settings.effortValues[level] ?? (level == "off" ? NSNull() as Any : level))
-            })
-        }
-        if settings.imageInput { model["input"] = ["text", "image"] }
-        if let window = settings.contextWindow { model["contextWindow"] = window }
-        if let tokens = settings.maxOutputTokens { model["maxTokens"] = tokens }
-        return model
-    }
-
     // Internal transport from the isolated host environment builder to the
-    // driver. Remove this value before spawning Pi, including during probes.
+    // driver. Remove this value before spawning a CLI, including during probes.
     public static let catalogVariable = "VEIL_PI_CUSTOM_CATALOG"
 
-    public static func inject(_ providers: [Self], into env: inout [String: String], driver: String = "pi") throws {
+    public static func inject(_ providers: [Self], into env: inout [String: String], driver: String? = nil) throws {
         env[catalogVariable] = nil
         guard !providers.isEmpty else { return }
         guard env["VEIL_AGENT_INSTANCE"] != nil else { throw DomainError(VPErrorCode.isolationFailed) }
+        let exclusive = driver.flatMap { DriverRegistry.builtInDescriptors[$0]?.exclusiveProviderAPI } != nil
         let active = try providers.map { provider in
-            if driver == "codex" || driver == "claude" { return provider }
+            if exclusive { return provider }
             return try provider.forBinding(nil)
         }
         let data = try JSONEncoder().encode(active)

@@ -1,19 +1,28 @@
 import Foundation
 import VeilEngine
 
+extension ACPSubagentFormat {
+    func isChildTool(_ call: JSONValue) -> Bool {
+        self == .opencode && call["_meta"]?["opencode/child-session"] != nil
+    }
+}
+
 extension ACPSession {
-    func handleOpenCodeChildUpdate(_ params: JSONValue) {
+    func handleChildNotification(_ method: String, _ params: JSONValue) -> Bool {
+        guard profile.subagentFormat == .opencode, method == "opencode/session/child_update" else { return false }
         let changes = state.withLock { state -> [SubagentChange] in
             guard !state.sessionID.isEmpty, !state.closed,
                   params["rootSessionId"]?.string == state.sessionID else { return [] }
             return state.openCodeChildren.receive(params, activeTurn: state.turn)
         }
         emitSubagentChanges(changes)
+        return true
     }
 
     /// Returns true when the tool call belongs to OpenCode's native `subagent`
     /// tool and must not fall through to ordinary tool mapping or plans.
-    func handleOpenCodeToolCall(call: JSONValue, id: String, turn: String) -> Bool {
+    func handleChildToolCall(call: JSONValue, id: String, turn: String) -> Bool {
+        guard profile.subagentFormat == .opencode else { return false }
         let isLaunch = state.withLock { $0.openCodeChildren.owns(callID: id) }
             || ACPSubagentFormat.opencode.isLaunch(call)
         guard isLaunch else { return false }

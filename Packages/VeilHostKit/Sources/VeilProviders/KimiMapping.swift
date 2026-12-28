@@ -74,7 +74,7 @@ extension KimiSession {
                 "status": .string(status == .interrupted ? "cancelled" : status.rawValue),
                 "rawInput": input, "rawOutput": item["output"] ?? item["error"] ?? .null,
             ]
-            return ACPMapping.item(call, workspace: workspace, driver: "kimi")
+            return ACPMapping.item(call, workspace: workspace, profile: .kimi)
         default: return nil
         }
     }

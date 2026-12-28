@@ -52,7 +52,7 @@ final class ProviderRelay: Sendable {
     let token = UUID().uuidString
     var baseURL: String { "http://127.0.0.1:\(server.port)/v1" }
 
-    static func start(for providers: [PiCustomProvider], environment: inout [String: String]) throws -> [String: ProviderRelay] {
+    static func start(for providers: [ModelProviderBinding], environment: inout [String: String]) throws -> [String: ProviderRelay] {
         var relays: [String: ProviderRelay] = [:]
         for provider in providers {
             let groups = provider.runtimeGroups
@@ -65,12 +65,12 @@ final class ProviderRelay: Sendable {
         return relays
     }
 
-    private init(groups: [PiCustomProvider], key: String) throws {
+    private init(groups: [ModelProviderBinding], key: String) throws {
         guard !groups.isEmpty, !key.isEmpty else { throw ProviderFailure(VPErrorCode.isolationFailed) }
         var routes: [String: Target] = [:]
         for group in groups {
             let config = group.config
-            let endpoint = try PiCustomProvider.normalized(config.baseURL)
+            let endpoint = try ModelProviderBinding.normalized(config.baseURL)
             let messages = config.api == VPCustomModelProvider.messagesAPI
             guard !config.skipCertificateVerification || (endpoint.scheme == "https" && !messages) else {
                 throw ProviderFailure(VPErrorCode.isolationFailed)

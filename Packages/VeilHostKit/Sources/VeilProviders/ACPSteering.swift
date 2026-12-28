@@ -4,17 +4,23 @@ import VeilEngine
 import VeilProtocol
 import VeilSystem
 
+/// A transport may support steering only after the peer advertises it.
+enum ACPSteering: Sendable, Equatable {
+    case unavailable, localServer, prompt, injection, versionedPrompt, midTurnPrompt, bridge
+    case text(method: String, field: String, requiresAck: Bool, metadataKey: String? = nil)
+}
+
 extension ACPProfile {
     func canSteer(_ features: ACPFeatures) -> Bool {
-        switch kind {
-        case "opencode": return features.steering
-        case "kiro": return features.kiroSteering
-        case "devin": return features.midTurnPrompts
-        case "antigravity":
-            guard let version = features.agentVersion else { return false }
-            return version >= minimumVersion
-        case "grok", "dsh": return true
-        default: return steerByPrompt
+        switch steering {
+        case .unavailable, .localServer: false
+        case .injection: features.steering
+        case .midTurnPrompt: features.midTurnPrompts
+        case .versionedPrompt: features.agentVersion.map { $0 >= minimumVersion } ?? false
+        case .text(_, _, _, let key):
+            // Some peers advertise the namespace but omit the steer method.
+            key.map { features.metadata?[$0]?.object != nil } ?? true
+        case .bridge, .prompt: true
         }
     }
 }
@@ -32,34 +38,33 @@ extension ACPSession {
             let prompt = ACPMapping.prompt([input], images: capabilities.imageInput && (features.imageAdvertised ?? true))
             return ["sessionId": sessionID, "prompt": prompt]
         }
-        switch profile.kind {
-        case "opencode":
+        switch profile.steering {
+        case .injection:
             let result = try await rpc.request("_session/steering", params(), timeout: .seconds(10))
             switch result["outcome"]?.string {
             case "injected": return
             case "promptRequired": throw ProviderFailure(VPErrorCode.threadNotRunning)
             default: throw SteeringError.unconfirmed
             }
-        case "kiro", "grok":
+        case let .text(method, field, requiresAck, _):
             let text = try ProviderMapping.textWithFiles([input])
-            let method = profile.kind == "kiro" ? "_session/steer" : "_x.ai/interject"
-            let field = profile.kind == "kiro" ? "message" : "text"
             let result = try await rpc.request(method, .object(["sessionId": sessionID, field: .string(text)]), timeout: .seconds(10))
             if result["accepted"] == false || result["success"] == false || result["queued"] == false || result["outcome"] == "promptRequired" {
                 throw ProviderFailure(VPErrorCode.threadNotRunning)
             }
-            if profile.kind == "kiro", result["queued"] != true, result["accepted"] != true { throw SteeringError.unconfirmed }
-        case "dsh":
+            if requiresAck, result["queued"] != true, result["accepted"] != true { throw SteeringError.unconfirmed }
+        case .bridge:
             let text = try ProviderMapping.textWithFiles([input])
             let (caption, images) = try ProviderMapping.prompt([input], imageLimit: capabilities.imageInput ? 6 * 1024 * 1024 : 0)
-            let result = try await dshReplies.send(timeout: .seconds(5), timedOutError: { SteeringError.unconfirmed }) { [self] seq in
+            let result = try await bridgeReplies.send(timeout: .seconds(5), timedOutError: { SteeringError.unconfirmed }) { [self] seq in
                 rpc.notify("_veil/steer", ["sessionId": sessionID, "seq": .int(seq),
                                             "messageId": .string(issued.itemID.rawValue), "text": .string(text),
                                             "caption": .string(caption), "images": .array(images)])
                 return true
             }
             guard result["accepted"] == true else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
-        default:
+        case .unavailable, .localServer: throw ProviderFailure(VPErrorCode.turnSteerUnsupported)
+        case .versionedPrompt, .midTurnPrompt, .prompt:
             try await concurrentPrompt(params(), issued: issued, native: native)
         }
     }

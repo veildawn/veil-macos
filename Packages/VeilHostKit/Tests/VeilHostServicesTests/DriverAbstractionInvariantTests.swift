@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VeilEngine
 import VeilProviders
+import VeilProtocol
 import VeilToolchain
 @testable import VeilHostServices
 
@@ -34,6 +35,11 @@ struct DriverAbstractionInvariantTests {
                                               environment: ["PATH": "/nonexistent"],
                                               executablePath: "/nonexistent/veil-missing-\(driver.kind)")
             let probed = await driver.probe(missingContext)
+            let baseline = driver.declaredCapabilities
+            #expect(!baseline.permissionModes.isEmpty)
+            #expect(probed.capabilities.permissionModes == baseline.permissionModes)
+            #expect(probed.capabilities.apiKeyEnvVar == baseline.apiKeyEnvVar)
+            #expect(probed.capabilities.mcp == baseline.mcp)
             #expect(!probed.capabilities.isSynthetic)
             #expect(!probed.capabilities.permissionModes.isEmpty)
             for mode in probed.capabilities.permissionModes {
@@ -48,6 +54,18 @@ struct DriverAbstractionInvariantTests {
             #expect(placeholder.descriptor.isPlaceholder)
             #expect(placeholder.descriptor.versionArguments == entry.versionArguments)
             #expect(placeholder.descriptor.isolation == nil)
+        }
+    }
+
+    @Test func recipesBelongToExactlyOneCompiledSetupCommand() {
+        let entries = ProviderManifest.builtIn
+        for recipe in AgentSetupRecipe.allCases {
+            let owners = entries.filter { $0.installCommand == recipe.rawValue || $0.updateCommand == recipe.rawValue }
+            #expect(owners.count == 1)
+            for entry in entries where entry.driver != owners.first?.driver {
+                if case .standard = ProviderManifest.promptPolicy(driver: entry.driver, command: recipe.rawValue) { continue }
+                Issue.record("Unexpected automatic response for \(entry.driver)")
+            }
         }
     }
 

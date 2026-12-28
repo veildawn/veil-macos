@@ -7,53 +7,41 @@ import VeilSystem
 /// Pi coding agent (`@earendil-works/pi-coding-agent`) over its native headless
 /// JSONL RPC protocol (`pi --mode rpc`).
 public struct PiDriver: ProviderDriver {
-    public let kind = "pi"
-    public static let minimumVersion = SemanticVersion("1.7.0")!
-    public static let defaultDirectories = ["~/.local/bin", "~/.pi/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+    static let cli = DriverCLI("pi")
+    public var kind: String { Self.cli.kind }
+    public static let minimumVersion = cli.minimumVersion
+    public static let defaultDirectories = cli.defaultDirectories
     public static let isolation = AgentIsolation("1.7.0", ".pi/agent/skills",
                                                  homeDirectories: [".pi/agent", ".pi/agent/sessions"],
                                                  homePathVariables: ["PI_CODING_AGENT_DIR": ".pi/agent",
                                                                      "PI_CODING_AGENT_SESSION_DIR": ".pi/agent/sessions"],
                                                  staticVariables: ["PI_SKIP_VERSION_CHECK": "1"])
-    public static let descriptor = DriverDescriptor(supportsPassiveLoginCheck: false,
+    public static let descriptor = DriverDescriptor(cli: cli, supportsPassiveLoginCheck: false,
                                                   receivesBuiltinMCP: true,
                                                   supportsCatalogHarvest: true,
                                                   refreshesCatalogSources: true,
                                                   harvestsSlashCommands: true,
-                                                  executable: "pi",
-                                                  defaultDirectories: defaultDirectories,
-                                                  minimumVersion: minimumVersion,
                                                   isolation: isolation,
                                                   apiKeySupport: .modelProviders(environmentVariables: PiProviders.environmentVariables,
                                                                                  logoutArguments: PiProviders.logoutArguments),
                                                   supportsCustomModelProviders: true,
                                                   additiveLogin: true)
+        .withPolicy(.init(steeringMedia: .conditionalImage, rollback: .tagged(PiSession.boundary), verificationPlans: ["zai": "zai-coding"]))
+    public var declaredCapabilities: Capabilities { Self.capabilities }
     public var descriptor: DriverDescriptor { Self.descriptor }
 
     public init() {}
 
     public static var capabilities: Capabilities {
-        var capabilities = Capabilities(permissionModes: [.fullAccess])
-        capabilities.modeSupport = [
-            .supervised: RuntimeModeSupport(fallback: .fullAccess),
-            .autoAcceptEdits: RuntimeModeSupport(fallback: .fullAccess),
-            .auto: RuntimeModeSupport(fallback: .fullAccess),
-            .fullAccess: RuntimeModeSupport(nativeID: nil),
-        ]
-        capabilities.steer = true
-        capabilities.resume = true
-        capabilities.rollback = true
-        capabilities.modelSwitchInSession = true
-        capabilities.systemInstructions = true
-        capabilities.imageInput = true
-        capabilities.mcp = .http
-        capabilities.usageReporting = true
-        capabilities.compaction = true
+        var capabilities = descriptor.capabilities(
+            clientModes: [.fullAccess],
+            fallbacks: [.supervised: .fullAccess, .autoAcceptEdits: .fullAccess, .auto: .fullAccess],
+            resume: true, steer: true, imageInput: true, usageReporting: true, compaction: true,
+            accountUsage: false, nativeSubagents: false, modelSwitchInSession: true,
+            systemInstructions: true, rollback: true)
         capabilities.skillCommandPrefix = "skill:"
-        capabilities.supportsCustomModelProviders = descriptor.supportsCustomModelProviders
         capabilities.modelProviders = PiProviders.options
         capabilities.accountLoginTargets = PiProviders.accountLoginTargets
-        capabilities.loginTargetKind = .modelProvider
         return capabilities
     }
 
@@ -73,7 +61,7 @@ public struct PiDriver: ProviderDriver {
         var capabilities = Self.capabilities
         let overlay: PiOverlay?
         do {
-            let providers = try PiCustomProvider.take(from: &env)
+            let providers = try ModelProviderBinding.take(from: &env)
             capabilities.modelProviders += providers.map(\.option)
             overlay = try PiOverlay.prepare(&env, providers: providers)
         } catch {
@@ -125,7 +113,7 @@ public struct PiDriver: ProviderDriver {
         launchEnv["PI_SKIP_VERSION_CHECK"] = "1"
         launchEnv["PI_CODING_AGENT_SESSION_DIR"] = sessionsDir
 
-        let providers = try PiCustomProvider.take(from: &launchEnv)
+        let providers = try ModelProviderBinding.take(from: &launchEnv)
         let relays = try ProviderRelay.start(for: providers, environment: &launchEnv)
         let overlay = try PiOverlay.prepare(&launchEnv, servers: request.allMCPServers, providers: providers, relays: relays)
 
@@ -189,7 +177,7 @@ extension PiDriver {
         let workspace = Self.canonicalWorkspace(context.workspacePath)
         let arguments = ["--mode", "rpc", "--no-session", "--no-mcp", "--no-approve"]
         do {
-            let providers = try PiCustomProvider.take(from: &env)
+            let providers = try ModelProviderBinding.take(from: &env)
             if context.refreshSources {
                 // RPC returns a snapshot. Refresh the persistent instance before
                 // creating the temporary overlay for Veil's custom providers.
@@ -633,9 +621,10 @@ final class PiSession: ProviderSession {
         else { throw DecisionSendError.incompleteWrite }
     }
 
+    static let boundary = DriverPolicy.Boundary(prefix: "pi-user:", numeric: true)
+
     static func rollbackTimestamp(_ boundary: String?) -> Int64? {
-        guard let boundary, boundary.hasPrefix("pi-user:") else { return nil }
-        return Int64(boundary.dropFirst(8))
+        Self.boundary.decode(boundary).flatMap { Int64($0) }
     }
 
     // Pi emits the original user message timestamp on the stream but only

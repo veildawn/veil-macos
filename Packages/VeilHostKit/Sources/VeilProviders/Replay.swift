@@ -76,10 +76,14 @@ public struct ReplayDriver: ProviderDriver {
         return capabilities
     }
 
-    public func probe(_ context: ProbeContext) async -> ProbeResult {
+    public var declaredCapabilities: Capabilities {
         var capabilities = Self.capabilities
         capabilities.isSynthetic = isSynthetic
-        return ProbeResult(state: .ready, version: "1", capabilities: capabilities,
+        return capabilities
+    }
+
+    public func probe(_ context: ProbeContext) async -> ProbeResult {
+        return ProbeResult(state: .ready, version: "1", capabilities: declaredCapabilities,
                            models: script?.models ?? [ModelInfo(id: "replay", displayName: "Replay", isDefault: true)])
     }
 

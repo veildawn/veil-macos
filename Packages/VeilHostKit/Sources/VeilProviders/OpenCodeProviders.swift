@@ -67,7 +67,7 @@ public enum OpenCodeProviders {
 extension OpenCodeProviders {
     /// OpenCode 2 reads the key from the named variable. Keep credentials out
     /// of the inline config, including when using a session-local relay.
-    static func entry(_ provider: PiCustomProvider, relay: ProviderRelay?) throws -> [String: Any] {
+    static func entry(_ provider: ModelProviderBinding, relay: ProviderRelay?) throws -> [String: Any] {
         let responses = provider.config.api == VPCustomModelProvider.responsesAPI
         let messages = provider.config.api == VPCustomModelProvider.messagesAPI
         let settings = provider.settings

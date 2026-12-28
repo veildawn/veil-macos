@@ -8,14 +8,7 @@ extension ACPSession {
             "fs": ["readTextFile": false, "writeTextFile": false],
             "terminal": false,
         ]
-        if profile.kind == "kiro" {
-            clientCapabilities["_meta"] = ["kiro": ["hooks": ["enabled": true, "v2": true]]]
-        }
-        if profile.subagentFormat == .opencode {
-            // Ask OpenCode 2.x to stream child lifecycle/progress via ext notifications
-            // instead of dropping background child turns outside the active prompt.
-            clientCapabilities["_meta"] = ["opencode/child-session-updates": true]
-        }
+        clientCapabilities["_meta"] = profile.clientMetadata
         let initialize: JSONValue
         do {
             initialize = try await rpc.request("initialize", [
@@ -34,19 +27,18 @@ extension ACPSession {
 
     static func authenticateIfNeeded(rpc: JSONRPCConnection, profile: ACPProfile, initialize: JSONValue, environment: [String: String], onAuthError: Bool) async -> Bool {
         let methods = (initialize["authMethods"]?.array ?? []).compactMap { $0["id"]?.string }
-        guard !methods.isEmpty else { return false }
-        let hasGeminiKey = environment["GEMINI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        var chosen: String?
-        if profile.kind == "antigravity", hasGeminiKey, methods.contains("gemini-api-key") {
-            chosen = "gemini-api-key"
-        } else if onAuthError {
-            if methods.contains("cached_token") {
-                chosen = "cached_token"
-            } else if hasGeminiKey, methods.contains("gemini-api-key") {
-                chosen = "gemini-api-key"
-            }
+        // Interactive methods can replace the current account. Only explicit
+        // setup is allowed to invoke them, including after a session auth error.
+        guard profile.browserLogin == nil, !methods.isEmpty else { return false }
+        let apiMethod = profile.apiKeyAuthMethod.flatMap { method -> String? in
+            guard case let .environmentVariable(name) = profile.apiKeySupport,
+                  environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
+                  methods.contains(method) else { return nil }
+            return method
         }
-        guard let methodID = chosen else { return false }
+        guard let methodID = apiMethod ?? (onAuthError && methods.contains("cached_token") ? "cached_token" : nil) else {
+            return false
+        }
         do {
             _ = try await rpc.request("authenticate", ["methodId": .string(methodID)], timeout: .seconds(15))
             return true

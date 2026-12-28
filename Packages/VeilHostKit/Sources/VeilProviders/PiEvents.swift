@@ -37,7 +37,7 @@ extension PiSession {
                     state.capturedRollbackBoundary = true
                     return state.turn
                 }
-                if let turn { emit(.turnStarted(nativeTurnID: "pi-user:\(timestamp)"), turn: turn) }
+                if let turn { emit(.turnStarted(nativeTurnID: Self.boundary.encode(String(timestamp))), turn: turn) }
             }
             handleMessageEnd(frame["message"])
 

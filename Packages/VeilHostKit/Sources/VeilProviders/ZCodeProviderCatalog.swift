@@ -4,7 +4,7 @@ import VeilProtocol
 
 /// The public template catalog is independent of ZCode installation and login.
 /// Only a user-initiated catalog preview reads it. Neither GET takes a provider key.
-package struct ZCodeProviderCatalog: Sendable {
+package struct ProviderTemplateCatalog: Sendable {
     package private(set) var modelIDs: [String] = []
     package private(set) var modelAPIs: [String: [String]] = [:]
 
@@ -78,7 +78,7 @@ package struct ZCodeProviderCatalog: Sendable {
                 return rule["modelId"]?.string
             })
             for value in ids {
-                guard let id = value.string, PiCustomProvider.validModelID(id),
+                guard let id = value.string, ModelProviderBinding.validModelID(id),
                       !id.hasPrefix("-"), id != "default" else { throw unavailable }
                 guard !disabled.contains(id) else { continue }
                 if seen.insert(id).inserted { result.modelIDs.append(id) }

@@ -6,20 +6,20 @@ extension ACPSession {
     /// DSH's ACP server forwards slash lines as plain prompt text. Native commands
     /// (excluding local/Veil skills, which DSH resolves on `session/prompt`) run
     /// through the Cordis plugin's `commands` registry instead.
-    func dshCommandLine(in input: [TurnInput]) -> String? {
+    func bridgeCommandLine(in input: [TurnInput]) -> String? {
         guard !input.contains(where: { $0.handoffFrom != nil }),
               let first = input.first, input.dropFirst().isEmpty, first.skillInput == nil,
               let token = SlashCommandInfo.name(in: first.text), token.lowercased() != "compact" else { return nil }
         return first.text
     }
 
-    func runDshCommand(line: String, input: [TurnInput], instructions: String?, native: String,
+    func runBridgeCommand(line: String, input: [TurnInput], instructions: String?, native: String,
                        onQueued: @escaping @Sendable () -> Void) async throws -> TurnOutcome {
         let supportsImages = capabilities.imageInput && (features.imageAdvertised ?? true)
         let images = try ProviderMapping.prompt(input, imageLimit: supportsImages ? 6 * 1024 * 1024 : 0).images
         let result: JSONValue
         do {
-            result = try await dshReplies.send(timeout: .seconds(86_400), timedOutError: {
+            result = try await bridgeReplies.send(timeout: .seconds(86_400), timedOutError: {
                 JSONRPCConnection.Failure.timedOut("_veil/command")
             }) { [self] seq in
                 var params: [String: JSONValue] = [
@@ -48,10 +48,10 @@ extension ACPSession {
     }
 
     /// Returns true when the notification was consumed by the DSH bridge.
-    func handleDshBridgeNotification(_ method: String, _ params: JSONValue) -> Bool {
+    func handleBridgeNotification(_ method: String, _ params: JSONValue) -> Bool {
         if method == "_veil/steerResult" || method == "_veil/compactResult" || method == "_veil/commandResult",
            let seq = params["seq"]?.int {
-            dshReplies.resolve(seq, returning: params)
+            bridgeReplies.resolve(seq, returning: params)
             return true
         }
         if method == "_veil/commandOutput" {

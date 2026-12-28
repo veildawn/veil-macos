@@ -7,7 +7,7 @@ struct ACPPlans: Sendable {
     private var plans = TurnPlans()
     private var writers: [String: String] = [:]
     private var applied: Set<String> = []
-    private var kiro = KiroTasks()
+    private var tasks = KiroTasks()
 
     mutating func endTurn() {
         writers.removeAll()
@@ -20,19 +20,17 @@ struct ACPPlans: Sendable {
         return plan
     }
 
-    mutating func tool(_ call: JSONValue, item: AgentItem, driver: String) -> (plan: PlanDetails?, suppress: Bool) {
+    mutating func tool(_ call: JSONValue, item: AgentItem, format: ACPExtensions.Checklist) -> (plan: PlanDetails?, suppress: Bool) {
         let id = item.nativeID
-        let meta = call["_meta"]
-        guard item.toolCall?.server == nil, ACPKiroSupport.mcpServerName(call) == nil,
+        guard item.toolCall?.server == nil, ACPToolMetadata.mcpServerName(call) == nil,
               !id.hasPrefix("mcp_call_tool:") else { return (nil, false) }
-        let devinName = driver == "devin" && id.hasPrefix("todo_write:") ? "todo_write" : nil
-        let nativeName = meta?["x.ai/tool"]?["name"]?.string ?? meta?["kiro"]?["toolId"]?.string ?? devinName
+        let nativeName = format.writerName(call, id: id)
         let name = writers[id] ?? nativeName ?? call["name"]?.string ?? call["title"]?.string ?? ""
         let input = call["rawInput"] ?? call["args"]
         // agy also sends a standalone status-less call and expects the
         // checklist itself to replace the generic tool row.
-        let steps = driver == "antigravity" && name == "Run update_steps"
-        let incremental = driver == "kiro" && ["task", "todo_list"].contains(name) && input?["command"] != nil
+        let steps = format == .standaloneSteps && name == "Run update_steps"
+        let incremental = format == .incrementalTasks && ["task", "todo_list"].contains(name) && input?["command"] != nil
         guard steps || incremental || PlanMapping.isWriter(name),
               ACPMapping.mcpToolTarget(call) == nil else { return (nil, false) }
         writers[id] = name
@@ -40,7 +38,7 @@ struct ACPPlans: Sendable {
               !applied.contains(id) else { return (nil, steps) }
         let plan: PlanDetails?
         if incremental, let input {
-            plan = kiro.apply(input, call: call)
+            plan = tasks.apply(input, call: call)
         } else {
             plan = PlanMapping.tool(steps ? "update_steps" : name, input: input)
         }

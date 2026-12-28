@@ -9,7 +9,7 @@ struct SetupInteractionEngine {
     private var truncated = false
     private var answered = Set<String>()
     var manual = false
-    private let piInstaller: Bool
+    private let singleKeyInstall: (choices: String, launchPrompt: String)?
     private let nativeInstaller: String?
     private var menuTail = Data()
 
@@ -20,17 +20,17 @@ struct SetupInteractionEngine {
         } else {
             nativeInstaller = nil
         }
-        if case .singleKeyInstall = policy, flow.action == .install, flow.stepAction == .install {
-            piInstaller = true
+        if case let .singleKeyInstall(choices, prompt) = policy, flow.action == .install, flow.stepAction == .install {
+            singleKeyInstall = (choices, prompt)
         } else {
-            piInstaller = false
+            singleKeyInstall = nil
         }
     }
 
     // The official Pi menu ends in a newline and consumes exactly one raw key.
     // Only the fresh-install menu has these exact choices, in this order.
-    private var piMenu: String? {
-        guard piInstaller, menuTail.last == 10 else { return nil }
+    private var installMenu: String? {
+        guard singleKeyInstall != nil, menuTail.last == 10 else { return nil }
         let output = String(decoding: menuTail, as: UTF8.self)
             .replacingOccurrences(of: #"\x1B\[[0-9;]*m"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: "\r\n", with: "\n")
@@ -45,7 +45,7 @@ struct SetupInteractionEngine {
 
     /// Kimi still presents a menu with --yes. Match the *selected* option,
     /// the complete choice set and the official native install command together.
-    private var kimiMenu: (text: String, approve: Bool)? {
+    private var upgradeMenu: (text: String, approve: Bool)? {
         guard let install = nativeInstaller, menuTail.range(of: Data("Continue with current version".utf8)) != nil else { return nil }
         let output = String(decoding: menuTail, as: UTF8.self)
             .replacingOccurrences(of: #"\x1B\[(?:[0-9;]*m|\?25[hl])"#, with: "", options: .regularExpression)
@@ -69,7 +69,7 @@ struct SetupInteractionEngine {
     }
 
     mutating func feed(_ bytes: Data) {
-        if piInstaller || nativeInstaller != nil {
+        if singleKeyInstall != nil || nativeInstaller != nil {
             menuTail.append(bytes.suffix(4096))
             if menuTail.count > 4096 { menuTail.removeFirst(menuTail.count - 4096) }
         }
@@ -90,8 +90,8 @@ struct SetupInteractionEngine {
     // Private CSI parameters such as ?25l (hide cursor) are not questions.
     // Never use a cursor-edited or otherwise ambiguous row for automatic replies.
     var visibleLine: String? {
-        if let kimiMenu { return kimiMenu.text }
-        if let piMenu { return piMenu }
+        if let upgradeMenu { return upgradeMenu.text }
+        if let installMenu { return installMenu }
         guard !truncated, let raw = String(data: tail, encoding: .utf8) else { return nil }
         let row = raw.components(separatedBy: "\r").last ?? ""
         let text = row.replacingOccurrences(of: #"\x1B\[[0-?]*[ -/]*[@-~]"#, with: "", options: .regularExpression)
@@ -102,13 +102,13 @@ struct SetupInteractionEngine {
 
     mutating func decide(update: Bool) -> Decision {
         guard let visibleLine else { return .show(.none) }
-        if let kimiMenu {
-            guard update, !manual, kimiMenu.approve, answered.insert("update").inserted else { return .show(.terminal) }
+        if let upgradeMenu {
+            guard update, !manual, upgradeMenu.approve, answered.insert("update").inserted else { return .show(.terminal) }
             return .reply("\r")
         }
-        if let piMenu {
-            guard !manual, piMenu == "y Install Pi (default)\nn Do nothing",
-                  answered.insert("pi-install").inserted else { return .show(.terminal) }
+        if let installMenu {
+            guard !manual, installMenu == singleKeyInstall?.choices,
+                  answered.insert("install").inserted else { return .show(.terminal) }
             return .reply("y")
         }
         let line = visibleLine.lowercased()
@@ -124,8 +124,8 @@ struct SetupInteractionEngine {
         }
         // This second prompt uses line input. Enter alone would launch Pi
         // inside the setup PTY and keep the installer open indefinitely.
-        if piInstaller, !manual, visibleLine == "Start pi now? [Y/n]",
-           answered.insert("pi-skip-launch").inserted {
+        if !manual, visibleLine == singleKeyInstall?.launchPrompt,
+           answered.insert("skip-launch").inserted {
             return .reply("n\r")
         }
         if update && !manual {

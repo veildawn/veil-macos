@@ -2,22 +2,12 @@ import Foundation
 import VeilEngine
 import VeilProtocol
 
-struct CodexPageBoundary: Sendable, Equatable {
-    let lines: Int
-    let bytes: Int
-}
-
-struct CodexPrefixPage: Sendable, Equatable {
-    let path: String
-    let boundary: CodexPageBoundary
-}
-
 extension HistoryImporter {
     // Paginated rollouts replace the old tail. Resolve only a known file from
     // this scan, and replay both pages through the same rollback/dedup logic.
     static func joinCodexPages(_ a: HistorySessionCandidate, _ b: HistorySessionCandidate) -> HistorySessionCandidate? {
-        let (newer, older) = a.codexBase == nil ? (b, a) : (a, b)
-        guard let boundary = newer.codexBase, older.codexBase == nil, older.prefixPage == nil,
+        let (newer, older) = a.pageBoundary == nil ? (b, a) : (a, b)
+        guard let boundary = newer.pageBoundary, older.pageBoundary == nil, older.prefixPage == nil,
               newer.sessionID == older.sessionID, newer.source == older.source,
               let result = parseCodex(path: newer.filePath, source: newer.source, modifiedAt: max(a.updatedAt, b.updatedAt),
                                       prefixPage: .init(path: older.filePath, boundary: boundary)),
@@ -25,8 +15,8 @@ extension HistoryImporter {
         return result
     }
 
-    static func parseCodex(path: String, source: HistorySource, modifiedAt: Date, prefixPage: CodexPrefixPage? = nil) -> HistorySessionCandidate? {
-        var base: CodexPageBoundary?
+    static func parseCodex(path: String, source: HistorySource, modifiedAt: Date, prefixPage: TranscriptPrefixPage? = nil) -> HistorySessionCandidate? {
+        var base: TranscriptPageBoundary?
         var subagent = false
         var incomplete = false
         var hasID = false
@@ -167,7 +157,7 @@ extension HistoryImporter {
             source: client, sessionID: sessionID, filePath: path, projectPath: projectPath,
             title: String(title.prefix(120)), updatedAt: modifiedAt, messageCount: rows.count,
             messages: rows, imageRecords: images, legacyRows: legacy, legacyOffsets: offsets, nativeID: hasID, incomplete: incomplete || malformed || rows.count > 60_000,
-            codexBase: base, prefixPage: prefixPage
+            pageBoundary: base, prefixPage: prefixPage
         )
     }
 

@@ -14,9 +14,10 @@ import VeilSystem
 /// the desktop's V4 guide command for input during an active turn. For CLI
 /// accounts the interactive terminal client implements the same interface.
 public struct ZCodeDriver: ProviderDriver {
-    public let kind = "zcode"
+    static let cli = DriverCLI("zcode")
+    public var kind: String { Self.cli.kind }
     /// Oldest CLI whose protocol surface this adapter was verified against (0.18.x, desktop 4.1.2).
-    public static let minimumVersion = SemanticVersion("0.18.4")!
+    public static let minimumVersion = cli.minimumVersion
     public static let isolation = AgentIsolation("0.18.4", ".zcode/skills",
                                                  homeDirectories: [".zcode", ".zcode/v2"],
                                                  homePathVariables: [
@@ -26,37 +27,30 @@ public struct ZCodeDriver: ProviderDriver {
                                                  ],
                                                  staticVariables: ["ZCODE_CREDENTIALS_FILE": ""],
                                                  usesShortSocketTempDir: true)
-    public static let descriptor = DriverDescriptor(supportsPassiveLoginCheck: false, requiresSessionForLogin: true,
+    public static let descriptor = DriverDescriptor(cli: cli, supportsPassiveLoginCheck: false, requiresSessionForLogin: true,
                                                   sharesSessionProcess: true, receivesBuiltinMCP: true,
                                                   supportsCatalogHarvest: true,
                                                   harvestsSlashCommands: true,
-                                                  executable: "zcode",
-                                                  defaultDirectories: [],
-                                                  minimumVersion: minimumVersion,
                                                   isolation: isolation)
+        .withPolicy(.init(steeringMedia: .reference, quota: .init(scope: .excludingMCP, includeBonus: true),
+                          interactivePlan: ZCodePlanCatalog.plan))
+    public var declaredCapabilities: Capabilities { Self.capabilities }
     public var descriptor: DriverDescriptor { Self.descriptor }
     private let pool = ZCodeServerPool()
 
     public init() {}
 
     public static var capabilities: Capabilities {
-        var capabilities = Capabilities(permissionModes: [.supervised, .autoAcceptEdits, .auto, .fullAccess])
-        capabilities.modeSupport = [
-            .supervised: RuntimeModeSupport(nativeID: "build"),
-            .autoAcceptEdits: RuntimeModeSupport(nativeID: "edit"),
-            .auto: RuntimeModeSupport(nativeID: "guarded"),
-            .fullAccess: RuntimeModeSupport(nativeID: "yolo"),
-        ]
-        capabilities.resume = true
-        capabilities.modelSwitchInSession = true
-        capabilities.usageReporting = true
-        capabilities.compaction = true
-        capabilities.accountUsage = true
-        capabilities.imageInput = true
-        capabilities.nativeSubagents = true
-        capabilities.mcp = .http
-        capabilities.steer = true
-        return capabilities
+        descriptor.capabilities(
+            nativeModes: [
+                .supervised: "build",
+                .autoAcceptEdits: "edit",
+                .auto: "guarded",
+                .fullAccess: "yolo",
+            ],
+            resume: true, steer: true, imageInput: true, usageReporting: true, compaction: true,
+            accountUsage: true, nativeSubagents: true, modelSwitchInSession: true,
+            systemInstructions: false, rollback: false)
     }
 
     /// The pieces of a ZCode.app install the CLI needs. The "executable" of
@@ -108,19 +102,12 @@ public struct ZCodeDriver: ProviderDriver {
         }
         var environment = context.environment
         environment["ELECTRON_RUN_AS_NODE"] = "1"
-        guard let output = try? await CommandRunner.run(installation.helper, [installation.cliBundle, "--version"],
-                                                        environment: environment, timeout: .seconds(20)),
-              output.succeeded, let version = SemanticVersion(output.stdout)
-        else {
-            return ProbeResult(state: .error, executablePath: installation.appBundle, capabilities: Self.capabilities,
-                               error: DomainError("provider.probe_failed", ["driver": kind, "step": "version"]))
-        }
-        if let blocked = AgentIsolation.rejected(context, driver: kind, version: version, path: installation.appBundle, isolation: Self.isolation) { return blocked }
-        guard version >= Self.minimumVersion else {
-            return ProbeResult(state: .versionTooLow, version: version.description, executablePath: installation.appBundle,
-                               capabilities: Self.capabilities,
-                               error: DomainError(VPErrorCode.providerVersionTooLow, ["driver": kind, "minimum": Self.minimumVersion.description],
-                                                  recovery: [.runSetup(instance: context.instanceID, driver: kind)]))
+        let version: SemanticVersion
+        switch await probeVersion(context, capabilities: Self.capabilities, path: installation.appBundle,
+                                  executable: installation.helper, arguments: [installation.cliBundle] + descriptor.versionArguments,
+                                  environment: environment) {
+        case .failed(let result): return result
+        case .ready(let cli): version = cli.version
         }
         var capabilities = Self.capabilities
         if let catalog = installation.standaloneCatalog {
@@ -141,20 +128,12 @@ public struct ZCodeDriver: ProviderDriver {
         }
         var env = context.environment
         env["ELECTRON_RUN_AS_NODE"] = "1"
-        guard let output = try? await CommandRunner.run(bundle.helper, [bundle.cliBundle, "--version"], environment: env, timeout: .seconds(15)),
-              output.succeeded, let version = SemanticVersion(output.stdout), isolation.supports(version) else {
-            throw DomainError(VPErrorCode.isolationUnsupported, ["driver": kind])
-        }
+        try await verifyIsolation(isolation, executable: bundle.helper, arguments: [bundle.cliBundle] + descriptor.versionArguments,
+                                  environment: env)
     }
 
     public func prepareSetupLaunch(_ request: SetupLaunchRequest) throws -> PreparedSetupLaunch {
-        guard request.isolated else {
-            guard let executable = request.executable else {
-                throw DomainError(VPErrorCode.setupExecutableMissing, ["command": request.commandDisplay])
-            }
-            return PreparedSetupLaunch(executable: executable, arguments: request.arguments,
-                                       environment: request.environment, versionArguments: request.versionArguments)
-        }
+        guard request.isolated else { return try request.standardLaunch() }
         guard let zcode = Self.locate(override: request.executableOverride) else {
             throw DomainError(VPErrorCode.providerNotInstalled)
         }
@@ -164,7 +143,7 @@ public struct ZCodeDriver: ProviderDriver {
             args.insert(runtime.cli, at: 0)
             let target = request.arguments.last
             return PreparedSetupLaunch(executable: zcode.helper, arguments: args, environment: runtime.environment,
-                                       versionArguments: [runtime.cli, "--version"], retention: runtime) { code in
+                                       versionArguments: [runtime.cli] + request.versionArguments, retention: runtime) { code in
                 guard code == 0, let target else { return }
                 try runtime.recordSuccessfulLogin(target: target)
             }
@@ -172,7 +151,7 @@ public struct ZCodeDriver: ProviderDriver {
             args.insert(zcode.cliBundle, at: 0)
             let env = try ZCodeStandalone.launchEnvironment(request.environment, for: request.instanceID, installation: zcode, setup: true)
             return PreparedSetupLaunch(executable: zcode.helper, arguments: args, environment: env,
-                                       versionArguments: [zcode.cliBundle, "--version"])
+                                       versionArguments: [zcode.cliBundle] + request.versionArguments)
         }
     }
 

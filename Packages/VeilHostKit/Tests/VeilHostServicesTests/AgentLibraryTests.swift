@@ -37,9 +37,10 @@ private struct TestLibrary {
         environment = AgentEnvironment(data: root, base: {
             ["HOME": "/external", "PATH": "/bin:.:/usr/bin", "SSH_AUTH_SOCK": "/socket", "XDG_CONFIG_HOME": "/external",
              "OPENAI_API_KEY": "external", "CLAUDE_CODE_OAUTH_TOKEN": "external", "CODEX_HOME": "/external",
-             "NODE_OPTIONS": "bad", "GROK_AUTH_PATH": "/external", "GIT_CONFIG_GLOBAL": "/git", "NPM_CONFIG_USERCONFIG": "/npm"]
+             "CODEBUDDY_API_KEY": "external", "CODEBUDDY_AUTH_FILE_PATH": "/external", "CODEBUDDY_CONFIG_DIR": "/external",
+             "CODEBUDDY_AUTH_TOKEN": "external", "CODEBUDDY_INTERNET_ENVIRONMENT": "external", "NODE_OPTIONS": "bad", "GROK_AUTH_PATH": "/external", "GIT_CONFIG_GLOBAL": "/git", "NPM_CONFIG_USERCONFIG": "/npm"]
         })
-        library = try AgentLibrary(store: store, environment: environment, drivers: drivers, secrets: secrets)
+        library = try AgentLibrary(store: store, environment: environment, drivers: drivers, secrets: secrets, apiKeys: InMemorySecretVault())
     }
     func clean() { try? FileManager.default.removeItem(at: root) }
 
@@ -115,7 +116,64 @@ struct AgentLibraryTests {
             record.version = "not-a-version"
             await #expect(throws: DomainError.self) { try await t.library.launch(record) }
         }
-        #expect(roots.count == 11)
+        #expect(roots.count == DriverRegistry.builtInDrivers().count)
+    }
+
+    @Test func workBuddyInstancesKeepCredentialsSkillsAndMCPSeparate() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let version = try #require(AgentIsolation.profiles["workbuddy"]?.version)
+        var a = t.a, b = t.b
+        a.driver = "workbuddy"
+        b.driver = "workbuddy"
+        a.version = version
+        b.version = version
+        let records = [a, b]
+        let dir = try t.skillFolder()
+        let saved = try await t.library.change(.skillPut, request: .with { $0.importPath = dir.path },
+                                               records: records, command: UUID().uuidString)
+        let skill = try #require(saved.skills.first)
+        let projected = ".codebuddy/skills/demo/SKILL.md"
+        _ = try await t.library.launch(b)
+        #expect(FileManager.default.fileExists(atPath: t.environment.home(b.id).appendingPathComponent(projected).path))
+        let scoped = try await t.library.change(.skillPut, request: .with {
+            $0.revision = saved.revision
+            $0.id = skill.id
+            $0.skill = skill
+            $0.skill.excludedInstances = [b.id.rawValue]
+        }, records: records, command: UUID().uuidString)
+        _ = try await t.library.change(.mcpPut, request: .with {
+            $0.revision = scoped.revision
+            $0.server = .with {
+                $0.name = "test"
+                $0.enabled = true
+                $0.url = "https://example.test/mcp"
+                $0.excludedInstances = [a.id.rawValue]
+            }
+        }, records: records, command: UUID().uuidString)
+        a.authMode = .apiKey
+        try await t.library.setAPIKey("fixture-one", for: a.id)
+        let first = try await t.library.launch(a)
+        let second = try await t.library.launch(b)
+        for (record, launch) in [(a, first), (b, second)] {
+            let home = t.environment.home(record.id).path
+            #expect(launch.environment["HOME"] == home)
+            #expect(launch.environment["CODEBUDDY_CONFIG_DIR"] == home + "/.codebuddy")
+            #expect(launch.environment["CODEBUDDY_AUTH_FILE_PATH"] == home + "/.codebuddy/auth/session.info")
+            #expect(launch.environment["CODEBUDDY_AUTH_TOKEN"] == nil)
+            #expect(FileManager.default.fileExists(atPath: home + "/" + projected) == (record.id == a.id))
+        }
+        #expect(first.environment["HOME"] != second.environment["HOME"])
+        #expect(first.environment["CODEBUDDY_API_KEY"] == "fixture-one")
+        #expect(first.environment["CODEBUDDY_INTERNET_ENVIRONMENT"] == "internal")
+        #expect(second.environment["CODEBUDDY_API_KEY"] == nil)
+        #expect(second.environment["CODEBUDDY_INTERNET_ENVIRONMENT"] == nil)
+        #expect(first.configuration.startupSkillIDs == [skill.id])
+        #expect(second.configuration.startupSkillIDs.isEmpty)
+        #expect(first.servers.isEmpty && second.servers.count == 1)
+        try await t.library.removeAPIKey(for: a.id)
+        let after = try await t.library.launch(a).environment
+        #expect(after["CODEBUDDY_API_KEY"] == nil && after["CODEBUDDY_INTERNET_ENVIRONMENT"] == nil)
     }
 
     @Test func linkedHomesNeverCreateExternalFiles() async throws {

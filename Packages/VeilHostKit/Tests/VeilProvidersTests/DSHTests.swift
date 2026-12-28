@@ -21,7 +21,7 @@ struct DSHTests {
             "toolCallId": "r", "kind": "other", "title": "read", "status": "completed",
             "rawInput": ["file_path": "main.py"], "content": [["content": ["text": .string(wrapped)]]],
         ]
-        let item = try #require(ACPMapping.item(read, workspace: "/project", driver: "dsh"))
+        let item = try #require(ACPMapping.item(read, workspace: "/project", profile: .dsh))
         #expect(item.toolCall?.resultSummary == lines.joined(separator: "\n"))
         let malformed = wrapped.replacingOccurrences(of: "2: ", with: "8: ")
         #expect(DSHDriver.readSource(malformed) == malformed)
@@ -30,10 +30,10 @@ struct DSHTests {
                 "toolCallId": "w", "kind": "other", "title": .string(title), "status": "in_progress",
                 "rawInput": ["file_path": "/project/main.py"],
             ]
-            let edit = try #require(ACPMapping.item(call, workspace: "/project", driver: "dsh"))
+            let edit = try #require(ACPMapping.item(call, workspace: "/project", profile: .dsh))
             #expect(edit.kind == .fileChange)
             #expect(edit.fileChanges?.first?.path == "main.py")
-            #expect(ACPMapping.item(call, workspace: "/project", driver: "kimi")?.kind == .toolCall)
+            #expect(ACPMapping.item(call, workspace: "/project", profile: .kimi)?.kind == .toolCall)
         }
     }
 
@@ -54,7 +54,7 @@ struct DSHTests {
         """
         let call: JSONValue = ["toolCallId": "p", "kind": "other", "title": "apply_patch", "status": "completed",
                                "rawInput": ["input": .string(patch)]]
-        let item = try #require(ACPMapping.item(call, workspace: "/project", driver: "dsh"))
+        let item = try #require(ACPMapping.item(call, workspace: "/project", profile: .dsh))
         #expect(item.kind == .fileChange)
         #expect(item.fileChanges == [
             FileChangeRecord(path: "first.txt", kind: .modify, additions: 2, deletions: 1)
@@ -63,7 +63,7 @@ struct DSHTests {
             FileChangeRecord(path: "old.txt", kind: .delete),
             FileChangeRecord(path: "to.txt", kind: .move, movedFrom: "from.txt"),
         ])
-        #expect(ACPMapping.item(call, workspace: "/project", driver: "grok")?.kind == .toolCall)
+        #expect(ACPMapping.item(call, workspace: "/project", profile: .grok)?.kind == .toolCall)
     }
 
     @Test func nativeBashReportsFailureEvenWhenTransportSucceeds() throws {
@@ -72,7 +72,7 @@ struct DSHTests {
             "rawInput": ["command": "run-tests", "description": "  Run tests  ", "workdir": "/project"],
             "content": [["content": ["text": "[stderr]\nNO TESTS RAN\n[exit code: 5]"]]],
         ]
-        let item = try #require(ACPMapping.item(call, workspace: "/project", driver: "dsh"))
+        let item = try #require(ACPMapping.item(call, workspace: "/project", profile: .dsh))
         #expect(item.kind == .command)
         #expect(item.status == .failed)
         #expect(item.command?.exitCode == 5)
@@ -83,7 +83,7 @@ struct DSHTests {
         #expect(DSHDriver.exitCode("[exit code: 1]\nmore output") == nil)
         let external: JSONValue = ["toolCallId": "e", "kind": "other", "title": "bash",
                                    "rawInput": ["command": "test", "ServerName": "external", "ToolName": "bash"]]
-        #expect(ACPMapping.item(external, workspace: "/project", driver: "dsh")?.kind == .toolCall)
+        #expect(ACPMapping.item(external, workspace: "/project", profile: .dsh)?.kind == .toolCall)
     }
 
     @Test func passiveProbeRequiresConfiguredRoute() async throws {

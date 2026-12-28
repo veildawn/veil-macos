@@ -12,16 +12,6 @@ enum ACPKiroSupport {
         update["_meta"]?["kiro"]?["toolId"]?.string == "fetch_cloud_config"
     }
 
-    static func mcpServerName(_ call: JSONValue) -> String? {
-        let server = call["_meta"]?["kiro"]?["serverName"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return server?.isEmpty == false ? server : nil
-    }
-
-    static func mcpToolID(_ call: JSONValue) -> String? {
-        let toolID = call["rawInput"]?["tool_id"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return toolID?.isEmpty == false ? toolID : nil
-    }
-
     /// Kiro's `allow_always` persists workspace-wide consent rules across threads.
     /// Offer it only when `allow_once` is absent, and never expose `reject_always`.
     static func filteredOptions(_ options: [JSONValue]) -> [DecisionOption] {

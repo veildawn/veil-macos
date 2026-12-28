@@ -7,11 +7,16 @@ import VeilSystem
 import VeilToolchain
 
 /// Agent setup flows on the host (§7.8): install → login → verify, one flow
-/// per agent instance. Commands come only from the manifest; they run in a
-/// visible terminal. Only installation and updates use the login shell.
+/// per agent instance. Commands come only from the manifest. Logins use
+/// a private terminal or a driver protocol. Installation and updates use the login shell.
 /// Login completion is detected only by passive probes, never by reading the
 /// terminal (requirements §7.3 C2, C3). Only local clients can subscribe.
 actor SetupFlows {
+    enum Probe: Sendable {
+        case passive
+        case refresh(loginTarget: String?, authMode: AuthMode? = nil)
+    }
+
     struct Hooks: Sendable {
         var instance: @Sendable (InstanceID) async -> InstanceRecord?
         var manifest: @Sendable (String) -> ManifestEntry?
@@ -20,17 +25,12 @@ actor SetupFlows {
         var isolation: @Sendable (String) -> AgentIsolation? = { _ in nil }
         var supportsPassiveLoginCheck: @Sendable (String) -> Bool = { _ in true }
         var additiveLogin: @Sendable (String) -> Bool = { _ in false }
-        var prepareLaunch: @Sendable (InstanceRecord, SetupStep, String?, [String: String], [String], Bool) throws -> PreparedSetupLaunch = { _, step, executable, environment, versionArguments, _ in
-            guard let executable else {
-                throw DomainError(VPErrorCode.setupExecutableMissing, ["command": step.display])
-            }
-            return PreparedSetupLaunch(executable: executable, arguments: step.arguments,
-                                       environment: environment, versionArguments: versionArguments)
+        var prepareLaunch: @Sendable (InstanceRecord, SetupLaunchRequest) throws -> PreparedSetupLaunch = { _, request in
+            try request.standardLaunch()
         }
         var refreshEnvironment: @Sendable () async -> Void
         var nativeSettingsChanged: @Sendable (InstanceID) async throws -> Void = { _ in }
-        /// Runs the passive probe; `commit` records the result on the instance.
-        var probe: @Sendable (InstanceID, _ commit: Bool, _ loginTarget: String?) async -> ProviderSetupState?
+        var probe: @Sendable (InstanceID, Probe) async -> ProviderSetupState?
         /// Shows a transitional state (installing, logging in) on the instance.
         var mark: @Sendable (InstanceID, ProviderSetupState) async -> Void
         var observer: any ProcessObserver
@@ -298,12 +298,13 @@ actor SetupFlows {
     // MARK: Running
 
     private func run(_ id: InstanceID, plan: SetupPlan, entry: ManifestEntry) async {
+        var authMode: AuthMode?
         for (index, step) in plan.steps.enumerated() {
             guard flows[id]?.cancelled == false else { return await finish(id, phase: .cancelled) }
             if step.action == .login, index > 0, flows[id]?.state.loginTarget.isEmpty == true {
                 // The installer may leave the agent logged in already.
                 await hooks.refreshEnvironment()
-                if await hooks.probe(id, false, nil)?.isRunnable == true { break }
+                if await hooks.probe(id, .passive)?.isRunnable == true { break }
             }
             if step.action == .login, let started = flows[id]?.state.startedAtMs {
                 flows[id]?.login = LoginInteraction()
@@ -330,17 +331,21 @@ actor SetupFlows {
             }
 
             let isolated = step.action == .login || step.action == .configure
-            let process: PseudoTerminalProcess
+            let code: Int32
             let prepared: PreparedSetupLaunch
             do {
                 var environment = try await isolated ? hooks.isolated(record, step.action == .configure) : hooks.environment()
                 environment["TERM"] = "xterm-256color"
                 let executable = step.viaShell ? step.executable : SetupPlanner.resolve(step, entry: entry, path: environment["PATH"])
-                prepared = try hooks.prepareLaunch(record, step, executable, environment, entry.versionArguments, isolated)
+                let request = SetupLaunchRequest(kind: step.action, instanceID: id, executable: executable,
+                                                 arguments: step.arguments, environment: environment, executableOverride: record.executablePath,
+                                                 versionArguments: entry.versionArguments, isolated: isolated, commandDisplay: step.display,
+                                                 loginTarget: flows[id]?.state.loginTarget ?? "")
+                prepared = try hooks.prepareLaunch(record, request)
                 if isolated, let profile = hooks.isolation(record.driver) {
-                    let version = try await CommandRunner.run(prepared.executable, prepared.versionArguments,
-                                                              environment: prepared.environment, timeout: .seconds(15))
-                    guard version.succeeded, let parsed = SemanticVersion(version.stdout), profile.supports(parsed) else {
+                    guard let version = try await ToolchainDetection.version(of: prepared.executable, arguments: prepared.versionArguments,
+                                                                            environment: prepared.environment, timeout: .seconds(15)),
+                          profile.supports(version) else {
                         return await finish(id, phase: .failed, error: DomainError(VPErrorCode.isolationUnsupported))
                     }
                 }
@@ -350,8 +355,22 @@ actor SetupFlows {
                 guard flows[id]?.cancelled == false, !Task.isCancelled else {
                     return await finish(id, phase: .cancelled)
                 }
-                process = try PseudoTerminalProcess(executable: prepared.executable, arguments: prepared.arguments,
-                                                    environment: prepared.environment, directory: home)
+                if step.action == .login, let login = prepared.login {
+                    flows[id]?.login?.waitingForBrowser()
+                    change(id) { $0.acceptsInput = false }
+                    do {
+                        try await login(hooks.observer)
+                        authMode = .vendorCLI
+                        code = 0
+                    } catch {
+                        // Never put auth responses, URLs or error payloads into the transcript.
+                        code = 1
+                    }
+                } else {
+                    let process = try PseudoTerminalProcess(executable: prepared.executable, arguments: prepared.arguments,
+                                                            environment: prepared.environment, directory: home)
+                    code = await runTerminal(process, id: id, step: step, record: record)
+                }
             } catch let failure as ProviderFailure {
                 return await finish(id, phase: .failed, error: failure.error)
             } catch let error as DomainError {
@@ -359,33 +378,6 @@ actor SetupFlows {
             } catch {
                 return await finish(id, phase: .failed, error: DomainError(VPErrorCode.setupStepFailed, ["command": step.display, "code": "spawn"]))
             }
-            hooks.observer.started(process.stamp, kind: "setup", owner: id.rawValue)
-            if let state = flows[id]?.state { flows[id]?.interaction = SetupInteractionEngine(flow: state) }
-            flows[id]?.process = process
-
-            if step.action == .login && step.acceptsTerminalInput {
-                change(id) { $0.promptID = UUID().uuidString }
-            }
-
-            // During login only passive probes tell whether it worked.
-            let poller = step.action == .login && !record.state.isRunnable && hooks.supportsPassiveLoginCheck(entry.driver)
-                ? Task { await self.pollLogin(id, process: process) } : nil
-            let drainTask = Task { [weak self] in
-                for await chunk in process.output {
-                    if Task.isCancelled { break }
-                    await self?.append(id, chunk, process: process)
-                }
-            }
-            let code = await process.wait()
-            let drainDeadline = Task {
-                try? await Task.sleep(for: .seconds(2))
-                drainTask.cancel()
-            }
-            await drainTask.value
-            drainDeadline.cancel()
-            poller?.cancel()
-            hooks.observer.exited(process.stamp)
-            flows[id]?.process = nil
             flows[id]?.login = nil
             flows[id]?.settle?.cancel()
             change(id) {
@@ -412,7 +404,7 @@ actor SetupFlows {
         change(id) { $0.phase = .verifying }
         await hooks.refreshEnvironment()
         let target = flows[id]?.state.stepAction == .login ? flows[id]?.state.loginTarget : nil
-        let state = await hooks.probe(id, true, target)
+        let state = await hooks.probe(id, .refresh(loginTarget: target, authMode: authMode))
         // An install-only plan (Pi/OpenCode) ends at a detected CLI. A plan
         // that actually requested login still requires authenticated readiness.
         let installOnly = plan.action == .install && plan.steps.map(\.action) == [.install]
@@ -424,11 +416,42 @@ actor SetupFlows {
         }
     }
 
+    private func runTerminal(_ process: PseudoTerminalProcess, id: InstanceID, step: SetupStep, record: InstanceRecord) async -> Int32 {
+        hooks.observer.started(process.stamp, kind: "setup", owner: id.rawValue)
+        if let state = flows[id]?.state { flows[id]?.interaction = SetupInteractionEngine(flow: state) }
+        flows[id]?.process = process
+
+        if step.action == .login && step.acceptsTerminalInput {
+            change(id) { $0.promptID = UUID().uuidString }
+        }
+
+        // During login only passive probes tell whether it worked.
+        let poller = step.action == .login && !record.state.isRunnable && hooks.supportsPassiveLoginCheck(record.driver)
+            ? Task { await self.pollLogin(id, process: process) } : nil
+        let drainTask = Task { [weak self] in
+            for await chunk in process.output {
+                if Task.isCancelled { break }
+                await self?.append(id, chunk, process: process)
+            }
+        }
+        let code = await process.wait()
+        let drainDeadline = Task {
+            try? await Task.sleep(for: .seconds(2))
+            drainTask.cancel()
+        }
+        await drainTask.value
+        drainDeadline.cancel()
+        poller?.cancel()
+        hooks.observer.exited(process.stamp)
+        flows[id]?.process = nil
+        return code
+    }
+
     private func pollLogin(_ id: InstanceID, process: PseudoTerminalProcess) async {
         while !Task.isCancelled {
             try? await Task.sleep(for: hooks.loginPollInterval)
             guard !Task.isCancelled, process.exitStatus == nil else { return }
-            if await hooks.probe(id, false, nil)?.isRunnable == true {
+            if await hooks.probe(id, .passive)?.isRunnable == true {
                 guard !Task.isCancelled, flows[id]?.process === process, flows[id]?.cancelled == false else { return }
                 flows[id]?.loggedIn = true
                 flows[id]?.login = nil
@@ -447,7 +470,7 @@ actor SetupFlows {
             let hooks = self.hooks
             await Task {
                 await hooks.refreshEnvironment()
-                _ = await hooks.probe(id, true, loginTarget)
+                _ = await hooks.probe(id, .refresh(loginTarget: loginTarget))
             }.value
         }
         flows[id]?.deadline?.cancel()

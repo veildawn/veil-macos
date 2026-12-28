@@ -1,5 +1,6 @@
 import Foundation
 import VeilSystem
+import VeilProtocol
 
 /// What Veil knows about installing, updating and logging in to each agent
 /// CLI (§7.8). Commands come only from this manifest and are always shown to
@@ -30,6 +31,8 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
     public var npmPackage: String?
     public var loginCommand: String?
     public var loginVariants: [String: String]?
+    /// Exact commands for older major releases, keyed by an allowed login target.
+    public var versionedLogins: [Int: [String: String]]?
     public var documentID: String
     /// Prints the version and nothing else happens (PRV-06), e.g. no background self-update.
     public var versionArguments: [String]
@@ -42,8 +45,10 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
                 knownBadVersions: [String], installCommand: String, installDomains: [String], updateCommand: String,
                 updateDomains: [String] = [], homebrewUpdateCommand: String? = nil, npmPackage: String? = nil, loginCommand: String?,
                 documentID: String, versionArguments: [String] = ["--version"], loginVariants: [String: String]? = nil,
+                versionedLogins: [Int: [String: String]]? = nil,
                 configureArguments: [String] = [], loginAcceptsTerminalInput: Bool = true) {
         self.loginVariants = loginVariants
+        self.versionedLogins = versionedLogins
         self.driver = driver
         self.executable = executable
         self.defaultDirectories = defaultDirectories
@@ -64,17 +69,22 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
     }
 
     func loginCommand(for target: String, installedVersion: String?) -> String? {
-        guard let variants = loginVariants, let index = variants.index(forKey: target) else { return nil }
-        let (id, literal) = variants[index]
-        // Only an installed 1.x CLI needs the legacy provider flag.
-        if driver == "opencode", installedVersion.flatMap(SemanticVersion.init)?.components.first == 1 {
-            return "opencode auth login -p \(id)"
-        }
+        guard let literal = loginVariants?[target] else { return nil }
+        if let major = installedVersion.flatMap(SemanticVersion.init)?.components.first,
+           let command = versionedLogins?[major]?[target] { return command }
         return literal
     }
 }
 
 public enum ProviderManifest {
+    private static func openCodeLogins(_ command: (String) -> String) -> [String: String] {
+        let targets = ["openai", "github-copilot", "xai", "poe", "gitlab"]
+        return Dictionary(uniqueKeysWithValues: targets.map { ($0, command($0)) })
+    }
+
+    package static let workBuddyArguments = ["--acp", "--strict-mcp-config", "--setting-sources", "user"]
+    private static let workBuddyLogin = (["codebuddy"] + workBuddyArguments).joined(separator: " ")
+
     /// Official commands as checked against each vendor's documentation on
     /// 2026-12-08; recommended versions and package-manager channels verified
     /// against the vendors' release endpoints on 2026-12-09.
@@ -93,12 +103,12 @@ public enum ProviderManifest {
         ManifestEntry(driver: "antigravity", executable: "agy", defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
                       minimumVersion: "1.5.31", recommendedVersion: "1.6.1",
                       knownBadVersions: [], installCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-                      installDomains: ["antigravity.google"], updateCommand: "agy update", updateDomains: ["antigravity.google"],
+                      installDomains: ["antigravity.google"], updateCommand: AgentSetupRecipe.versionUpdate.rawValue, updateDomains: ["antigravity.google"],
                       homebrewUpdateCommand: "brew upgrade --cask antigravity-cli", loginCommand: "agy acp --login", documentID: "agents.antigravity"),
         ManifestEntry(driver: "kiro", executable: "kiro-cli", defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
                       minimumVersion: "3.13.0", recommendedVersion: "3.13.0",
                       knownBadVersions: [], installCommand: "curl -fsSL https://cli.kiro.dev/install | bash", installDomains: ["cli.kiro.dev"],
-                      updateCommand: "kiro-cli update", updateDomains: ["prod.download.cli.kiro.dev"],
+                      updateCommand: AgentSetupRecipe.percentUpdate.rawValue, updateDomains: ["prod.download.cli.kiro.dev"],
                       homebrewUpdateCommand: "brew upgrade --cask kiro-cli", loginCommand: "kiro-cli login", documentID: "agents.kiro"),
         ManifestEntry(driver: "grok", executable: "grok", defaultDirectories: ["~/.grok/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
                       minimumVersion: "1.0.116",
@@ -125,14 +135,14 @@ public enum ProviderManifest {
         ManifestEntry(driver: "kimi", executable: "kimi", defaultDirectories: ["~/.kimi-code/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
                       minimumVersion: "2.10.1", recommendedVersion: "2.10.1", knownBadVersions: [],
                       installCommand: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
-                      installDomains: ["code.kimi.com", "code.kimi.ai"], updateCommand: "kimi upgrade --yes",
+                      installDomains: ["code.kimi.com", "code.kimi.ai"], updateCommand: AgentSetupRecipe.nativeUpgrade.rawValue,
                       updateDomains: ["code.kimi.com", "code.kimi.ai"], homebrewUpdateCommand: "brew upgrade kimi-code",
                       npmPackage: "@moonshot-ai/kimi-code", loginCommand: "kimi login", documentID: "agents.kimi",
                       loginVariants: ["mainland-cn": "kimi login --region mainland-cn", "global": "kimi login --region global"],
                       loginAcceptsTerminalInput: false),
         ManifestEntry(driver: "pi", executable: "pi", defaultDirectories: ["~/.local/bin", "~/.pi/bin", "/opt/homebrew/bin", "/usr/local/bin"],
                       minimumVersion: "1.7.0", recommendedVersion: "1.7.0", knownBadVersions: [],
-                      installCommand: "curl -fsSL https://pi.dev/install.sh | sh",
+                      installCommand: AgentSetupRecipe.singleKeyInstall.rawValue,
                       installDomains: ["pi.dev", "github.com", "registry.npmjs.org"], updateCommand: "pi update",
                       updateDomains: ["pi.dev", "github.com"], homebrewUpdateCommand: "brew upgrade pi-coding-agent", npmPackage: "@earendil-works/pi-coding-agent",
                       loginCommand: nil, documentID: "agents.pi",
@@ -149,17 +159,12 @@ public enum ProviderManifest {
         ManifestEntry(driver: "opencode", executable: "opencode",
                       defaultDirectories: ["~/.opencode/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin"],
                       minimumVersion: "2.6.6", recommendedVersion: "2.6.6", knownBadVersions: [],
-                      installCommand: "curl -fsSL https://opencode.ai/install | bash",
+                      installCommand: AgentSetupRecipe.installerBar.rawValue,
                       installDomains: ["opencode.ai", "github.com"], updateCommand: "opencode upgrade --method curl",
                       updateDomains: ["opencode.ai", "github.com"], homebrewUpdateCommand: "brew upgrade opencode",
                       npmPackage: "opencode-ai", loginCommand: nil, documentID: "agents.opencode",
-                      loginVariants: [
-                          "openai": "opencode auth login openai --standalone",
-                          "github-copilot": "opencode auth login github-copilot --standalone",
-                          "xai": "opencode auth login xai --standalone",
-                          "poe": "opencode auth login poe --standalone",
-                          "gitlab": "opencode auth login gitlab --standalone",
-                      ]),
+                      loginVariants: openCodeLogins { "opencode auth login \($0) --standalone" },
+                      versionedLogins: [1: openCodeLogins { "opencode auth login -p \($0)" }]),
         ManifestEntry(driver: "dsh", executable: "dsh",
                       defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin",
                                            "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin",
@@ -168,12 +173,23 @@ public enum ProviderManifest {
                       installCommand: "npm install -g @deepseek-ai/dsh@latest", installDomains: ["registry.npmjs.org"],
                       updateCommand: "npm install -g @deepseek-ai/dsh@latest", updateDomains: ["registry.npmjs.org"],
                       npmPackage: "@deepseek-ai/dsh", loginCommand: nil, documentID: "agents.dsh"),
+        // The standalone CLI speaks ACP v1 directly. The desktop launcher and
+        // its private harness have different authentication and version rules.
+        ManifestEntry(driver: "workbuddy", executable: "codebuddy",
+                      defaultDirectories: ["~/.local/bin", "~/.cbc/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin"],
+                      minimumVersion: "2.192.0", recommendedVersion: "2.192.0", knownBadVersions: [],
+                      installCommand: "npm install -g @tencent-ai/codebuddy-code@latest", installDomains: ["registry.npmjs.org"],
+                      updateCommand: "codebuddy update", updateDomains: ["registry.npmjs.org", "www.codebuddy.ai"],
+                      npmPackage: "@tencent-ai/codebuddy-code",
+                      loginCommand: workBuddyLogin, documentID: "agents.workbuddy",
+                      loginVariants: ["mainland-cn": workBuddyLogin, "global": workBuddyLogin],
+                      loginAcceptsTerminalInput: false),
         ManifestEntry(driver: "devin", executable: "devin",
                       defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin"],
                       minimumVersion: "3000.17.20", recommendedVersion: "3000.17.20", knownBadVersions: [],
                       installCommand: "curl -fsSL https://cli.devin.ai/install.sh | bash",
                       installDomains: ["cli.devin.ai", "static.devin.ai"],
-                      updateCommand: "devin update", updateDomains: ["static.devin.ai"],
+                      updateCommand: AgentSetupRecipe.transferUpdate.rawValue, updateDomains: ["static.devin.ai"],
                       homebrewUpdateCommand: "brew upgrade --cask devin-cli",
                       loginCommand: "devin --process-model in-process auth login",
                       documentID: "agents.devin",
@@ -183,15 +199,16 @@ public enum ProviderManifest {
     /// Only built-in, exact commands can opt into menu-specific responses.
     public enum PromptPolicy: Sendable {
         case standard
-        case singleKeyInstall
+        case singleKeyInstall(choices: String, launchPrompt: String)
         case nativeUpgrade(installCommand: String)
     }
 
     public static func promptPolicy(driver: String, command: String) -> PromptPolicy {
         guard let entry = entry(for: driver) else { return .standard }
-        switch driver {
-        case "pi" where command == entry.installCommand: return .singleKeyInstall
-        case "kimi" where command == entry.updateCommand: return .nativeUpgrade(installCommand: entry.installCommand)
+        switch AgentSetupRecipe(rawValue: command) {
+        case .singleKeyInstall where command == entry.installCommand:
+            return .singleKeyInstall(choices: "y Install Pi (default)\nn Do nothing", launchPrompt: "Start pi now? [Y/n]")
+        case .nativeUpgrade where command == entry.updateCommand: return .nativeUpgrade(installCommand: entry.installCommand)
         default: return .standard
         }
     }
@@ -273,6 +290,7 @@ public struct ReleaseSource: Hashable, Sendable {
         "opencode": ReleaseSource(endpoint: "https://registry.npmjs.org/opencode-ai/latest", format: .json),
         "antigravity": ReleaseSource(endpoint: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_arm64.json", format: .json),
         "kiro": ReleaseSource(endpoint: "https://prod.download.cli.kiro.dev/stable/latest/manifest.json", format: .json),
+        "workbuddy": ReleaseSource(endpoint: "https://registry.npmjs.org/@tencent-ai/codebuddy-code/latest", format: .json),
         "devin": ReleaseSource(endpoint: "https://static.devin.ai/cli/current/manifest.json", format: .json),
         "zcode": ReleaseSource(
             endpoint: "https://zcode.z.ai/api/v1/releases/electron/manifest?platform=\(macPlatform)&channel=1",

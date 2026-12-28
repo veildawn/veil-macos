@@ -23,7 +23,7 @@ extension HostContext {
             guard driver.descriptor.supportsCustomModelProviders, case .modelProviders = support else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "custom"])
             }
-            return try await savePiProvider(request, record: record, driver: driver, target: modelProvider, key: trimmed)
+            return try await saveCustomProvider(request, record: record, driver: driver, target: modelProvider, key: trimmed)
         }
         switch support {
         case .environmentVariable:
@@ -53,10 +53,10 @@ extension HostContext {
             var env = try await library.variables(record)
             env[envVar] = trimmed
             let verified = try await verifyProviderCandidate(modelProvider, record: record, driver: driver, env: env)
-            try await PiCustomProvider.verifyBuiltInKey(trimmed, provider: modelProvider, driver: record.driver,
+            try await ModelProviderBinding.verifyBuiltInKey(trimmed, provider: modelProvider, driver: record.driver,
                                                         models: verified.models, fetch: providerVerificationFetch)
             guard await processor.read({ $0.instances[id] != nil }) else { throw DomainError(VPErrorCode.providerNotFound) }
-            let updated = try await library.savePiProviders(nil, for: id, expectedRevision: revision, variable: envVar, key: trimmed)
+            let updated = try await library.saveCustomProviders(nil, for: id, expectedRevision: revision, variable: envVar, key: trimmed)
             return try await publishVerifiedProvider(verified, driver: driver, revision: updated)
         }
 
@@ -92,12 +92,12 @@ extension HostContext {
             if driver.descriptor.supportsCustomModelProviders,
                record.capabilities.modelProviders.contains(where: { $0.id == modelProvider && $0.custom != nil }) {
                 let revision = await library.revision(id)
-                var providers = await library.piProviders(for: id)
+                var providers = await library.customProviders(for: id)
                 guard let index = providers.firstIndex(where: { $0.id == modelProvider }) else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
                 }
                 let removed = providers.remove(at: index)
-                let updated = try await library.savePiProviders(providers, for: id, expectedRevision: revision,
+                let updated = try await library.saveCustomProviders(providers, for: id, expectedRevision: revision,
                                                                variable: removed.variable, key: nil)
                 try await processor.submit(.environmentRevisions([id: updated]))
                 await driver.closeInstance(id)
@@ -144,23 +144,23 @@ extension HostContext {
         let ids: [String]
         var apis: [String: VPModelAPIs] = [:]
         if !request.manualIds.isEmpty {
-            ids = try PiCustomProvider.validatedModelIDs(request.manualIds)
+            ids = try ModelProviderBinding.validatedModelIDs(request.manualIds)
         } else if let templates = request.catalogTemplates {
-            let catalog = try await ZCodeProviderCatalog.load(templates: templates, fetch: providerVerificationFetch)
+            let catalog = try await ProviderTemplateCatalog.load(templates: templates, fetch: providerVerificationFetch)
             ids = catalog.modelIDs
             apis = catalog.modelAPIs.mapValues { values in .with { $0.apis = values } }
         } else {
             let key = request.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            let previous: PiCustomProvider?
+            let previous: ModelProviderBinding?
             let savedKey: String?
-            let driver: String
+            let driver: String?
             if request.instanceID.isEmpty {
                 (previous, savedKey) = try await library.sharedPreview(request.id, needsKey: request.editing && key.isEmpty)
-                driver = "pi"
+                driver = nil
             } else {
                 let (_, record, _, _) = try await resolveAPIKeyTarget(instanceID: request.instanceID,
                     origin: .local, operation: .providerCatalogPreview)
-                let (_, current, environment) = try await library.piPreview(record, editing: request.id)
+                let (_, current, environment) = try await library.customProviderPreview(record, editing: request.id)
                 previous = current.first { $0.id == request.id }
                 savedKey = previous.flatMap { environment[$0.variable] }
                 driver = record.driver
@@ -176,7 +176,7 @@ extension HostContext {
                 $0.anthropicBearer = request.anthropicBearer
             }
             let (provider, _) = try await Self.prepareCustomProvider(request.id, input: input, key: key,
-                previous: previous, savedKey: savedKey, modelsOnly: false, driver: driver, shared: request.instanceID.isEmpty)
+                previous: previous, savedKey: savedKey, modelsOnly: false, driver: driver)
             ids = provider.modelIDs
             apis = VPMap.modelAPIs(provider.config)
         }
@@ -189,11 +189,11 @@ extension HostContext {
 
     /// Verify a candidate overlay
     /// through the selected driver's probe and catalog before changing the saved setup.
-    private func savePiProvider(_ request: VPProviderAPIKeyPutRequest, record: InstanceRecord, driver: any ProviderDriver,
+    private func saveCustomProvider(_ request: VPProviderAPIKeyPutRequest, record: InstanceRecord, driver: any ProviderDriver,
                                 target: String, key: String) async throws -> VPProviderUpdateResponse {
         let id = record.id
         guard request.custom.api != VPCustomModelProvider.messagesAPI else { throw DomainError(VPErrorCode.providerUnsupported) }
-        let (revision, current, environment) = try await library.piPreview(record, editing: target)
+        let (revision, current, environment) = try await library.customProviderPreview(record, editing: target)
         var providers = current
         let previous = providers.first { $0.id == target }
         guard request.editingCustom == (previous != nil), !request.modelSettingsOnly || previous != nil else {
@@ -206,18 +206,18 @@ extension HostContext {
         var custom = prepared
         if !request.modelSettingsOnly {
             if request.custom.verifiesMultipleAPIs {
-                custom = try await prepared.detectingAPIs(key: secret, shared: false, fetch: providerVerificationFetch)
+                custom = try await prepared.detectingAPIs(key: secret, shared: false, driver: record.driver, fetch: providerVerificationFetch)
             } else {
-                try await custom.verifyConnection(key: secret, fetch: providerVerificationFetch)
+                try await custom.verifyConnection(key: secret, driver: record.driver, fetch: providerVerificationFetch)
             }
         }
         if let index = providers.firstIndex(where: { $0.id == target }) { providers[index] = custom }
         else { providers.append(custom) }
-        try PiCustomProvider.inject(providers, into: &env, driver: record.driver)
+        try ModelProviderBinding.inject(providers, into: &env, driver: record.driver)
         if custom.usesKey { env[custom.variable] = secret }
         let verified = try await verifyProviderCandidate(target, record: record, driver: driver, env: env)
         guard await processor.read({ $0.instances[id] != nil }) else { throw DomainError(VPErrorCode.providerNotFound) }
-        let updated = try await library.savePiProviders(providers, for: id, expectedRevision: revision,
+        let updated = try await library.saveCustomProviders(providers, for: id, expectedRevision: revision,
                                                        variable: custom.variable, key: custom.usesKey ? secret : nil)
         return try await publishVerifiedProvider(verified, driver: driver, revision: updated)
     }
@@ -231,8 +231,9 @@ extension HostContext {
     }
 
     static func prepareCustomProvider(_ target: String, input: VPCustomModelProvider, key: String,
-                                      previous: PiCustomProvider?, savedKey: String?, modelsOnly: Bool,
-                                      driver: String, shared: Bool = false) async throws -> (PiCustomProvider, String) {
+                                      previous: ModelProviderBinding?, savedKey: String?, modelsOnly: Bool,
+                                      driver: String?) async throws -> (ModelProviderBinding, String) {
+        let shared = driver == nil
         let models = input.models.map { model in
             CustomModelSettings(id: model.id, efforts: model.efforts, effortValues: model.effortValues,
                                 effortNames: model.effortNames, imageInput: model.imageInput,
@@ -240,7 +241,7 @@ extension HostContext {
                                 maxOutputTokens: model.maxOutputTokens == 0 ? nil : Int(clamping: model.maxOutputTokens))
         }
         var secret = key
-        let custom: PiCustomProvider
+        let custom: ModelProviderBinding
         if modelsOnly {
             guard let previous else { throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"]) }
             // Capabilities are local declarations; keep the saved catalog and key.
@@ -277,11 +278,11 @@ extension HostContext {
             candidate.modelAPIs = input.modelApis.mapValues(\.apis)
             candidate.modelAPIOverrides = input.modelApiOverrides
             if !input.apiBaseUrls.isEmpty {
-                candidate = try PiCustomProvider.explicitConfiguration(candidate, addresses: input.apiBaseUrls, shared: shared)
+                candidate = try ModelProviderBinding.explicitConfiguration(candidate, addresses: input.apiBaseUrls, shared: shared)
             } else if automatic {
-                candidate.baseURL = try PiCustomProvider.normalized(input.baseURL, automatic: true).absoluteString
+                candidate.baseURL = try ModelProviderBinding.normalized(input.baseURL, automatic: true).absoluteString
             }
-            let config = try PiCustomProvider.validated(id: target, config: candidate)
+            let config = try ModelProviderBinding.validated(id: target, config: candidate)
             if secret.isEmpty, let previous, previous.usesKey {
                 let unchanged = config.explicitEndpoints
                     ? previous.config.apiBaseURLs == config.apiBaseURLs
@@ -292,14 +293,14 @@ extension HostContext {
                 secret = saved
             }
             if secret.isEmpty, config.explicitEndpoints,
-               config.routes.contains(where: { !PiCustomProvider.loopback(URL(string: $0.baseURL)?.host ?? "") }) {
+               config.routes.contains(where: { !ModelProviderBinding.loopback(URL(string: $0.baseURL)?.host ?? "") }) {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])
             }
             if automatic && !input.manualOnly {
-                custom = try await PiCustomProvider.discoverCatalog(id: target, config: config, key: secret, driver: driver,
+                custom = try await ModelProviderBinding.discoverCatalog(id: target, config: config, key: secret, driver: driver,
                                                                    shared: shared, preferBearer: input.anthropicBearer)
             } else {
-                custom = try await PiCustomProvider.prepare(id: target, config: config, key: secret,
+                custom = try await ModelProviderBinding.prepare(id: target, config: config, key: secret,
                                                           manualOnly: input.manualOnly, driver: driver)
             }
         }

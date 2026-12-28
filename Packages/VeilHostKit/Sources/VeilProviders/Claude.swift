@@ -9,20 +9,18 @@ import VeilSystem
 /// the same stdout/stdin pipe. Protocol shapes here are matched against the
 /// installed 2.1.x CLI and the official Agent SDK type declarations.
 public struct ClaudeDriver: ProviderDriver {
-    public let kind = "claude"
-    public static let minimumVersion = SemanticVersion("2.1.0")!
-    public static let defaultDirectories = ["~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"]
+    static let cli = DriverCLI("claude")
+    public var kind: String { Self.cli.kind }
+    public static let minimumVersion = cli.minimumVersion
+    public static let defaultDirectories = cli.defaultDirectories
     public static let isolation = AgentIsolation("2.1.340", ".claude/skills",
                                                  homeDirectories: [".claude"],
                                                  homePathVariables: ["CLAUDE_CONFIG_DIR": ".claude"],
                                                  staticVariables: ["DISABLE_AUTOUPDATER": "1",
                                                                    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"])
-    public static let descriptor = DriverDescriptor(receivesBuiltinMCP: true,
+    public static let descriptor = DriverDescriptor(cli: cli, receivesBuiltinMCP: true,
                                                   supportsCatalogHarvest: true,
                                                   harvestsSlashCommands: true,
-                                                  executable: "claude",
-                                                  defaultDirectories: defaultDirectories,
-                                                  minimumVersion: minimumVersion,
                                                   isolation: isolation,
                                                   apiKeySupport: .environmentVariable("ANTHROPIC_API_KEY"),
                                                   cloudProviderSupport: CloudProviderSupport(
@@ -34,34 +32,26 @@ public struct ClaudeDriver: ProviderDriver {
                                                   ),
                                                   supportsCustomModelProviders: true,
                                                   exclusiveProviderAPI: VPCustomModelProvider.messagesAPI)
+        .withPolicy(.init(steeringMedia: .conditionalImage))
+    public var declaredCapabilities: Capabilities { Self.capabilities }
     public var descriptor: DriverDescriptor { Self.descriptor }
 
     public init() {}
 
     public static var capabilities: Capabilities {
-        var capabilities = Capabilities(permissionModes: [.supervised, .autoAcceptEdits, .auto, .fullAccess])
-        capabilities.modeSupport = [
-            .supervised: RuntimeModeSupport(nativeID: "manual"),
-            .autoAcceptEdits: RuntimeModeSupport(nativeID: "acceptEdits"),
-            .auto: RuntimeModeSupport(nativeID: "auto"),
-            .fullAccess: RuntimeModeSupport(nativeID: "bypassPermissions"),
-        ]
-        capabilities.exclusiveProviderAPI = descriptor.exclusiveProviderAPI
-        capabilities.resume = true
-        capabilities.steer = true
-        capabilities.imageInput = true
-        capabilities.modelSwitchInSession = true
-        capabilities.systemInstructions = true
-        capabilities.mcp = .http
-        capabilities.usageReporting = true
-        capabilities.accountUsage = true
-        capabilities.compaction = true
+        var capabilities = descriptor.capabilities(
+            nativeModes: [
+                .supervised: "manual",
+                .autoAcceptEdits: "acceptEdits",
+                .auto: "auto",
+                .fullAccess: "bypassPermissions",
+            ],
+            resume: true, steer: true, imageInput: true, usageReporting: true, compaction: true,
+            accountUsage: true, nativeSubagents: true, modelSwitchInSession: true,
+            systemInstructions: true, rollback: false)
         capabilities.nativeCompactWindow = true
         capabilities.reportsCacheExpiry = true
         capabilities.toolFreeGeneration = true
-        capabilities.nativeSubagents = true
-        capabilities.apiKeyEnvVar = Self.descriptor.apiKeySupport?.environmentVariableLabel
-        capabilities.cloudProviders = Self.descriptor.cloudProviderSupport?.providers
         capabilities.declineFeedbackInApproval = true
         return capabilities
     }
@@ -234,7 +224,7 @@ public struct ClaudeDriver: ProviderDriver {
 /// Every Claude execution path consumes the same isolated provider snapshot.
 struct ClaudeLaunch {
     private(set) var environment: [String: String]
-    let provider: PiCustomProvider?
+    let provider: ModelProviderBinding?
     let models: [ModelInfo]
 
     var versionEnvironment: [String: String] {
@@ -244,7 +234,7 @@ struct ClaudeLaunch {
 
     init(_ env: [String: String]) throws {
         environment = env
-        let providers = try PiCustomProvider.take(from: &environment)
+        let providers = try ModelProviderBinding.take(from: &environment)
         provider = providers.first
         guard let provider else { models = []; return }
         guard providers.count == 1, ClaudeDriver.hasEmptyLogin(environment),

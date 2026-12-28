@@ -1,8 +1,35 @@
 import Foundation
 import SQLite3
+import VeilProtocol
 import VeilWorkspace
 
 extension HistoryImporter {
+    static var antigravityReaders: [Reader] {
+        HistoryArtifacts.sessionDirectories.map { source, directory in
+            .transcripts(.init(source: source, directory: directory, discover: antigravityLogs, parse: parseAntigravity))
+        }
+    }
+
+    private static func antigravityLogs(_ base: String) -> TranscriptBatch {
+        let summaries = antigravitySummaries(brain: base)
+        var batch = TranscriptBatch { item in
+            guard let summary = summaries[item.sessionID] else { return }
+            item.projectPath = summary.project
+            if !summary.title.isEmpty { item.title = summary.title }
+        }
+        for id in (try? FileManager.default.contentsOfDirectory(atPath: base)) ?? [] {
+            if Task.isCancelled { break }
+            guard UUID(uuidString: id) != nil, summaries[id]?.nested != true else { continue }
+            let logs = URL(fileURLWithPath: base).appendingPathComponent(id + "/.system_generated/logs")
+            for name in ["transcript_full.jsonl", "transcript.jsonl"] {
+                guard let file = TranscriptFile(logs.appendingPathComponent(name)) else { continue }
+                batch.files.append(file)
+                break
+            }
+        }
+        return batch
+    }
+
     struct AntigravitySummary {
         let title: String
         let project: String?

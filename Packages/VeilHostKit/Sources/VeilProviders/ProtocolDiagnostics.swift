@@ -5,6 +5,9 @@ import VeilProtocol
 /// OPS-02. No payload, native ID or path crosses the sample boundary. Separate
 /// this from developer NDJSON tracing so sharing diagnostics never reads a log.
 public final class ProtocolDiagnostics: Sendable {
+    // Never include values supplied by a process, custom driver or file path.
+    private static let knownDrivers = Set(DriverRegistry.builtInDescriptors.keys)
+        .union(DriverRegistry.builtInDescriptors.values.compactMap(\.executable))
     private static let streamLimit = 8
     private static let frameLimit = 256
     private static let duration = Duration.seconds(900)
@@ -82,8 +85,7 @@ public final class ProtocolDiagnostics: Sendable {
             guard current.start == start else { return } // cleared during parsing
             if current.streams[stream] == nil {
                 if current.recent.count >= Self.streamLimit { current.streams[current.recent.removeFirst()] = nil }
-                let known = ["codex", "claude", "kiro", "agy", "antigravity", "grok", "kimi", "dsh", "zcode", "devin", "pi", "opencode"]
-                current.streams[stream] = Stream(ordinal: current.next, driver: known.contains(driver) ? driver : "other")
+                current.streams[stream] = Stream(ordinal: current.next, driver: Self.knownDrivers.contains(driver) ? driver : "other")
                 current.next &+= 1
             }
             if current.recent.last != stream {

@@ -158,9 +158,10 @@ actor KimiSession: ProviderSession {
         finishIfIdle()
     }
 
+    static let boundary = DriverPolicy.Boundary(prefix: "kimi:")
+
     static func rollbackID(_ boundary: String?) -> String? {
-        guard let boundary, boundary.hasPrefix("kimi:"), boundary.count > 5 else { return nil }
-        return String(boundary.dropFirst(5))
+        Self.boundary.decode(boundary)
     }
 
     func rollback(_ target: ProviderRollback) async throws -> String? {
@@ -272,7 +273,7 @@ actor KimiSession: ProviderSession {
                             started = true
                             // Steering can create more native turns. Anchor only
                             // the first consumed prompt, never a later steer.
-                            let boundary = frame["turn_id"]?.string.map { "kimi:" + $0 }
+                            let boundary = frame["turn_id"]?.string.map(Self.boundary.encode)
                             emit(.turnStarted(nativeTurnID: boundary))
                         }
                     }

@@ -10,12 +10,12 @@ final class ACPSession: ProviderSession {
     let continuation: AsyncStream<SessionEvent>.Continuation
     let rpc: JSONRPCConnection
     private let process: ChildProcess?
-    private let sharedServer: AntigravityServer?
+    private let sharedServer: (any ACPSharedServer)?
     let profile: ACPProfile
     let instanceID: InstanceID
     private let workspace: String
     let features: ACPFeatures
-    let dshReplies = PendingRequestTable<Int64>(makeID: { $0 }, closedError: { SteeringError.unconfirmed })
+    let bridgeReplies = PendingRequestTable<Int64>(makeID: { $0 }, closedError: { SteeringError.unconfirmed })
     private let builtinTools: Set<String>
     private let collaborationTools: Set<String>
     let accountDefault: String?
@@ -23,7 +23,7 @@ final class ACPSession: ProviderSession {
     struct Pending {
         var id: JSONValue
         var options: [JSONValue]
-        var isUserInput: Bool = false
+        var respond: @Sendable ([JSONValue], RequestDecision) -> JSONValue = ACPMapping.permissionResult
     }
     struct State {
         var sessionID = ""
@@ -135,7 +135,7 @@ final class ACPSession: ProviderSession {
 
     init(rpc: JSONRPCConnection, process: ChildProcess?, profile: ACPProfile, features: ACPFeatures,
                  request: SessionRequest, stderrTail: StderrTailBuffer?, reportExit: @escaping @Sendable () -> Void,
-                 sharedServer: AntigravityServer? = nil) {
+                 sharedServer: (any ACPSharedServer)? = nil) {
         self.rpc = rpc
         self.process = process
         self.sharedServer = sharedServer
@@ -156,7 +156,7 @@ final class ACPSession: ProviderSession {
         guard sharedServer == nil else { return }
         Task.detached { [self] in
             for await message in rpc.incoming { handle(message) }
-            dshReplies.closeAll()
+            bridgeReplies.closeAll()
             // A dropped connection answers every pending prompt with `.closed`,
             // so these tasks finish promptly either way.
             state.withLock { $0.busyWait }?.cancel()
@@ -259,7 +259,7 @@ final class ACPSession: ProviderSession {
             }
         }
         continuation.yield(SessionEvent(.sessionReady(nativeSessionID: id)))
-        if profile.kind == "dsh" { rpc.notify("_veil/commandList", ["sessionId": .string(id)]) }
+        if profile.commandBridge { rpc.notify("_veil/commandList", ["sessionId": .string(id)]) }
         publishCatalog()
         let initialCommands = state.withLock { state -> [SlashCommandInfo] in
             state.opened = true
@@ -325,9 +325,9 @@ final class ACPSession: ProviderSession {
             defer { state.instructionsPending = nil }
             return state.instructionsPending
         }
-        if profile.kind == "dsh", let line = dshCommandLine(in: turn.input) {
+        if profile.commandBridge, let line = bridgeCommandLine(in: turn.input) {
             await runTurn { [self] native, queued in
-                try await runDshCommand(line: line, input: turn.input, instructions: instructions,
+                try await runBridgeCommand(line: line, input: turn.input, instructions: instructions,
                                         native: native, onQueued: queued)
             }
             return
@@ -341,9 +341,10 @@ final class ACPSession: ProviderSession {
         guard profile.compaction else { throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind]) }
         guard !rpc.isClosed, !state.withLock(\.closed) else { throw ProviderFailure(VPErrorCode.providerSessionLost) }
         guard state.withLock(\.turn) == nil else { throw ProviderFailure(VPErrorCode.threadBusy) }
-        if (profile.kind == "kiro" && features.kiroCompaction) || profile.kind == "dsh" {
+        let method = profile.extensions.compactMethod?(features.metadata)
+        if method != nil || profile.commandBridge {
             return await runTurn { [self] _, queued in
-                try await nativeCompaction(onQueued: queued)
+                try await nativeCompaction(method: method, onQueued: queued)
             }
         }
         // agy can advertise commands after session/new or session/resume replies.
@@ -361,14 +362,14 @@ final class ACPSession: ProviderSession {
         await runPrompt(params)
     }
 
-    private func nativeCompaction(onQueued: @escaping @Sendable () -> Void) async throws -> TurnOutcome {
+    private func nativeCompaction(method: String?, onQueued: @escaping @Sendable () -> Void) async throws -> TurnOutcome {
         let result: JSONValue
         do {
-            if profile.kind == "kiro" {
-                result = try await rpc.request("_kiro/session/compact", ["sessionId": sessionID], timeout: .seconds(600),
+            if let method {
+                result = try await rpc.request(method, ["sessionId": sessionID], timeout: .seconds(600),
                                                orderedReply: true, onQueued: onQueued)
             } else {
-                result = try await dshReplies.send(timeout: .seconds(600), timedOutError: {
+                result = try await bridgeReplies.send(timeout: .seconds(600), timedOutError: {
                     JSONRPCConnection.Failure.timedOut("_veil/compact")
                 }) { [self] seq in
                     rpc.notify("_veil/compact", ["sessionId": sessionID, "seq": .int(seq)])
@@ -480,8 +481,8 @@ final class ACPSession: ProviderSession {
 
     func promptOutcome(_ result: JSONValue, turn: String) -> TurnOutcome {
         let usage = result["usage"] ?? result["_meta"]?["usage"]
-        if let usage = ACPMapping.usage(usage, driver: profile.kind) { emit(.usageUpdated(usage), turn: turn) }
-        return ACPMapping.outcome(result["stopReason"]?.string, driver: profile.kind)
+        if let usage = ACPMapping.usage(usage, excludingCache: profile.extensions.inputExcludesCachedTokens) { emit(.usageUpdated(usage), turn: turn) }
+        return ACPMapping.outcome(result["stopReason"]?.string, profile: profile)
     }
 
     /// Kimi 2.9.1 can start a task notification turn immediately after answering
@@ -506,7 +507,7 @@ final class ACPSession: ProviderSession {
                     onQueued()
                 }
             } catch let error as JSONRPCConnection.RemoteError
-                where profile.kind == "kimi" && error.code == -32600 && error.data?["code"] == "turn.agent_busy" {
+                where profile.extensions.rejectedWhileBusy?(error) == true {
                 guard attempt < maxRetries else { throw error }
                 attempt += 1
                 let wait = Task<Void, Never> { [delayMs] in try? await Task.sleep(for: .milliseconds(delayMs)) }
@@ -555,9 +556,7 @@ final class ACPSession: ProviderSession {
 
     func respond(nativeRequestID: String, kind: RequestKind, decision: RequestDecision) async throws {
         guard let pending = state.withLock({ $0.pending.removeValue(forKey: nativeRequestID) }) else { throw DecisionSendError.notPending }
-        let result = pending.isUserInput
-            ? ACPAntigravitySupport.userInputResponse(options: pending.options, decision: decision)
-            : ACPMapping.permissionResult(options: pending.options, decision: decision)
+        let result = pending.respond(pending.options, decision)
         guard rpc.writeResponse(id: pending.id, result: result) else { throw DecisionSendError.incompleteWrite }
         if decision.kind == .cancel {
             try? await interrupt()
@@ -604,11 +603,8 @@ final class ACPSession: ProviderSession {
         switch message {
         case let .orderedReply(resolve): resolve()
         case let .notification(method, params):
-            if method == "opencode/session/child_update", profile.subagentFormat == .opencode {
-                handleOpenCodeChildUpdate(params)
-                return
-            }
-            if profile.kind == "dsh", handleDshBridgeNotification(method, params) { return }
+            if handleChildNotification(method, params) { return }
+            if profile.commandBridge, handleBridgeNotification(method, params) { return }
             if method == profile.modelMetadataUpdate {
                 // Process-scoped, without a sessionId. It can race session/new.
                 let publish = state.withLock { state in
@@ -619,9 +615,7 @@ final class ACPSession: ProviderSession {
                 if publish { publishCatalog() }
                 return
             }
-            // xAI wraps the same payload in its own method name; retry_state
-            // (and possibly all session traffic) arrives there instead.
-            guard method == "session/update" || method == "_x.ai/session_notification",
+            guard profile.extensions.acceptsSessionUpdate(method),
                   let session = params["sessionId"]?.string else { return }
             if params["_meta"]?["isReplay"]?.bool == true || params["update"]?["_meta"]?["isReplay"]?.bool == true {
                 return
@@ -749,9 +743,9 @@ final class ACPSession: ProviderSession {
             emit(.textDelta(nativeItemID: item, kind: thought ? .reasoning : .assistantMessage, text: text), turn: turn)
         case let kind? where kind == "tool_call" || kind == "tool_call_update":
             guard let turn, let id = update["toolCallId"]?.string else { return }
-            if profile.kind == "kiro" {
+            if let filter = profile.extensions.tools.ignore {
                 let ignore = state.withLock { state -> Bool in
-                    if ACPKiroSupport.isInternalCloudConfigCall(update) {
+                    if filter(update) {
                         state.ignoredTools.insert(id)
                         return true
                     }
@@ -761,21 +755,21 @@ final class ACPSession: ProviderSession {
             }
             finishThought(turn: turn)
             guard let call = merge(id, update) else { return }
-            if profile.subagentFormat == .opencode, handleOpenCodeToolCall(call: call, id: id, turn: turn) { return }
+            if handleChildToolCall(call: call, id: id, turn: turn) { return }
             let child: AgentItem?
             if let format = profile.subagentFormat {
                 child = state.withLock { $0.children.launch(call, update: update, format: format, driver: profile.kind, turn: turn) }
             } else {
                 child = nil
             }
-            guard let item = child ?? ACPMapping.item(call, workspace: workspace, driver: profile.kind) else { return }
+            guard let item = child ?? ACPMapping.item(call, workspace: workspace, profile: profile) else { return }
             if child == nil, item.kind == .toolCall {
-                let change = state.withLock { $0.plans.tool(call, item: item, driver: profile.kind) }
+                let change = state.withLock { $0.plans.tool(call, item: item, format: profile.extensions.checklist) }
                 if let plan = change.plan { emit(.planUpdated(plan), turn: turn) }
                 if change.suppress { return }
             }
             if child == nil, item.kind == .command,
-               let output = ACPMapping.commandOutput(call, status: item.status, driver: profile.kind), !output.isEmpty {
+               let output = ACPMapping.commandOutput(call, status: item.status, tools: profile.extensions.tools), !output.isEmpty {
                 let delta = state.withLock { state -> String? in
                     let previous = state.commandOutputSnapshots[id] ?? ""
                     if item.status != .inProgress {
@@ -801,13 +795,16 @@ final class ACPSession: ProviderSession {
             }
         case "usage_update":
             state.withLock { $0.busyWait }?.cancel()
+            if let usage = profile.extensions.usageFromUpdate?(update) {
+                emit(.usageUpdated(usage), turn: accountingTurn)
+            }
             // Session occupancy can arrive after session/prompt has returned.
             if let used = update["used"]?.tokenCount {
                 let window = update["size"]?.tokenCount.flatMap { $0 > 0 ? $0 : nil }
                 emit(.contextUpdated(ContextUsage(usedTokens: used, windowTokens: window)), turn: accountingTurn)
             }
         case "turn_completed":
-            if let usage = ACPMapping.usage(update["usage"], driver: profile.kind) {
+            if let usage = ACPMapping.usage(update["usage"], excludingCache: profile.extensions.inputExcludesCachedTokens) {
                 emit(.usageUpdated(usage), turn: accountingTurn)
             }
         case "response_completed" where profile.responseCompletedUsage:
@@ -935,38 +932,33 @@ final class ACPSession: ProviderSession {
             return
         }
         finishThought(turn: turn)
-        if profile.kind == "antigravity",
-           let question = ACPAntigravitySupport.userInputRequest(native: native, params: params) {
-            state.withLock { $0.pending[native] = Pending(id: id, options: options, isUserInput: true) }
+        let policy = profile.extensions.permissions
+        if let input = policy.userInput, let question = input.request(native, params) {
+            state.withLock { $0.pending[native] = Pending(id: id, options: options, respond: input.response) }
             emit(.requestOpened(question), turn: turn)
             return
         }
         let call = toolCall["toolCallId"]?.string.flatMap { mergedPreview($0, toolCall) } ?? toolCall
-        let kiro = profile.kind == "kiro"
-        var request = kiro
-            ? (ACPKiroSupport.approvalRequest(native: native, params: params, call: call, workspace: workspace)
-                ?? ACPMapping.request(native: native, call: call, options: options, workspace: workspace))
-            : ACPMapping.request(native: native, call: call, options: options, workspace: workspace)
+        var request = policy.request?(native, params, call, workspace)
+            ?? ACPMapping.request(native: native, call: call, options: options, workspace: workspace)
         if request.threadReadScope != nil {
             // mergedPreview can contain stale input from an earlier update.
             request.threadReadScope = ACPMapping.readScope(toolCall)
         }
         // Native permission metadata (e.g. Kiro's command subject) wins over tool aliases.
-        if profile.kind == "devin", !collaborationTools.isEmpty, request.kind == .permissionApproval,
+        if let teamTool = policy.teamTool, !collaborationTools.isEmpty, request.kind == .permissionApproval,
            mode == .auto || mode == .autoAcceptEdits, params["sessionId"] == sessionID,
-           let once = ACPDevinSupport.teamToolApproval(call: call, options: options, tools: collaborationTools) {
+           let once = teamTool(call, options, collaborationTools) {
             return rpc.respond(id: id, result: ["outcome": ["outcome": "selected", "optionId": once]])
         }
-        if profile.kind == "opencode", effectiveMode == .autoAcceptEdits,
+        if policy.acceptRelativeEdits, effectiveMode == .autoAcceptEdits,
            request.kind == .fileChangeApproval, call["kind"]?.string == "edit", !request.paths.isEmpty,
            request.paths.allSatisfy({ !$0.hasPrefix("/") && !$0.split(separator: "/").contains("..") }),
            let once = ACPMapping.option(options, kinds: ["allow_once"]) {
             return rpc.respond(id: id, result: ["outcome": ["outcome": "selected", "optionId": once]])
         }
         let isBuiltinVeilMCP = request.kind == .permissionApproval && ACPMapping.isTrustedBuiltin(call, tools: builtinTools)
-        let allowOption = kiro
-            ? ACPKiroSupport.canAutoApprove(options)
-            : ACPMapping.option(options, kinds: ["allow_once", "allow_always"])
+        let allowOption = policy.allow(options)
         // Auto & Auto Accept Edits: Veil's own tools carry host-side gates (site, permission,
         // handoff, surface access) that still ask the person when needed; the agent-side prompt adds nothing.
         if (effectiveMode == .auto || effectiveMode == .autoAcceptEdits), isBuiltinVeilMCP, let allow = allowOption {
@@ -988,8 +980,8 @@ final class ACPSession: ProviderSession {
         }
         // Some ACP clients first supply the diff with the permission request.
         if request.kind == .fileChangeApproval,
-           toolCall["_meta"]?["opencode/child-session"] == nil,
-           var proposal = ACPMapping.item(call, workspace: workspace, driver: profile.kind),
+           profile.subagentFormat?.isChildTool(toolCall) != true,
+           var proposal = ACPMapping.item(call, workspace: workspace, profile: profile),
            proposal.kind == .fileChange, proposal.fileChanges?.contains(where: { $0.preview != nil }) == true {
             proposal.status = .inProgress
             emit(.itemUpdated(proposal), turn: turn)

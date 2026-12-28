@@ -1,0 +1,41 @@
+import VeilEngine
+import VeilToolchain
+
+extension ACPProfile {
+    /// WorkBuddy Code's standalone CLI is published as CodeBuddy Code. Its
+    /// --acp transport uses one project per process and resumes via session/load.
+    public static let workbuddy: ACPProfile = {
+        let cli = DriverCLI("workbuddy")
+        let login = ACPBrowserLogin(defaultTarget: "mainland-cn", routes: [
+            "mainland-cn": .init(site: "codebuddy.cn", method: "internal"),
+            "global": .init(site: "codebuddy.ai", method: "external"),
+        ])
+        var profile = ACPProfile(
+            cli: cli, arguments: ProviderManifest.workBuddyArguments,
+            sessionModes: [.supervised: "default", .autoAcceptEdits: "acceptEdits", .auto: "auto", .fullAccess: "fullAccess"],
+            approvesEverything: [], resume: true, imageInput: true, usageReporting: true, compaction: true,
+            accountLoginTargets: login.routes.mapValues(\.site), loginTargetKind: .region,
+            isolation: AgentIsolation(cli.minimumVersion.description, ".codebuddy/skills",
+                                      skillImportDirectories: [".agents/skills"],
+                                      homeDirectories: [".codebuddy", ".codebuddy/auth"],
+                                      homePathVariables: ["CODEBUDDY_CONFIG_DIR": ".codebuddy",
+                                                          "CODEBUDDY_AUTH_FILE_PATH": ".codebuddy/auth/session.info"],
+                                      staticVariables: ["DISABLE_AUTOUPDATER": "1"]),
+            apiKeySupport: .environmentVariable("CODEBUDDY_API_KEY"))
+        profile.browserLogin = login
+        profile.apiKeyEnvironment = ["CODEBUDDY_INTERNET_ENVIRONMENT": "internal"]
+        profile.extensions.readModelMetadata = { entry, model in
+            guard let metadata = entry["_meta"], metadata["supportsReasoning"] == false || metadata["effortOptions"]?.array != nil else { return }
+            model.effortOptionsKnown = true
+            model.efforts = metadata["supportsReasoning"] == false ? [] : ACPMapping.values(metadata["effortOptions"])
+            if let preferred = model.defaultEffort, !model.efforts.contains(preferred) { model.defaultEffort = nil }
+        }
+        // The CLI emits both camelCase and OpenAI copies of the same usage.
+        // Only the camelCase report belongs to Veil's accounting stream.
+        profile.extensions.usageFromUpdate = { update in
+            guard let usage = update["_meta"]?["usage"], usage["inputTokens"] != nil else { return nil }
+            return ACPMapping.usage(usage)
+        }
+        return profile
+    }()
+}

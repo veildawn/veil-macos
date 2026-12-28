@@ -9,7 +9,7 @@ enum ACPDevinSupport {
               id.wholeMatch(of: /^mcp_call_tool:[0-9]+#[0-9a-f]{32}$/) != nil,
               call["kind"] == nil || call["kind"] == "other",
               !ACPMapping.hasExplicitShellCommandInput(call),
-              ACPKiroSupport.mcpServerName(call) == nil, ACPKiroSupport.mcpToolID(call) == nil else { return nil }
+              ACPToolMetadata.mcpServerName(call) == nil, ACPToolMetadata.mcpToolID(call) == nil else { return nil }
         // A request with explicit routing metadata must pass the structured
         // ACP check instead. A menu cannot override a conflicting identity.
         let routing = ["ServerName", "ToolName", "serverName", "toolName", "server_name", "tool_name", "server", "tool"]

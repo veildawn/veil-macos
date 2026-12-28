@@ -187,36 +187,29 @@ final class HostContext: Sendable {
             isolation: { drivers[$0]?.descriptor.isolation },
             supportsPassiveLoginCheck: { drivers[$0]?.descriptor.supportsPassiveLoginCheck ?? true },
             additiveLogin: { drivers[$0]?.descriptor.additiveLogin ?? false },
-            prepareLaunch: { record, step, executable, environment, versionArguments, isolated in
+            prepareLaunch: { record, request in
                 guard let driver = drivers[record.driver] else {
                     throw DomainError(VPErrorCode.providerNotFound, ["driver": record.driver])
                 }
-                let kind: SetupStepKind = switch step.action {
-                case .install: .install
-                case .login: .login
-                case .update: .update
-                case .configure: .configure
-                }
-                return try driver.prepareSetupLaunch(SetupLaunchRequest(
-                    kind: kind, instanceID: record.id, executable: executable, arguments: step.arguments,
-                    environment: environment, executableOverride: record.executablePath,
-                    versionArguments: versionArguments, isolated: isolated, commandDisplay: step.display
-                ))
+                return try driver.prepareSetupLaunch(request)
             },
             refreshEnvironment: { await environment.refresh() },
             nativeSettingsChanged: { id in
                 let revision = try await library.invalidate(id)
                 try await processor.submit(.environmentRevisions([id: revision]))
             },
-            probe: { id, commit, loginTarget in
-                guard let record = await processor.read({ $0.instances[id] }), let driver = drivers[record.driver] else { return nil }
+            probe: { id, intent in
+                guard var candidate = await processor.read({ $0.instances[id] }), let driver = drivers[candidate.driver] else { return nil }
+                let previousMode = candidate.authMode
+                if case let .refresh(_, mode?) = intent { candidate.authMode = mode }
+                let record = candidate
                 let result = await Self.isolatedProbe(driver, record, library, observer: observer)
-                if !commit && !driver.descriptor.supportsPassiveLoginCheck && result.state.isRunnable {
+                if case .passive = intent, !driver.descriptor.supportsPassiveLoginCheck, result.state.isRunnable {
                     // These CLIs only report login at session creation. Do not cancel
                     // their official login flow on a successful version check.
                     return .notLoggedIn
                 }
-                if commit {
+                if case let .refresh(loginTarget, _) = intent {
                     var updated = Self.applying(result, to: record, entry: manifestBox.withLock { $0.first { $0.driver == record.driver } }, latest: releases.latest(record.driver, path: result.executablePath))
                     let hasAccountRoutes = !updated.capabilities.accountLoginTargets.isEmpty
                     // A version probe alone cannot authenticate an ACP session.
@@ -245,6 +238,8 @@ final class HostContext: Sendable {
                     if loginTarget != nil, let error = updated.error {
                         updated.error = DomainError(error.code, ["driver": record.driver])
                     }
+                    // Only activate a different credential after verifying its catalog.
+                    if !updated.state.isRunnable { updated.authMode = previousMode }
                     do { try await processor.submit(.updateInstances([updated])) } catch { return nil }
                     if !harvest { harvester.consider(updated: updated, previous: record) }
                     if let loginTarget, !loginTarget.isEmpty, updated.capabilities.loginTargetKind == .accountPlan,
@@ -583,7 +578,7 @@ public final class VeilHost: Sendable {
             if existingForDriver.isEmpty {
                 let id = savedID ?? InstanceID.make()
                 if savedID == nil { try store.setSetting(key, id.rawValue) }
-                var capabilities = Capabilities()
+                var capabilities = drivers[kind]?.declaredCapabilities ?? Capabilities()
                 capabilities.isSynthetic = synthetic
                 initial.append(InstanceRecord(id: id, driver: kind, authMode: .vendorCLI, state: .checking,
                                               capabilities: capabilities, models: [], isDefault: true, createdAt: seededAt))

@@ -56,8 +56,10 @@ struct ZCodePlanCatalog: Sendable {
         return names
     }
 
+    static let plan = DriverPolicy.InteractivePlan(prefix: "account:", suffix: "-individual-coding-plan")
+
     static func providerID(for target: String) -> String {
-        "account:" + target + "-individual-coding-plan"
+        plan.providerID(for: target)
     }
 
     /// Login must not override the interactive server's model or reasoning level.
@@ -70,17 +72,6 @@ struct ZCodePlanCatalog: Sendable {
     }
 
     static var unavailable: ProviderFailure { ProviderFailure(VPErrorCode.providerModelUnavailable, ["driver": "zcode"]) }
-}
-
-extension InstanceRecord {
-    public func hasAccountPlan(_ target: String) -> Bool {
-        models.contains { model in
-            if driver == "zcode" {
-                return model.supportsInteractiveApproval && model.providerID == ZCodePlanCatalog.providerID(for: target)
-            }
-            return model.promptLoginTarget == target
-        }
-    }
 }
 
 /// ZCode's built-in ModelConfigRules overlay in file order within each layer.

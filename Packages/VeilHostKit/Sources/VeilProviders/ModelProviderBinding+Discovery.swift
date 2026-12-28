@@ -32,7 +32,7 @@ private extension CustomModelProvider {
         let declaredMessages = messages != nil && (modelAPIOverrides.values.contains(VPCustomModelProvider.messagesAPI) ||
             modelAPIs.contains { id, apis in modelAPIOverrides[id] == nil && apis.contains(VPCustomModelProvider.messagesAPI) })
         if (shared || declaredMessages) && !skipCertificateVerification && (plan == nil || plan?.messages != nil) {
-            let base = try PiCustomProvider.normalized(messages?.baseURL ?? baseURL, messages: true)
+            let base = try ModelProviderBinding.normalized(messages?.baseURL ?? baseURL, messages: true)
             routes.append(Route(api: VPCustomModelProvider.messagesAPI, baseURL: base.absoluteString,
                                 anthropicBearer: messages?.bearer ?? preferBearer))
         }
@@ -57,7 +57,7 @@ private extension Route {
     }
 }
 
-extension PiCustomProvider {
+extension ModelProviderBinding {
     /// Manual entries are exhaustive. Do not expand them through the preset table,
     /// even when one of their URLs happens to match a preset.
     package static func explicitConfiguration(_ input: CustomModelProvider, addresses: [String: String],
@@ -98,7 +98,7 @@ extension PiCustomProvider {
 
     /// Discovery is read-only. Chat and Responses normally share one GET.
     /// A successful catalog does not certify any inference protocol.
-    package static func discoverCatalog(id: String, config: CustomModelProvider, key: String, driver: String,
+    package static func discoverCatalog(id: String, config: CustomModelProvider, key: String, driver: String?,
                                         shared: Bool, preferBearer: Bool, fetch: UsageHTTPFetch? = nil) async throws -> Self {
         var requested = Set<String>()
         var failure: DomainError?
@@ -132,13 +132,13 @@ extension PiCustomProvider {
             ?? modelIDs.first { config.apis(for: $0) == nil }
     }
 
-    private func verify(_ route: Route, key: String, fetch: UsageHTTPFetch?) async throws -> Route {
+    private func verify(_ route: Route, key: String, driver: String?, fetch: UsageHTTPFetch?) async throws -> Route {
         var failure = Self.invalid("api")
         for option in route.authenticationOptions {
             try Task.checkCancellation()
             let candidate = Self(id: id, config: config.using(option), modelIDs: modelIDs, usesKey: usesKey)
             do {
-                try await candidate.verifyConnection(key: key, probeLocal: true, fetch: fetch)
+                try await candidate.verifyConnection(key: key, driver: driver, probeLocal: true, fetch: fetch)
                 return option
             } catch let error as DomainError {
                 // Retry a different header only after rejection, never on
@@ -152,7 +152,7 @@ extension PiCustomProvider {
 
     /// Keep one verified route per API in deterministic order, independent of
     /// which request finishes first. All routes share one key and reviewed catalog.
-    package func detectingAPIs(key: String, shared: Bool, required: String = "", preferBearer: Bool = false,
+    package func detectingAPIs(key: String, shared: Bool, driver: String? = nil, required: String = "", preferBearer: Bool = false,
                                fetch: UsageHTTPFetch? = nil) async throws -> Self {
         let candidates = try config.candidates(shared: shared, preferBearer: preferBearer)
         let routes = candidates.filter { probeModel(for: $0.api) != nil }
@@ -176,7 +176,7 @@ extension PiCustomProvider {
                         return (route.api, .failure(Self.invalid("manual_models")))
                     }
                     do {
-                        return (route.api, .success(try await verify(route, key: key, fetch: fetch)))
+                        return (route.api, .success(try await verify(route, key: key, driver: driver, fetch: fetch)))
                     } catch let error as DomainError {
                         return (route.api, .failure(error))
                     }
@@ -212,12 +212,12 @@ extension PiCustomProvider {
 
     /// A native CLI's default model may require a different protocol from
     /// the first preset URL. Verify only one of the CLI's advertised models.
-    func verifyNativeCatalog(key: String, models: [String], fetch: UsageHTTPFetch?) async throws {
+    func verifyNativeCatalog(key: String, models: [String], driver: String, fetch: UsageHTTPFetch?) async throws {
         let routes = try config.candidates(shared: true, preferBearer: false)
         for id in models {
             guard let apis = config.apis(for: id), let route = routes.first(where: { apis.contains($0.api) }) else { continue }
             let candidate = Self(id: self.id, config: config, modelIDs: [id], usesKey: usesKey)
-            _ = try await candidate.verify(route, key: key, fetch: fetch)
+            _ = try await candidate.verify(route, key: key, driver: driver, fetch: fetch)
             return
         }
         throw Self.incompatibleAPI

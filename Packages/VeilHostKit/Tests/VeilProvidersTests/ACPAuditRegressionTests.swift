@@ -47,25 +47,25 @@ import VeilProtocol
             "rawInput": ["command": "python3 -m unittest", "description": "  Verify daily totals  "],
             "_meta": ["x.ai/tool": ["kind": "execute"]]
         ]
-        let command = try #require(ACPMapping.item(shell, workspace: "/project", driver: "grok"))
+        let command = try #require(ACPMapping.item(shell, workspace: "/project", profile: .grok))
         #expect(command.kind == .command)
         #expect(command.command?.command == "python3 -m unittest")
         #expect(command.text == "Verify daily totals")
-        #expect(ACPMapping.item(shell, workspace: "/project", driver: "kimi")?.kind == .toolCall)
+        #expect(ACPMapping.item(shell, workspace: "/project", profile: .kimi)?.kind == .toolCall)
         // Metadata influences presentation only, never an approval decision.
         #expect(ACPMapping.request(native: "req", call: shell, options: [], workspace: "/project").kind == .permissionApproval)
         let edit: JSONValue = [
             "toolCallId": "edit", "title": "search_replace", "rawInput": ["file_path": "/project/tests.py"],
             "_meta": ["x.ai/tool": ["kind": "edit"]]
         ]
-        let change = try #require(ACPMapping.item(edit, workspace: "/project", driver: "grok"))
+        let change = try #require(ACPMapping.item(edit, workspace: "/project", profile: .grok))
         #expect(change.kind == .fileChange)
         #expect(change.fileChanges?.first?.path == "tests.py")
         let write: JSONValue = [
             "toolCallId": "write", "title": "write", "rawInput": ["file_path": "main.py", "content": "sample"],
             "_meta": ["x.ai/tool": ["kind": "write"]]
         ]
-        let wholeFile = try #require(ACPMapping.item(write, workspace: "/project", driver: "grok"))
+        let wholeFile = try #require(ACPMapping.item(write, workspace: "/project", profile: .grok))
         #expect(wholeFile.kind == .fileChange)
         #expect(wholeFile.fileChanges?.first?.path == "main.py")
         let done: JSONValue = [
@@ -73,7 +73,7 @@ import VeilProtocol
             "rawInput": ["command": "python3 -m unittest"],
             "rawOutput": ["output_for_prompt": "5 passed", "exit_code": 0]
         ]
-        #expect(ACPMapping.item(done, workspace: "/project", driver: "grok")?.commandFullOutput == "5 passed")
+        #expect(ACPMapping.item(done, workspace: "/project", profile: .grok)?.commandFullOutput == "5 passed")
     }
 
     @Test func kiroPlaceholderDiffKeepsTheActualApprovalPath() throws {
@@ -85,7 +85,7 @@ import VeilProtocol
         ]
         let request = try #require(ACPKiroSupport.approvalRequest(native: "req", params: [:], call: call, workspace: "/project"))
         #expect(request.paths == ["tests/test_report.py"])
-        #expect(ACPMapping.item(call, workspace: "/project", driver: "kiro")?.fileChanges?.first?.path == "tests/test_report.py")
+        #expect(ACPMapping.item(call, workspace: "/project", profile: .kiro)?.fileChanges?.first?.path == "tests/test_report.py")
         let inputOnly: JSONValue = [
             "content": [["type": "diff", "path": " "]], "locations": [["path": ""]],
             "rawInput": ["path": "/project/report.py"]
@@ -99,7 +99,7 @@ import VeilProtocol
             "toolCallId": "read", "title": "Read File", "kind": "read", "status": "completed",
             "content": [["type": "content", "content": ["type": "text", "text": .string(source)]]]
         ]
-        #expect(ACPMapping.item(call, workspace: "/project", driver: "kiro")?.toolCall?.resultSummary == source)
+        #expect(ACPMapping.item(call, workspace: "/project", profile: .kiro)?.toolCall?.resultSummary == source)
     }
 
     /// The complete assistant text seen on agy 1.5.28, including the surrounding
@@ -278,7 +278,7 @@ import VeilProtocol
             "rawInput": ["url": "https://example.com"],
             "content": [["type": "text", "text": #"{"ok":true,"page":"p1"}"#]],
         ]
-        let agyItem = try #require(ACPMapping.item(agyMCP, workspace: "/w", driver: "antigravity"))
+        let agyItem = try #require(ACPMapping.item(agyMCP, workspace: "/w", profile: .antigravity))
         #expect(agyItem.kind == .toolCall)
         #expect(agyItem.toolCall?.server == "veil")
         #expect(agyItem.toolCall?.tool == "veil_browser_open")
@@ -299,7 +299,7 @@ import VeilProtocol
             "rawInput": ["seconds": 5],
         ]
         #expect(ACPMapping.builtinMCPToolName(kiroVeil) == "veil_window_run")
-        let kiroItem = try #require(ACPMapping.item(kiroVeil, workspace: "/w", driver: "kiro"))
+        let kiroItem = try #require(ACPMapping.item(kiroVeil, workspace: "/w", profile: .kiro))
         #expect(kiroItem.kind == .toolCall)
         #expect(kiroItem.toolCall?.server == "veil")
         #expect(kiroItem.toolCall?.tool == "veil_window_run")
@@ -313,7 +313,7 @@ import VeilProtocol
             "rawInput": ["command": "make test", "timeout": 300],
             "content": [["type": "text", "text": #"{"command":"make test","timeout":300}"#]],
         ]
-        let runningCmdItem = try #require(ACPMapping.item(kimiRunningCmd, workspace: "/w", driver: "kimi"))
+        let runningCmdItem = try #require(ACPMapping.item(kimiRunningCmd, workspace: "/w", profile: .kimi))
         #expect(runningCmdItem.kind == .command)
         #expect(runningCmdItem.command?.command == "make test")
         #expect(runningCmdItem.command?.outputSummary == nil)
@@ -321,21 +321,21 @@ import VeilProtocol
         var kimiDoneCmd = kimiRunningCmd.object!
         kimiDoneCmd["status"] = "completed"
         kimiDoneCmd["content"] = [["type": "text", "text": "All tests passed"]]
-        let doneCmdItem = try #require(ACPMapping.item(.object(kimiDoneCmd), workspace: "/w", driver: "kimi"))
+        let doneCmdItem = try #require(ACPMapping.item(.object(kimiDoneCmd), workspace: "/w", profile: .kimi))
         #expect(doneCmdItem.command?.outputSummary == "All tests passed")
 
         // 4. web_search maps to .webSearch with query text, and uppercase "Path" maps in file changes.
         let searchItem = try #require(ACPMapping.item([
             "toolCallId": "ws-1", "kind": "other", "title": "web_search", "status": "completed",
             "rawInput": ["query": "swift 6 actors"],
-        ], workspace: "/w", driver: "kiro"))
+        ], workspace: "/w", profile: .kiro))
         #expect(searchItem.kind == .webSearch)
         #expect(searchItem.text == "swift 6 actors")
 
         let agyEdit = try #require(ACPMapping.item([
             "toolCallId": "ed-1", "kind": "edit", "title": "Edit", "status": "completed",
             "rawInput": ["Path": "/w/Sources/App.swift"],
-        ], workspace: "/w", driver: "antigravity"))
+        ], workspace: "/w", profile: .antigravity))
         #expect(agyEdit.fileChanges == [FileChangeRecord(path: "Sources/App.swift", kind: .modify)])
     }
 }

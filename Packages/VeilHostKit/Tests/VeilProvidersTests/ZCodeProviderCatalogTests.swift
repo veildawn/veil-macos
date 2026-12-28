@@ -51,7 +51,7 @@ import VeilProtocol
             template("bigmodel-api", ["GLM-Next", "GLM-5.3-Flash", "GLM-Next", "disabled"]),
             template("zai-api", ["global"]),
         ]
-        let catalog = try ZCodeProviderCatalog.parse(release(entries, rules: [
+        let catalog = try ProviderTemplateCatalog.parse(release(entries, rules: [
             ["templateId": "bigmodel-api", "modelId": "disabled", "config": ["enabled": false]],
             ["templateId": "bigmodel-api", "modelId": "stale", "config": ["enabled": true]],
             ["templateId": "zai-api", "modelId": "GLM-Next", "config": ["enabled": false]],
@@ -62,7 +62,7 @@ import VeilProtocol
 
     @Test func splitTemplatesMergeSupportedAPIsInVeilOrder() throws {
         let ids = try #require(ProviderCatalogTemplates.byBaseURL["https://opencode.ai/inference/go/openai/v1"])
-        let catalog = try ZCodeProviderCatalog.parse(release([
+        let catalog = try ProviderTemplateCatalog.parse(release([
             template("opencode-go-messages", ["both", "messages"]),
             template("opencode-go-responses", ["responses"], api: "openai-responses"),
             template("opencode-go-chat", ["chat", "both"], api: "openai-chat-completions"),
@@ -79,7 +79,7 @@ import VeilProtocol
         for data in [JSONValue.null, release([]), release([row, row]), release([template("bigmodel-api", [])]),
                      release([template("bigmodel-api", ["bad id"])]), release([template("bigmodel-standard-api", ["other"])])] {
             #expect(throws: DomainError.self) {
-                try ZCodeProviderCatalog.parse(data, templates: ["bigmodel-api"])
+                try ProviderTemplateCatalog.parse(data, templates: ["bigmodel-api"])
             }
         }
     }
@@ -90,8 +90,8 @@ import VeilProtocol
                     "https://cdn-zcode.z.ai@evil.example/zcode/assets/zcode-builtin-production-test.json",
                     "https://cdn-zcode.z.ai/zcode/assets/zcode-builtin-test-r8.json", download + "?redirect=1", ""] {
             await #expect(throws: DomainError.self) {
-                try await ZCodeProviderCatalog.load(templates: ["bigmodel-api"]) { request in
-                    #expect(request.url == ZCodeProviderCatalog.configURL)
+                try await ProviderTemplateCatalog.load(templates: ["bigmodel-api"]) { request in
+                    #expect(request.url == ProviderTemplateCatalog.configURL)
                     let config: JSONValue = ["code": 0, "data": ["configs": ["builtin_provider_config_json": .string(url)]]]
                     return (200, try config.serialized())
                 }
@@ -104,7 +104,7 @@ import VeilProtocol
     func liveTemplatesResolveFromOnePublicRelease() async throws {
         let data = OSAllocatedUnfairLock(initialState: Data())
         let templates = try #require(ProviderCatalogTemplates.byBaseURL[base])
-        let glm = try await ZCodeProviderCatalog.load(templates: templates) { request in
+        let glm = try await ProviderTemplateCatalog.load(templates: templates) { request in
             #expect(request.httpMethod == "GET")
             #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
             let response = try await ProviderCatalogHTTP.fetch(request, skipVerification: false)
@@ -114,7 +114,7 @@ import VeilProtocol
         let document = try JSONValue.parse(data.withLock { $0 })
         #expect(!glm.modelIDs.isEmpty)
         for (url, ids) in ProviderCatalogTemplates.byBaseURL {
-            let catalog = try ZCodeProviderCatalog.parse(document, templates: ids)
+            let catalog = try ProviderTemplateCatalog.parse(document, templates: ids)
             #expect(!catalog.modelIDs.isEmpty, "Empty catalog for \(url)")
         }
     }

@@ -3,8 +3,6 @@ import VeilEngine
 
 /// Antigravity-specific ACP extensions extracted from `ACPMapping` and `ACPSession`.
 enum ACPAntigravitySupport {
-    private static let warningLimit = 512
-
     /// Exact diagnostic observed on agy 1.5.28. Neither a sign-out nor an
     /// exhausted quota can be inferred from a rejected product license.
     static let licenseWarning = "⚠ You do not have a valid license of this product. "
@@ -75,29 +73,5 @@ enum ACPAntigravitySupport {
             }
         }
         return ["outcome": ["outcome": "cancelled"]]
-    }
-
-    /// Reads Antigravity's `_meta["agy.security.warning"]` (`message` or `title`).
-    static func securityWarning(option: JSONValue) -> String? {
-        guard let warning = option["_meta"]?["agy.security.warning"] else { return nil }
-        let rawMessage = warning["message"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawTitle = warning["title"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = (rawMessage?.isEmpty == false ? rawMessage : nil)
-            ?? (rawTitle?.isEmpty == false ? rawTitle : nil)
-        guard let text else { return nil }
-        if text.count > warningLimit {
-            return String(text.prefix(warningLimit - 3)) + "..."
-        }
-        return text
-    }
-
-    static func isCommandFailure(_ call: JSONValue, exitCode: Int32?) -> Bool {
-        guard call["kind"]?.string == "execute",
-              call["status"]?.string == "completed",
-              let exitCode, exitCode != 0,
-              call["rawInput"]?["IsDaemon"]?.bool != true else {
-            return false
-        }
-        return true
     }
 }

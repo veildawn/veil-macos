@@ -160,7 +160,7 @@ struct LoginPanel: View {
                 }
                 if canInput {
                     if phase == .choice && interaction == .synchronizedMenu {
-                        devinMenu
+                        methodMenu
                     } else if phase == .choice || manual {
                         if !challenge.selection.isEmpty {
                             LabeledContent("login.selection") { Text(verbatim: challenge.selection) }
@@ -203,7 +203,7 @@ struct LoginPanel: View {
         .onDisappear { response = ""; reveal = false }
     }
 
-    private var devinMenu: some View {
+    private var methodMenu: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(challenge.choices.enumerated()), id: \.offset) { index, option in
                 let selected = option == challenge.selection

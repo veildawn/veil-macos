@@ -14,7 +14,7 @@ public struct AgentSetupProgress: Sendable, Equatable {
         public let total: String
         public let fraction: Double
 
-        fileprivate init?(_ text: Substring) {
+        init?(_ text: Substring) {
             guard let pair = text.wholeMatch(of: #/([0-9]+(?:\.[0-9]+)?)\s*([kKMGT]?B)\s*/\s*([0-9]+(?:\.[0-9]+)?)\s*([kKMGT]?B)/#),
                   let done = Self.bytes(pair.1, pair.2), let size = Self.bytes(pair.3, pair.4),
                   size > 0, done <= size else { return nil }
@@ -86,10 +86,9 @@ public struct AgentSetupProgress: Sendable, Equatable {
         // A snapshot may contain several overwritten frames followed by a
         // partial redraw. Retain the last complete measurement, never the old suffix.
         let command = event.flow.command
-        let dynamic = event.flow.stepAction != .login && (
-            (event.flow.action == .update && (command == "devin update" || command == "kiro-cli update" || command == "kimi upgrade --yes"))
-            || (event.flow.action == .install && command == Self.openCodeInstaller)
-        )
+        let recipe = AgentSetupRecipe(rawValue: command)
+        let dynamic = (event.flow.action == .update && recipe?.redrawsUpdate == true)
+            || (event.flow.action == .install && recipe == .installerBar)
         if dynamic {
             var rest = event.output[...]
             while let end = rest.firstIndex(where: { $0 == 13 || $0 == 10 }) {
@@ -108,12 +107,12 @@ public struct AgentSetupProgress: Sendable, Equatable {
             screen.feed(event.output)
         }
         hasVisiblePromptRow = !screen.updateLine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if event.flow.stepAction == .install, !hasVisiblePromptRow {
+        if recipe == .singleKeyInstall, event.flow.stepAction == .install, !hasVisiblePromptRow {
             // Pi waits for a single key on the blank row below its menu.
             let choice = screen.lastLines(2).first?.trimmingCharacters(in: .whitespaces)
             hasVisiblePromptRow = choice?.wholeMatch(of: /n\s+Do nothing(?: \(default\))?/) != nil
         }
-        if command == "kimi upgrade --yes", !hasVisiblePromptRow {
+        if recipe == .nativeUpgrade, !hasVisiblePromptRow {
             hasVisiblePromptRow = screen.lastLines(4).contains { $0.contains("Continue with current version") }
         }
         // An install can switch to an interactive login. Its output is
@@ -131,65 +130,24 @@ public struct AgentSetupProgress: Sendable, Equatable {
         observe(lines, command: event.flow.command)
     }
 
-    private static let openCodeInstaller = "curl -fsSL https://opencode.ai/install | bash"
-
     /// Read rendered PTY lines, including a bounded transcript replayed by the host.
     /// A warning, download completion or success banner never finishes the flow.
     public mutating func observe(_ lines: some Sequence<String>, command: String) {
+        let recipe = AgentSetupRecipe(rawValue: command)
         let brew = command.wholeMatch(of: /brew (?:upgrade|install) (--cask )?([a-zA-Z0-9@._+-]+)/)
         for raw in lines {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let brew, observeBrew(line, package: brew.2, cask: brew.1 != nil) { continue }
-            if command == "kimi upgrade --yes", line.wholeMatch(of: /Updated @moonshot-ai\/kimi-code to [0-9]+\.[0-9]+\.[0-9]+/) != nil {
-                activity = .running
-            } else if command == "kimi upgrade --yes",
-               let target = line.wholeMatch(of: /Target:?\s+([0-9]+\.[0-9]+\.[0-9]+)/) {
-                reportedVersion = String(target.1)
-            } else if command == "kimi upgrade --yes",
-                      let frame = line.wholeMatch(of: /Downloading Kimi Code ([0-9]+\.[0-9]+\.[0-9]+) \([a-z0-9_-]+\)(?:…|\.\.\.)\s+([0-9]{1,3})%\s+\(([0-9.]+)\/([0-9.]+) ([kKMGT]?B)\)/),
-                      let percent = Int(frame.2), percent <= 100,
-                      let bytes = Transfer("\(frame.3)\(frame.5)/\(frame.4)\(frame.5)") {
-                reportedVersion = String(frame.1)
-                transfer = bytes
-                downloadPercent = percent
-                activity = .downloading
-            } else if command == Self.openCodeInstaller,
-                      let match = line.wholeMatch(of: /Installing opencode version:\s+v?([0-9]+\.[0-9]+\.[0-9]+)/) {
-                reportedVersion = String(match.1)
-                activity = .installing
-            } else if command == Self.openCodeInstaller,
-                      let bar = line.wholeMatch(of: /[■･]{50}\s+([0-9]{1,3})%/),
-                      let percent = Int(bar.1), percent <= 100 {
-                activity = .downloading
-                downloadPercent = percent
-            } else if command == "kiro-cli update",
-                      let versions = line.wholeMatch(of: /Update available:\s+([0-9]+\.[0-9]+\.[0-9]+)\s+→\s+([0-9]+\.[0-9]+\.[0-9]+)/),
-                      current.isEmpty || current == versions.1 {
-                reportedVersion = String(versions.2)
-                activity = .checking
-            } else if command == "kiro-cli update",
-                      let match = line.wholeMatch(of: /Downloading:\s*([0-9]{1,3})%/),
-                      let percent = Int(match.1), percent <= 100 {
-                activity = .downloading
-                downloadPercent = percent
-            } else if command == "devin update",
-                      let match = line.wholeMatch(of: /Updated to version ([0-9]+\.[0-9]+\.[0-9]+)/) {
-                reportedVersion = String(match.1)
-                activity = .running
-            } else if command == "devin update",
-               let frame = line.wholeMatch(of: /(?:[\u{2800}-\u{28FF}]\s+)?([0-9.]+\s*[kKMGT]?B\s*\/\s*[0-9.]+\s*[kKMGT]?B)\s+-\s+Downloading v([0-9]+\.[0-9]+\.[0-9]+)\s+\([0-9]+s\)/),
-               let bytes = Transfer(frame.1) {
-                activity = .downloading
-                reportedVersion = String(frame.2)
-                transfer = bytes
+            if let frame = recipe?.progress(line, current: current) {
+                if let version = frame.version { reportedVersion = version }
+                if let stage = frame.stage { activity = stage }
+                if let bytes = frame.transfer { transfer = bytes }
+                if let percent = frame.percent { downloadPercent = percent }
             } else if let npm = command.wholeMatch(of: /.+\/npm install -g (\S+)@latest/),
                let fetch = line.wholeMatch(of: /npm http fetch GET 200 (\S+) .+/),
                let url = URL(string: String(fetch.1)), url.host == "registry.npmjs.org",
                url.path.removingPercentEncoding == "/" + npm.1 {
                 activity = .checking
-            } else if command == "agy update",
-               let match = line.wholeMatch(of: /Found new version v?([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?)\./) {
-                reportedVersion = String(match.1)
             } else if line.hasPrefix("Checking for updates") || line.hasPrefix("Checking for new version") {
                 activity = .checking
             } else if line.hasPrefix("Downloading ") || line.hasPrefix("Downloading...") || line.hasPrefix("==> Downloading ") || line.hasPrefix("==> Fetching ") {
@@ -241,7 +199,7 @@ extension VPSetupPlan {
     }
 
     public var skipsLaunchAfterInstall: Bool {
-        action == .install && commands.first == "curl -fsSL https://pi.dev/install.sh | sh"
+        action == .install && commands.first == AgentSetupRecipe.singleKeyInstall.rawValue
     }
 
     /// The planner emits one installer followed by an optional login.

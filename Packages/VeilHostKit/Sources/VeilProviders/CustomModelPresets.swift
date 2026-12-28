@@ -8,7 +8,7 @@ public struct CustomModelPreset: Sendable {
     public let settings: CustomModelSettings
 
     public static func match(_ raw: String) -> Self? {
-        guard PiCustomProvider.validModelID(raw), !raw.hasSuffix("/") else { return nil }
+        guard ModelProviderBinding.validModelID(raw), !raw.hasSuffix("/") else { return nil }
         let path = raw.lowercased().split(separator: "/")
         guard let last = path.last else { return nil }
         let channel = path.count > 1 ? String(path[0]) : ""

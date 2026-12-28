@@ -53,7 +53,7 @@ extension HostContext {
         var reserved: [InstanceID] = []
         defer { for id in reserved { releaseCredentials(id) } }
         var updated: [InstanceRecord] = []
-        var messagesLink: PiCustomProvider?
+        var messagesLink: ModelProviderBinding?
         for raw in change.affected.sorted() {
             let id: InstanceID = try Self.id(raw, "instance_id")
             guard var record = await processor.read({ $0.instances[id] }),
@@ -125,17 +125,17 @@ extension AgentLibrary {
             throw DomainError(VPErrorCode.providerUnsupported, ["driver": record.driver])
         }
         if let host = URL(string: provider.config.baseURL)?.host,
-           PiCustomProvider.loopback(host) {
+           ModelProviderBinding.loopback(host) {
             env = SessionManager.bypassingProxyForLoopback(env)
         }
         if provider.usesKey {
             env[provider.variable] = try preview?.secret ?? sharedKey(binding)
         }
-        try PiCustomProvider.inject([provider], into: &env, driver: record.driver)
+        try ModelProviderBinding.inject([provider], into: &env, driver: record.driver)
     }
 
     struct SharedProvider: Codable, Sendable {
-        var provider: PiCustomProvider
+        var provider: ModelProviderBinding
         var instances: Set<String> = []
         var keyName: String?
 

@@ -19,7 +19,7 @@ public struct HistoryImportSelection: Sendable {
     public var providers: [Filter] {
         let available = Set(scoped.map(Filter.init))
         var order: [Filter] = []
-        for source in [HistorySource.codexDesktop] + HistorySource.allCases {
+        for source in HistorySource.allCases {
             let option = Filter.provider(source.driver)
             if available.contains(option), !order.contains(option) { order.append(option) }
         }

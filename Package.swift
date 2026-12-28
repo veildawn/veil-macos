@@ -77,9 +77,9 @@ let package = Package(
                                  .linkedFramework("QuartzCore")]),
         .target(name: "VeilSystem", dependencies: ["CVeilPTY"], path: "\(hostKit)/Sources/VeilSystem"),
         .target(name: "VeilEngine", dependencies: ["VeilProtocol", grdb, hashTrees], path: "\(hostKit)/Sources/VeilEngine"),
-        .target(name: "VeilProviders", dependencies: ["VeilEngine", "VeilSystem", "VeilProtocol"], path: "\(hostKit)/Sources/VeilProviders"),
+        .target(name: "VeilProviders", dependencies: ["VeilEngine", "VeilSystem", "VeilProtocol", "VeilToolchain"], path: "\(hostKit)/Sources/VeilProviders"),
         .target(name: "VeilWorkspace", dependencies: ["VeilSystem"], path: "\(hostKit)/Sources/VeilWorkspace"),
-        .target(name: "VeilToolchain", dependencies: ["VeilSystem"], path: "\(hostKit)/Sources/VeilToolchain"),
+        .target(name: "VeilToolchain", dependencies: ["VeilSystem", "VeilProtocol"], path: "\(hostKit)/Sources/VeilToolchain"),
         // The browser control layer over the CEF kernel.
         .target(name: "CVeilFile", path: "\(hostKit)/Sources/CVeilFile"),
         .target(name: "VeilSurfaces", dependencies: ["CVeilFile", "VeilEngine", "VeilSystem", "VeilProtocol"], path: "\(hostKit)/Sources/VeilSurfaces"),

@@ -10,11 +10,14 @@ public struct ACPLoginCheck: Sendable {
     public var arguments: [String]
     public var unauthenticatedOutput: String?
     public var bypassWithAPIKey: Bool
+    public typealias Check = @Sendable (String, [String: String]) async -> Bool?
+    var check: Check?
 
-    public init(_ arguments: [String], unauthenticatedOutput: String? = nil, bypassWithAPIKey: Bool = false) {
+    public init(_ arguments: [String], unauthenticatedOutput: String? = nil, bypassWithAPIKey: Bool = false, check: Check? = nil) {
         self.arguments = arguments
         self.unauthenticatedOutput = unauthenticatedOutput
         self.bypassWithAPIKey = bypassWithAPIKey
+        self.check = check
     }
 }
 
@@ -38,16 +41,35 @@ public struct ACPCatalogCommand: Sendable {
 }
 
 public struct ACPProfile: Sendable {
-    public var kind: String
-    public var executable: String
+    public var cli: DriverCLI
+    public var kind: String {
+        get { cli.kind }
+        set { cli.kind = newValue }
+    }
+    public var executable: String {
+        get { cli.executable }
+        set { cli.executable = newValue }
+    }
+    public var defaultDirectories: [String] {
+        get { cli.defaultDirectories }
+        set { cli.defaultDirectories = newValue }
+    }
+    public var minimumVersion: SemanticVersion {
+        get { cli.minimumVersion }
+        set { cli.minimumVersion = newValue }
+    }
+    public var versionArguments: [String] {
+        get { cli.versionArguments }
+        set { cli.versionArguments = newValue }
+    }
     public var arguments: [String]
-    public var defaultDirectories: [String]
-    public var minimumVersion: SemanticVersion
     /// A passive login check (exit 0 = signed in), for CLIs that have one.
     /// Passive login probe: arguments to run. Failing the exit check means
     /// logged out; so does output containing `unauthenticatedOutput` even when
     /// the command exits zero (grok's `models` does exactly that).
     public var loginCheck: LoginCheck?
+    var browserLogin: ACPBrowserLogin?
+    var apiKeyEnvironment: [String: String] = [:]
     /// An exact CLI diagnostic sent as the entire assistant reply on a nominally successful prompt.
     public var standaloneFailureMessage: String?
     /// Native CLI sign-in choices. Keys must also be allowed by the setup manifest.
@@ -66,8 +88,19 @@ public struct ACPProfile: Sendable {
     public var imageInput: Bool
     public var videoInput: Bool
     public var mcpInlineVideoResource: Bool
-    /// A prompt while a turn runs is the agent's native interjection channel.
-    public var steerByPrompt: Bool
+    var transport: ACPTransport
+    var steering: ACPSteering
+    public var steerByPrompt: Bool {
+        get { steering == .prompt }
+        set {
+            if newValue { steering = .prompt }
+            else if steering == .prompt { steering = .unavailable }
+        }
+    }
+    var clientMetadata: JSONValue?
+    var apiKeyAuthMethod: String?
+    var commandBridge: Bool
+    var extensions: ACPExtensions
     /// Agent supports native long-running goal loops (THR-12).
     public var longRunningGoal: Bool
     /// Token usage arrives with the prompt response.
@@ -88,7 +121,6 @@ public struct ACPProfile: Sendable {
     /// Some agents advertise the model and effort asynchronously after a write.
     public var deferredSelection: ACPDeferredSelection?
     public var subagentFormat: ACPSubagentFormat?
-    public var versionArguments: [String]
     public var responseCompletedUsage: Bool
     public var loginTargetKind: LoginTargetKind
     public var isolation: AgentIsolation?
@@ -97,6 +129,7 @@ public struct ACPProfile: Sendable {
     var providerRelays: [String: ProviderRelay] = [:]
     var modelRoutes = ACPModelRoutes()
 
+    /// Custom profiles need no entry in the built-in toolchain manifest.
     public init(kind: String, executable: String, arguments: [String], defaultDirectories: [String], minimumVersion: SemanticVersion,
                 loginCheck: ACPLoginCheck? = nil, sessionModes: [RuntimeMode: String], modeFallbacks: [RuntimeMode: RuntimeMode] = [:], approvesEverything: Set<RuntimeMode>,
                 resume: Bool, imageInput: Bool, videoInput: Bool = false, mcpInlineVideoResource: Bool = false, steerByPrompt: Bool = false, usageReporting: Bool = false, compaction: Bool = false,
@@ -106,11 +139,34 @@ public struct ACPProfile: Sendable {
                 subagentFormat: ACPSubagentFormat? = nil, versionArguments: [String] = ["--version"],
                 responseCompletedUsage: Bool = false, longRunningGoal: Bool = false, isolation: AgentIsolation? = nil,
                 apiKeySupport: APIKeySupport? = nil, standaloneFailureMessage: String? = nil) {
-        self.kind = kind
-        self.executable = executable
+        self.init(cli: DriverCLI(kind: kind, executable: executable, defaultDirectories: defaultDirectories,
+                                 minimumVersion: minimumVersion, versionArguments: versionArguments),
+                  arguments: arguments, steering: steerByPrompt ? .prompt : .unavailable,
+                  loginCheck: loginCheck, sessionModes: sessionModes, modeFallbacks: modeFallbacks,
+                  approvesEverything: approvesEverything, resume: resume, imageInput: imageInput,
+                  videoInput: videoInput, mcpInlineVideoResource: mcpInlineVideoResource,
+                  usageReporting: usageReporting, compaction: compaction, catalogCommand: catalogCommand,
+                  usageCommand: usageCommand, usageFetcher: usageFetcher, accountLoginTargets: accountLoginTargets,
+                  loginTargetKind: loginTargetKind, modelMetadataUpdate: modelMetadataUpdate,
+                  probeModelOptions: probeModelOptions, deferredSelection: deferredSelection,
+                  subagentFormat: subagentFormat, responseCompletedUsage: responseCompletedUsage,
+                  longRunningGoal: longRunningGoal, isolation: isolation, apiKeySupport: apiKeySupport,
+                  standaloneFailureMessage: standaloneFailureMessage)
+    }
+
+    init(cli: DriverCLI, arguments: [String], transport: ACPTransport = .stdio, steering: ACPSteering = .unavailable,
+                clientMetadata: JSONValue? = nil, apiKeyAuthMethod: String? = nil, commandBridge: Bool = false,
+                extensions: ACPExtensions = .init(),
+                loginCheck: ACPLoginCheck? = nil, sessionModes: [RuntimeMode: String], modeFallbacks: [RuntimeMode: RuntimeMode] = [:], approvesEverything: Set<RuntimeMode>,
+                resume: Bool, imageInput: Bool, videoInput: Bool = false, mcpInlineVideoResource: Bool = false, usageReporting: Bool = false, compaction: Bool = false,
+                catalogCommand: ACPCatalogCommand? = nil, usageCommand: ACPUsageCommand? = nil, usageFetcher: ACPUsageFetcher? = nil,
+                accountLoginTargets: [String: String] = [:], loginTargetKind: LoginTargetKind = .accountPlan,
+                modelMetadataUpdate: String? = nil, probeModelOptions: Bool = false, deferredSelection: ACPDeferredSelection? = nil,
+                subagentFormat: ACPSubagentFormat? = nil,
+                responseCompletedUsage: Bool = false, longRunningGoal: Bool = false, isolation: AgentIsolation? = nil,
+                apiKeySupport: APIKeySupport? = nil, standaloneFailureMessage: String? = nil) {
+        self.cli = cli
         self.arguments = arguments
-        self.defaultDirectories = defaultDirectories
-        self.minimumVersion = minimumVersion
         self.loginCheck = loginCheck
         self.standaloneFailureMessage = standaloneFailureMessage
         self.accountLoginTargets = accountLoginTargets
@@ -122,7 +178,12 @@ public struct ACPProfile: Sendable {
         self.imageInput = imageInput
         self.videoInput = videoInput
         self.mcpInlineVideoResource = mcpInlineVideoResource
-        self.steerByPrompt = steerByPrompt
+        self.transport = transport
+        self.steering = steering
+        self.clientMetadata = clientMetadata
+        self.apiKeyAuthMethod = apiKeyAuthMethod
+        self.commandBridge = commandBridge
+        self.extensions = extensions
         self.usageReporting = usageReporting
         self.compaction = compaction
         self.catalogCommand = catalogCommand
@@ -132,7 +193,6 @@ public struct ACPProfile: Sendable {
         self.probeModelOptions = probeModelOptions
         self.deferredSelection = deferredSelection
         self.subagentFormat = subagentFormat
-        self.versionArguments = versionArguments
         self.responseCompletedUsage = responseCompletedUsage
         self.longRunningGoal = longRunningGoal
         self.isolation = isolation
@@ -142,9 +202,9 @@ public struct ACPProfile: Sendable {
     /// `agy acp`: modes recorded from 1.5.3 (default, accept-edits, plan; "auto"
     /// depends on the account and the model, §7.6). Gate steering on the newer server handshake.
     /// On 1.5.27 a second prompt only queued a follow-up.
-    public static let antigravity = ACPProfile(kind: "antigravity", executable: "agy", arguments: ["acp"],
-                                               defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
-                                               minimumVersion: SemanticVersion("1.5.31")!, loginCheck: nil,
+    public static let antigravity = ACPProfile(cli: .init("antigravity"), arguments: ["acp"],
+                                               transport: .pooledAntigravity, steering: .versionedPrompt,
+                                               apiKeyAuthMethod: "gemini-api-key", extensions: .antigravity,
                                                sessionModes: [.supervised: "default", .autoAcceptEdits: "accept-edits", .auto: "auto"],
                                                approvesEverything: [.fullAccess], resume: true, imageInput: true,
                                                videoInput: true, mcpInlineVideoResource: false,
@@ -164,9 +224,10 @@ public struct ACPProfile: Sendable {
     /// The catalog comes from `chat --list-models --format json` (3.10.0, measured
     /// 2026-12-12): ~3s, passive once signed in, the same 24 ids in the same order
     /// the legacy session published. V3 exposes an effort select after model selection.
-    public static let kiro = ACPProfile(kind: "kiro", executable: "kiro-cli", arguments: ["acp", "--agent-engine=v3", "--auth-method=cli"],
-                                        defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
-                                        minimumVersion: SemanticVersion("3.13.0")!, loginCheck: ACPLoginCheck(["whoami", "--format", "json"]), sessionModes: [:],
+    public static let kiro = ACPProfile(cli: .init("kiro"), arguments: ["acp", "--agent-engine=v3", "--auth-method=cli"],
+                                        steering: .text(method: "_session/steer", field: "message", requiresAck: true, metadataKey: "kiro"),
+                                        clientMetadata: ["kiro": ["hooks": ["enabled": true, "v2": true]]], extensions: .kiro,
+                                        loginCheck: ACPLoginCheck(["whoami", "--format", "json"], check: ACPKiroSupport.whoamiSignedIn), sessionModes: [:],
                                         approvesEverything: [.fullAccess], resume: true, imageInput: true, compaction: true,
                                         catalogCommand: ACPCatalogCommand(["chat", "--list-models", "--format", "json"], map: KiroCatalog.models),
                                         usageFetcher: { try await KiroAccountUsage.fetch($0) },
@@ -177,8 +238,8 @@ public struct ACPProfile: Sendable {
                                                                   cachePathVariables: ["KIRO_RUNTIME_DIR": "kiro-runtime"]),
                                         apiKeySupport: .environmentVariable("KIRO_API_KEY"))
     /// `grok agent stdio` without background self-updates; approvals stay with Veil.
-    public static let grok = ACPProfile(kind: "grok", executable: "grok", arguments: ["--no-auto-update", "agent", "stdio"],
-                                        defaultDirectories: ["~/.grok/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"], minimumVersion: SemanticVersion("1.0.116")!,
+    public static let grok = ACPProfile(cli: .init("grok"), arguments: ["--no-auto-update", "agent", "stdio"],
+                                        steering: .text(method: "_x.ai/interject", field: "text", requiresAck: false), extensions: .grok,
                                         loginCheck: ACPLoginCheck(["--no-auto-update", "models"], unauthenticatedOutput: "not authenticated"),
                                         sessionModes: [:], approvesEverything: [.fullAccess], resume: true, imageInput: true, usageReporting: true, compaction: true,
                                         usageCommand: .init(arguments: ["--no-auto-update", "usage", "--json"], map: UsageMapping.grok),
@@ -187,7 +248,7 @@ public struct ACPProfile: Sendable {
                                                                                                     map: UsageMapping.grok))
                                         },
                                         modelMetadataUpdate: "_x.ai/models/update", subagentFormat: .grok,
-                                        versionArguments: ["--no-auto-update", "--version"], responseCompletedUsage: true,
+                                        responseCompletedUsage: true,
                                         isolation: AgentIsolation("1.0.92", ".grok/skills",
                                                                   homeDirectories: [".grok"],
                                                                   homePathVariables: ["GROK_HOME": ".grok",
@@ -197,9 +258,8 @@ public struct ACPProfile: Sendable {
                                         apiKeySupport: .environmentVariable("XAI_API_KEY"))
     /// Kimi uses ACP for the model catalog and its own local server for turns.
     /// In Kimi Code 2.10.1, yolo is "Ask When Needed" and auto is "Never Ask".
-    public static let kimi = ACPProfile(kind: "kimi", executable: "kimi", arguments: ["acp"],
-                                        defaultDirectories: ["~/.kimi-code/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"], minimumVersion: SemanticVersion("2.10.1")!,
-                                        loginCheck: nil,
+    public static let kimi = ACPProfile(cli: .init("kimi"), arguments: ["acp"],
+                                        transport: .kimiServer, steering: .localServer, extensions: .kimi,
                                         sessionModes: [.supervised: "default", .auto: "yolo", .fullAccess: "auto"],
                                         approvesEverything: [], resume: true, imageInput: true, videoInput: true, mcpInlineVideoResource: true, compaction: true,
                                         usageFetcher: { try await KimiAccountUsage.fetch($0) },
@@ -214,9 +274,8 @@ public struct ACPProfile: Sendable {
     /// `bypass` (`normal` aliases to `accept-edits`), so `.supervised` falls
     /// back explicitly to `.autoAcceptEdits`. `auth status` exits 0 when logged
     /// out and ignores `WINDSURF_API_KEY`, so `bypassWithAPIKey` handles API-key instances.
-    public static let devin = ACPProfile(kind: "devin", executable: "devin", arguments: ["acp", "--process-model", "in-process"],
-                                         defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin"],
-                                         minimumVersion: SemanticVersion("3000.17.20")!,
+    public static let devin = ACPProfile(cli: .init("devin"), arguments: ["acp", "--process-model", "in-process"],
+                                         steering: .midTurnPrompt, extensions: .devin,
                                          loginCheck: ACPLoginCheck(["--process-model", "in-process", "auth", "status"], unauthenticatedOutput: "Not logged in.", bypassWithAPIKey: true),
                                          sessionModes: [.autoAcceptEdits: "accept-edits", .auto: "smart", .fullAccess: "bypass"],
                                          modeFallbacks: [.supervised: .autoAcceptEdits],
@@ -227,46 +286,36 @@ public struct ACPProfile: Sendable {
                                                                    homeDirectories: [".agents", ".devin"]),
                                          apiKeySupport: .environmentVariable("WINDSURF_API_KEY"))
 
+    var descriptor: DriverDescriptor {
+        let multiProvider = loginTargetKind == .modelProvider
+        var descriptor = DriverDescriptor(cli: cli, supportsPassiveLoginCheck: loginCheck != nil,
+                                          requiresSessionForLogin: loginCheck == nil && !multiProvider,
+                                          sharesSessionProcess: transport.sharesSessionProcess,
+                                          receivesBuiltinMCP: true, supportsCatalogHarvest: true,
+                                          refreshesCatalogSources: transport.refreshCatalog != nil,
+                                          harvestsSlashCommands: catalogCommand == nil,
+                                          isolation: isolation, apiKeySupport: apiKeySupport,
+                                          supportsCustomModelProviders: multiProvider, additiveLogin: multiProvider)
+        descriptor.policy = extensions.policy
+        descriptor.apiKeyEnvironment = apiKeyEnvironment
+        return descriptor
+    }
+
     public var capabilities: Capabilities {
-        var supported = Set(sessionModes.keys).union(approvesEverything)
-        if modeFallbacks[.supervised] == nil {
-            supported.insert(.supervised)
-        }
-        var capabilities = Capabilities(permissionModes: supported)
-        for (mode, fallback) in modeFallbacks {
-            capabilities.modeSupport[mode] = RuntimeModeSupport(fallback: fallback)
-        }
-        for (mode, nativeID) in sessionModes { capabilities.modeSupport[mode] = RuntimeModeSupport(nativeID: nativeID) }
-        for mode in approvesEverything { capabilities.modeSupport[mode] = RuntimeModeSupport() }
-        for mode in capabilities.permissionModes where capabilities.modeSupport[mode] == nil {
-            capabilities.modeSupport[mode] = RuntimeModeSupport()
-        }
-        capabilities.resume = resume
-        if kind == "kimi" {
-            capabilities.rollback = true
-            capabilities.rollbackStopsAtCompaction = true
-        }
-        capabilities.imageInput = imageInput
+        var clientModes = approvesEverything
+        if modeFallbacks[.supervised] == nil { clientModes.insert(.supervised) }
+        var capabilities = descriptor.capabilities(
+            nativeModes: sessionModes, clientModes: clientModes, fallbacks: modeFallbacks,
+            resume: resume, steer: steering != .unavailable, imageInput: imageInput,
+            usageReporting: usageReporting, compaction: compaction, accountUsage: usageCommand != nil || usageFetcher != nil,
+            nativeSubagents: subagentFormat != nil, modelSwitchInSession: true, rollback: transport.rollback)
+        if capabilities.rollback { capabilities.rollbackStopsAtCompaction = true }
         capabilities.videoInput = videoInput
         capabilities.mcpInlineVideoResource = mcpInlineVideoResource
-        // Before initialize, advertise HTTP only for verified isolation profiles.
-        capabilities.mcp = isolation?.http == true ? .http : .stdio
-        capabilities.steer = steerByPrompt || ["antigravity", "devin", "kiro", "grok", "opencode", "dsh", "kimi"].contains(kind)
-        // Configuration options are session-scoped: a model switch never costs context.
-        capabilities.modelSwitchInSession = true
-        capabilities.usageReporting = usageReporting
         capabilities.longRunningGoal = longRunningGoal
-        capabilities.accountUsage = usageCommand != nil || usageFetcher != nil
-        capabilities.compaction = compaction
-        capabilities.nativeSubagents = subagentFormat != nil
         capabilities.accountLoginTargets = accountLoginTargets
         capabilities.loginTargetKind = loginTargetKind
-        if loginTargetKind == .modelProvider {
-            capabilities.modelProviders = modelProviders
-            capabilities.supportsCustomModelProviders = kind == "dsh" || kind == "opencode"
-        } else {
-            capabilities.apiKeyEnvVar = apiKeySupport?.environmentVariableLabel
-        }
+        capabilities.modelProviders = modelProviders
         return capabilities
     }
 }
@@ -274,25 +323,15 @@ public struct ACPProfile: Sendable {
 /// Most ACP implementations require a dedicated connection per session.
 public struct ACPDriver: ProviderDriver {
     public let profile: ACPProfile
-    private let pool = AppServerPool<AntigravityServer>()
+    private let runtime: ACPTransport.Runtime?
     public var kind: String { profile.kind }
-    public var descriptor: DriverDescriptor {
-        DriverDescriptor(supportsPassiveLoginCheck: profile.loginCheck != nil,
-                         requiresSessionForLogin: profile.loginCheck == nil,
-                         sharesSessionProcess: kind == "antigravity",
-                         receivesBuiltinMCP: true,
-                         supportsCatalogHarvest: true,
-                         refreshesCatalogSources: kind == "kimi",
-                         harvestsSlashCommands: profile.catalogCommand == nil,
-                         executable: profile.executable,
-                         defaultDirectories: profile.defaultDirectories,
-                         minimumVersion: profile.minimumVersion,
-                         versionArguments: profile.versionArguments,
-                         isolation: profile.isolation,
-                         apiKeySupport: profile.apiKeySupport)
-    }
+    public var declaredCapabilities: Capabilities { profile.capabilities }
+    public var descriptor: DriverDescriptor { profile.descriptor }
 
-    public init(_ profile: ACPProfile) { self.profile = profile }
+    public init(_ profile: ACPProfile) {
+        self.profile = profile
+        self.runtime = profile.transport.makeRuntime?()
+    }
 
     /// Exit zero without the unauthenticated marker means signed in; a spawn
     /// failure counts as failed, matching the probe's historical reading.
@@ -302,8 +341,8 @@ public struct ACPDriver: ProviderDriver {
            environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
             return true
         }
-        if check.arguments.first == "whoami" {
-            return await ACPKiroSupport.whoamiSignedIn(executable: path, environment: environment) != false
+        if let validate = check.check {
+            return await validate(path, environment) != false
         }
         guard let output = try? await CommandRunner.run(path, check.arguments, environment: environment, timeout: .seconds(20)),
               output.exitCode == 0 else { return false }
@@ -328,38 +367,19 @@ public struct ACPDriver: ProviderDriver {
     }
 
     public func closeInstance(_ instanceID: InstanceID) async {
-        await pool.close(instance: instanceID)
+        await runtime?.close(instanceID)
     }
 
     public func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
         guard let path = locateExecutable(override: request.executablePath, environment: request.environment)
         else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": kind]) }
-        if kind == "kimi" {
+        if profile.transport.requiresSessionProbe {
             let context = ProbeContext(instanceID: request.instanceID, environment: request.environment, executablePath: path)
             if case let .failed(result) = await probeStandardCLI(context, capabilities: profile.capabilities) {
                 throw ProviderFailure(result.error ?? DomainError(VPErrorCode.providerNotInstalled, ["driver": kind]))
             }
-            let transport = try await KimiTransport.launch(path, request: request)
-            return try await KimiSession.open(transport, request: request)
         }
-        if kind == "antigravity", profile.providerRelays.isEmpty,
-           request.installedVersion.map({ $0 >= AntigravityServer.minimumVersion }) ?? true {
-            // agy's shared backend accumulates every session's cwd (and its own
-            // launch directory) into process-wide active workspaces and rules,
-            // and stdio MCP children inherit the server cwd. Pool per workspace
-            // so same-project sessions share a process without cross-project leaks.
-            let settings = AntigravityServer.launchSettings(for: request)
-            do {
-                let server = try await pool.server(instance: request.instanceID,
-                                                   stamp: AppServerPool<AntigravityServer>.fileStamp(of: path),
-                                                   revision: request.environmentRevision, settings: settings) {
-                    try await AntigravityServer.launch(path: path, profile: profile, settings: settings, request: request)
-                }
-                return try await server.open(request)
-            } catch is AntigravityServer.RequiresDedicatedProcess {
-                // The installed binary and the last passive probe may differ.
-            }
-        }
+        if let session = try await runtime?.open(path, profile, request) { return session }
         let process: ChildProcess
         do {
             process = try ChildProcess(executable: path, arguments: profile.arguments, environment: request.environment, directory: request.workspacePath)
@@ -388,8 +408,7 @@ public struct ACPDriver: ProviderDriver {
 struct ACPFeatures: Sendable {
     var steering = false
     var midTurnPrompts = false
-    var kiroSteering = false
-    var kiroCompaction = false
+    var metadata: JSONValue?
     var agentVersion: SemanticVersion?
     var load = false
     var resume = false
@@ -411,8 +430,8 @@ extension ACPDriver {
         }
         // ACP sessions are per-process; ending the process ends the session.
         do {
-            if kind == "kimi", context.refreshSources {
-                try await KimiTransport.refreshCatalog(path, context: context)
+            if let refresh = profile.transport.refreshCatalog, context.refreshSources {
+                try await refresh(path, context)
                 try Task.checkCancellation()
             }
             return try await withManagedProcess(
@@ -470,15 +489,7 @@ extension ACPDriver {
     static func harvestResult(rpc: JSONRPCConnection, profile: ACPProfile, workspace: String,
                               instance: InstanceID, commandGrace: Duration = .milliseconds(1500),
                               onPreliminary: (@Sendable (HarvestResult) async -> Void)? = nil) async throws -> (models: [ModelInfo], slashCommands: [SlashCommandInfo]) {
-        let initialize: JSONValue
-        do {
-            initialize = try await rpc.request("initialize", [
-                "protocolVersion": 1, "clientInfo": ["name": "veil", "version": "0.1.0"],
-                "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false],
-            ], timeout: .seconds(30))
-        } catch {
-            throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": profile.kind, "step": "initialize"])
-        }
+        let initialize = try await ACPSession.handshake(rpc: rpc, profile: profile, stderrTail: nil)
 
         actor Absorbed {
             var options: [String: JSONValue] = [:]
@@ -505,7 +516,7 @@ extension ACPDriver {
         let consumer = Task {
             for await event in rpc.incoming {
                 guard case let .notification(method, params) = event else { continue }
-                if method == "session/update" || method == "_x.ai/session_notification" {
+                if profile.extensions.acceptsSessionUpdate(method) {
                     let update = params["update"] ?? .null
                     switch update["sessionUpdate"]?.string {
                     case "config_option_update":
@@ -515,7 +526,7 @@ extension ACPDriver {
                     default:
                         break
                     }
-                } else if method == "_veil/commands", profile.kind == "dsh" {
+                } else if method == "_veil/commands", profile.commandBridge {
                     await absorbed.setCommands(ACPMapping.slashCommands(params["commands"]))
                 } else if method == profile.modelMetadataUpdate {
                     await absorbed.replaceModels(params)
@@ -534,7 +545,7 @@ extension ACPDriver {
         }
 
         await absorbed.seed(configOptions: result["configOptions"], models: result["models"])
-        if profile.kind == "dsh", let sessionID = result["sessionId"]?.string {
+        if profile.commandBridge, let sessionID = result["sessionId"]?.string {
             rpc.notify("_veil/commandList", ["sessionId": .string(sessionID)])
         }
         var catalog = await absorbed.catalog(profile: profile)

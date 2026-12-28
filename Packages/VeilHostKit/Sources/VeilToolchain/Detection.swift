@@ -21,7 +21,15 @@ public enum ToolchainDetection {
         guard let path = executablePath
             ?? ExecutableLocator.find(entry.executable, path: environment["PATH"], extraDirectories: entry.defaultDirectories)
         else { return Finding() }
-        let output = try? await CommandRunner.run(path, entry.versionArguments, environment: environment, timeout: .seconds(20))
-        return Finding(executablePath: path, version: output.flatMap { $0.succeeded ? SemanticVersion($0.stdout) : nil })
+        let version = try? await version(of: path, arguments: entry.versionArguments, environment: environment)
+        return Finding(executablePath: path, version: version)
+    }
+
+    /// Installation, setup and session launch must interpret the same CLI
+    /// output identically. Never accept a version printed by a failing command.
+    public static func version(of executable: String, arguments: [String], environment: [String: String],
+                               timeout: Duration = .seconds(20)) async throws -> SemanticVersion? {
+        let output = try await CommandRunner.run(executable, arguments, environment: environment, timeout: timeout)
+        return output.succeeded ? SemanticVersion(output.stdout) : nil
     }
 }

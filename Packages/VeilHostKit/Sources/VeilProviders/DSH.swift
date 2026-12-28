@@ -5,11 +5,7 @@ import VeilSystem
 
 extension ACPProfile {
     // DSH accepts initialize and session/new even without credentials.
-    public static let dsh = ACPProfile(kind: "dsh", executable: "dsh", arguments: ["--profile", "acp"],
-                                       defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin",
-                                           "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin",
-                                           "~/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin"],
-                                       minimumVersion: SemanticVersion("0.3.0-rc.4")!,
+    public static let dsh = ACPProfile(cli: .init("dsh"), arguments: ["--profile", "acp"], steering: .bridge, commandBridge: true, extensions: .dsh,
                                        // DSH exposes its permission presets through a process environment
                                        // variable instead of ACP's session mode list. Veil handles the
                                        // permission requests for the supervised mode and lets DSH run
@@ -26,7 +22,7 @@ extension ACPProfile {
 public struct DSHDriver: ProviderDriver {
     static let official = "deepseek-official"
     static let key = "DEEPSEEK_API_KEY"
-    public let kind = "dsh"
+    public var kind: String { ACPProfile.dsh.kind }
     public init() {}
 
     /// DSH reads this once while the ACP process starts. Keep the mapping in
@@ -36,28 +32,28 @@ public struct DSHDriver: ProviderDriver {
         runtimeMode == .fullAccess ? "danger-full-access" : "workspace-write"
     }
 
+    public var declaredCapabilities: Capabilities { ACPProfile.dsh.capabilities }
     public var descriptor: DriverDescriptor {
-        var descriptor = ACPDriver(.dsh).descriptor
+        var descriptor = ACPProfile.dsh.descriptor
         descriptor.supportsPassiveLoginCheck = true
-        descriptor.requiresSessionForLogin = false
-        descriptor.supportsCustomModelProviders = true
-        descriptor.additiveLogin = true
-        descriptor.harvestsSlashCommands = true
         return descriptor
     }
 
     struct Routes {
         var profile = ACPProfile.dsh
-        let providers: [PiCustomProvider]
+        let providers: [ModelProviderBinding]
         let groups: [ACPModelRoutes.Group]
         let officialEnabled: Bool
         var configured: Bool { officialEnabled || !providers.isEmpty }
 
         init(_ environment: inout [String: String]) throws {
-            let custom = try PiCustomProvider.take(from: &environment)
+            let custom = try ModelProviderBinding.take(from: &environment)
             officialEnabled = environment[key]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             providers = custom.filter { environment[$0.variable]?.isEmpty == false && !$0.modelIDs.isEmpty }
-            groups = try profile.modelRoutes.groups(for: providers, driver: "dsh")
+            groups = try profile.modelRoutes.groups(for: providers) { provider, model in
+                let data = try JSONSerialization.data(withJSONObject: [provider, model], options: .withoutEscapingSlashes)
+                return String(decoding: data, as: UTF8.self)
+            }
             profile.modelProviders = [ModelProviderOption(id: official, displayName: "DeepSeek", apiKeyEnvVar: key, isOfficial: true)]
                 + custom.map(\.option)
             // The profile sends images only when a route declares a vision
@@ -77,7 +73,7 @@ public struct DSHDriver: ProviderDriver {
                 routes[routeID] = [
                     "apiKeyEnv": provider.variable, "api": provider.config.api,
                     "baseURL": provider.piBaseURL(profile.providerRelays[provider.id]?.baseURL),
-                    "models": provider.modelIDs.map { PiCustomProvider.dshModel($0, settings[$0]) },
+                    "models": provider.modelIDs.map { ModelProviderBinding.dshModel($0, settings[$0]) },
                 ] as [String: Any]
             }
             var rows: [[String: Any]] = providers.isEmpty ? [] : [["id": "llm-pi-ai", "config": ["providers": routes]]]
@@ -218,5 +214,22 @@ extension DSHDriver {
             lines.append(line[prefix.range.upperBound...])
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+extension ModelProviderBinding {
+    /// DSH offers exactly the declared levels. An empty `off` sends no parameter.
+    static func dshModel(_ id: String, _ settings: CustomModelSettings?) -> [String: Any] {
+        var model: [String: Any] = ["id": id]
+        guard let settings else { return model }
+        if !settings.efforts.isEmpty {
+            model["reasoningEfforts"] = Dictionary(uniqueKeysWithValues: settings.efforts.map { level -> (String, Any) in
+                (level, settings.effortValues[level] ?? (level == "off" ? NSNull() as Any : level))
+            })
+        }
+        if settings.imageInput { model["input"] = ["text", "image"] }
+        if let window = settings.contextWindow { model["contextWindow"] = window }
+        if let tokens = settings.maxOutputTokens { model["maxTokens"] = tokens }
+        return model
     }
 }

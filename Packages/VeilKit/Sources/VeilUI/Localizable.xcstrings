@@ -4428,6 +4428,41 @@
         }
       }
     },
+    "agent.intro.workbuddy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tencent’s coding agent runs through the standalone CodeBuddy CLI."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tencent のコーディングエージェントをスタンドアロンの CodeBuddy CLI で実行します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "독립형 CodeBuddy CLI로 실행하는 Tencent의 코딩 에이전트입니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过独立的 CodeBuddy CLI 运行腾讯的编程智能体。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過獨立的 CodeBuddy CLI 執行騰訊的程式設計代理。"
+          }
+        }
+      }
+    },
     "agent.intro.replay" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4809,6 +4844,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Pi 中用 /login 登錄任意支持的服務商，或配置 API Key。"
+          }
+        }
+      }
+    },
+    "agent.needs.workbuddy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to the China or international site, or add a China site API key."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中国版または国際版にサインインするか、中国版の API キーを設定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중국 또는 글로벌 사이트에 로그인하거나 중국 사이트 API 키를 추가하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录中国站或国际站，或配置中国站的 API 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入中國站或國際站，或設定中國站的 API 金鑰。"
           }
         }
       }
@@ -6034,6 +6104,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pi"
+          }
+        }
+      }
+    },
+    "driver.workbuddy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WorkBuddy Code"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WorkBuddy Code"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WorkBuddy Code"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WorkBuddy Code"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WorkBuddy Code"
           }
         }
       }

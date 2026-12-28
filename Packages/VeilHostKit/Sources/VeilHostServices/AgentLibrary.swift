@@ -1,39 +1,10 @@
 import Foundation
 import os
-import Security
 import SwiftProtobuf
 import VeilEngine
 import VeilProtocol
 import VeilProviders
 import VeilSystem
-
-protocol MCPSecretStore: Sendable {
-    func read(_ id: String) throws -> [String: String]
-    func add(_ values: [String: String], id: String) throws
-    func remove(_ id: String)
-}
-
-struct KeychainMCPSecrets: MCPSecretStore {
-    private func query(_ id: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: HostKeychain.mcp.service(),
-         kSecAttrAccount as String: id, kSecUseDataProtectionKeychain as String: false]
-    }
-    func read(_ id: String) throws -> [String: String] {
-        var q = query(id), result: CFTypeRef?
-        q[kSecReturnData as String] = true
-        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, let values = try? JSONDecoder().decode([String: String].self, from: data)
-        else { throw DomainError(VPErrorCode.secretUnavailable) }
-        return values
-    }
-    func add(_ values: [String: String], id: String) throws {
-        var q = query(id)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        q[kSecValueData as String] = try JSONEncoder().encode(values)
-        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw DomainError(VPErrorCode.secretUnavailable) }
-    }
-    func remove(_ id: String) { SecItemDelete(query(id) as CFDictionary) }
-}
 
 /// Serializes library changes across windows. Only the public catalog, version
 /// counters and opaque Keychain references are persisted in host.sqlite.
@@ -47,6 +18,11 @@ actor AgentLibrary {
     }
 
     struct State: Codable {
+        enum CodingKeys: String, CodingKey {
+            case catalog, keys, revisions, skillRevisions, commands, cloudConfigs, sharedProviders
+            case customProviders = "piProviders" // Existing library.v1 databases.
+        }
+
         var catalog = Data()
         var keys: [String: String] = [:]
         var revisions: [String: UInt64] = [:]
@@ -55,7 +31,7 @@ actor AgentLibrary {
         var skillRevisions: [String: UInt64]?
         var commands: [String] = []
         var cloudConfigs: [String: CloudCredentialConfig]? = nil
-        var piProviders: [String: [PiCustomProvider]]?
+        var customProviders: [String: [ModelProviderBinding]]?
         var sharedProviders: [String: SharedProvider]?
     }
     static let key = "provider.library.v1"
@@ -118,8 +94,8 @@ actor AgentLibrary {
         (try? apiKeys.get(apiKeyEntryName(for: id, environmentVariable: environmentVariable)))?.isEmpty == false
     }
 
-    func piProviders(for id: InstanceID) -> [PiCustomProvider] {
-        state.piProviders?[id.rawValue] ?? []
+    func customProviders(for id: InstanceID) -> [ModelProviderBinding] {
+        state.customProviders?[id.rawValue] ?? []
     }
 
     func hasLinkedProvider(_ id: InstanceID) -> Bool { !linkedProviders(id).isEmpty }
@@ -131,7 +107,7 @@ actor AgentLibrary {
 
     /// The URL and saved key must come from the same snapshot. Never pair a
     /// key rotated in another window with a previous endpoint.
-    func piPreview(_ record: InstanceRecord, editing target: String) throws -> (UInt64, [PiCustomProvider], [String: String]) {
+    func customProviderPreview(_ record: InstanceRecord, editing target: String) throws -> (UInt64, [ModelProviderBinding], [String: String]) {
         guard let descriptor = drivers[record.driver]?.descriptor, descriptor.supportsCustomModelProviders,
               descriptor.exclusiveProviderAPI == nil else { throw DomainError(VPErrorCode.providerUnsupported) }
         let linked = linkedProviders(record.id)
@@ -140,18 +116,18 @@ actor AgentLibrary {
         }
         let env = try variables(record)
         let active = linked.map(\.provider).filter { env[$0.variable] != nil }
-        return (revision(record.id), piProviders(for: record.id) + active, env)
+        return (revision(record.id), customProviders(for: record.id) + active, env)
     }
 
     /// Compare revisions so a slow catalog request cannot undo a later edit
     /// or removal. Never store keys in the host database.
-    func savePiProviders(_ providers: [PiCustomProvider]?, for id: InstanceID, expectedRevision: UInt64,
+    func saveCustomProviders(_ providers: [ModelProviderBinding]?, for id: InstanceID, expectedRevision: UInt64,
                          variable: String, key: String?) throws -> UInt64 {
         guard revision(id) == expectedRevision else { throw DomainError(VPErrorCode.setupAlreadyRunning) }
         var next = state, lib = catalog
         // Native keys change the environment revision but keep the custom catalog intact.
         if let providers {
-            var configs = next.piProviders ?? [:]
+            var configs = next.customProviders ?? [:]
             let shared = linkedProviders(id).map(\.provider)
             guard !shared.contains(where: { $0.variable == variable }) else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
@@ -159,7 +135,7 @@ actor AgentLibrary {
             let sharedIDs = Set(shared.map(\.id))
             let local = providers.filter { !sharedIDs.contains($0.id) }
             configs[id.rawValue] = local.isEmpty ? nil : local
-            next.piProviders = configs
+            next.customProviders = configs
         }
         lib.revision += 1
         next.catalog = try lib.serializedData()
@@ -224,7 +200,7 @@ actor AgentLibrary {
         var next = state, lib = catalog
         var changed = next.revisions.removeValue(forKey: raw) != nil
         if next.skillRevisions?.removeValue(forKey: raw) != nil { changed = true }
-        if next.piProviders?.removeValue(forKey: raw) != nil { changed = true }
+        if next.customProviders?.removeValue(forKey: raw) != nil { changed = true }
         for entry in linkedProviders(id) {
             next.sharedProviders?[entry.provider.id]?.instances.remove(raw)
             changed = true
@@ -310,7 +286,7 @@ actor AgentLibrary {
 
     func switchProfile(_ record: InstanceRecord, provider: String?) -> (Bool, Bool, Bool, Bool, CustomModelProvider?) {
         let env = settings(record)
-        let providers = piProviders(for: record.id) + linkedProviders(record.id).map(\.provider)
+        let providers = customProviders(for: record.id) + linkedProviders(record.id).map(\.provider)
         return (env.isolated, env.gitConfig, env.sshAgent, env.npmConfig, providers.first { $0.id == provider }?.config)
     }
 
@@ -398,17 +374,18 @@ actor AgentLibrary {
 
     func variables(_ record: InstanceRecord, projectID: ProjectID? = nil, projectSkills: Bool = false,
                    preview: SharedChange? = nil) throws -> [String: String] {
+        let descriptor = drivers[record.driver]?.descriptor
         let row = settings(record)
-        let profile = isolation(for: record.driver)
+        let profile = descriptor?.isolation
         var env = try environment.make(record, isolation: profile, grants: row)
-        if let required = drivers[record.driver]?.descriptor.exclusiveProviderAPI,
+        if let required = descriptor?.exclusiveProviderAPI,
            let binding = preview?.entry ?? linkedProviders(record.id).first {
             guard try apiKeys.get(apiKeyEntryName(for: record.id))?.isEmpty != false else {
                 throw DomainError(VPErrorCode.providerUnsupported)
             }
             try injectExclusiveProvider(binding, api: required, for: record, preview: preview, into: &env)
         } else if record.authMode == .cloudProvider, let cloud = state.cloudConfigs?[record.id.rawValue] {
-            if let flags = drivers[record.driver]?.descriptor.cloudProviderSupport?.environmentFlags[cloud.provider] {
+            if let flags = descriptor?.cloudProviderSupport?.environmentFlags[cloud.provider] {
                 for (k, v) in flags { env[k] = v }
             }
             let baseEnv = environment.base()
@@ -456,16 +433,18 @@ actor AgentLibrary {
                 break
             }
         } else {
-            switch drivers[record.driver]?.descriptor.apiKeySupport {
+            switch descriptor?.apiKeySupport {
             case let .environmentVariable(varName):
-                if let key = try apiKeys.get(apiKeyEntryName(for: record.id)), !key.isEmpty {
+                // A saved key must not override a later browser login.
+                if record.authMode == .apiKey, let key = try apiKeys.get(apiKeyEntryName(for: record.id)), !key.isEmpty {
+                    env.merge(descriptor?.apiKeyEnvironment ?? [:]) { _, value in value }
                     env[varName] = key
                 }
             case let .modelProviders(environmentVariables, _):
                 let prefix = "\(record.id.rawValue)/"
                 var allowed = Set(environmentVariables.values)
-                if drivers[record.driver]?.descriptor.supportsCustomModelProviders == true {
-                    let providers = piProviders(for: record.id)
+                if descriptor?.supportsCustomModelProviders == true {
+                    let providers = customProviders(for: record.id)
                     allowed.formUnion(providers.filter(\.usesKey).map(\.variable))
                     var linked = linkedProviders(record.id)
                     if let preview, let entry = preview.entry {
@@ -495,7 +474,7 @@ actor AgentLibrary {
                         }
                         active.append(entry.provider)
                     }
-                    try PiCustomProvider.inject(active, into: &env, driver: record.driver)
+                    try ModelProviderBinding.inject(active, into: &env, driver: record.driver)
                 }
                 for name in try apiKeys.listNames() where name.hasPrefix(prefix) {
                     let varName = String(name.dropFirst(prefix.count))
@@ -915,7 +894,7 @@ extension AgentLibrary {
         return key
     }
 
-    func sharedPreview(_ id: String, needsKey: Bool) throws -> (PiCustomProvider?, String?) {
+    func sharedPreview(_ id: String, needsKey: Bool) throws -> (ModelProviderBinding?, String?) {
         let entry = state.sharedProviders?[id]
         return (entry?.provider, try needsKey ? entry.map(sharedKey) : nil)
     }
@@ -933,21 +912,21 @@ extension AgentLibrary {
             let key = request.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
             let saved = try key.isEmpty || request.action == .models ? original.map(sharedKey) : nil
             let (provider, secret) = try await HostContext.prepareCustomProvider(id, input: request.custom, key: key,
-                previous: original?.provider, savedKey: saved, modelsOnly: request.action == .models, driver: "pi", shared: true)
+                previous: original?.provider, savedKey: saved, modelsOnly: request.action == .models, driver: nil)
             let instances = original?.instances ?? []
             let entry = SharedProvider(provider: provider, instances: instances, keyName: original?.keyName)
             return SharedChange(entry: entry, affected: instances, secret: secret)
         case .link, .unlink:
             guard var entry = original else { throw invalid }
             if request.action == .link {
-                guard state.piProviders?[instance]?.contains(where: { $0.id == id }) != true,
+                guard state.customProviders?[instance]?.contains(where: { $0.id == id }) != true,
                       entry.instances.insert(instance).inserted else { throw invalid }
             } else {
                 guard entry.instances.remove(instance) != nil else { throw invalid }
             }
             return SharedChange(entry: entry, affected: [instance], secret: request.action == .link ? try sharedKey(entry) : "")
         case .promote:
-            guard original == nil, let provider = state.piProviders?[instance]?.first(where: { $0.id == id }) else { throw invalid }
+            guard original == nil, let provider = state.customProviders?[instance]?.first(where: { $0.id == id }) else { throw invalid }
             let name = apiKeyEntryName(for: InstanceID(instance), environmentVariable: provider.variable)
             let secret = provider.usesKey ? try apiKeys.get(name) ?? "" : ""
             guard !provider.usesKey || !secret.isEmpty else { throw DomainError(VPErrorCode.secretUnavailable) }
@@ -969,7 +948,7 @@ extension AgentLibrary {
         let oldKey = entries[request.id]?.keyName
         var entry = change.entry
         if request.action == .promote {
-            next.piProviders?[request.instanceID]?.removeAll { $0.id == request.id }
+            next.customProviders?[request.instanceID]?.removeAll { $0.id == request.id }
         }
         lib.revision += 1
         next.catalog = try lib.serializedData()

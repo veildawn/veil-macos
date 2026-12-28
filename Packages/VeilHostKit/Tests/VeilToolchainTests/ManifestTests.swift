@@ -6,14 +6,14 @@ import VeilSystem
 @Suite struct ManifestTests {
     @Test func everyLaunchAgentHasAnOfficialEntry() {
         let drivers = Set(ProviderManifest.builtIn.map(\.driver))
-        #expect(drivers == ["claude", "codex", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "dsh", "devin"])
+        #expect(drivers == ["claude", "codex", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "dsh", "workbuddy", "devin"])
         for entry in ProviderManifest.builtIn {
             #expect(SemanticVersion(entry.minimumVersion) != nil, "\(entry.driver)")
             #expect(!entry.installCommand.contains("sudo"), "\(entry.driver)")
-            if entry.driver == "dsh" {
-                #expect(entry.installCommand == "npm install -g @deepseek-ai/dsh@latest")
+            if entry.installCommand.hasPrefix("npm install -g ") {
+                #expect(entry.installCommand == "npm install -g \(entry.npmPackage ?? "")@latest")
                 #expect(entry.installDomains == ["registry.npmjs.org"])
-                #expect(entry.loginCommand == nil)
+                if entry.driver == "dsh" { #expect(entry.loginCommand == nil) }
             } else if entry.installCommand.hasPrefix("brew install --cask ") {
                 // Homebrew casks are the vendor's own distribution channel when one
                 // exists (ZCode ships no curl installer); the domains are the cask's

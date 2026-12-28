@@ -75,7 +75,7 @@ struct ProviderPropertyTests {
             (
                 kind: rng.pick(["execute", "other", "read", "search"]),
                 title: rng.pick(titles),
-                driver: rng.pick(["antigravity", "kimi", "kiro", "grok", "devin"]),
+                profile: rng.pick([ACPProfile.antigravity, .kimi, .kiro, .grok, .devin, .workbuddy]),
                 secretArg: "arg_\(rng.nextASCII(length: 4...12))"
             )
         } check: { sample in
@@ -90,7 +90,7 @@ struct ProviderPropertyTests {
                 "rawInput": rawInput,
                 "content": [["type": "text", "text": .string(rawInputText)]],
             ]
-            guard let item = ACPMapping.item(call, workspace: "/tmp/ws", driver: sample.driver) else {
+            guard let item = ACPMapping.item(call, workspace: "/tmp/ws", profile: sample.profile) else {
                 return "ACPMapping.item returned nil"
             }
             if item.kind != .toolCall {
@@ -108,7 +108,7 @@ struct ProviderPropertyTests {
                 "rawInput": ["command": "ls -la"],
                 "content": [["type": "text", "text": "{\"command\":\"ls -la\"}"]],
             ]
-            if let cmdItem = ACPMapping.item(cmdCall, workspace: "/tmp/ws", driver: "kimi"),
+            if let cmdItem = ACPMapping.item(cmdCall, workspace: "/tmp/ws", profile: .kimi),
                cmdItem.command?.outputSummary != nil {
                 return "kimi in_progress command leaked outputSummary"
             }

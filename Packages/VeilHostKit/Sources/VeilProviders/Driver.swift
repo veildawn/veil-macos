@@ -2,6 +2,7 @@ import Foundation
 import VeilEngine
 import VeilProtocol
 import VeilSystem
+import VeilToolchain
 
 /// How an agent accepts a user-supplied API key (ONB-04, PRV-10).
 public enum APIKeySupport: Sendable, Equatable {
@@ -35,8 +36,40 @@ public struct CloudProviderSupport: Sendable, Equatable {
     }
 }
 
+/// One built-in CLI identity for setup, version checks, and runtime launches.
+/// A downloaded manifest can update installation instructions, but cannot
+/// silently lower a compiled adapter's compatibility floor.
+public struct DriverCLI: Sendable, Equatable {
+    public var kind: String
+    public var executable: String
+    public var defaultDirectories: [String]
+    public var minimumVersion: SemanticVersion
+    public var versionArguments: [String]
+
+    public init(kind: String, executable: String, defaultDirectories: [String], minimumVersion: SemanticVersion,
+                versionArguments: [String] = ["--version"]) {
+        self.kind = kind
+        self.executable = executable
+        self.defaultDirectories = defaultDirectories
+        self.minimumVersion = minimumVersion
+        self.versionArguments = versionArguments
+    }
+
+    init(_ kind: String) {
+        guard let entry = ProviderManifest.entry(for: kind), let version = SemanticVersion(entry.minimumVersion) else {
+            preconditionFailure("Missing or invalid built-in CLI manifest for \(kind)")
+        }
+        self.kind = kind
+        executable = entry.executable
+        defaultDirectories = entry.defaultDirectories
+        minimumVersion = version
+        versionArguments = entry.versionArguments
+    }
+}
+
 /// Static lifecycle and capability metadata declared by a driver (§7.2).
 public struct DriverDescriptor: Sendable, Equatable {
+    var policy = DriverPolicy()
     public var isSynthetic: Bool
     public var isPlaceholder: Bool
     public var supportsPassiveLoginCheck: Bool
@@ -54,6 +87,8 @@ public struct DriverDescriptor: Sendable, Equatable {
     public var versionArguments: [String]
     public var isolation: AgentIsolation?
     public var apiKeySupport: APIKeySupport?
+    /// Additional nonsecret settings applied only when this instance has a key.
+    public var apiKeyEnvironment: [String: String] = [:]
     public var cloudProviderSupport: CloudProviderSupport?
     /// This driver can project a user-supplied OpenAI-compatible catalog.
     public var supportsCustomModelProviders: Bool
@@ -62,7 +97,7 @@ public struct DriverDescriptor: Sendable, Equatable {
     /// instead of replacing the instance's sole account.
     public var additiveLogin: Bool
 
-    public init(isSynthetic: Bool = false, isPlaceholder: Bool = false,
+    public init(cli: DriverCLI? = nil, isSynthetic: Bool = false, isPlaceholder: Bool = false,
                 supportsPassiveLoginCheck: Bool = true, requiresSessionForLogin: Bool = false,
                 sharesSessionProcess: Bool = false, receivesBuiltinMCP: Bool = false,
                 supportsCatalogHarvest: Bool = false, refreshesCatalogSources: Bool = false,
@@ -84,10 +119,10 @@ public struct DriverDescriptor: Sendable, Equatable {
         self.supportsCatalogHarvest = supportsCatalogHarvest
         self.refreshesCatalogSources = refreshesCatalogSources
         self.harvestsSlashCommands = harvestsSlashCommands
-        self.executable = executable
-        self.defaultDirectories = defaultDirectories
-        self.minimumVersion = minimumVersion
-        self.versionArguments = versionArguments
+        self.executable = cli?.executable ?? executable
+        self.defaultDirectories = cli?.defaultDirectories ?? defaultDirectories
+        self.minimumVersion = cli?.minimumVersion ?? minimumVersion
+        self.versionArguments = cli?.versionArguments ?? versionArguments
         self.isolation = isolation
         self.apiKeySupport = apiKeySupport
         self.cloudProviderSupport = cloudProviderSupport
@@ -97,7 +132,7 @@ public struct DriverDescriptor: Sendable, Equatable {
     }
 }
 
-public enum SetupStepKind: Sendable, Equatable { case install, login, update, configure }
+public typealias SetupStepKind = SetupAction
 
 public struct SetupLaunchRequest: Sendable {
     public var kind: SetupStepKind
@@ -109,10 +144,11 @@ public struct SetupLaunchRequest: Sendable {
     public var versionArguments: [String]
     public var isolated: Bool
     public var commandDisplay: String
+    public var loginTarget: String
 
     public init(kind: SetupStepKind, instanceID: InstanceID, executable: String?, arguments: [String],
                 environment: [String: String], executableOverride: String?, versionArguments: [String],
-                isolated: Bool, commandDisplay: String = "") {
+                isolated: Bool, commandDisplay: String = "", loginTarget: String = "") {
         self.kind = kind
         self.instanceID = instanceID
         self.executable = executable
@@ -122,6 +158,15 @@ public struct SetupLaunchRequest: Sendable {
         self.versionArguments = versionArguments
         self.isolated = isolated
         self.commandDisplay = commandDisplay
+        self.loginTarget = loginTarget
+    }
+
+    public func standardLaunch(login: PreparedSetupLaunch.Login? = nil) throws -> PreparedSetupLaunch {
+        guard let executable else {
+            throw DomainError(VPErrorCode.setupExecutableMissing, ["command": commandDisplay])
+        }
+        return PreparedSetupLaunch(executable: executable, arguments: arguments, environment: environment,
+                                   versionArguments: versionArguments, login: login)
     }
 }
 
@@ -130,16 +175,21 @@ public final class PreparedSetupLaunch: @unchecked Sendable {
     public let arguments: [String]
     public let environment: [String: String]
     public let versionArguments: [String]
+    /// Protocol logins use pipes instead of a terminal. They run under the same
+    /// instance, version gate, cancellation, deadline and post-login probe.
+    public typealias Login = @Sendable (any ProcessObserver) async throws -> Void
+    public let login: Login?
     private let retention: Any?
     private let onComplete: (@Sendable (Int32) throws -> Void)?
 
     public init(executable: String, arguments: [String], environment: [String: String],
-                versionArguments: [String], retention: Any? = nil,
+                versionArguments: [String], login: Login? = nil, retention: Any? = nil,
                 onComplete: (@Sendable (Int32) throws -> Void)? = nil) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
         self.versionArguments = versionArguments
+        self.login = login
         self.retention = retention
         self.onComplete = onComplete
     }
@@ -154,6 +204,8 @@ public final class PreparedSetupLaunch: @unchecked Sendable {
 public protocol ProviderDriver: Sendable {
     var kind: String { get }
     var descriptor: DriverDescriptor { get }
+    /// Baseline for a new instance, before version, account and session negotiation.
+    var declaredCapabilities: Capabilities { get }
 
     /// Passive probe: version, login state. Must not open sessions, start MCP
     /// servers or trigger a login flow (PRV-06).
@@ -181,6 +233,7 @@ public protocol ProviderDriver: Sendable {
 
 extension ProviderDriver {
     public var descriptor: DriverDescriptor { DriverDescriptor() }
+    public var declaredCapabilities: Capabilities { Capabilities() }
 
     public func modelProviderLogoutArguments(_ arguments: [String], provider: String,
                                              context: ProbeContext) async throws -> [String]? {
@@ -191,18 +244,18 @@ extension ProviderDriver {
         guard let path = context.executablePath else {
             throw DomainError(VPErrorCode.isolationUnsupported, ["driver": kind])
         }
-        guard let output = try? await CommandRunner.run(path, descriptor.versionArguments, environment: context.environment, timeout: .seconds(15)),
-              output.succeeded, let version = SemanticVersion(output.stdout), isolation.supports(version) else {
+        try await verifyIsolation(isolation, executable: path, arguments: descriptor.versionArguments, environment: context.environment)
+    }
+
+    func verifyIsolation(_ isolation: AgentIsolation, executable: String, arguments: [String], environment: [String: String]) async throws {
+        guard let version = try? await ToolchainDetection.version(of: executable, arguments: arguments, environment: environment,
+                                                                 timeout: .seconds(15)), isolation.supports(version) else {
             throw DomainError(VPErrorCode.isolationUnsupported, ["driver": kind])
         }
     }
 
     public func prepareSetupLaunch(_ request: SetupLaunchRequest) throws -> PreparedSetupLaunch {
-        guard let executable = request.executable else {
-            throw DomainError(VPErrorCode.setupExecutableMissing, ["command": request.commandDisplay])
-        }
-        return PreparedSetupLaunch(executable: executable, arguments: request.arguments,
-                                   environment: request.environment, versionArguments: request.versionArguments)
+        try request.standardLaunch()
     }
 
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? { nil }
@@ -372,16 +425,11 @@ public struct ProviderRollback: Sendable {
     public static func supported(by instance: InstanceRecord) -> Bool {
         guard instance.state.isRunnable, instance.capabilities.rollback else { return false }
         // Cached HTTP capabilities from OpenCode 1.x do not apply to ACP.
-        return instance.driver != "opencode"
+        return DriverRegistry.builtInDescriptors[instance.driver]?.policy.rollback != .disabled
     }
 
     public static func hasBoundary(driver: String, nativeTurnID: String?) -> Bool {
-        switch driver {
-        case "codex": return nativeTurnID?.isEmpty == false
-        case "kimi": return KimiSession.rollbackID(nativeTurnID) != nil
-        case "pi": return PiSession.rollbackTimestamp(nativeTurnID) != nil
-        default: return true
-        }
+        DriverRegistry.builtInDescriptors[driver]?.policy.rollback.accepts(nativeTurnID) ?? true
     }
 }
 
@@ -471,10 +519,15 @@ public final class DriverRegistry: Sendable {
         drivers.keys.sorted()
     }
 
+    /// Read-only lookup for persisted instances. Never share live session pools
+    /// or process state between registries.
+    static let builtInDescriptors = Dictionary(uniqueKeysWithValues: builtInDrivers().map { ($0.kind, $0.descriptor) })
+
     /// Every real agent driver built into this host binary, in canonical order.
     public static func builtInDrivers() -> [any ProviderDriver] {
         [CodexDriver(), ClaudeDriver(), ACPDriver(.antigravity), ACPDriver(.kiro),
-         ACPDriver(.grok), ACPDriver(.kimi), DSHDriver(), ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver()]
+         ACPDriver(.grok), ACPDriver(.kimi), DSHDriver(), ACPDriver(.workbuddy),
+         ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver()]
     }
 }
 

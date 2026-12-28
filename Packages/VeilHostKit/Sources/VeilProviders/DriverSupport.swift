@@ -4,6 +4,7 @@ import os
 import VeilEngine
 import VeilProtocol
 import VeilSystem
+import VeilToolchain
 
 /// Executable and parsed semantic version verified by the standard CLI probe.
 struct VerifiedCLI: Sendable {
@@ -42,9 +43,14 @@ extension ProviderDriver {
         guard let path = locateExecutable(override: context.executablePath, environment: env) else {
             return .failed(ProbeResult(state: .notInstalled, capabilities: capabilities))
         }
-        guard let output = try? await CommandRunner.run(path, descriptor.versionArguments, environment: env, timeout: .seconds(20)),
-              output.succeeded, let version = SemanticVersion(output.stdout)
-        else {
+        return await probeVersion(context, capabilities: capabilities, path: path,
+                                  executable: path, arguments: descriptor.versionArguments, environment: env)
+    }
+
+    /// Bundled agents can have a separate launcher and installation path.
+    func probeVersion(_ context: ProbeContext, capabilities: Capabilities, path: String,
+                      executable: String, arguments: [String], environment: [String: String]) async -> StandardCLIProbe {
+        guard let version = try? await ToolchainDetection.version(of: executable, arguments: arguments, environment: environment) else {
             return .failed(ProbeResult(state: .error, executablePath: path, capabilities: capabilities,
                                        error: DomainError("provider.probe_failed", ["driver": kind, "step": "version"])))
         }

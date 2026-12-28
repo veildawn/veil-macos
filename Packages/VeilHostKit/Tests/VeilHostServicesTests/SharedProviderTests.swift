@@ -28,6 +28,20 @@ let verifiedFixture: UsageHTTPFetch = { request in
 }
 
 @Suite struct SharedProviderTests {
+    @Test func existingInstanceCatalogSurvivesUpgrade() async throws {
+        let config = CustomModelProvider(baseURL: "https://example.org/v1", api: "openai-completions", manualModelIDs: ["m"])
+        let binding = try await ModelProviderBinding.prepare(id: "veil-legacy", config: config, key: "fixture", manualOnly: true)
+        var state = AgentLibrary.State()
+        state.customProviders = ["existing": [binding]]
+        let data = try JSONEncoder().encode(state)
+        let saved = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(saved["piProviders"] != nil && saved["customProviders"] == nil)
+        #expect(!String(decoding: data, as: UTF8.self).contains("fixture"))
+        let restored = try JSONDecoder().decode(AgentLibrary.State.self, from: data)
+        #expect(restored.customProviders?["existing"] == [binding])
+        #expect(restored.customProviders?["existing"]?.first?.variable == "VEIL_PI_VEIL_LEGACY_API_KEY")
+    }
+
     private let target = "veil-example"
     private let variable = "VEIL_PI_VEIL_EXAMPLE_API_KEY"
 
@@ -208,7 +222,7 @@ let verifiedFixture: UsageHTTPFetch = { request in
         input.api = ""
         input.baseURL = "https://example.org/proxy"
         let (prepared, key) = try await HostContext.prepareCustomProvider(target, input: input, key: "fixture",
-            previous: nil, savedKey: nil, modelsOnly: false, driver: "pi", shared: true)
+            previous: nil, savedKey: nil, modelsOnly: false, driver: nil)
         let saved = try await prepared.detectingAPIs(key: key, shared: true) { request in
             guard request.url?.path == "/proxy/v1/messages" else { return (404, Data()) }
             return try await verifiedFixture(request)
@@ -217,12 +231,12 @@ let verifiedFixture: UsageHTTPFetch = { request in
         #expect(restored.config.baseURL == "https://example.org/proxy/v1")
         #expect(VPMap.modelProvider(restored.option, modelIDs: restored.modelIDs).custom.baseURL == input.baseURL)
         let (_, reused) = try await HostContext.prepareCustomProvider(target, input: input, key: "",
-            previous: restored, savedKey: key, modelsOnly: false, driver: "pi", shared: true)
+            previous: restored, savedKey: key, modelsOnly: false, driver: nil)
         #expect(reused == key)
         input.baseURL = "https://example.org/other"
         await #expect(throws: DomainError.self) {
             try await HostContext.prepareCustomProvider(target, input: input, key: "",
-                previous: restored, savedKey: key, modelsOnly: false, driver: "pi", shared: true)
+                previous: restored, savedKey: key, modelsOnly: false, driver: nil)
         }
     }
 
@@ -590,7 +604,7 @@ let verifiedFixture: UsageHTTPFetch = { request in
         let repaired = await library.list(records).sharedProviders
         #expect(repaired.filter(\.apiKeyMissing).map(\.option.id) == ["veil-second"])
         for record in records {
-            let (_, providers, env) = try await library.piPreview(record, editing: "veil-local")
+            let (_, providers, env) = try await library.customProviderPreview(record, editing: "veil-local")
             #expect(providers.map(\.id) == [target])
             #expect(env[variable] == "replacement")
             #expect(env["VEIL_PI_VEIL_SECOND_API_KEY"] == nil)
@@ -653,7 +667,7 @@ let verifiedFixture: UsageHTTPFetch = { request in
         let stored = try #require(try store.setting(AgentLibrary.key, as: AgentLibrary.State.self))
         #expect(try JSONEncoder().encode(stored).range(of: Data("fixture-token".utf8)) == nil)
         await #expect(throws: DomainError.self) { try await change(await action(.delete, pi)) }
-        await #expect(throws: DomainError.self) { _ = try await library.piPreview(pi, editing: target) }
+        await #expect(throws: DomainError.self) { _ = try await library.customProviderPreview(pi, editing: target) }
         var edit = createRequest()
         edit.action = .edit
         edit.revision = await library.list(records).revision
@@ -681,9 +695,9 @@ let verifiedFixture: UsageHTTPFetch = { request in
 
         let local = try await PiCustomProvider.prepare(id: target, config: .init(baseURL: edit.custom.baseURL,
             api: edit.custom.api, manualModelIDs: ["local"]), key: "fixture-local", manualOnly: true)
-        _ = try await library.savePiProviders([local], for: other.id, expectedRevision: 0, variable: variable, key: "fixture-local")
+        _ = try await library.saveCustomProviders([local], for: other.id, expectedRevision: 0, variable: variable, key: "fixture-local")
         try await change(await action(.promote, other))
-        #expect(await library.piProviders(for: other.id).isEmpty)
+        #expect(await library.customProviders(for: other.id).isEmpty)
         #expect(try vault.get(other.id.rawValue + "/" + variable) == nil)
         #expect(try await library.variables(other)[variable] == "fixture-local")
         #expect(await library.list(records).sharedProviders.first?.modelIds == ["local"])

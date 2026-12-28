@@ -5,34 +5,18 @@ import VeilSystem
 
 /// OpenCode 1.x uses HTTP/SSE. OpenCode 2.x uses a private ACP process per session.
 public struct OpenCodeDriver: ProviderDriver {
-    public let kind = "opencode"
-    public static let minimumVersion = SemanticVersion("2.6.6")!
-    public static let defaultDirectories = [
-        "~/.opencode/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin",
-        "~/.npm-global/bin", "~/.bun/bin",
-    ]
+    static let cli = DriverCLI("opencode")
+    public var kind: String { Self.cli.kind }
+    public static let minimumVersion = cli.minimumVersion
+    public static let defaultDirectories = cli.defaultDirectories
     public static let isolation = AgentIsolation(
         "1.14.19",
         ".agents/skills",
         homeDirectories: [".agents/skills"],
         staticVariables: ["OPENCODE_CONFIG_CONTENT": "{}"]
     )
-    public static let descriptor = DriverDescriptor(
-        supportsPassiveLoginCheck: false,
-        receivesBuiltinMCP: true,
-        supportsCatalogHarvest: true,
-        harvestsSlashCommands: true,
-        executable: "opencode",
-        defaultDirectories: defaultDirectories,
-        minimumVersion: minimumVersion,
-        isolation: isolation,
-        apiKeySupport: .modelProviders(
-            environmentVariables: OpenCodeProviders.environmentVariables,
-            logoutArguments: OpenCodeProviders.logoutArguments
-        ),
-        supportsCustomModelProviders: true,
-        additiveLogin: true
-    )
+    public static let descriptor = acp.descriptor
+    public var declaredCapabilities: Capabilities { Self.capabilities }
     public var descriptor: DriverDescriptor { Self.descriptor }
 
     public init() {}
@@ -41,30 +25,16 @@ public struct OpenCodeDriver: ProviderDriver {
 
     // Only the legacy HTTP transport implements message-boundary forks.
     static var httpCapabilities: Capabilities {
-        var capabilities = Capabilities(permissionModes: [.supervised, .autoAcceptEdits, .fullAccess])
-        capabilities.modeSupport = [
-            .supervised: RuntimeModeSupport(nativeID: nil),
-            .autoAcceptEdits: RuntimeModeSupport(nativeID: nil),
-            .auto: RuntimeModeSupport(fallback: .supervised),
-            .fullAccess: RuntimeModeSupport(nativeID: nil),
-        ]
-        capabilities.steer = true
-        capabilities.resume = true
-        capabilities.rollback = true
-        capabilities.modelSwitchInSession = true
-        capabilities.systemInstructions = true
-        capabilities.imageInput = true
-        capabilities.mcp = .http
-        capabilities.nativeSubagents = true
-        capabilities.usageReporting = true
-        capabilities.accountUsage = true
-        // OpenCode can be ready without an OpenCode Go subscription.
+        var capabilities = descriptor.capabilities(
+            clientModes: [.supervised, .autoAcceptEdits, .fullAccess],
+            fallbacks: [.auto: .supervised],
+            resume: true, steer: true, imageInput: true, usageReporting: true, compaction: true,
+            accountUsage: true, nativeSubagents: true, modelSwitchInSession: true,
+            systemInstructions: true, rollback: true)
         capabilities.accountUsageRequiresQuota = true
-        capabilities.compaction = true
         capabilities.declineFeedbackInApproval = true
         capabilities.modelProviders = OpenCodeProviders.options
         capabilities.accountLoginTargets = OpenCodeProviders.accountLoginTargets
-        capabilities.loginTargetKind = .modelProvider
         return capabilities
     }
 

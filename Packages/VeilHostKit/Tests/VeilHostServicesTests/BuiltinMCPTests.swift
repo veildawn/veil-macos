@@ -29,7 +29,7 @@ struct BuiltinMCPTests {
         #expect(builtin.tools == HostToolCatalog.tools.map(\.name) + BrowserCatalog.tools.map(\.name))
         let instances = await host.context.processor.read { $0.instances }
         #expect(builtin.instanceIds == instances.keys.map(\.rawValue).sorted())
-        #expect(builtin.instanceIds.count == 12)
+        #expect(builtin.instanceIds.count == configuration.drivers.count)
         var runtimeOnly = list
         runtimeOnly.mcpCatalog = []
         let wire = try runtimeOnly.serializedData()

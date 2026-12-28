@@ -13,14 +13,14 @@ final class PiOverlay: Sendable {
     private let cleaned = OSAllocatedUnfairLock(initialState: false)
 
     static func prepare(_ environment: inout [String: String], servers: [SessionMCPServer] = [],
-                        providers: [PiCustomProvider], relays: [String: ProviderRelay] = [:]) throws -> PiOverlay? {
+                        providers: [ModelProviderBinding], relays: [String: ProviderRelay] = [:]) throws -> PiOverlay? {
         guard !servers.isEmpty || !providers.isEmpty else { return nil }
         let overlay = try PiOverlay(environment: environment, servers: servers, providers: providers, relays: relays)
         environment["PI_CODING_AGENT_DIR"] = overlay.directory.path
         return overlay
     }
 
-    init(environment: [String: String], servers: [SessionMCPServer], providers: [PiCustomProvider] = [],
+    init(environment: [String: String], servers: [SessionMCPServer], providers: [ModelProviderBinding] = [],
          relays: [String: ProviderRelay] = [:]) throws {
         self.relays = relays
         let fm = FileManager.default
@@ -102,7 +102,7 @@ final class PiOverlay: Sendable {
 
     /// Keep the user's original configuration untouched, including manual
     /// models, headers and overrides. Refuse collisions and malformed files.
-    private static func mergedModels(_ url: URL, _ additions: [PiCustomProvider], relays: [String: ProviderRelay]) throws -> JSONValue {
+    private static func mergedModels(_ url: URL, _ additions: [ModelProviderBinding], relays: [String: ProviderRelay]) throws -> JSONValue {
         var root: [String: JSONValue] = [:]
         if let data = try IsolatedStorage.readRegularFile(url, maxBytes: 2 << 20) {
             guard let parsed = try? JSONValue.parse(data).object,

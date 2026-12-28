@@ -29,8 +29,8 @@ extension HostContext {
         let env = (try? await library.variables(record)) ?? [:]
         var customBaseURL: String?
         var customVariable: String?
-        if let json = env[PiCustomProvider.catalogVariable], !json.isEmpty,
-           let providers = try? JSONDecoder().decode([PiCustomProvider].self, from: Data(json.utf8)),
+        if let json = env[ModelProviderBinding.catalogVariable], !json.isEmpty,
+           let providers = try? JSONDecoder().decode([ModelProviderBinding].self, from: Data(json.utf8)),
            let match = providers.first(where: { $0.id == modelProviderID }) {
             customBaseURL = match.config.connectionBaseURL
             customVariable = match.variable

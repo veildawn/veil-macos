@@ -95,7 +95,7 @@ extension ClaudeDriver {
     }
 
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
-        guard context.environment[PiCustomProvider.catalogVariable] == nil else { return nil }
+        guard context.environment[ModelProviderBinding.catalogVariable] == nil else { return nil }
         guard let path = context.executablePath else { throw ProviderFailure(VPErrorCode.providerNotInstalled) }
         // --bare skips the CLI's own subscription login. Instead disable all
         // hooks and MCP servers; send control requests only, never a user frame.
@@ -319,7 +319,7 @@ enum UsageMapping {
 
 extension InstanceRecord {
     package func canCheckQuota(for model: ModelInfo?) -> Bool {
-        capabilities.accountUsage && (driver != "opencode" || model?.providerID == "opencode-go")
+        capabilities.accountUsage && DriverRegistry.builtInDescriptors[driver]?.policy.quota.applies(to: model) != false
     }
 }
 
@@ -328,16 +328,20 @@ extension AccountInfo {
     /// and unrelated model pools cannot substitute for subscription quota.
     package func quotaForModel(driver: String, model: ModelInfo?) -> AccountInfo {
         var result = self
-        if driver == "opencode", kind == "opencode_go", model?.providerID != "opencode-go" { result.usage = []; return result }
+        let policy = DriverRegistry.builtInDescriptors[driver]?.policy.quota ?? .init()
+        if let accountKind = policy.accountKind, kind == accountKind, !policy.applies(to: model) {
+            result.usage = []
+            return result
+        }
         let names = [model?.id, model?.displayName].compactMap { $0?.lowercased() }
         result.usage = usage.filter { window in
-            if window.isBonus { return driver == "kiro" || driver == "zcode" }
-            if window.kind == .spending { return driver == "devin" && usage.count == 1 }
+            if window.isBonus { return policy.includeBonus }
+            if window.kind == .spending { return policy.allowSingleSpendingWindow && usage.count == 1 }
             guard let scope = window.scope?.lowercased(), !scope.isEmpty else { return true }
-            switch driver {
-            case "zcode": return scope != "mcp"
-            case "kiro", "grok", "devin": return true
-            default:
+            switch policy.scope {
+            case .excludingMCP: return scope != "mcp"
+            case .all: return true
+            case .model:
                 return names.contains { name in
                     name == scope || name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(Substring(scope))
                 }

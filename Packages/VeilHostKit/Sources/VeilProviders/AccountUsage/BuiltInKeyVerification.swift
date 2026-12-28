@@ -4,7 +4,7 @@ import VeilProtocol
 
 /// Native CLI catalogs can be generated offline. Verify the candidate against
 /// the selected vendor before committing it. Never take a URL from CLI output.
-extension PiCustomProvider {
+extension ModelProviderBinding {
     package static func verifyBuiltInKey(_ key: String, provider: String, driver: String, models: [ModelInfo],
                                          fetch: UsageHTTPFetch?) async throws {
         guard !key.isEmpty, key.utf8.count <= 4096, key.utf8.allSatisfy({ (33...126).contains($0) }) else {
@@ -44,14 +44,13 @@ extension PiCustomProvider {
         case "kimi-coding": "kimi-code"
         case "zai-coding-cn": "glm-coding"
         case "zai-coding-plan": "zai-coding"
-        case "zai" where driver == "pi": "zai-coding"
         case "opencode-go": "opencode-go"
         case "xiaomi-token-plan-cn": "mimo-plan-cn"
         case "xiaomi-token-plan-ams": "mimo-plan-ams"
         case "xiaomi-token-plan-sgp": "mimo-plan-sgp"
         case "qwen-token-plan-cn", "qwen-token-plan-individual-cn": "qwen-token-plan"
         case "qwen-token-plan", "qwen-token-plan-individual": "qwen-token-plan-sgp"
-        default: nil
+        default: DriverRegistry.builtInDescriptors[driver]?.policy.verificationPlans[provider]
         }
         let config: CustomModelProvider
         if let plan, let endpoint = CodingPlanPreset.all.first(where: { $0.slug == plan }) {
@@ -70,12 +69,12 @@ extension PiCustomProvider {
             let catalog = try await prepare(id: "veil-verify", config: lookup, key: key, manualOnly: false, driver: driver, fetch: fetch)
             if !catalog.config.modelAPIs.isEmpty {
                 let ids = [upstream] + available.compactMap { VPModelInfo.upstreamID($0.id, provider: provider) }
-                try await catalog.verifyNativeCatalog(key: key, models: ids, fetch: fetch)
+                try await catalog.verifyNativeCatalog(key: key, models: ids, driver: driver, fetch: fetch)
                 return
             }
         }
         let candidate = try await prepare(id: "veil-verify", config: config, key: key, manualOnly: true, driver: driver)
-        try await candidate.verifyConnection(key: key, fetch: fetch)
+        try await candidate.verifyConnection(key: key, driver: driver, fetch: fetch)
     }
 
     // Only use read-only endpoints that require authentication. Public model

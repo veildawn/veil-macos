@@ -6,6 +6,20 @@ import VeilProtocol
 @testable import VeilProviders
 
 @Suite struct ProviderDiscoveryTests {
+    @Test func errorsCarryOnlyTheActualInstanceDriver() async throws {
+        let config = CustomModelProvider(baseURL: "https://example.org/v1", api: "openai-completions", manualModelIDs: ["m"])
+        let binding = try await ModelProviderBinding.prepare(id: "veil-test", config: config, key: "fixture", manualOnly: true)
+        for driver in [nil, "dsh", "opencode", "codex"] as [String?] {
+            do {
+                try await binding.verifyConnection(key: "fixture", driver: driver) { _ in throw URLError(.notConnectedToInternet) }
+                Issue.record("Expected transport failure")
+            } catch let error as DomainError {
+                #expect(error.args["reason"] == "verification_network")
+                #expect(error.args["driver"] == driver)
+            }
+        }
+    }
+
     private let key = "fixture-key"
     private let baseURL = "https://example.org/proxy/v1"
 
@@ -13,7 +27,7 @@ import VeilProtocol
         let base = "https://opencode.ai/inference/go/openai/v1"
         let config = CustomModelProvider(baseURL: base, api: "openai-completions", manualModelIDs: [])
         let catalog = try await PiCustomProvider.discoverCatalog(id: "veil-example", config: config, key: key,
-            driver: "pi", shared: true, preferBearer: false) { request in
+            driver: nil, shared: true, preferBearer: false) { request in
                 #expect(request.url?.absoluteString == base + "/models")
                 return (200, Data(#"""
                     {"data":[
@@ -187,7 +201,7 @@ import VeilProtocol
         }
         let config = CustomModelProvider(baseURL: baseURL, api: "openai-completions", manualModelIDs: [])
         let catalog = try await PiCustomProvider.discoverCatalog(id: "veil-example", config: config, key: key,
-                                                                 driver: "pi", shared: true, preferBearer: false, fetch: fetch)
+                                                                 driver: nil, shared: true, preferBearer: false, fetch: fetch)
         #expect(catalog.modelIDs == ["demo"])
         #expect(calls.withLock { $0 } == Array(repeating: "/proxy/v1/models", count: bearer ? 3 : 2))
         let saved = try await catalog.detectingAPIs(key: key, shared: true, fetch: fetch)
@@ -252,7 +266,7 @@ import VeilProtocol
         ], shared: true)
         let calls = OSAllocatedUnfairLock(initialState: [String]())
         let catalog = try await PiCustomProvider.discoverCatalog(id: "veil-example", config: config, key: key,
-            driver: "pi", shared: true, preferBearer: false) { request in
+            driver: nil, shared: true, preferBearer: false) { request in
                 let url = try #require(request.url)
                 calls.withLock { $0.append(url.absoluteString) }
                 if url.host == "open.bigmodel.cn" { throw URLError(.cannotConnectToHost) }

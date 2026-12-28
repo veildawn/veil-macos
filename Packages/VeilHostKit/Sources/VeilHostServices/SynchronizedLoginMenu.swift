@@ -4,7 +4,17 @@ import VeilProtocol
 /// Devin 3000.17.20 sends synchronized PTY frames. After the first frame it
 /// repaints only the old and new rows, in screen order (not selection order).
 /// No cursor position or user keystroke is evidence of a selected option.
-struct DevinLoginMenu {
+struct SynchronizedLoginMenu {
+    static func secretField(_ line: String) -> String? {
+        if line.contains("what domain do you use devin on") || line.contains("e.g. acme") { return "domain" }
+        if line.contains("paste"), line.contains("token"), !line.contains("manually") { return "token" }
+        return nil
+    }
+
+    static func isMenu(_ tail: String) -> Bool {
+        tail.contains("browser") && !tail.contains("opening") && !tail.contains("waiting") && !tail.contains("opened")
+    }
+
     static let methods = ["Log in with browser", "Paste a token manually", "Log in with Windsurf for Enterprise"]
     static let enterprise = ["Log in with Windsurf", "Paste a Windsurf token manually"]
     private static let begin = Data("\u{1b}[?2026h".utf8)

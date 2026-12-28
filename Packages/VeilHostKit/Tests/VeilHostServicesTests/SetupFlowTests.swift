@@ -92,13 +92,48 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
 
 @Suite(.serialized) struct SetupFlowTests {
     @Test func kimiInstallAndRegionChangeRefreshTheIsolatedACPCatalog() async throws {
+        try await checkRegionChanges(profile: .kimi, sites: ["mainland-cn": "kimi.com", "global": "kimi.ai"], browser: false)
+    }
+
+    @Test func workBuddyInstallAndRegionChangeRefreshTheIsolatedACPCatalog() async throws {
+        try await checkRegionChanges(profile: .workbuddy, sites: ["mainland-cn": "codebuddy.cn", "global": "codebuddy.ai"], browser: true)
+    }
+
+    private func checkRegionChanges(profile original: ACPProfile, sites: [String: String], browser: Bool) async throws {
         let fixture = SetupFixture()
         let root = fixture.directory
         try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
 
-        // A fake CLI publishes the selected region as its only model. Both the
-        // login PTY and the scratch ACP session must use the same private home.
-        let script = """
+        // Login and catalog refresh must use the same private home, whether
+        // login uses an ACP request or the CLI's terminal command.
+        let script = browser ? #"""
+        #!/bin/sh
+        set -eu
+        test "$CODEBUDDY_CONFIG_DIR" = "$HOME/.codebuddy"
+        test "$CODEBUDDY_AUTH_FILE_PATH" = "$HOME/.codebuddy/auth/session.info"
+        test -n "$VEIL_AGENT_INSTANCE"
+        if [ "$1" = --version ]; then echo 2.192.0; exit 0; fi
+        test "$*" = "--acp --strict-mcp-config --setting-sources user"
+        read -r request
+        echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"internal"},{"id":"external"}]}}'
+        read -r request
+        case "$request" in
+          *authenticate*)
+            if env | grep -Eq '^CODEBUDDY_(API_KEY|INTERNET_ENVIRONMENT)='; then exit 1; fi
+            case "$request" in
+              *internal*) echo mainland-cn > "$CODEBUDDY_AUTH_FILE_PATH" ;;
+              *external*) echo global > "$CODEBUDDY_AUTH_FILE_PATH" ;;
+              *) exit 1 ;;
+            esac
+            echo '{"jsonrpc":"2.0","id":2,"result":{"_meta":{"account":"PRIVATE_LOGIN"}}}' ;;
+          *session*new*)
+            if env | grep -q '^CODEBUDDY_API_KEY='; then region=key; else region=$(cat "$CODEBUDDY_AUTH_FILE_PATH"); fi
+            printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"w","models":{"availableModels":[{"modelId":"%s"}]}}}\n' "$region"
+            echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"w","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}}}' ;;
+          *) exit 1 ;;
+        esac
+        read -r request
+        """# : """
         #!/bin/sh
         set -eu
         test "$KIMI_CODE_HOME" = "$HOME/.kimi-code"
@@ -120,17 +155,17 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
         esac
         """
         try script.write(toFile: "\(root)/installer", atomically: true, encoding: .utf8)
-        var profile = ACPProfile.kimi
-        profile.executable = "\(root)/fake-kimi"
+        var profile = original
+        profile.executable = "\(root)/fake-\(profile.kind)"
         var entry = try #require(ProviderManifest.entry(for: profile.kind))
         entry.installCommand = "/usr/bin/install -m 755 \(root)/installer \(profile.executable)"
-        entry.loginCommand = nil
-        entry.loginVariants = ["global": "\(profile.executable) login --region global",
-                               "mainland-cn": "\(profile.executable) login --region mainland-cn"]
+        let executable = entry.executable
+        entry.loginVariants = entry.loginVariants?.mapValues { profile.executable + $0.dropFirst(executable.count) }
         var config = VeilHost.Configuration(dataDirectory: "\(root)/data", socketPath: fixture.socket, worktreesRoot: "\(root)/w",
                                             scratchRoot: "\(root)/s", drivers: [ACPDriver(profile)], resolveLoginShell: false,
                                             appVersion: "test", probeOnStart: false)
         config.manifest = [entry]
+        config.apiKeyVault = InMemorySecretVault()
         let host = try await VeilHost.start(config)
         defer {
             Task {
@@ -143,7 +178,7 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
         defer { client.close() }
         let instance = try #require((try await client.call(.providerList) as VPProviderListResponse).providers.first)
         #expect(instance.state == .notInstalled)
-        #expect(instance.capabilities.accountLoginTargets == ["mainland-cn": "kimi.com", "global": "kimi.ai"])
+        #expect(instance.capabilities.accountLoginTargets == sites)
         await #expect(throws: VPRemoteError(code: VPErrorCode.invalidArgument, args: ["field": "login_target"])) {
             let _: VPEmpty = try await client.call(.providerSetupStart, VPProviderSetupStartRequest.with {
                 $0.instanceID = instance.id
@@ -153,12 +188,19 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
         }
 
         for (target, action) in [("global", VPSetupAction.install), ("mainland-cn", .login)] {
+            if browser && action == .login {
+                let keyed: VPProviderUpdateResponse = try await client.call(.providerAPIKeyPut, VPProviderAPIKeyPutRequest.with {
+                    $0.instanceID = instance.id
+                    $0.apiKey = "fixture-temporary"
+                })
+                #expect(keyed.provider.authMode == .apiKey)
+            }
             let plan: VPProviderSetupPlanResponse = try await client.call(.providerSetupPlan, VPProviderSetupPlanRequest.with {
                 $0.instanceID = instance.id
                 $0.loginTarget = target
             })
             try #require(plan.plan.action == action)
-            let login = "\(profile.executable) login --region \(target)"
+            let login = try #require(entry.loginVariants?[target])
             try #require(plan.plan.commands == (action == .install ? [entry.installCommand, login] : [login]))
             // Progress is live only. Consume the initial snapshot (which can
             // still be the previous region's success) before starting the CLI.
@@ -171,12 +213,17 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
                 $0.action = action
                 $0.loginTarget = target
             })
-            let steps = try await follow(stream.items, into: [VPSetupFlow](), timeout: .seconds(15), apply: { steps, item in
-                steps.append(try VPProviderSetupUpdate(serializedBytes: item.payload).flow)
-            }, until: { steps in
-                guard let step = steps.last else { return false }
+            let updates = try await follow(stream.items, into: [VPProviderSetupUpdate](), timeout: .seconds(15), apply: { updates, item in
+                updates.append(try VPProviderSetupUpdate(serializedBytes: item.payload))
+            }, until: { updates in
+                guard let step = updates.last?.flow else { return false }
                 return [.succeeded, .failed, .cancelled].contains(step.phase)
             })
+            if browser {
+                #expect(updates.contains { $0.login.kind == .browser })
+                #expect(updates.filter { $0.flow.stepAction == .login }.allSatisfy { $0.output.isEmpty })
+            }
+            let steps = updates.map(\.flow)
             let flow = try #require(steps.last)
             try #require(flow.phase == .succeeded)
             #expect(flow.command == login)
@@ -186,6 +233,7 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
             }
             let updated = try #require((try await client.call(.providerList) as VPProviderListResponse).providers.first)
             #expect(updated.isReady)
+            #expect(updated.authMode == .vendorCli)
             #expect(updated.models.map(\.id) == [target])
             #expect(updated.models.allSatisfy { $0.promptLoginTarget.isEmpty })
         }

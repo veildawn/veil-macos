@@ -53,11 +53,7 @@ public struct AgentIsolation: Sendable, Equatable {
         return supports(parsed)
     }
 
-    public static let profiles: [String: Self] = Dictionary(
-        uniqueKeysWithValues: DriverRegistry.builtInDrivers().compactMap { driver in
-            driver.descriptor.isolation.map { (driver.kind, $0) }
-        }
-    )
+    public static let profiles = DriverRegistry.builtInDescriptors.compactMapValues(\.isolation)
 
     static func rejected(_ context: ProbeContext, driver: String, version: SemanticVersion, path: String,
                          isolation: AgentIsolation? = nil) -> ProbeResult? {

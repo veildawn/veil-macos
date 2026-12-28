@@ -202,19 +202,7 @@ enum HistoryEmbed: Equatable {
     }
 
     static func allowed(_ url: URL, home: URL = .homeDirectory) -> Bool {
-        guard url.isFileURL, (url.host ?? "").isEmpty, ["htm", "html"].contains(url.pathExtension.lowercased()),
-              !url.pathComponents.contains("..") else { return false }
-        if url.path.hasPrefix(home.path + "/.codex/visualizations/") {
-            let parts = url.pathComponents.dropFirst(home.pathComponents.count + 2)
-            return parts.count == 5 && parts.prefix(3).allSatisfy { Int($0) != nil }
-                && UUID(uuidString: parts.dropFirst(3).first ?? "") != nil
-        }
-        guard url.path.hasPrefix(home.path + "/.gemini/") else { return false }
-        let parts = url.pathComponents.dropFirst(home.pathComponents.count + 1)
-        guard parts.count >= 4, let client = parts.first,
-              ["antigravity", "antigravity-cli", "antigravity-ide", "antigravity-insiders"].contains(client),
-              parts.dropFirst().first == "brain", let id = parts.dropFirst(2).first else { return false }
-        return UUID(uuidString: id) != nil
+        HistoryArtifacts.allowsHTML(url, home: home)
     }
 
     static func read(_ url: URL, home: URL = .homeDirectory) -> String? {

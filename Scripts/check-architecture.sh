@@ -123,10 +123,15 @@ for p in swift_files(["Packages", "Apps"], exclude_generated=False):
         if kill_rx.search(line):
             errors.append(f"{p.relative_to(ROOT)}:{i}: never kill processes by name; only recorded process stamps")
 
-# 4. Hardcoded driver-name branching is forbidden outside VeilProviders and VeilToolchain/Manifest.swift.
-DRIVERS = r"(?:codex|claude|antigravity|kiro|grok|kimi|dsh|zcode|pi|opencode|devin|replay)"
+# 4. Derive the list from the compiled manifest, including new agents.
+manifest = ROOT / "Packages/VeilHostKit/Sources/VeilToolchain/Manifest.swift"
+built_in = re.findall(r'ManifestEntry\(\s*driver:\s*"([^"]+)"', manifest.read_text())
+if not built_in:
+    errors.append("could not read built-in drivers from the CLI manifest")
+DRIVERS = "(?:" + "|".join(map(re.escape, [*built_in, "replay"])) + ")"
 IDENT = r"(?:driver|kind)"
 driver_patterns = [
+    re.compile(rf'\bdriver\s*(?:=|:)\s*"{DRIVERS}"'),
     re.compile(rf'\b{IDENT}\s*(?:==|!=)\s*"{DRIVERS}"'),
     re.compile(rf'"{DRIVERS}"\s*(?:==|!=)\s*\b{IDENT}\b'),
     re.compile(rf'case\s+[^:\n]*"{DRIVERS}"'),
@@ -146,7 +151,6 @@ branch_roots = [
     "Apps/VeilCLI/Sources",
 ]
 allowed_driver_files = {
-    "Packages/VeilHostKit/Sources/VeilEngine/Store.swift",
     "Packages/VeilHostKit/Sources/VeilToolchain/Manifest.swift",
 }
 for p in swift_files(branch_roots, exclude_files=allowed_driver_files, exclude_generated=True):
@@ -156,6 +160,24 @@ for p in swift_files(branch_roots, exclude_files=allowed_driver_files, exclude_g
             if pat.search(line):
                 errors.append(f"{p.relative_to(ROOT)}:{i}: hardcoded driver-name branching is forbidden outside VeilProviders and VeilToolchain/Manifest.swift")
                 break
+
+# 5. Protocol and provider identifiers are legitimate payload data inside
+# adapters. Keep branching on a driver's identity out of those adapters too.
+for p in swift_files(["Packages/VeilHostKit/Sources/VeilProviders"]):
+    for i, line in enumerate(p.read_text().splitlines(), 1):
+        if any(pattern.search(line) for pattern in driver_patterns[1:3]):
+            errors.append(f"{p.relative_to(ROOT)}:{i}: register a driver policy instead of branching on its name")
+
+recipes = ROOT / "Packages/VeilKit/Sources/VeilProtocol/AgentSetupRecipe.swift"
+commands = re.findall(r'case \w+ = "([^"]+)"', recipes.read_text())
+if not commands:
+    errors.append("could not read setup recipes")
+for p in swift_files(branch_roots):
+    if p == recipes:
+        continue
+    for i, line in enumerate(p.read_text().splitlines(), 1):
+        if any(f'"{command}"' in line for command in commands):
+            errors.append(f"{p.relative_to(ROOT)}:{i}: use the compiled setup recipe for this command")
 
 # 6. Agent credentials are read only by the account-usage readers (PRV-09, C2).
 #    Every other mention needs a reason here, so a new credential path is a reviewed change.
@@ -176,7 +198,7 @@ NETWORK_ALLOW = {
     "Packages/VeilHostKit/Sources/VeilHostServices/BuiltinSkills.swift": "manual checks and downloads from the official Impeccable and Matt Pocock GitHub releases",
     "Packages/VeilKit/Sources/VeilClientRuntime/ReleaseNotes.swift": "reads public GitHub release notes for the installed Veil tag",
     CREDENTIAL_HOME: "official account-usage endpoints, with the instance's own credentials (PRV-09)",
-    "Packages/VeilHostKit/Sources/VeilProviders/PiCustomProvider.swift": "Catalog GET and bounded inference POST for explicit connection checks, no redirects, bounded response",
+    "Packages/VeilHostKit/Sources/VeilProviders/ModelProviderBinding.swift": "Catalog GET and bounded inference POST for explicit connection checks, no redirects, bounded response",
     "Packages/VeilHostKit/Sources/VeilProviders/ZCodeProviderCatalog.swift": "manual public catalog previews on ZCode and its HTTPS CDN, no keys or redirects, bounded responses",
     "Packages/VeilHostKit/Sources/VeilProviders/ProviderHTTPS.swift": "per-provider certificate exception for catalog and streaming model requests, no redirects",
     "Packages/VeilHostKit/Sources/VeilProviders/KimiTransport.swift": "the private loopback kimi web process the host started",

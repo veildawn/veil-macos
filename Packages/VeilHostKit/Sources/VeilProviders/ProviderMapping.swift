@@ -95,12 +95,10 @@ enum ProviderMapping {
 extension InstanceRecord {
     /// Only this layer knows which native methods carry images, video or paths.
     public var steeringMedia: VPSteeringMedia {
-        switch driver {
-        case "codex": return .sampledVideo
-        case "kimi": return .video
-        case "grok", "kiro", "zcode": return .reference
-        case "dsh", "claude", "pi": return capabilities.imageInput ? .conditionalImage : .reference
-        default: return capabilities.imageInput ? .image : .reference
+        let media = DriverRegistry.builtInDescriptors[driver]?.policy.steeringMedia ?? .image
+        if media == .image || media == .conditionalImage {
+            return capabilities.imageInput ? media : .reference
         }
+        return media
     }
 }

@@ -19,7 +19,8 @@ struct SetupAuthorizationTests {
         #expect(SetupAuthorization.candidate(driver: "codex", output: link + "\n")?.absoluteString == link)
         #expect(SetupAuthorization.candidate(driver: "codex", output: link) == nil)
         #expect(SetupAuthorization.candidate(driver: "claude", output: link + "\n") == nil)
-        for bad in ["https://auth.openai.com.evil.test/oauth/authorize", "https://user@auth.openai.com/oauth/authorize",
+        for bad in [link + "&code=private", link + "&access_token=private", link + "#id_token=private",
+                    link + "&%61pi_key=private", "https://auth.openai.com.evil.test/oauth/authorize", "https://user@auth.openai.com/oauth/authorize",
                     "https://auth.openai.com:88/oauth/authorize", "https://auth.openai.com/docs",
                     "http://auth.openai.com/oauth/authorize", "Opening your browser\n" + link] {
             #expect(SetupAuthorization.candidate(driver: "codex", output: bad + "\n") == nil)

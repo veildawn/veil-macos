@@ -9,9 +9,9 @@ struct ACPModelRoutes: Sendable {
     private var logical: [String: (id: String, provider: String)] = [:]
     private var native: [String: String] = [:]
 
-    typealias Group = (routeID: String, provider: PiCustomProvider)
+    typealias Group = (routeID: String, provider: ModelProviderBinding)
 
-    mutating func groups(for providers: [PiCustomProvider], driver: String) throws -> [Group] {
+    mutating func groups(for providers: [ModelProviderBinding], modelID: (String, String) throws -> String) throws -> [Group] {
         let routes = providers.flatMap { provider in
             provider.runtimeGroups.enumerated().map { index, group -> Group in
                 // Underscores cannot occur in a user-configured provider ID.
@@ -20,15 +20,8 @@ struct ACPModelRoutes: Sendable {
         }
         for (routeID, group) in routes where routeID != group.id {
             for model in group.modelIDs {
-                func composite(_ provider: String) throws -> String {
-                    if driver == "dsh" {
-                        let data = try JSONSerialization.data(withJSONObject: [provider, model], options: .withoutEscapingSlashes)
-                        return String(decoding: data, as: UTF8.self)
-                    }
-                    return provider + "/" + model
-                }
-                let id = try composite(group.id)
-                let routed = try composite(routeID)
+                let id = try modelID(group.id, model)
+                let routed = try modelID(routeID, model)
                 logical[routed] = (id, group.id)
                 native[id] = routed
             }
@@ -64,9 +57,7 @@ enum ACPMapping {
         var features = ACPFeatures()
         features.steering = initialize["_meta"]?["steering"]?["supported"]?.bool == true
         features.midTurnPrompts = capabilities?["_meta"]?["cognition.ai/midTurnPrompts"]?.bool == true
-        // Kiro v3 accepts _session/steer but omits it from extensionMethods.
-        features.kiroSteering = capabilities?["_meta"]?["kiro"]?.object != nil
-        features.kiroCompaction = capabilities?["_meta"]?["kiro"]?["extensionMethods"]?.array?.contains("_kiro/session/compact") == true
+        features.metadata = capabilities?["_meta"]
         features.agentVersion = initialize["agentInfo"]?["version"]?.string.flatMap(SemanticVersion.init)
         features.load = either("loadSession", "load_session")?.bool == true
         let sessions = either("sessionCapabilities", "session_capabilities")
@@ -146,13 +137,6 @@ enum ACPMapping {
                 model.providerID = group["group"]?.string
                 model.providerName = group["name"]?.string
             }
-            if profile?.kind == "opencode", let slug = OpenCodeMapping.parseModelSlug(id) {
-                model.providerID = slug.providerID
-                if let name = model.displayName, let separator = name.range(of: " / ") {
-                    model.providerName = String(name[..<separator.lowerBound])
-                    model.displayName = String(name[separator.upperBound...])
-                }
-            }
             if let deferred = profile?.deferredSelection {
                 model.isDefault = id == (accountDefault ?? deferred.fallbackDefault)
                 guard !model.isDefault, id != deferred.fallbackDefault else {
@@ -190,6 +174,7 @@ enum ACPMapping {
                     readThinking(configOptions, into: &model)
                 }
             } else if !model.efforts.isEmpty { model.effortOptionsKnown = true }
+            profile?.extensions.readModelMetadata?(entry, &model)
             return model
         }
     }
@@ -221,7 +206,7 @@ enum ACPMapping {
         case .contextOverflow, .sessionNotFound, .unknown:
             break
         }
-        if driver == "grok", error.data?["kind"] == "compact_failed" {
+        if error.data?["kind"] == "compact_failed" {
             return DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "compact_failed", "message": message])
         }
         // Recorded on grok 1.0.92: `session/new` → -32000 "Authentication required".
@@ -263,12 +248,13 @@ enum ACPMapping {
         return ProviderFailureClassifier.limitOutcome(message, resetAt: RateLimitResetParser.parseResetAt(from: message), confirmed: confirmed)
     }
 
-    static func outcome(_ stopReason: String?, driver: String) -> TurnOutcome {
-        switch stopReason {
+    static func outcome(_ stopReason: String?, profile: ACPProfile) -> TurnOutcome {
+        let driver = profile.kind
+        return switch stopReason {
         case "cancelled": .interrupted
-        case "refusal" where driver == "antigravity": .limited(resetAt: nil)
+        case "refusal" where profile.extensions.refusal == .rateLimit: .limited(resetAt: nil)
         // OpenCode 2.6.7 sends ACP refusal for finish=content-filter or error=provider.content-filter.
-        case "refusal" where driver == "opencode":
+        case "refusal" where profile.extensions.refusal == .contentFilter:
             .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "content_filter"]))
         case "refusal": .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "refusal"]))
         case "max_tokens": .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": driver, "reason": "max_tokens"]))
@@ -278,14 +264,14 @@ enum ACPMapping {
         }
     }
 
-    static func usage(_ value: JSONValue?, driver: String = "") -> Usage? {
+    static func usage(_ value: JSONValue?, excludingCache: Bool = false) -> Usage? {
         guard let value, !value.isNull, let obj = value.object else { return nil }
         let keys = ["inputTokens", "cachedReadTokens", "cachedWriteTokens", "outputTokens", "thoughtTokens", "reasoningTokens", "totalTokens"]
         guard keys.contains(where: { obj[$0]?.tokenCount != nil }) else { return nil }
         func number(_ key: String) -> UInt64 { obj[key]?.tokenCount ?? 0 }
         let cached = number("cachedReadTokens")
         let rawInput = number("inputTokens")
-        let inputTokens = driver == "antigravity" ? rawInput + cached : rawInput
+        let inputTokens = excludingCache ? rawInput + cached : rawInput
         let reasoning = obj["thoughtTokens"]?.tokenCount ?? number("reasoningTokens")
         return Usage(inputTokens: inputTokens, cachedInputTokens: cached, outputTokens: number("outputTokens"),
                      reasoningTokens: reasoning)
@@ -348,12 +334,12 @@ enum ACPMapping {
         guard !tools.isEmpty, !hasExplicitShellCommandInput(call),
               !["edit", "delete", "move"].contains(call["kind"]?.string ?? "") else { return false }
         let inputs = [call["rawInput"], call["args"]].compactMap { $0 }
-        let servers = inputs.compactMap { $0["ServerName"]?.string } + [ACPKiroSupport.mcpServerName(call)].compactMap { $0 }
-        let names = inputs.compactMap { $0["ToolName"]?.string } + [ACPKiroSupport.mcpToolID(call)].compactMap { $0 }
+        let servers = inputs.compactMap { $0["ServerName"]?.string } + [ACPToolMetadata.mcpServerName(call)].compactMap { $0 }
+        let names = inputs.compactMap { $0["ToolName"]?.string } + [ACPToolMetadata.mcpToolID(call)].compactMap { $0 }
         guard Set(servers) == [McpEndpoint.serverName], Set(names).count == 1, let name = names.first,
               tools.contains(name) else { return false }
         let paired = inputs.contains { $0["ServerName"]?.string == McpEndpoint.serverName && $0["ToolName"]?.string == name }
-        return paired || (ACPKiroSupport.mcpServerName(call) == McpEndpoint.serverName && ACPKiroSupport.mcpToolID(call) == name)
+        return paired || (ACPToolMetadata.mcpServerName(call) == McpEndpoint.serverName && ACPToolMetadata.mcpToolID(call) == name)
     }
 
     /// For display only. Veil's own MCP tools (`veil_*` on the built-in `veil` server).
@@ -368,9 +354,9 @@ enum ACPMapping {
         }
         let rawInput = call["rawInput"] ?? call["args"]
         if hasExplicitShellCommandInput(call) { return nil }
-        if let kiroServer = ACPKiroSupport.mcpServerName(call) {
-            guard kiroServer == "veil" else { return nil }
-            if let toolID = ACPKiroSupport.mcpToolID(call), isValidVeilTool(toolID) {
+        if let metadataServer = ACPToolMetadata.mcpServerName(call) {
+            guard metadataServer == "veil" else { return nil }
+            if let toolID = ACPToolMetadata.mcpToolID(call), isValidVeilTool(toolID) {
                 return toolID
             }
         }
@@ -439,9 +425,9 @@ enum ACPMapping {
         if let veilTool = builtinMCPToolName(call) {
             return ("veil", veilTool)
         }
-        if let kiroServer = ACPKiroSupport.mcpServerName(call) {
-            let tool = ACPKiroSupport.mcpToolID(call) ?? call["title"]?.string ?? "tool"
-            return (kiroServer, tool)
+        if let metadataServer = ACPToolMetadata.mcpServerName(call) {
+            let tool = ACPToolMetadata.mcpToolID(call) ?? call["title"]?.string ?? "tool"
+            return (metadataServer, tool)
         }
         let rawInput = call["rawInput"] ?? call["args"]
         if let explicitServer = rawInput?["ServerName"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -501,15 +487,15 @@ enum ACPMapping {
     }
 
     /// Extracts shell command output while filtering out Kimi's streamed raw-input JSON fragments during `inProgress`.
-    static func commandOutput(_ call: JSONValue, status: ItemStatus, driver: String) -> String? {
+    static func commandOutput(_ call: JSONValue, status: ItemStatus, tools: ACPExtensions.Tools) -> String? {
         let rawInput = call["rawInput"] ?? call["args"]
-        if driver == "grok", let output = call["rawOutput"]?["output_for_prompt"]?.string, !output.isEmpty {
+        if let output = tools.commandOutput?(call), !output.isEmpty {
             return output
         }
         let structuredOut = call["rawOutput"]?["output"]?.string
             ?? call["rawOutput"]?["stdout"]?.string
             ?? call["rawOutput"]?.string
-        if status == .inProgress, driver == "kimi" {
+        if status == .inProgress, tools.structuredOutputWhileRunning {
             return structuredOut
         }
         let contentText = text(call["content"])
@@ -583,7 +569,7 @@ enum ACPMapping {
             default: .decline
             }
             let base = option["name"]?.string
-            let warning = ACPAntigravitySupport.securityWarning(option: option)
+            let warning = ACPToolMetadata.securityWarning(option: option)
             let label: String?
             if let warning {
                 label = (base?.isEmpty == false ? "\(base!) — \(warning)" : warning)
@@ -615,7 +601,8 @@ enum ACPMapping {
         }
     }
 
-    static func item(_ call: JSONValue, workspace: String, driver: String = "") -> AgentItem? {
+    static func item(_ call: JSONValue, workspace: String, profile: ACPProfile? = nil) -> AgentItem? {
+        let tools = profile?.extensions.tools ?? .init()
         guard let id = call["toolCallId"]?.string else { return nil }
         var status: ItemStatus = switch call["status"]?.string {
         case "completed": .completed
@@ -624,30 +611,26 @@ enum ACPMapping {
         default: .inProgress
         }
         let mcpTarget = mcpToolTarget(call)
-        if driver == "dsh", mcpTarget == nil, let files = DSHDriver.patchChanges(call, workspace: workspace) {
+        if mcpTarget == nil, let files = tools.patch?(call, workspace) {
             return AgentItem(nativeID: id, kind: .fileChange, status: status, fileChanges: files)
         }
-        // Grok sends the native kind in metadata first. Classify the first
-        // item correctly so later output and edits update the same typed row.
-        // Never infer permissions from presentation metadata.
-        let initialKind = driver == "grok" && mcpTarget == nil ? call["_meta"]?["x.ai/tool"]?["kind"]?.string : nil
-        let nativeKind = driver == "dsh" && mcpTarget == nil ? DSHDriver.displayKind(call) : nil
-        let kind = nativeKind ?? call["kind"]?.string ?? (initialKind == "write" ? "edit" : initialKind)
+        let nativeKind = mcpTarget == nil ? tools.displayKind?(call) : nil
+        let kind = nativeKind ?? call["kind"]?.string
         switch kind {
         case "execute" where mcpTarget == nil:
             let rawInput = call["rawInput"] ?? call["args"]
             let cwd = rawInput?["cwd"]?.string ?? rawInput?["Cwd"]?.string ?? rawInput?["workingDirectory"]?.string
-            let output = commandOutput(call, status: status, driver: driver)
+            let output = commandOutput(call, status: status, tools: tools)
             let code: Int32?
-            if driver == "dsh" {
-                code = exitCode(call, output: nil) ?? DSHDriver.exitCode(output)
+            if let parse = tools.exitCode {
+                code = exitCode(call, output: nil) ?? parse(output)
                 if status == .completed, let code, code != 0 { status = .failed }
             } else {
                 code = exitCode(call, output: output)
-                if ACPAntigravitySupport.isCommandFailure(call, exitCode: code) { status = .failed }
+                if ACPToolMetadata.isCommandFailure(call, exitCode: code) { status = .failed }
             }
             let commandLine = command(call)
-            let workdir = driver == "dsh" ? rawInput?["workdir"]?.string : nil
+            let workdir = tools.workdirKey.flatMap { rawInput?[$0]?.string }
             let details = CommandDetails(command: commandLine, cwd: cwd ?? workdir, exitCode: code,
                                          outputSummary: output.map { ProviderMapping.summarize($0) }, outputBytes: output.map { UInt64($0.utf8.count) })
             return AgentItem(nativeID: id, kind: .command, status: status,
@@ -684,15 +667,15 @@ enum ACPMapping {
                     ?? rawOut?.string
                     ?? rawOut.flatMap { ProviderMapping.compactJSON($0) }
             }
-            let server = mcpTarget?.server ?? ACPKiroSupport.mcpServerName(call)
+            let server = mcpTarget?.server ?? ACPToolMetadata.mcpServerName(call)
             let resultSummary = outputText.map { output in
                 guard kind == "read", server == nil, mcpTarget == nil, status == .completed else {
                     return ProviderMapping.summarize(output)
                 }
-                return ProviderMapping.readPreview(driver == "dsh" ? DSHDriver.readSource(output) : output)
+                return ProviderMapping.readPreview(tools.readSource?(output) ?? output)
             }
             let resolvedTool = mcpTarget?.tool
-                ?? (title.isEmpty ? (ACPKiroSupport.mcpToolID(call) ?? call["kind"]?.string ?? "tool") : title)
+                ?? (title.isEmpty ? (ACPToolMetadata.mcpToolID(call) ?? call["kind"]?.string ?? "tool") : title)
             return AgentItem(
                 nativeID: id,
                 kind: .toolCall,

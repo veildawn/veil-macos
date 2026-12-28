@@ -113,13 +113,13 @@ struct FailureClassifierTests {
     }
 
     @Test func openCodeACPRefusalReportsProviderFiltering() {
-        #expect(ACPMapping.outcome("refusal", driver: "opencode") == .failed(DomainError(
+        #expect(ACPMapping.outcome("refusal", profile: OpenCodeDriver.acp) == .failed(DomainError(
             VPErrorCode.providerTurnFailed, ["driver": "opencode", "reason": "content_filter"]
         )))
-        #expect(ACPMapping.outcome("refusal", driver: "grok") == .failed(DomainError(
+        #expect(ACPMapping.outcome("refusal", profile: .grok) == .failed(DomainError(
             VPErrorCode.providerTurnFailed, ["driver": "grok", "reason": "refusal"]
         )))
-        #expect(ACPMapping.outcome("refusal", driver: "antigravity") == .limited(resetAt: nil))
+        #expect(ACPMapping.outcome("refusal", profile: .antigravity) == .limited(resetAt: nil))
     }
 
     @Test func openCodeServerErrorKeepsItsMessage() {

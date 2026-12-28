@@ -137,13 +137,13 @@ Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries 
 | Integration | Agent and executable |
 | --- | --- |
 | Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`) |
-| Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek (`dsh`), OpenCode 2.x (`opencode`) |
+| Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek (`dsh`), OpenCode 2.x (`opencode`), WorkBuddy Code (`codebuddy`) |
 
 Isolated agent instances without saved permissions can use your Mac’s Git and GitHub CLI configuration, SSH agent and npm configuration by default. Saved choices are preserved. Open **Isolation & Grants** for the instance to turn off individual permissions. Changes take effect on the next turn. Reopen any existing terminals.
 
 Follow-up messages use **Steer** by default on Mac, paired phones and the CLI. If you switch agents or models while a reply is streaming, your next message waits for that turn to finish. When another agent takes over, the handoff includes the rest of the reply. In **Settings → Threads & Concurrency → Follow-up messages**, choose **Queue** to wait for the current turn to finish. A queued message for the same member and model can still be steered. The CLI accepts an explicit `--steer`. If steering is unavailable or rejected, the message is queued. If delivery is uncertain, check the conversation before resending.
 
-Update older installations before starting a conversation. Veil requires Kimi Code 2.10.1, Antigravity 1.5.31, Kiro 3.13.0, Grok Build 1.0.116, Devin 3000.17.20, OpenCode 2.6.6 and ZCode CLI 0.18.4 or later.
+Update older installations before starting a conversation. Veil requires Kimi Code 2.10.1, Antigravity 1.5.31, Kiro 3.13.0, Grok Build 1.0.116, Devin 3000.17.20, OpenCode 2.6.6, WorkBuddy Code CLI 2.192.0 and ZCode CLI 0.18.4 or later.
 
 Kimi Code uses a private local server for conversations and ACP for model discovery. DeepSeek receives guidance through a temporary plugin in its ACP process. Each agent decides when to consume input during generation or tool use.
 
@@ -170,6 +170,8 @@ Codex, Kimi Code and Pi (1.10.0 or later) support rollback. Use the rollback but
 Veil uses a private ACP process for OpenCode 2.x. You can switch models, resume sessions and steer when the server advertises support. Rollback is unavailable. If several accounts are saved for one provider, use OpenCode to choose which account to sign out of.
 
 DeepSeek requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
+
+WorkBuddy Code uses the [standalone CLI over ACP](https://wb.tencentbuddy.com/docs/cli/acp). Install it from **Agents → WorkBuddy Code** or run `npm install -g @tencent-ai/codebuddy-code@latest`. Create one instance per account and choose mainland China or global sign-in to authorize in your browser. API keys use the mainland China service. Veil leaves desktop credentials untouched. Each instance gets its own configuration, login files, session history and `.codebuddy/skills` directory. Veil applies skill and MCP settings per instance and project. The CLI can still read files in a shared workspace, including project skills and `.codebuddy/models.json`.
 
 Open **Settings → Model settings → Add custom provider**, select a provider, enter one API key and review the models. Presets automatically detect compatible APIs. For **Custom provider**, fill in one or more addresses for Chat Completions, Responses and Anthropic Messages. They can use different hosts or paths. Enter a base URL or a standard endpoint ending in `/v1/chat/completions`, `/v1/responses` or `/v1/messages`. Leave unused fields blank. Every address you enter must pass verification with the same key before Veil saves the connection. Choose **Link instance** to share the connection. Each instance uses a compatible API automatically. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
 

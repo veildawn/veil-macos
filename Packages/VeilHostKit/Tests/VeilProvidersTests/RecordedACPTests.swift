@@ -1213,7 +1213,7 @@ import VeilProtocol
             "rawInput": ["epoch": 5, "snapshot": "none"],
             "content": [["type": "text", "text": #"{"epoch":5,"snapshot":"none"}"#]],
         ]
-        let runningItem = try #require(ACPMapping.item(inProgressEcho, workspace: "/w", driver: "kimi"))
+        let runningItem = try #require(ACPMapping.item(inProgressEcho, workspace: "/w", profile: .kimi))
         #expect(runningItem.status == .inProgress)
         #expect(runningItem.toolCall?.argumentsSummary?.contains("\"epoch\":5") == true)
         #expect(runningItem.toolCall?.resultSummary == nil)
@@ -1226,7 +1226,7 @@ import VeilProtocol
             "rawInput": ["epoch": 5, "snapshot": "none"],
             "content": [["type": "text", "text": #"{"epoch":5,"snapshot":"none"}"#]],
         ]
-        let cancelledItem = try #require(ACPMapping.item(cancelledEcho, workspace: "/w", driver: "kimi"))
+        let cancelledItem = try #require(ACPMapping.item(cancelledEcho, workspace: "/w", profile: .kimi))
         #expect(cancelledItem.status == .interrupted)
         #expect(cancelledItem.toolCall?.resultSummary == nil)
     }
@@ -1291,9 +1291,9 @@ import VeilProtocol
             "toolCallId": "cmd-fail", "kind": "execute", "status": "completed",
             "rawInput": ["CommandLine": "false", "cwd": "/work/sub"],
             "rawOutput": ["exitCode": 1, "output": "boom"],
-        ], workspace: "/work", driver: "antigravity"))
+        ], workspace: "/work", profile: .antigravity))
         #expect(failedCmd.status == .failed && failedCmd.command?.cwd == "/work/sub")
-        #expect(ACPMapping.outcome("refusal", driver: "antigravity") == .limited(resetAt: nil))
+        #expect(ACPMapping.outcome("refusal", profile: .antigravity) == .limited(resetAt: nil))
 
         let reqWithWarning = ACPMapping.request(
             native: "r1",
@@ -1330,7 +1330,7 @@ import VeilProtocol
         let kiroEdit = try #require(ACPMapping.item([
             "toolCallId": "fs-1", "kind": "edit", "status": "completed",
             "content": [["type": "diff", "path": "file:///w/hello.txt", "oldText": "", "newText": "hi\n"]],
-        ], workspace: "/w", driver: "kiro"))
+        ], workspace: "/w", profile: .kiro))
         #expect(kiroEdit.fileChanges == [FileChangeRecord(path: "hello.txt", kind: .add, additions: 1, deletions: 0).previewing("+hi")])
 
         let turnApproval = try #require(ACPKiroSupport.approvalRequest(

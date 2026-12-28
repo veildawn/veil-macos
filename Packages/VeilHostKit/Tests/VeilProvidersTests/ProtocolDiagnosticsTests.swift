@@ -4,6 +4,16 @@ import VeilProtocol
 @testable import VeilProviders
 
 @Suite struct ProtocolDiagnosticsTests {
+    @Test func recognizesEveryRegisteredDriverWithoutAcceptingArbitraryNames() {
+        for driver in DriverRegistry.builtInDrivers() {
+            let sink = ProtocolDiagnostics()
+            sink.configure(enabled: true, clear: false)
+            sink.record(stream: UUID(), driver: driver.kind, direction: "in", line: Data("{}".utf8))
+            sink.record(stream: UUID(), driver: driver.kind + "/private", direction: "in", line: Data("{}".utf8))
+            #expect(sink.report(includeFrames: false).streams.map(\.driver) == [driver.kind, "other"])
+        }
+    }
+
     @Test func optInAndOnlyPredefinedMetadataCanBeExported() throws {
         let sink = ProtocolDiagnostics()
         let trace = try #require(ProtocolTrace.open(in: nil, diagnostics: sink, driver: "private", owner: "userID"))

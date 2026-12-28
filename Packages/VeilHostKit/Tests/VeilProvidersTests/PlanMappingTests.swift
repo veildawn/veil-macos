@@ -79,6 +79,13 @@ import VeilEngine
         #expect(list?.steps == [.init(text: "Two", status: .completed)])
     }
 
+    @Test func privateChecklistNamesCannotOverrideAnotherProfile() {
+        let call: JSONValue = ["_meta": ["x.ai/tool": ["name": "TodoWrite"], "kiro": ["toolId": "todo_list"]]]
+        #expect(ACPProfile.grok.extensions.checklist.writerName(call, id: "1") == "TodoWrite")
+        #expect(ACPProfile.kiro.extensions.checklist.writerName(call, id: "1") == "todo_list")
+        #expect(ACPProfile.workbuddy.extensions.checklist.writerName(call, id: "1") == nil)
+    }
+
     @Test func kiroTracksChangesAcrossCalls() {
         var tasks = KiroTasks()
         func apply(_ input: JSONValue) -> PlanDetails? {
@@ -98,8 +105,8 @@ import VeilEngine
         func receive(_ id: String, _ input: JSONValue) throws -> PlanDetails? {
             let call: JSONValue = ["toolCallId": .string(id), "title": "Checklist", "status": "completed",
                                    "_meta": ["kiro": ["toolId": "todo_list"]], "rawInput": input]
-            let item = try #require(ACPMapping.item(call, workspace: "/work", driver: "kiro"))
-            return updates.tool(call, item: item, driver: "kiro").plan
+            let item = try #require(ACPMapping.item(call, workspace: "/work", profile: .kiro))
+            return updates.tool(call, item: item, format: .incrementalTasks).plan
         }
         _ = try receive("a", ["command": "create", "tasks": [["task_description": "A"]]])
         let add: JSONValue = ["command": "add", "new_tasks": [["task_description": "B"]]]

@@ -11,7 +11,7 @@ extension OpenCodeDriver {
     // The executable can be upgraded in place between a probe and a new session.
     func usesACP(_ path: String, environment: [String: String], instance: InstanceID) async throws -> Bool {
         var context = ProbeContext(instanceID: instance, environment: environment, executablePath: path)
-        context.environment[PiCustomProvider.catalogVariable] = nil
+        context.environment[ModelProviderBinding.catalogVariable] = nil
         switch await probeStandardCLI(context, capabilities: Self.capabilities) {
         case let .ready(cli): return Self.usesACP(cli.version)
         case let .failed(result):
@@ -49,22 +49,32 @@ extension OpenCodeDriver {
     // "build" selects the working agent. Keep permissions
     // interactive in OpenCode so changing modes never requires a server restart.
     static let acp: ACPProfile = {
-        var profile = ACPProfile(kind: "opencode", executable: "opencode", arguments: ["acp"],
-            defaultDirectories: defaultDirectories, minimumVersion: minimumVersion,
+        var profile = ACPProfile(cli: cli, arguments: ["acp"],
+            steering: .injection, clientMetadata: ["opencode/child-session-updates": true], extensions: .openCode,
             sessionModes: [.supervised: "build", .autoAcceptEdits: "build"],
             modeFallbacks: [.auto: .supervised], approvesEverything: [.fullAccess],
             resume: true, imageInput: true, usageReporting: true, compaction: true,
             usageFetcher: { try await OpenCodeAccountUsage.fetch($0) },
             accountLoginTargets: OpenCodeProviders.accountLoginTargets, loginTargetKind: .modelProvider,
             probeModelOptions: true, subagentFormat: .opencode,
-            isolation: isolation, apiKeySupport: descriptor.apiKeySupport)
+            isolation: isolation, apiKeySupport: .modelProviders(
+                environmentVariables: OpenCodeProviders.environmentVariables,
+                logoutArguments: OpenCodeProviders.logoutArguments))
+        profile.extensions.readModelMetadata = { _, model in
+            guard let slug = OpenCodeMapping.parseModelSlug(model.id) else { return }
+            model.providerID = slug.providerID
+            if let name = model.displayName, let separator = name.range(of: " / ") {
+                model.providerName = String(name[..<separator.lowerBound])
+                model.displayName = String(name[separator.upperBound...])
+            }
+        }
         profile.modelProviders = OpenCodeProviders.options
         return profile
     }()
 
     static func configureACP(_ env: inout [String: String], forSession: Bool = false) throws -> ACPProfile {
         var profile = acp
-        let custom = try PiCustomProvider.take(from: &env)
+        let custom = try ModelProviderBinding.take(from: &env)
         profile.modelProviders += custom.map(\.option)
         let input = env["OPENCODE_CONFIG_CONTENT"] ?? "{}"
         guard var config = try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any] else {
@@ -76,7 +86,7 @@ extension OpenCodeDriver {
                 profile.providerRelays = try ProviderRelay.start(for: active, environment: &env)
             }
             var providers = config["providers"] as? [String: Any] ?? [:]
-            for (routeID, provider) in try profile.modelRoutes.groups(for: active, driver: "opencode") {
+            for (routeID, provider) in try profile.modelRoutes.groups(for: active, modelID: { $0 + "/" + $1 }) {
                 providers[routeID] = try OpenCodeProviders.entry(provider, relay: profile.providerRelays[provider.id])
             }
             config["providers"] = providers

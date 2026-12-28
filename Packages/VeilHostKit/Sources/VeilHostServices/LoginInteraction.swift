@@ -7,16 +7,20 @@ struct LoginInteraction {
     private var buffer = Data()
     private(set) var challenge = VPLoginChallenge()
     private var submittedSecret = false
-    private var devin = DevinLoginMenu()
+    private var methodMenu = SynchronizedLoginMenu()
+
+    mutating func waitingForBrowser() {
+        challenge = .with { $0.kind = .browser }
+    }
 
     mutating func answered(_ data: Data) {
         buffer.removeAll()
         if data == Data("\u{1b}[A".utf8) || data == Data("\u{1b}[B".utf8) {
-            devin.moved()
+            methodMenu.moved()
             challenge.selection = ""
             return
         }
-        devin = DevinLoginMenu()
+        methodMenu = SynchronizedLoginMenu()
         submittedSecret = data.count > 1 && challenge.kind != .confirm && challenge.selection != "domain"
         challenge = .with { $0.kind = .submitted }
     }
@@ -26,7 +30,7 @@ struct LoginInteraction {
         // redraw. Do not retain it or offer links from it after secret input.
         if submittedSecret { return }
         let synchronizedMenu = LoginDestination.interaction(for: driver) == .synchronizedMenu
-        if synchronizedMenu, acceptsInput, devin.feed(bytes, challenge: &challenge) {
+        if synchronizedMenu, acceptsInput, methodMenu.feed(bytes, challenge: &challenge) {
             buffer.removeAll()
             return
         }
@@ -41,9 +45,9 @@ struct LoginInteraction {
         if let url = Self.authorizationURL(in: text, driver: driver) { challenge.authorizationURL = url }
         if let code = Self.deviceCode(in: text) { challenge.deviceCode = code }
         if acceptsInput {
-            if synchronizedMenu && (last.contains("what domain do you use devin on") || last.contains("e.g. acme") || last.contains("paste") && last.contains("token") && !last.contains("manually")) {
+            if synchronizedMenu, let field = SynchronizedLoginMenu.secretField(last) {
                 challenge.kind = .secret
-                challenge.selection = last.contains("token") ? "token" : "domain"
+                challenge.selection = field
                 return
             }
             if challenge.deviceCode.isEmpty, ["paste", "enter", "provide", "input"].contains(where: last.contains),
@@ -57,10 +61,9 @@ struct LoginInteraction {
                 challenge.kind = .confirm
                 return
             }
-            let devinMenu = synchronizedMenu && tail.contains("browser") && !tail.contains("opening")
-                && !tail.contains("waiting") && !tail.contains("opened")
+            let methodChoice = synchronizedMenu && SynchronizedLoginMenu.isMenu(tail)
             let menu = ["❯", "➜", "▶", "↑↓", "arrow keys", "select a", "choose a"].contains(where: tail.contains)
-            if (devinMenu || menu) && challenge.authorizationURL.isEmpty && challenge.deviceCode.isEmpty {
+            if (methodChoice || menu) && challenge.authorizationURL.isEmpty && challenge.deviceCode.isEmpty {
                 challenge.kind = .choice
                 if synchronizedMenu { challenge.selection = ""; return }
                 let active = lines.last { line in ["❯", "➜", "▶", ">"].contains { line.hasPrefix($0) } }
