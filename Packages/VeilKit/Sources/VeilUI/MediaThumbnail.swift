@@ -126,10 +126,21 @@ struct MediaThumbnail: Sendable {
         var aspectRatio: CGFloat { CGFloat(width) / CGFloat(height) }
         let dimensions: String
 
+        // ImageIO identifies the bytes even when Launch Services cannot
+        // resolve the type hierarchy (e.g. in a headless host). Never infer
+        // image content from the extension or accept PDFs as raster images.
+        private static func isImage(_ identifier: String) -> Bool {
+            switch identifier {
+            case "public.png", "public.jpeg", "public.tiff", "public.heic", "public.heif",
+                 "org.webmproject.webp", "com.compuserve.gif", "com.microsoft.bmp": true
+            default: UTType(identifier)?.conforms(to: .image) == true
+            }
+        }
+
         init?(_ file: URL) {
             guard !Task.isCancelled,
                   let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true,
+                  let type = CGImageSourceGetType(source), Self.isImage(type as String),
                   let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   let w = metadata[kCGImagePropertyPixelWidth] as? Int,
                   let h = metadata[kCGImagePropertyPixelHeight] as? Int,

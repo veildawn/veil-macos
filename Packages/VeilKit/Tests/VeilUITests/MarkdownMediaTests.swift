@@ -69,6 +69,32 @@ import Testing
         }
     }
 
+    @Test func onlyAdjacentLocalImagesUseTheStrip() {
+        func strip(_ text: String) -> Bool {
+            MarkdownMedia.isImageStrip(MarkdownMedia.parts(text, context: context))
+        }
+        let image = "![one](/tmp/a.png)"
+        let pair = image + "\n![two](/tmp/b.jpg)"
+        #expect(strip(pair))
+        #expect(strip(image + " " + image))
+        #expect(!strip(image))
+        #expect(!strip("Caption\n" + pair))
+        #expect(!strip(image + " and " + image))
+        #expect(!strip(image + "\n![](https://example.org/b.jpg)"))
+        #expect(!strip(image + "\n![](/tmp/video.mov)"))
+        #expect(!strip(image + "\n![](/tmp/vector.svg)"))
+        #expect(!MarkdownMedia.isImageStrip(MarkdownMedia.parts(pair, context: nil)))
+    }
+
+    @Test @MainActor func imageStripHasOneRowEvenWhenNarrow() {
+        _ = NSApplication.shared
+        let source = "![one](/tmp/a.png)\n![two](/tmp/b.jpg)"
+        let view = MarkdownView(source).environment(\.veilMarkdownMedia, context)
+            .frame(width: 220).fixedSize(horizontal: false, vertical: true)
+        let host = NSHostingView(rootView: view)
+        #expect(abs(host.fittingSize.height - MediaThumbnail.Layout.tool.size.height) < 2)
+    }
+
     @Test func pathsAndRepeatedImages() {
         let source = #"![](/tmp/a b.png) ![again](/tmp/a%20b.png) ![logo](~/logo.svg)"#
         let image = URL(fileURLWithPath: "/tmp/a b.png")

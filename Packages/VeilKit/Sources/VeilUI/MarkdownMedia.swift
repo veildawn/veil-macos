@@ -98,6 +98,15 @@ enum MarkdownMedia: Equatable {
         return result
     }
 
+    /// Use the parsed paragraph so code spans, prose and non-image links
+    /// keep their normal rendering. SVGs use the document preview pipeline.
+    static func isImageStrip(_ parts: [MarkdownMedia]) -> Bool {
+        parts.count > 1 && parts.allSatisfy {
+            if case .local(_, .image, _) = $0 { return true }
+            return false
+        }
+    }
+
     /// Whether `source` lays out as one text run, with no preview or embed beside it.
     /// It follows `MarkdownMediaContent`: an embed, then a media part, each alone and text.
     static func rendersAsText(_ source: String, media: MarkdownMediaContext?, document: MarkdownDocumentAssets?) -> Bool {
@@ -224,6 +233,20 @@ struct MarkdownMediaContent<Content: View>: View {
         let parts = MarkdownMedia.parts(source, context: context)
         if parts.count == 1, case .text = parts[0] {
             render(source)
+        } else if let context, MarkdownMedia.isImageStrip(parts) {
+            let size = MediaThumbnail.Layout.tool.size
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 8) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                        if case let .local(url, _, alt) = part {
+                            LocalMediaCard(viewedImage: url, context: context, alt: alt)
+                                .id(url)
+                                .frame(width: size.width, height: size.height)
+                        }
+                    }
+                }
+            }
+            .frame(height: size.height)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, part in

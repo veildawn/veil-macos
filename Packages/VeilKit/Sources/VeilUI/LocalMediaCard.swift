@@ -171,8 +171,8 @@ public struct LocalMediaCard: View {
         self.init(url: url, kind: .image, alt: "", context: nil)
     }
 
-    init(viewedImage url: URL, context: MarkdownMediaContext) {
-        self.init(url: url, kind: .image, alt: "", context: context)
+    init(viewedImage url: URL, context: MarkdownMediaContext, alt: String = "") {
+        self.init(url: url, kind: .image, alt: alt, context: context)
         thumbnailOnly = true
     }
 
