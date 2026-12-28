@@ -530,6 +530,30 @@ import VeilProtocol
         #expect(rows.map(\.id) == ["u1", "a1"])
     }
 
+    @Test @MainActor func queuedTurnItemsStayOutOfTimelineUntilTurnStarts() {
+        let u1 = item("u1", .userMessage, turn: "t1")
+        let c1 = item("c1", .command, turn: "t1", status: .inProgress)
+        let sw2 = item("sw2", .agentSwitch, turn: "t2")
+        let u2 = item("u2", .userMessage, turn: "t2")
+        let t1 = VPTurn.with { $0.id = "t1"; $0.ordinal = 1; $0.status = .running }
+        let t2Queued = VPTurn.with { $0.id = "t2"; $0.ordinal = 2; $0.status = .queued }
+
+        let whileQueued = TimelinePresentation([u1, c1, sw2, u2], turns: ["t1": t1, "t2": t2Queued], activeTurnID: "t1")
+        #expect(whileQueued.rows.map(\.id) == ["u1", "c1"])
+        #expect(whileQueued.userMessages.map(\.id) == ["u1"])
+
+        let t1Done = VPTurn.with { $0.id = "t1"; $0.ordinal = 1; $0.status = .completed }
+        let t2Starting = VPTurn.with { $0.id = "t2"; $0.ordinal = 2; $0.status = .starting }
+        let onceStarted = TimelinePresentation(
+            [u1, c1, sw2, u2],
+            turns: ["t1": t1Done, "t2": t2Starting],
+            activeTurnID: "t2",
+            reusing: whileQueued
+        )
+        #expect(onceStarted.rows.map(\.id) == ["u1", "c1", "sw2", "u2"])
+        #expect(onceStarted.userMessages.map(\.id) == ["u1", "u2"])
+    }
+
     @Test @MainActor func settledWorkCountTracksCompletedEditsCommandsAndToolCalls() {
         func entry(_ id: String, _ kind: VPItemKind, _ status: VPItemStatus, subagent: Bool = false) -> VPItem {
             .with {
