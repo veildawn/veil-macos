@@ -99,16 +99,30 @@ final class ChromeProbeView: NSView {
         guard let window else { return }
         applyWindowStyle()
         let names: [Notification.Name] = [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification,
-                                          NSWindow.didChangeBackingPropertiesNotification]
+                                          NSWindow.didChangeBackingPropertiesNotification,
+                                          NSWindow.didChangeOcclusionStateNotification]
         observers = names.map { name in
             NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.measure() }
+                MainActor.assumeIsolated {
+                    self?.measure()
+                    self?.redrawAfterDisplayChange(window)
+                }
             }
         }
         Task { @MainActor [weak self] in
             self?.applyWindowStyle()
             self?.measure()
         }
+    }
+
+    /// After a display sleep or a mode change the window can become visible
+    /// again before SwiftUI has produced a new frame, and the composited
+    /// conversation area shows nothing until some later state change. Ask the
+    /// hosting view to draw once as soon as the window is back on screen.
+    @MainActor
+    private func redrawAfterDisplayChange(_ window: NSWindow) {
+        guard window.occlusionState.contains(.visible) else { return }
+        window.contentView?.needsDisplay = true
     }
 
     @MainActor

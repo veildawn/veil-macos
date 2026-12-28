@@ -165,6 +165,7 @@ enum WindowRegistry {
     static func showingThread(_ id: String) -> WindowModel? {
         all().first { model in
             model.selectedThread == id || model.splitThreadID == id || model.route == .chats(chatID: id)
+                || model.chatTasks.values.contains(id)
         }
     }
 

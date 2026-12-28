@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Network
 import Observation
+import os
 import UserNotifications
 import SwiftProtobuf
 import VeilClientRuntime
@@ -74,6 +75,8 @@ final class HostStore {
     @ObservationIgnored private var trimUntil = ContinuousClock.now
     @ObservationIgnored private var accessCounter: UInt64 = 0
     @ObservationIgnored private var lastAccessed: [String: UInt64] = [:]
+    @ObservationIgnored private var evictedAt: [String: ContinuousClock.Instant] = [:]
+    private static let log = Logger(subsystem: "com.veildawn.veil", category: "threads")
     @ObservationIgnored private let drafts = ThreadDraftRegistry()
     let requestDrafts = RequestDraftStore()
     private(set) var boardReceipts = BoardReceipts()
@@ -97,6 +100,7 @@ final class HostStore {
         pressure.setEventHandler { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.memoryPressure != nil else { return }
+                Self.log.info("memory pressure: releasing hidden pages and idle thread stores")
                 // Hidden SwiftUI pages unmount on the following layout pass.
                 self.trimUntil = .now + .seconds(10)
                 self.trimThreadCache()
@@ -388,6 +392,11 @@ final class HostStore {
         accessCounter &+= 1
         lastAccessed[id] = accessCounter
         if let existing = threads[id] { return existing }
+        // A presented conversation should never lose its store. If one was
+        // evicted moments ago, the page is rebuilding from an empty snapshot.
+        if let evicted = evictedAt.removeValue(forKey: id), let model = WindowRegistry.showingThread(id) {
+            Self.log.notice("Rebuilding the store of a presented thread \(id, privacy: .public) evicted \(ContinuousClock.now - evicted) ago")
+        }
         let store = ThreadStore(threadID: id, thread: shell.threads[id] ?? fallback)
         store.onChange = { [weak self] model in
             guard let self else { return }
@@ -421,12 +430,24 @@ final class HostStore {
 
     private func trimThreadCache() {
         var budget = ContinuousClock.now < trimUntil ? IdleThreadCacheBudget(slots: 0) : IdleThreadCacheBudget()
-        let idle = threads.keys.filter { mountedThreads[$0] == nil && visibleThreads[$0] == nil }
+        // Mount callbacks follow body evaluation. After a wake or a display
+        // reconfiguration a visible page can sit between onDisappear and
+        // onAppear while a pressure trim runs; its selection still owns it.
+        let idle = threads.keys.filter {
+            mountedThreads[$0] == nil && visibleThreads[$0] == nil && WindowRegistry.showingThread($0) == nil
+        }
             .sorted { lastAccessed[$0, default: 0] > lastAccessed[$1, default: 0] }
+        var evicted: [String] = []
         for id in idle {
             guard let store = threads[id], !budget.keep(store.model, summary: shell.threads[id]) else { continue }
             lastAccessed[id] = nil
             threads.removeValue(forKey: id)?.detach()
+            evictedAt[id] = .now
+            evicted.append(id)
+        }
+        for id in evictedAt.keys.filter({ threads[$0] != nil }) { evictedAt[id] = nil }
+        if !evicted.isEmpty {
+            Self.log.debug("Evicted \(evicted.count) idle thread stores: \(evicted.joined(separator: ","), privacy: .public)")
         }
     }
 

@@ -251,8 +251,10 @@ struct SidebarList: View, Equatable {
     @AppStorage("sidebar.expanded.projects") private var expandedRaw = ""
     @AppStorage("sidebar.expanded.needsYou") private var needsYouExpanded = true
     private static let pageSize = 15
+    /// Recent is a glance at the latest threads; keep it short (projects keep the larger page).
+    private static let recentPageSize = 4
     @State private var projectLimits: [String: Int] = [:]
-    @State private var recentLimit = Self.pageSize
+    @State private var recentLimit = Self.recentPageSize
     @AppStorage("sidebar.expanded.recent") private var recentExpanded = true
 
     private var filter: SidebarFilter { SidebarFilter(rawValue: filterRaw) ?? .all }
@@ -342,7 +344,7 @@ struct SidebarList: View, Equatable {
             }
         }
         .onChange(of: recentExpanded) { _, expanded in
-            if !expanded { recentLimit = Self.pageSize }
+            if !expanded { recentLimit = Self.recentPageSize }
         }
         .onChange(of: searching && !window.showsSidebarList) { _, hidden in
             if hidden { closeSearch() }
@@ -532,7 +534,7 @@ struct SidebarList: View, Equatable {
                     )
                 }
                 if plan.recent.count < plan.recentCount {
-                    showMoreButton(indent: 0) { recentLimit += Self.pageSize }
+                    showMoreButton(indent: 0) { recentLimit += Self.recentPageSize }
                 }
             }
         }

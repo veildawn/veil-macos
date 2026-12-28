@@ -592,6 +592,45 @@ public final class TimelinePresentation {
         return rows.first(where: { $0.id == itemID })?.id
     }
 
+    /// Keep receipts visible on the fold while their original steps are collapsed.
+    public func questionReceipts(
+        _ questions: [VPRuntimeRequest], expandedTurns: Set<String>
+    ) -> [String: [VPRuntimeRequest]] {
+        var receipts: [String: [VPRuntimeRequest]] = [:]
+        for question in questions {
+            guard var id = questionRowID(question) else { continue }
+            if let turn = foldTurnByHiddenRowID[id], !expandedTurns.contains(turn),
+               let fold = turnFoldsByAnchor.values.first(where: { $0.turnID == turn }) {
+                id = fold.anchorRowID
+            }
+            receipts[id, default: []].append(question)
+        }
+        return receipts
+    }
+
+    private func questionRowID(_ question: VPRuntimeRequest) -> String? {
+        if !question.itemID.isEmpty, let id = scrollRowID(for: question.itemID),
+           !hiddenLiveNoticeRowIDs.contains(id) { return id }
+
+        // Some providers omit the tool ID. Stay within the original turn unless
+        // a child thread forwarded the question to its parent for presentation.
+        let forwarded = !question.presentThreadID.isEmpty && question.presentThreadID != question.threadID
+        guard forwarded || layoutTurnIDs.contains(question.turnID) else { return nil }
+        return rows.last { row in
+            guard (forwarded || row.turnID == question.turnID),
+                  !hiddenLiveNoticeRowIDs.contains(row.id) else { return false }
+            let time: Int64
+            switch row.unobservedValue {
+            case .user(let item), .assistant(let item), .notice(let item), .plan(let item), .agentSwitch(let item, _):
+                time = item.createdAtMs
+            case .activity(let group):
+                time = group.items.first?.createdAtMs ?? 0
+            }
+            if time == 0 || question.createdAtMs == 0 { return !forwarded && row.isUserMessage }
+            return time <= question.createdAtMs
+        }?.id
+    }
+
     func stackRows(expandedTurns: Set<String>) -> [Row] {
         // Share the original array when nothing is folded.
         if hiddenLiveNoticeRowIDs.isEmpty && foldTurnByHiddenRowID.isEmpty { return rows }

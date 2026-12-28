@@ -20,6 +20,31 @@ private func codexInstance() -> InstanceRecord {
 }
 
 @Suite struct ProcessorTests {
+    @Test func legacyLoginHistoryIncludesClosedSessionsWithoutRetainedEvents() async throws {
+        let (store, path) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        var used = codexInstance()
+        used.nativeLoginObserved = nil
+        used.state = .notLoggedIn
+        var empty = used
+        empty.id = .make()
+        var apiKey = used
+        apiKey.id = .make()
+        apiKey.authMode = .apiKey
+        let session = SessionRecord(id: .make(), threadID: .make(), instanceID: used.id, driver: used.driver,
+                                    status: .closed, lastSyncedOrdinal: 0, createdAt: Date())
+        try await store.pool.write { db in try EngineStore.project(.session(session), into: db) }
+        let history = try store.legacyNativeLoginHistory(for: [used, empty, apiKey])
+        #expect(history == [used.id: true, empty.id: false, apiKey.id: true])
+        let unresolved = empty.restoreNativeLoginHistory(nil)
+        #expect(!unresolved)
+        #expect(empty.nativeLoginObserved == nil)
+        let restored = used.restoreNativeLoginHistory(history[used.id])
+        let overwritten = used.restoreNativeLoginHistory(false)
+        #expect(restored && !overwritten)
+        #expect(used.nativeLoginObserved == true)
+    }
+
     @Test func snapshotOverflowSignalsGapEvenWhenProducerStops() async {
         let bus = EventBus()
         let subscriber = bus.subscribeForCatchUp(bufferLimit: 2)

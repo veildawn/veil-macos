@@ -451,6 +451,7 @@ struct ThreadPageContent: View, Equatable {
         let timeLeads = ThreadPageContent.timeLeads(store.timeline.rows, turns: store.turns, chat: chat) {
             store.timeline.isRowHidden($0, expandedTurns: expandedTurns)
         }
+        let receipts = store.timeline.questionReceipts(store.resolvedQuestions, expandedTurns: expandedTurns)
         let groups = chatGroups(expandedTurns: expandedTurns, separators: timeLeads, prompts: prompts)
         return ScrollView {
                 VStack(alignment: .leading, spacing: rowSpacing) {
@@ -557,6 +558,9 @@ struct ThreadPageContent: View, Equatable {
                             .id(row.id)
                             .trackTimelineRow(row.id, in: viewport.positions, isMessage: row.isUserMessage)
                         }
+                        ForEach(receipts[row.id] ?? [], id: \.id) { request in
+                            ResolvedQuestionReceiptView(request)
+                        }
                     } trailing: {
                         // Rendered inside the lazy stack so scrollTo("bottom")
                         // targets a child of LazyVStack rather than a sibling.
@@ -568,9 +572,6 @@ struct ThreadPageContent: View, Equatable {
                             store: store, thread: thread, workspaceRoot: workspaceRoot,
                             awaitingUser: awaitingUser, offline: host.networkOffline
                         )
-                        ForEach(store.resolvedQuestions, id: \.id) { questionRequest in
-                            ResolvedQuestionReceiptView(questionRequest)
-                        }
                         if let thread, !thread.pipelineTemplate.isEmpty {
                             PipelineResults(thread: thread).id(thread.id)
                         }

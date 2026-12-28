@@ -838,8 +838,22 @@ public struct InstanceRecord: Codable, Sendable, Equatable {
     public var driver: String
     public var displayName: String?
     public var authMode: AuthMode
-    /// nil on legacy instances whose login history cannot be verified.
+    /// nil until the host has checked a legacy instance's retained history.
     public var nativeLoginObserved: Bool?
+    var showsNativeLogin: Bool {
+        authMode != .vendorCLI || cloudProvider != nil || account != nil ||
+            (state.isRunnable && capabilities.modelProviders.isEmpty)
+    }
+
+    /// Keep unresolved records locked. A recovered history still needs a
+    /// fresh isolated probe before the host can offer a provider link.
+    package mutating func restoreNativeLoginHistory(_ observed: Bool?) -> Bool {
+        guard nativeLoginObserved == nil, let observed else { return false }
+        nativeLoginObserved = observed
+        capabilities.supportsCustomModelProviders = nil
+        return true
+    }
+
     public var canBindExclusiveProvider: Bool {
         capabilities.bindingAPI != nil && nativeLoginObserved == false && state == .notLoggedIn &&
         authMode == .vendorCLI && cloudProvider == nil && account == nil && models.isEmpty &&
@@ -875,7 +889,6 @@ public struct InstanceRecord: Codable, Sendable, Equatable {
         self.driver = driver
         self.displayName = displayName
         self.authMode = authMode
-        nativeLoginObserved = authMode != .vendorCLI || account != nil || (state.isRunnable && capabilities.modelProviders.isEmpty)
         self.state = state
         self.capabilities = capabilities
         self.models = models
@@ -890,6 +903,7 @@ public struct InstanceRecord: Codable, Sendable, Equatable {
         self.isDefault = isDefault
         self.createdAt = createdAt
         self.preferences = preferences
+        nativeLoginObserved = showsNativeLogin
     }
 }
 

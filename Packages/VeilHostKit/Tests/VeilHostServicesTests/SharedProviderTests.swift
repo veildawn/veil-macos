@@ -791,9 +791,9 @@ let verifiedFixture: UsageHTTPFetch = { request in
         }
     }
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_CODEX"] == "1"))
-    func codexBindsOnlyBeforeFirstLoginThroughRPC() async throws {
-        try await exerciseExclusiveBinding(driver: CodexDriver(), api: "openai-responses")
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_CODEX"] == "1"), arguments: [false, true])
+    func codexBindsOnlyBeforeFirstLoginThroughRPC(legacy: Bool) async throws {
+        try await exerciseExclusiveBinding(driver: CodexDriver(), api: "openai-responses", legacy: legacy)
     }
 
     private struct FixtureClaude: ProviderDriver {
@@ -817,7 +817,7 @@ let verifiedFixture: UsageHTTPFetch = { request in
         }
     }
 
-    @Test(arguments: [false, true]) func claudeBindingThroughRPC(automatic: Bool) async throws {
+    @Test(arguments: [false, true], [false, true]) func claudeBindingThroughRPC(automatic: Bool, legacy: Bool) async throws {
         let executable = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: executable) }
         let script = #"""
@@ -837,10 +837,31 @@ let verifiedFixture: UsageHTTPFetch = { request in
         try script.write(to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
         try await exerciseExclusiveBinding(driver: FixtureClaude(executable: executable.path),
-                                           api: VPCustomModelProvider.messagesAPI, automatic: automatic)
+                                           api: VPCustomModelProvider.messagesAPI, legacy: legacy, automatic: automatic)
     }
 
-    private func exerciseExclusiveBinding(driver: any ProviderDriver, api: String, automatic: Bool = false) async throws {
+    private func seedLegacyInstances(_ config: VeilHost.Configuration, driver: any ProviderDriver) async throws -> InstanceID {
+        let store = try EngineStore(path: DataDirectory(config.dataDirectory).path(DataDirectory.database))
+        let processor = try CommandProcessor(store: store, config: EngineConfig(worktreesRoot: config.worktreesRoot,
+            scratchRoot: config.scratchRoot), bootID: "legacy", effects: nil)
+        var first = InstanceRecord(id: .make(), driver: driver.kind, authMode: .vendorCLI, state: .loggingIn,
+                                   capabilities: Capabilities(), models: [], isDefault: true)
+        first.nativeLoginObserved = nil
+        var used = first
+        used.id = .make()
+        used.isDefault = false
+        used.state = .ready
+        try await processor.submit(.upsertInstances([first, used]))
+        // Both now look signed out. Only the second instance ever completed a login.
+        first.state = .notLoggedIn
+        first.capabilities.exclusiveProviderAPI = driver.descriptor.exclusiveProviderAPI
+        first.capabilities.supportsCustomModelProviders = true
+        used.state = .notLoggedIn
+        try await processor.submit(.upsertInstances([first, used]))
+        return first.id
+    }
+
+    private func exerciseExclusiveBinding(driver: any ProviderDriver, api: String, legacy: Bool, automatic: Bool = false) async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -860,8 +881,13 @@ let verifiedFixture: UsageHTTPFetch = { request in
             }
             return try await verifiedFixture(request)
         }
+        let legacyID = legacy ? try await seedLegacyInstances(config, driver: driver) : nil
         let host = try await VeilHost.start(config)
         do {
+            if let legacyID {
+                let cached = try #require(await host.context.instanceMap()[legacyID])
+                #expect(!cached.canBindExclusiveProvider)
+            }
             try await host.probeProviders()
             let (server, app) = InMemoryTransport.pair()
             host.serve(server)
@@ -869,8 +895,17 @@ let verifiedFixture: UsageHTTPFetch = { request in
             _ = try await client.handshake(kind: .macApp, appVersion: "test")
             defer { client.close() }
             let list = try await client.call(.providerList)
-            let instance = try #require(list.providers.first { $0.driver == driver.kind })
+            let instance = try #require(list.providers.first { $0.driver == driver.kind && $0.isDefault })
             let id = InstanceID(instance.id)
+            if let legacyID {
+                #expect(id == legacyID)
+                let other = try #require(list.providers.first { !$0.isDefault })
+                #expect(other.state == .notLoggedIn)
+                #expect(!other.capabilities.supportsCustomModelProviders)
+                let saved = try host.context.store.instances()
+                #expect(saved.first { $0.id == id }?.nativeLoginObserved == false)
+                #expect(saved.first { $0.id.rawValue == other.id }?.nativeLoginObserved == true)
+            }
             try #require(instance.state == .notLoggedIn)
             try #require(instance.capabilities.supportsCustomModelProviders)
             var library = try await client.call(.environmentList, VPLibraryRequest())

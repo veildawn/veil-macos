@@ -572,6 +572,8 @@ public final class VeilHost: Sendable {
         // Seed missing instances and ensure exactly one default per driver.
         var initial: [InstanceRecord] = []
         let known = await processor.read { $0.instances }
+        let untracked = known.values.filter { $0.nativeLoginObserved == nil && drivers[$0.driver]?.descriptor.exclusiveProviderAPI != nil }
+        let loginHistory = (try? store.legacyNativeLoginHistory(for: untracked)) ?? [:]
         let seededAt = Date()
         for kind in drivers.kinds {
             let synthetic = drivers[kind]?.descriptor.isSynthetic == true
@@ -591,6 +593,7 @@ public final class VeilHost: Sendable {
                     ?? existingForDriver.first!
                 for var record in existingForDriver {
                     let shouldBeDefault = record.id == chosenDefault.id
+                    let restored = record.restoreNativeLoginHistory(loginHistory[record.id])
                     // Invalidate stale readiness before the first shell snapshot or scheduling pass.
                     let recheck = configuration.probeOnStart && record.state.isRunnable
                         && drivers[kind]?.descriptor.requiresSessionForLogin == true
@@ -600,7 +603,7 @@ public final class VeilHost: Sendable {
                         record.slashCommands = []
                         record.account = nil
                     }
-                    if recheck || record.isDefault != shouldBeDefault || record.capabilities.isSynthetic != synthetic {
+                    if restored || recheck || record.isDefault != shouldBeDefault || record.capabilities.isSynthetic != synthetic {
                         record.isDefault = shouldBeDefault
                         record.capabilities.isSynthetic = synthetic
                         initial.append(record)

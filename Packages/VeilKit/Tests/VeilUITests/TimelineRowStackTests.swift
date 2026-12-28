@@ -45,6 +45,49 @@ import VeilProtocol
         return TimelinePresentation(items, turns: turns, activeTurnID: finished ? nil : turn.id)
     }
 
+    @Test func resolvedQuestionsStayWithEarlierWork() throws {
+        let view = timeline(finished: true)
+        let question = VPRuntimeRequest.with {
+            $0.id = "q"
+            $0.turnID = "turn"
+            $0.itemID = "tool-8"
+            $0.kind = .question
+            $0.status = .resolved
+        }
+        let fold = try #require(view.turnFoldsByAnchor.values.first { $0.turnID == question.turnID })
+        let collapsed = view.questionReceipts([question], expandedTurns: [])
+        #expect(collapsed == [fold.anchorRowID: [question]])
+        let expanded = view.questionReceipts([question], expandedTurns: [question.turnID])
+        let tool = try #require(view.scrollRowID(for: question.itemID))
+        #expect(tool != fold.anchorRowID)
+        #expect(expanded == [tool: [question]])
+        #expect(TimelinePresentation().questionReceipts([question], expandedTurns: []).isEmpty)
+    }
+
+    @Test func questionsWithoutToolIDsPrecedeLaterMessages() {
+        let items = ["prompt", "progress", "reply", "next"].enumerated().map { index, id in
+            VPItem.with {
+                $0.id = id
+                $0.turnID = index == 3 ? "new" : "old"
+                $0.kind = index == 0 || index == 3 ? .userMessage : .assistantMessage
+                $0.text = id
+                $0.createdAtMs = Int64(index + 1) * 100
+            }
+        }
+        let timeline = TimelinePresentation(items)
+        let questions = ["a", "b"].map { id in
+            VPRuntimeRequest.with {
+                $0.id = id
+                $0.kind = .question
+                $0.status = .resolved
+                $0.turnID = "old"
+                $0.createdAtMs = 250
+            }
+        }
+        let receipts = timeline.questionReceipts(questions, expandedTurns: [])
+        #expect(receipts == ["progress": questions])
+    }
+
     @Test func foldedResultsIncludeOnlyActivityInTurnOrder() throws {
         let view = timeline(finished: true, earlierTurns: 2)
         let fold = try #require(view.turnFoldsByAnchor.values.first { $0.turnID == "turn" })

@@ -480,6 +480,31 @@ extension EngineStore {
         try pool.read { db in try instances(in: db) }
     }
 
+    /// Before login tracking, these instances could run only with native auth.
+    /// Closed sessions survive event pruning, and a sign-in without a session
+    /// can still be visible in an earlier instance snapshot.
+    package func legacyNativeLoginHistory(for records: [InstanceRecord]) throws -> [InstanceID: Bool] {
+        guard !records.isEmpty else { return [:] }
+        return try pool.read { db in
+            let used = try String.fetchSet(db, sql: """
+                SELECT DISTINCT json_extract(CAST(data AS TEXT), '$.instanceID') FROM session
+                """)
+            var history = Dictionary(uniqueKeysWithValues: records.map {
+                ($0.id, $0.showsNativeLogin || used.contains($0.id.rawValue))
+            })
+            guard history.values.contains(false) else { return history }
+            let events = try Data.fetchCursor(db, sql: "SELECT payload FROM event WHERE kind = 'instance'")
+            while let data = try events.next() {
+                guard case let .instance(record) = try Self.decode(EventPayload.self, data),
+                      history[record.id] == false else { continue }
+                if record.nativeLoginObserved == true || record.showsNativeLogin {
+                    history[record.id] = true
+                }
+            }
+            return history
+        }
+    }
+
     public struct EventPage: Sendable {
         public var events: [StoredEvent]
         /// The global head when the page was read; a subscriber's new cursor.

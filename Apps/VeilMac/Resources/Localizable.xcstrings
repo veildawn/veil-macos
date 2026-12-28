@@ -69884,31 +69884,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Share compatible connections with Pi, DeepSeek and OpenCode. Codex (Responses) and Claude (Anthropic Messages) require new instances that have never signed in."
+            "value" : "Share compatible connections with Pi, DeepSeek and OpenCode. Link Codex (Responses) and Claude (Anthropic Messages) instances before their first sign-in."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi、DeepSeek、OpenCode で互換性のある接続を共有できます。Codex（Responses）と Claude（Anthropic Messages）は未ログインの新規インスタンスに限ります。"
+            "value" : "Pi、DeepSeek、OpenCode で互換性のある接続を共有できます。Codex（Responses）と Claude（Anthropic Messages）のインスタンスは初回ログイン前に連携してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi, DeepSeek, OpenCode에서 호환되는 연결을 공유합니다. Codex(Responses)와 Claude(Anthropic Messages)는 로그인한 적이 없는 새 인스턴스만 연결할 수 있습니다."
+            "value" : "Pi, DeepSeek, OpenCode에서 호환되는 연결을 공유합니다. Codex(Responses)와 Claude(Anthropic Messages) 인스턴스는 처음 로그인하기 전에 연결하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi、DeepSeek 和 OpenCode 可共用兼容连接。Codex（Responses）和 Claude（Anthropic Messages）仅限从未登录过的新实例。"
+            "value" : "Pi、DeepSeek 和 OpenCode 可共用兼容连接。Codex（Responses）和 Claude（Anthropic Messages）实例仅可在首次登录前关联。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi、DeepSeek 和 OpenCode 可共用相容連線。Codex（Responses）和 Claude（Anthropic Messages）僅限從未登入過的新實例。"
+            "value" : "Pi、DeepSeek 和 OpenCode 可共用相容連線。Codex（Responses）和 Claude（Anthropic Messages）實例僅可在首次登入前關聯。"
           }
         }
       }
@@ -71144,31 +71144,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create a new instance and link it before signing in."
+            "value" : "If you’ve never signed in to this instance, check it again in Agents. Otherwise, create a new instance."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新しいインスタンスを作成し、ログインする前に連携してください。"
+            "value" : "一度もログインしていない場合は「エージェント」で再確認してください。ログインしたことがある場合は新しいインスタンスを作成してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "새 인스턴스를 만들고 로그인하기 전에 연결하세요."
+            "value" : "로그인한 적이 없다면 ‘에이전트’에서 다시 확인하세요. 로그인한 적이 있다면 새 인스턴스를 만드세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请新建实例，在首次登录前关联。"
+            "value" : "若实例从未登录，请在「智能体」中重新检测。若已登录过，请新建实例。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請新增實例，在首次登入前關聯。"
+            "value" : "若實例從未登入，請在「智能體」中重新檢測。若已登入過，請新增實例。"
           }
         }
       }

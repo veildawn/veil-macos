@@ -456,12 +456,7 @@ struct DecisionContext {
                 record.preferences = existing.preferences
                 // Never let a stale probe or a logout erase a previous sign-in.
                 if existing.capabilities.bindingAPI != nil || record.capabilities.bindingAPI != nil {
-                    if existing.nativeLoginObserved == true || record.authMode != .vendorCLI || record.account != nil ||
-                        (record.state.isRunnable && record.capabilities.modelProviders.isEmpty) {
-                        record.nativeLoginObserved = true
-                    } else {
-                        record.nativeLoginObserved = existing.nativeLoginObserved
-                    }
+                    record.nativeLoginObserved = record.showsNativeLogin ? true : existing.nativeLoginObserved
                 }
                 state.instances[record.id] = record
                 touch(.instance(record.id))
