@@ -61,6 +61,35 @@ import Testing
         #expect(abs(host.fittingSize.height - 400 / ratio) < 2)
     }
 
+    @Test @MainActor func longImagesShowTheWholePictureAtAspectRatioByDefault() async throws {
+        VeilScrollbars.install()
+        _ = NSApplication.shared
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 900, pixelsHigh: 2000,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try #require(image.representation(using: .png, properties: [:])).write(to: file)
+        let ratio = CGFloat(900) / 2000
+        var cardSize = CGSize.zero
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 480),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: LocalMediaCard(generatedImage: file)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 })
+        window.contentView = host
+        window.orderBack(nil)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !(cardSize.height > 0 && abs(cardSize.width - 360 * ratio) < 3 && abs(cardSize.height - 360) < 3),
+               ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // Loaded long screenshots fit the card box instead of cropping to a
+        // full-width scroll window.
+        #expect(abs(cardSize.width - 360 * ratio) < 3)
+        #expect(abs(cardSize.height - 360) < 3)
+    }
+
     @Test func displaysTimeWithoutWrappingHours() {
         #expect(mediaTime(0) == "0:00")
         #expect(mediaTime(59.9) == "0:59")

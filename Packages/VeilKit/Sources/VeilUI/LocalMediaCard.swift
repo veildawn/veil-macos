@@ -191,7 +191,10 @@ public struct LocalMediaCard: View {
     @State private var page = 1
     @State private var loading = true
     @State private var player: AVPlayer?
-    @State private var fitLongImage = false
+    /// Long screenshots render the whole picture at its aspect ratio by
+    /// default; the context menu switches one card back to full-width
+    /// scrolling.
+    @State private var fitLongImage = true
 
     private var imageLayout: MediaThumbnail.Layout { thumbnailOnly ? .tool : .card }
     private var title: String { alt.isEmpty ? url.lastPathComponent : alt }
