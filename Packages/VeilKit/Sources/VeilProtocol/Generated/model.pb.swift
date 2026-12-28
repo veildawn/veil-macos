@@ -2779,6 +2779,10 @@ public nonisolated struct VPCustomModelProvider: Sendable {
   /// Write only. When adding from an exclusive instance, its API must work.
   public var requiredApi: String = String()
 
+  /// Per-API addresses for manual connections. All supplied APIs must verify.
+  /// On read, contains the verified addresses, including those of presets.
+  public var apiBaseUrls: Dictionary<String,String> = [:]
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6067,7 +6071,7 @@ nonisolated extension VPRuntimeModeSupport: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CustomModelProvider"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0\u{3}edited_model_ids\0\u{3}skip_certificate_verification\0\u{3}display_name\0\u{3}anthropic_bearer\0\u{3}supported_apis\0\u{3}required_api\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0\u{3}edited_model_ids\0\u{3}skip_certificate_verification\0\u{3}display_name\0\u{3}anthropic_bearer\0\u{3}supported_apis\0\u{3}required_api\0\u{3}api_base_urls\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6089,6 +6093,7 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
       case 12: try { try decoder.decodeSingularBoolField(value: &self.anthropicBearer) }()
       case 13: try { try decoder.decodeRepeatedStringField(value: &self.supportedApis) }()
       case 14: try { try decoder.decodeSingularStringField(value: &self.requiredApi) }()
+      case 15: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.apiBaseUrls) }()
       default: break
       }
     }
@@ -6137,6 +6142,9 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if !self.requiredApi.isEmpty {
       try visitor.visitSingularStringField(value: self.requiredApi, fieldNumber: 14)
     }
+    if !self.apiBaseUrls.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.apiBaseUrls, fieldNumber: 15)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6155,6 +6163,7 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
     if lhs.anthropicBearer != rhs.anthropicBearer {return false}
     if lhs.supportedApis != rhs.supportedApis {return false}
     if lhs.requiredApi != rhs.requiredApi {return false}
+    if lhs.apiBaseUrls != rhs.apiBaseUrls {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

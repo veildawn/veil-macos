@@ -40,7 +40,7 @@ extension HostContext {
         // Resolve once, before probing any linked driver. A failed rotation or a
         // lost required route must leave the entire previous connection intact.
         let verifiesConnection = [.create, .edit, .promote].contains(request.action)
-        let automatic = request.action == .promote || request.custom.api.isEmpty
+        let automatic = request.action == .promote || request.custom.verifiesMultipleAPIs
         if verifiesConnection && automatic, var entry = change.entry {
             let required = request.action == .promote ? entry.provider.config.api : request.custom.requiredApi
             entry.provider = try await entry.provider.detectingAPIs(key: change.secret, shared: true,

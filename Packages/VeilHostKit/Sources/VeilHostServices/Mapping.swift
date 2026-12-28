@@ -31,9 +31,10 @@ enum VPMap {
             if let custom = option.custom {
                 $0.custom.displayName = custom.displayName ?? ""
                 $0.custom.baseURL = custom.connectionBaseURL
+                $0.custom.apiBaseUrls = custom.apiBaseURLs
                 $0.custom.api = custom.api
                 $0.custom.supportedApis = [custom.api] + custom.alternateRoutes.map(\.api)
-                $0.custom.anthropicBearer = custom.anthropicBearer
+                $0.custom.anthropicBearer = custom.routes.first { $0.api == VPCustomModelProvider.messagesAPI }?.anthropicBearer ?? false
                 $0.custom.skipCertificateVerification = custom.skipCertificateVerification
                 $0.custom.manualModelIds = custom.manualModelIDs
                 $0.custom.manualOnly = custom.manualOnly

@@ -669,6 +669,8 @@ message ProviderCatalogPreviewRequest {
   bool skip_certificate_verification = 7;
   string api = 8;
   bool anthropic_bearer = 9;
+  // Same explicit endpoints as CustomModelProvider, for catalog preview.
+  map<string, string> api_base_urls = 10;
 }
 
 message ProviderCatalogPreviewResponse {

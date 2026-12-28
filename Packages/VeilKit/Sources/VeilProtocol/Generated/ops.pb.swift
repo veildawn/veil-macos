@@ -2476,6 +2476,9 @@ public nonisolated struct VPProviderCatalogPreviewRequest: Sendable {
 
   public var anthropicBearer: Bool = false
 
+  /// Same explicit endpoints as CustomModelProvider, for catalog preview.
+  public var apiBaseUrls: Dictionary<String,String> = [:]
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8282,7 +8285,7 @@ nonisolated extension VPProviderDeleteRequest: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderCatalogPreviewRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{1}id\0\u{3}base_url\0\u{3}api_key\0\u{1}editing\0\u{3}manual_ids\0\u{3}skip_certificate_verification\0\u{1}api\0\u{3}anthropic_bearer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{1}id\0\u{3}base_url\0\u{3}api_key\0\u{1}editing\0\u{3}manual_ids\0\u{3}skip_certificate_verification\0\u{1}api\0\u{3}anthropic_bearer\0\u{3}api_base_urls\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8299,6 +8302,7 @@ nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, Sw
       case 7: try { try decoder.decodeSingularBoolField(value: &self.skipCertificateVerification) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.api) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.anthropicBearer) }()
+      case 10: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.apiBaseUrls) }()
       default: break
       }
     }
@@ -8332,6 +8336,9 @@ nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, Sw
     if self.anthropicBearer != false {
       try visitor.visitSingularBoolField(value: self.anthropicBearer, fieldNumber: 9)
     }
+    if !self.apiBaseUrls.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.apiBaseUrls, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8345,6 +8352,7 @@ nonisolated extension VPProviderCatalogPreviewRequest: SwiftProtobuf.Message, Sw
     if lhs.skipCertificateVerification != rhs.skipCertificateVerification {return false}
     if lhs.api != rhs.api {return false}
     if lhs.anthropicBearer != rhs.anthropicBearer {return false}
+    if lhs.apiBaseUrls != rhs.apiBaseUrls {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

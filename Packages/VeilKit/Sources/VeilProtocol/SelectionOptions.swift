@@ -46,6 +46,8 @@ extension VPCustomModelProvider {
     public static let completionsAPI = "openai-completions"
     public static let responsesAPI = "openai-responses"
     public static let messagesAPI = "anthropic-messages"
+    public static let providerAPIs = [completionsAPI, responsesAPI, messagesAPI]
+    public var verifiesMultipleAPIs: Bool { api.isEmpty || !apiBaseUrls.isEmpty }
 
     public var availableAPIs: [String] { supportedApis.isEmpty ? [api] : supportedApis }
 

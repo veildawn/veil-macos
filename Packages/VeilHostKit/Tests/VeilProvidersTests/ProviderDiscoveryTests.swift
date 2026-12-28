@@ -91,4 +91,33 @@ import VeilProtocol
             #expect(try PiCustomProvider.normalized(baseURL + path + "/", automatic: true).absoluteString == baseURL)
         }
     }
+
+    @Test func manualFieldsAreExhaustiveAndCatalogTriesTheNextAddress() async throws {
+        let input = CustomModelProvider(baseURL: "", api: "openai-completions", manualModelIDs: [])
+        let config = try PiCustomProvider.explicitConfiguration(input, addresses: [
+            "openai-completions": "https://open.bigmodel.cn/api/coding/paas/v4",
+            "openai-responses": "  ",
+            "anthropic-messages": "https://other.example/anthropic",
+        ], shared: true)
+        let calls = OSAllocatedUnfairLock(initialState: [String]())
+        let catalog = try await PiCustomProvider.discoverCatalog(id: "veil-example", config: config, key: key,
+            driver: "pi", shared: true, preferBearer: false) { request in
+                let url = try #require(request.url)
+                calls.withLock { $0.append(url.absoluteString) }
+                if url.host == "open.bigmodel.cn" { throw URLError(.cannotConnectToHost) }
+                #expect(request.value(forHTTPHeaderField: "x-api-key") == key)
+                return (200, Data(#"{"data":[{"id":"demo"}]}"#.utf8))
+            }
+        #expect(catalog.modelIDs == ["demo"])
+        #expect(calls.withLock { $0 } == ["https://open.bigmodel.cn/api/coding/paas/v4/models",
+                                         "https://other.example/anthropic/v1/models"])
+        #expect(config.routes.map(\.api) == ["openai-completions", "anthropic-messages"])
+        for addresses in [["openai-responses": "  "], ["unknown": baseURL],
+                          ["openai-responses": baseURL + "/chat/completions"],
+                          ["openai-completions": baseURL, "anthropic-messages": "https://bad.example/#key"]] {
+            #expect(throws: DomainError.self) {
+                try PiCustomProvider.explicitConfiguration(input, addresses: addresses, shared: true)
+            }
+        }
+    }
 }

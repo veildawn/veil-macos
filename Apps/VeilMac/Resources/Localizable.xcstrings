@@ -73238,37 +73238,37 @@
         }
       }
     },
-    "providers.custom.urlExample" : {
+    "providers.custom.endpointsHint" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "https://api.example.com/v1"
+            "value" : "Enter at least one address. All entered addresses must work with the same API key before you can save."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "https://api.example.com/v1"
+            "value" : "アドレスを 1 つ以上入力してください。入力したすべてのアドレスを同じ API キーで検証できた場合のみ保存できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "https://api.example.com/v1"
+            "value" : "주소를 하나 이상 입력하세요. 입력한 모든 주소가 동일한 API 키로 검증되어야 저장할 수 있습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "https://api.example.com/v1"
+            "value" : "至少填写一个接口地址。所有已填地址都要用同一把 API 密钥验证通过，才能保存。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "https://api.example.com/v1"
+            "value" : "至少填寫一個介面位址。所有已填位址都必須使用同一把 API 金鑰通過驗證，才能儲存。"
           }
         }
       }

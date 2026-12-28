@@ -5,9 +5,10 @@ import VeilProtocol
 private typealias Route = CustomModelProvider.Route
 
 private extension CustomModelProvider {
-    /// Only the entered base and built-in, same-product paths can receive a key.
+    /// Only the entered addresses and built-in, same-product paths can receive a key.
     /// Neither the model catalog nor client-supplied supported APIs add routes.
     func candidates(shared: Bool, preferBearer: Bool) throws -> [Route] {
+        if explicitEndpoints { return routes }
         let baseURL = connectionBaseURL
         let plan = CodingPlanPreset.all.first {
             $0.completions == baseURL || $0.responses == baseURL ||
@@ -53,6 +54,44 @@ private extension Route {
 }
 
 extension PiCustomProvider {
+    /// Manual entries are exhaustive. Do not expand them through the preset table,
+    /// even when one of their URLs happens to match a preset.
+    package static func explicitConfiguration(_ input: CustomModelProvider, addresses: [String: String],
+                                              shared: Bool) throws -> CustomModelProvider {
+        let apis = VPCustomModelProvider.providerAPIs
+        guard addresses.keys.allSatisfy(apis.contains) else { throw invalid("api") }
+        var routes = try apis.compactMap { api -> Route? in
+            guard let address = addresses[api]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !address.isEmpty else { return nil }
+            let messages = api == VPCustomModelProvider.messagesAPI
+            do {
+                guard !messages || shared && !input.skipCertificateVerification else { throw invalid("api") }
+                let path = try normalized(address).path
+                for (other, suffix) in zip(apis, ["/chat/completions", "/responses", "/messages"])
+                    where other != api && path.hasSuffix(suffix) { throw invalid("base_url") }
+                let url = try normalized(address, messages: messages, automatic: true)
+                guard !input.skipCertificateVerification || url.scheme == "https" else { throw invalid("base_url") }
+                let preset = messages ? AnthropicEndpoint.presets.first { $0.baseURL + "/v1" == url.absoluteString } : nil
+                return Route(api: api, baseURL: url.absoluteString,
+                             anthropicBearer: messages && (preset?.bearer ?? input.anthropicBearer))
+            } catch var error as DomainError {
+                error.args["api"] = api
+                throw error
+            }
+        }
+        guard !routes.isEmpty else { throw invalid("base_url") }
+        if input.api == VPCustomModelProvider.responsesAPI,
+           let index = routes.firstIndex(where: { $0.api == input.api }) { routes.swapAt(0, index) }
+        let first = routes.removeFirst()
+        var result = input
+        result.api = first.api
+        result.baseURL = first.baseURL
+        result.anthropicBearer = first.anthropicBearer
+        result.explicitEndpoints = true
+        result.alternateRoutes = routes
+        return result
+    }
+
     /// Discovery is read-only. Chat and Responses normally share one GET.
     /// A successful catalog does not certify any inference protocol.
     package static func discoverCatalog(id: String, config: CustomModelProvider, key: String, driver: String,
@@ -69,7 +108,10 @@ extension PiCustomProvider {
                     return Self(id: id, config: config, modelIDs: result.modelIDs, usesKey: result.usesKey)
                 } catch let error as DomainError {
                     guard error.code == VPErrorCode.providerModelUnavailable else { throw error }
-                    if error.args["reason"] == "network" { throw error }
+                    if error.args["reason"] == "network" {
+                        if config.explicitEndpoints { failure = error; break }
+                        throw error
+                    }
                     if failure == nil || error.args["reason"] == "auth" { failure = error }
                 }
             }
@@ -112,6 +154,16 @@ extension PiCustomProvider {
             for try await (api, result) in group { results[api] = result }
             try Task.checkCancellation()
             return results
+        }
+        // All probes have finished. Do not silently drop a failed manual endpoint
+        // or change the saved provider when another address happened to succeed.
+        if config.explicitEndpoints {
+            for route in routes {
+                if case .failure(var error) = results[route.api] {
+                    error.args["api"] = route.api
+                    throw error
+                }
+            }
         }
         if !required.isEmpty { _ = try results[required]?.get() }
         let verified = routes.compactMap { try? results[$0.api]?.get() }

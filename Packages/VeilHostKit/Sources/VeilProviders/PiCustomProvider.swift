@@ -44,11 +44,16 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             displayName = nil
         }
         let endpoint = try normalized(config.baseURL, messages: messages)
-        return CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api,
-                                   manualModelIDs: try validatedModelIDs(config.manualModelIDs),
-                                   models: try validated(config.models),
-                                   skipCertificateVerification: endpoint.scheme == "https" && config.skipCertificateVerification,
-                                   displayName: displayName, anthropicBearer: messages && config.anthropicBearer)
+        var result = CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api,
+                                         manualModelIDs: try validatedModelIDs(config.manualModelIDs),
+                                         models: try validated(config.models),
+                                         skipCertificateVerification: endpoint.scheme == "https" && config.skipCertificateVerification,
+                                         displayName: displayName, anthropicBearer: messages && config.anthropicBearer)
+        if config.explicitEndpoints {
+            result.explicitEndpoints = true
+            result.alternateRoutes = config.alternateRoutes
+        }
+        return result
     }
 
     public static func validatedModelIDs(_ ids: [String]) throws -> [String] {

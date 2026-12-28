@@ -57,7 +57,8 @@ struct PiCustomProviderSheet: View {
     let requiredAPI: String?
     @State private var slug: String
     @State private var displayName: String
-    @State private var baseURL: String
+    @State private var endpoints: ProviderEndpointDraft
+    @State private var failedAPI: String?
     @State private var skipCertificateVerification: Bool
     @State private var key = ""
     @State private var catalog: ProviderCatalogDraft
@@ -85,7 +86,7 @@ struct PiCustomProviderSheet: View {
         _displayName = State(initialValue: option.hasCustom
             ? VPCustomModelProvider.resolvedDisplayName(option.custom.displayName, id: option.id)
             : "")
-        _baseURL = State(initialValue: option.custom.baseURL)
+        _endpoints = State(initialValue: ProviderEndpointDraft(custom: option.custom))
         _skipCertificateVerification = State(initialValue: option.custom.skipCertificateVerification)
         var ids = savedIDs
         if option.hasCustom, case .instance(let provider) = scope {
@@ -126,7 +127,11 @@ struct PiCustomProviderSheet: View {
         let presets = ModelProviderPreset.modelAPIs + ModelProviderPreset.additionalAPIs
         return presets.filter { $0.supports(shared ? requiredAPI : VPCustomModelProvider.completionsAPI) }
     }
-    private var effectiveBaseURL: String { isPreset ? (currentPreset?.baseURL ?? baseURL) : baseURL }
+    private var effectiveBaseURL: String { isPreset ? (currentPreset?.baseURL ?? "") : "" }
+    private var addresses: [String: String] { isPreset ? [:] : endpoints.addresses }
+    private var endpointAPIs: [String] {
+        VPCustomModelProvider.providerAPIs.filter { shared || $0 != VPCustomModelProvider.messagesAPI }
+    }
     private var effectiveName: String {
         (isPreset ? (currentPreset?.name ?? "") : displayName).trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -142,17 +147,11 @@ struct PiCustomProviderSheet: View {
         return VPCustomModelProvider.defaultDisplayName(for: option.hasCustom ? option.id : VPCustomModelProvider.idPrefix + trimmedSlug)
     }
 
-    private var endpointScheme: String? {
-        guard let parts = URLComponents(string: trimmedURL),
-              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = parts.host, !host.isEmpty else { return nil }
-        return scheme
-    }
-
     private var busy: Bool { saving || preview != nil }
     private var canFetch: Bool {
         let keyReady = !(isPreset || apiKeyMissing) || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return !busy && host.connection == .connected && !effectiveSlug.isEmpty && endpointScheme != nil && keyReady
+        let urlsReady = isPreset ? !trimmedURL.isEmpty : !addresses.isEmpty && endpoints.invalidAPI == nil
+        return !busy && host.connection == .connected && !effectiveSlug.isEmpty && urlsReady && keyReady
     }
     private var canSave: Bool {
         canFetch && !nameInvalid && !catalog.selected.isEmpty
@@ -165,7 +164,8 @@ struct PiCustomProviderSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(option.hasCustom ? "models.connection.edit" : "providers.custom.add")
                         .font(.title3.weight(.semibold))
-                    Text(currentPreset?.isCodingPlan == true ? "providers.custom.plan.hint"
+                    Text(!isPreset ? "providers.custom.endpointsHint"
+                         : currentPreset?.isCodingPlan == true ? "providers.custom.plan.hint"
                          : "providers.custom.title")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -181,7 +181,7 @@ struct PiCustomProviderSheet: View {
             connection
                 .disabled(busy)
                 .onChange(of: presetTag) { presetDidChange() }
-                .onChange(of: baseURL) {
+                .onChange(of: endpoints.values) {
                     skipCertificateVerification = false
                     connectionDidChange()
                 }
@@ -192,8 +192,11 @@ struct PiCustomProviderSheet: View {
             Text("providers.verify.automatic")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let failure {
-                Text(verbatim: failure).font(.callout).foregroundStyle(VeilTheme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let failedAPI { Text(VPCustomModelProvider.title(for: failedAPI)).bold() }
+                    Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout).foregroundStyle(VeilTheme.danger)
             } else if connectionChanged {
                 Text("providers.custom.changed")
                     .font(.callout).foregroundStyle(.secondary)
@@ -285,41 +288,14 @@ struct PiCustomProviderSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            GridRow {
-                Text("providers.custom.url")
-                if isPreset {
+            if isPreset {
+                GridRow {
+                    Text("providers.custom.url")
                     Text(verbatim: trimmedURL).foregroundStyle(.secondary).textSelection(.enabled)
                         .lineLimit(1).truncationMode(.middle)
-                } else {
-                    TextField(String(localized: "providers.custom.urlExample"), text: $baseURL)
                 }
-            }
-            if !isPreset {
-                if let scheme = endpointScheme {
-                    GridRow {
-                        Color.clear.frame(width: 0, height: 0)
-                        VStack(alignment: .leading, spacing: 4) {
-                            if scheme == "https" && requiredAPI == nil {
-                                Toggle("providers.custom.skipCertificateVerification", isOn: $skipCertificateVerification)
-                                    .toggleStyle(.checkbox)
-                                    .controlSize(.regular)
-                            }
-                            if scheme == "http" || skipCertificateVerification {
-                                Label(scheme == "http" ? "providers.custom.httpWarning" : "providers.custom.certificateWarning",
-                                      systemImage: "exclamationmark.triangle")
-                                    .font(.callout).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                } else if !trimmedURL.isEmpty {
-                    GridRow {
-                        Color.clear.frame(width: 0, height: 0)
-                        Text("providers.custom.urlHostHint")
-                            .font(.callout).foregroundStyle(VeilTheme.danger)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            } else {
+                endpointRows
             }
             GridRow {
                 Text("providers.custom.key")
@@ -333,6 +309,52 @@ struct PiCustomProviderSheet: View {
         }
         .controlSize(.large)
         .textFieldStyle(.roundedBorder)
+    }
+
+    private func exampleURL(_ api: String) -> String {
+        let path = switch api {
+        case VPCustomModelProvider.messagesAPI: "messages"
+        case VPCustomModelProvider.responsesAPI: "responses"
+        default: "chat/completions"
+        }
+        return "https://api.example.com/v1/" + path
+    }
+
+    @ViewBuilder private var endpointRows: some View {
+        ForEach(endpointAPIs, id: \.self) { api in
+            GridRow {
+                Text(VPCustomModelProvider.title(for: api))
+                TextField(VPCustomModelProvider.title(for: api), text: Binding(
+                    get: { endpoints.values[api] ?? "" },
+                    set: { endpoints.values[api] = $0 }
+                ), prompt: Text(verbatim: exampleURL(api)))
+                .labelsHidden()
+                .accessibilityLabel(Text(VPCustomModelProvider.title(for: api)))
+            }
+        }
+        if let invalid = endpoints.invalidAPI {
+            GridRow {
+                Text(VPCustomModelProvider.title(for: invalid))
+                Text("providers.custom.urlHostHint").fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout).foregroundStyle(VeilTheme.danger)
+        } else if !addresses.isEmpty {
+            if !endpoints.usesHTTP && requiredAPI == nil && addresses[VPCustomModelProvider.messagesAPI] == nil {
+                GridRow {
+                    Color.clear.frame(width: 0, height: 0)
+                    Toggle("providers.custom.skipCertificateVerification", isOn: $skipCertificateVerification)
+                        .toggleStyle(.checkbox).controlSize(.regular)
+                }
+            }
+            if endpoints.usesHTTP || skipCertificateVerification {
+                GridRow {
+                    Color.clear.frame(width: 0, height: 0)
+                    Label(endpoints.usesHTTP ? "providers.custom.httpWarning" : "providers.custom.certificateWarning",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     private var visible: [String] {
@@ -428,7 +450,7 @@ struct PiCustomProviderSheet: View {
                     }
                 }
             }
-            .frame(height: CGFloat(min(5, catalog.ids.count)) * 40)
+            .frame(height: CGFloat(min(isPreset ? 5 : 3, catalog.ids.count)) * 40)
         }
         .background(VeilTheme.background)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -464,6 +486,7 @@ struct PiCustomProviderSheet: View {
         fetchGeneration += 1
         preview?.cancel()
         preview = nil
+        failedAPI = nil
         failure = nil
         connectionChanged = false
         filter = ""
@@ -472,12 +495,14 @@ struct PiCustomProviderSheet: View {
     }
 
     private func connectionDidChange() {
+        failedAPI = nil
         failure = nil
         connectionChanged = !catalog.ids.isEmpty
     }
 
     private func load(manual: [String] = []) {
         guard !busy, canFetch || !manual.isEmpty else { return }
+        failedAPI = nil
         failure = nil
         fetchGeneration += 1
         let generation = fetchGeneration
@@ -487,6 +512,7 @@ struct PiCustomProviderSheet: View {
                 $0.id = resolvedProviderID
                 $0.editing = option.hasCustom
                 $0.baseURL = effectiveBaseURL
+                $0.apiBaseUrls = addresses
                 $0.anthropicBearer = option.custom.anthropicBearer
                 $0.skipCertificateVerification = isPreset ? false : skipCertificateVerification
                 $0.apiKey = key
@@ -513,8 +539,10 @@ struct PiCustomProviderSheet: View {
     private func save() {
         guard canSave else { return }
         saving = true
+        failedAPI = nil
         failure = nil
         var config = catalog.configuration(baseURL: effectiveBaseURL)
+        config.apiBaseUrls = addresses
         config.displayName = trimmedName
         config.requiredApi = requiredAPI ?? ""
         config.anthropicBearer = option.custom.anthropicBearer
@@ -536,6 +564,7 @@ struct PiCustomProviderSheet: View {
             failure = VeilLabels.error(VPVeilError(code: VPErrorCode.connectionClosed))
             return
         }
+        failedAPI = error.error.args["api"]
         switch error.error.args["field"] ?? error.error.args["reason"] {
         case "anthropic_messages", "verification_failed", "verification_network", "verification_limit":
             failure = AgentLibraryModel.message(error)

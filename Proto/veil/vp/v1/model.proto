@@ -669,6 +669,9 @@ message CustomModelProvider {
   repeated string supported_apis = 13;
   // Write only. When adding from an exclusive instance, its API must work.
   string required_api = 14;
+  // Per-API addresses for manual connections. All supplied APIs must verify.
+  // On read, contains the verified addresses, including those of presets.
+  map<string, string> api_base_urls = 15;
 }
 
 message CustomModelPreset {

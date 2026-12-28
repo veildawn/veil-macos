@@ -20,6 +20,14 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
     public var api: String
     public var anthropicBearer: Bool
     public var alternateRoutes: [Route] = []
+    /// Manual addresses are exhaustive. Never discover extra destinations on promotion.
+    package var explicitEndpoints = false
+    package var routes: [Route] {
+        [Route(api: api, baseURL: baseURL, anthropicBearer: anthropicBearer)] + alternateRoutes
+    }
+    package var apiBaseURLs: [String: String] {
+        Dictionary(routes.map { ($0.api, $0.baseURL) }, uniquingKeysWith: { first, _ in first })
+    }
     /// A successful protocol may use a different path from the one the user entered.
     package var discoveryBaseURL: String?
     package var connectionBaseURL: String { discoveryBaseURL ?? baseURL }
@@ -48,6 +56,7 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
         api = try values.decode(String.self, forKey: .api)
         anthropicBearer = try values.decodeIfPresent(Bool.self, forKey: .anthropicBearer) ?? false
         alternateRoutes = try values.decodeIfPresent([Route].self, forKey: .alternateRoutes) ?? []
+        explicitEndpoints = try values.decodeIfPresent(Bool.self, forKey: .explicitEndpoints) ?? false
         discoveryBaseURL = try values.decodeIfPresent(String.self, forKey: .discoveryBaseURL)
         manualModelIDs = try values.decode([String].self, forKey: .manualModelIDs)
         manualOnly = try values.decodeIfPresent(Bool.self, forKey: .manualOnly) ?? false

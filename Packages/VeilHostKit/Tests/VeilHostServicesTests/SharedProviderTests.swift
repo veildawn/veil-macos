@@ -43,6 +43,88 @@ let verifiedFixture: UsageHTTPFetch = { request in
         }
     }
 
+    @Test func allEnteredAddressesMustPassBeforeSavingOrReplacingTheKey() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = InMemorySecretVault()
+        let calls = OSAllocatedUnfairLock(initialState: Set<String>())
+        let reject = OSAllocatedUnfairLock(initialState: "responses")
+        var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
+                                            worktreesRoot: root.appendingPathComponent("worktrees").path,
+                                            scratchRoot: root.appendingPathComponent("scratch").path, drivers: [PiDriver()],
+                                            resolveLoginShell: false, appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = vault
+        config.secretVault = InMemorySecretVault()
+        config.inboundMCPSecretVault = InMemorySecretVault()
+        config.providerVerificationFetch = { request in
+            let url = try #require(request.url)
+            _ = calls.withLock { $0.insert(url.absoluteString) }
+            if url.lastPathComponent == reject.withLock({ $0 }) { return (401, Data()) }
+            return try await verifiedFixture(request)
+        }
+        let host = try await VeilHost.start(config)
+        defer { Task { await host.shutdown() } }
+        let library = host.context.library
+        var request = createRequest()
+        request.custom.api = ""
+        request.custom.baseURL = ""
+        let addresses = ["openai-completions": "https://chat.example/v1/chat/completions",
+                         "openai-responses": "https://codex.example/gateway/v1/responses",
+                         "anthropic-messages": "https://claude.example/proxy/v1/messages"]
+        request.custom.apiBaseUrls = addresses
+        request.revision = await library.list([]).revision
+        do {
+            _ = try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+            Issue.record("Invalid Responses endpoint was accepted")
+        } catch let error as DomainError {
+            #expect(error.args["api"] == "openai-responses")
+        }
+        #expect(calls.withLock { $0 } == Set(addresses.values))
+        #expect(try vault.listNames().isEmpty)
+        #expect(await library.list([]).sharedProviders.isEmpty)
+
+        reject.withLock { $0 = "" }
+        let created = try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+        let saved = try #require(created.sharedProviders.first?.option.custom)
+        #expect(saved.apiBaseUrls == ["openai-completions": "https://chat.example/v1",
+                                      "openai-responses": "https://codex.example/gateway/v1",
+                                      "anthropic-messages": "https://claude.example/proxy/v1"])
+        let savedProvider = try #require(try await library.sharedPreview(target, needsKey: false).0)
+        let restored = try JSONDecoder().decode(PiCustomProvider.self, from: JSONEncoder().encode(savedProvider))
+        #expect(try restored.forBinding(nil).config.baseURL == "https://chat.example/v1")
+        #expect(try restored.forBinding("openai-responses").config.baseURL == "https://codex.example/gateway/v1")
+        #expect(try restored.forBinding("anthropic-messages").config.baseURL == "https://claude.example/proxy/v1")
+        request.action = .edit
+        request.revision = created.revision
+        request.apiKey = ""
+        request.custom.apiBaseUrls["anthropic-messages"] = "https://changed.example"
+        calls.withLock { $0.removeAll() }
+        await #expect(throws: DomainError.self) {
+            try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+        }
+        await #expect(throws: DomainError.self) {
+            try await host.context.previewCatalog(.with {
+                $0.id = target; $0.editing = true; $0.apiBaseUrls = request.custom.apiBaseUrls
+            })
+        }
+        #expect(calls.withLock { $0.isEmpty })
+        reject.withLock { $0 = "messages" }
+        request.apiKey = "replacement"
+        await #expect(throws: DomainError.self) {
+            try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+        }
+        let (unchanged, key) = try await library.sharedPreview(target, needsKey: true)
+        #expect(unchanged == savedProvider)
+        #expect(key == "fixture-token")
+        #expect(await library.list([]).revision == created.revision)
+        calls.withLock { $0.removeAll() }
+        request.custom.apiBaseUrls = ["openai-responses": "https://codex.example/gateway/v1"]
+        let edited = try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+        #expect(edited.sharedProviders.first?.option.custom.availableAPIs == ["openai-responses"])
+        #expect(calls.withLock { $0 } == ["https://codex.example/gateway/v1/responses"])
+    }
+
     @Test func oneKeyBindsThreeVerifiedRoutesAcrossRestarts() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -1,4 +1,35 @@
+import Foundation
 import VeilProtocol
+
+/// The same trimmed addresses go to catalog preview and connection verification.
+public struct ProviderEndpointDraft {
+    public var values: [String: String]
+
+    public init(custom: VPCustomModelProvider) {
+        values = custom.apiBaseUrls
+        if values.isEmpty, !custom.baseURL.isEmpty {
+            let api = custom.api.isEmpty ? VPCustomModelProvider.completionsAPI : custom.api
+            values[api] = custom.baseURL
+        }
+    }
+
+    public var addresses: [String: String] {
+        values.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
+    }
+
+    public var invalidAPI: String? {
+        let urls = addresses
+        return VPCustomModelProvider.providerAPIs.first { api in
+            guard let text = urls[api] else { return false }
+            guard let parts = URLComponents(string: text, encodingInvalidCharacters: false),
+                  let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  let host = parts.host, !host.isEmpty else { return true }
+            return false
+        }
+    }
+
+    public var usesHTTP: Bool { addresses.values.contains { $0.lowercased().hasPrefix("http://") } }
+}
 
 /// The reviewed catalog lives only in the sheet until the user saves.
 /// Keep overrides separate from presets so untouched models follow future updates.

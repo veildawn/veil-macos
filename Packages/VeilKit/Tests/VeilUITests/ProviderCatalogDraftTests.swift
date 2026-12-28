@@ -3,6 +3,28 @@ import VeilProtocol
 import VeilUI
 
 @Suite struct ProviderCatalogDraftTests {
+    @Test func addressFieldsIgnoreWhitespaceAndRestoreSavedProtocols() {
+        var draft = ProviderEndpointDraft(custom: .init())
+        #expect(draft.addresses.isEmpty)
+        draft.values = ["openai-responses": " https://proxy.example/v1/responses ", "anthropic-messages": "  "]
+        #expect(draft.addresses == ["openai-responses": "https://proxy.example/v1/responses"])
+        #expect(draft.invalidAPI == nil)
+        draft.values["anthropic-messages"] = "missing-scheme.example"
+        #expect(draft.invalidAPI == "anthropic-messages")
+        draft.values["anthropic-messages"] = "http://localhost:8080"
+        #expect(draft.usesHTTP)
+        let restored = ProviderEndpointDraft(custom: .with {
+            $0.baseURL = "https://legacy.example"
+            $0.apiBaseUrls = draft.addresses
+        })
+        #expect(restored.addresses == draft.addresses)
+        let legacy = ProviderEndpointDraft(custom: .with {
+            $0.baseURL = "https://legacy.example"
+            $0.api = "anthropic-messages"
+        })
+        #expect(legacy.addresses == ["anthropic-messages": "https://legacy.example"])
+    }
+
     @Test func reviewAndRefreshPreserveDecisions() throws {
         var draft = ProviderCatalogDraft(custom: .init(), savedIDs: [])
         var result = VPProviderCatalogPreviewResponse.with {

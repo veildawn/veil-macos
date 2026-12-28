@@ -165,6 +165,7 @@ extension HostContext {
             }
             let input = VPCustomModelProvider.with {
                 $0.baseURL = request.baseURL
+                $0.apiBaseUrls = request.apiBaseUrls
                 $0.skipCertificateVerification = request.skipCertificateVerification
                 $0.api = request.api
                 $0.anthropicBearer = request.anthropicBearer
@@ -197,7 +198,7 @@ extension HostContext {
             driver: record.driver)
         var custom = prepared
         if !request.modelSettingsOnly {
-            if request.custom.api.isEmpty {
+            if request.custom.verifiesMultipleAPIs {
                 custom = try await prepared.detectingAPIs(key: secret, shared: false, fetch: providerVerificationFetch)
             } else {
                 try await custom.verifyConnection(key: secret, fetch: providerVerificationFetch)
@@ -260,18 +261,30 @@ extension HostContext {
                 }
                 overrides = (previous?.config.models ?? []).filter { !edited.contains($0.id) } + models
             }
-            let automatic = input.api.isEmpty
-            let base = try automatic ? PiCustomProvider.normalized(input.baseURL, automatic: true).absoluteString : input.baseURL
+            let automatic = input.verifiesMultipleAPIs
             let preferred = previous?.config.api == VPCustomModelProvider.responsesAPI
                 ? VPCustomModelProvider.responsesAPI : VPCustomModelProvider.completionsAPI
-            let config = try PiCustomProvider.validated(id: target, config: .init(
-                baseURL: base, api: automatic ? preferred : input.api, manualModelIDs: input.manualModelIds, models: overrides,
-                skipCertificateVerification: input.skipCertificateVerification, displayName: input.displayName, anthropicBearer: input.anthropicBearer))
+            var candidate = CustomModelProvider(
+                baseURL: input.baseURL, api: automatic ? preferred : input.api, manualModelIDs: input.manualModelIds, models: overrides,
+                skipCertificateVerification: input.skipCertificateVerification, displayName: input.displayName, anthropicBearer: input.anthropicBearer)
+            if !input.apiBaseUrls.isEmpty {
+                candidate = try PiCustomProvider.explicitConfiguration(candidate, addresses: input.apiBaseUrls, shared: shared)
+            } else if automatic {
+                candidate.baseURL = try PiCustomProvider.normalized(input.baseURL, automatic: true).absoluteString
+            }
+            let config = try PiCustomProvider.validated(id: target, config: candidate)
             if secret.isEmpty, let previous, previous.usesKey {
-                guard previous.config.connectionBaseURL == config.baseURL, let saved = savedKey, !saved.isEmpty else {
+                let unchanged = config.explicitEndpoints
+                    ? previous.config.apiBaseURLs == config.apiBaseURLs
+                    : !previous.config.explicitEndpoints && previous.config.connectionBaseURL == config.baseURL
+                guard unchanged, let saved = savedKey, !saved.isEmpty else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])
                 }
                 secret = saved
+            }
+            if secret.isEmpty, config.explicitEndpoints,
+               config.routes.contains(where: { !PiCustomProvider.loopback(URL(string: $0.baseURL)?.host ?? "") }) {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])
             }
             if automatic && !input.manualOnly {
                 custom = try await PiCustomProvider.discoverCatalog(id: target, config: config, key: secret, driver: driver,

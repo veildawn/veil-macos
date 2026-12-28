@@ -417,7 +417,7 @@ struct SettingsModelsSection: View {
     private func sharedDetail(_ entry: VPSharedModelProvider) -> some View {
         let id = entry.option.id
         let custom = entry.option.custom
-        let isHTTP = custom.baseURL.lowercased().hasPrefix("http://")
+        let isHTTP = ProviderEndpointDraft(custom: custom).usesHTTP
         let hasKey = !entry.option.apiKeyEnvVar.isEmpty
         let query = modelFilter.trimmingCharacters(in: .whitespaces)
         let visibleModels = query.isEmpty
@@ -464,7 +464,7 @@ struct SettingsModelsSection: View {
                             Text(verbatim: "·")
                                 .font(.system(size: 11))
                                 .foregroundStyle(VeilTheme.tertiaryText)
-                            Text(verbatim: custom.baseURL)
+                            Text(verbatim: custom.apiBaseUrls[custom.api] ?? custom.baseURL)
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(VeilTheme.secondaryText)
                                 .lineLimit(1)
