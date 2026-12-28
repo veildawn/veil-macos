@@ -133,14 +133,19 @@ struct PiCustomProviderSheet: View {
 
     private static func savedPreset(_ custom: VPCustomModelProvider) -> ModelProviderPreset? {
         guard custom.automaticRoutes, !custom.skipCertificateVerification else { return nil }
-        return ModelProviderPreset.all.first { $0.baseURL == custom.baseURL }
+        return ModelProviderPreset.all.first { preset in
+            // The host adds /v1 when saving a bare origin such as Anthropic's.
+            preset.baseURL == custom.baseURL ||
+                (URL(string: preset.baseURL)?.path.isEmpty == true && preset.baseURL + "/v1" == custom.baseURL)
+        }
     }
 
     // Verified addresses of a preset are only a subset of its candidates.
     // Keep automatic discovery until the user actually edits an address.
     private var routingPreset: ModelProviderPreset? {
         if isPreset { return currentPreset }
-        guard let preset = Self.savedPreset(option.custom), preset.endpointURLs == endpoints.addresses else { return nil }
+        guard !skipCertificateVerification, let preset = Self.savedPreset(option.custom),
+              preset.endpointURLs == endpoints.addresses else { return nil }
         return preset
     }
     private var effectiveBaseURL: String { routingPreset?.baseURL ?? "" }
@@ -166,13 +171,16 @@ struct PiCustomProviderSheet: View {
     }
 
     private var busy: Bool { saving || preview != nil }
+    private var publicCatalog: Bool { ProviderCatalogTemplates.byBaseURL[effectiveBaseURL] != nil }
+    private var keyReady: Bool {
+        !(isPreset || apiKeyMissing) || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     private var canFetch: Bool {
-        let keyReady = !(isPreset || apiKeyMissing) || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let urlsReady = routingPreset != nil ? !trimmedURL.isEmpty : !addresses.isEmpty && endpoints.invalidAPI == nil
-        return !busy && host.connection == .connected && !effectiveSlug.isEmpty && urlsReady && keyReady
+        return !busy && host.connection == .connected && !effectiveSlug.isEmpty && urlsReady && (publicCatalog || keyReady)
     }
     private var canSave: Bool {
-        canFetch && !nameInvalid && !catalog.selected.isEmpty
+        canFetch && keyReady && !nameInvalid && !catalog.selected.isEmpty
     }
 
     var body: some View {
@@ -204,7 +212,10 @@ struct PiCustomProviderSheet: View {
                     connectionDidChange()
                 }
                 .onChange(of: skipCertificateVerification) { connectionDidChange() }
-                .onChange(of: key) { connectionDidChange() }
+                .onChange(of: key) {
+                    if publicCatalog { failedAPI = nil; failure = nil }
+                    else { connectionDidChange() }
+                }
             Divider()
             modelSection
                 .onChange(of: routingAPIs, initial: true) { catalog.availableAPIs = routingAPIs }
@@ -438,7 +449,7 @@ struct PiCustomProviderSheet: View {
                 .disabled(!canFetch)
             }
             if catalog.ids.isEmpty {
-                Text("providers.custom.intro")
+                Text(publicCatalog ? "providers.custom.publicCatalog" : "providers.custom.intro")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -586,7 +597,7 @@ struct PiCustomProviderSheet: View {
                 $0.apiBaseUrls = addresses
                 $0.anthropicBearer = option.custom.anthropicBearer
                 $0.skipCertificateVerification = isPreset ? false : skipCertificateVerification
-                $0.apiKey = key
+                if $0.catalogTemplates == nil { $0.apiKey = key }
             } else {
                 $0.manualIds = manual
             }
@@ -647,6 +658,7 @@ struct PiCustomProviderSheet: View {
         case "api_key", "auth": failure = String(localized: "providers.custom.badKey")
         case "manual_models": failure = String(localized: "providers.custom.badModels")
         case "model_settings": failure = String(localized: "providers.models.invalid")
+        case "preset_catalog": failure = String(localized: "providers.custom.publicCatalogFailed")
         case "models_config": failure = String(localized: "providers.custom.badConfig")
         case "network", "catalog", "empty": failure = String(localized: "providers.custom.fetchFailed")
         default: failure = ErrorText.describe(error.error)

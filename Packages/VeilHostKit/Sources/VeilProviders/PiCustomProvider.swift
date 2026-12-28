@@ -181,11 +181,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
                 if let fetch {
                     response = try await fetch(request)
                 } else {
-                    response = try await PiCatalogHTTP.fetch(request, skipVerification: config.skipCertificateVerification)
+                    response = try await ProviderCatalogHTTP.fetch(request, skipVerification: config.skipCertificateVerification)
                 }
             } catch { throw unavailable("network", driver: driver) }
             guard response.statusCode != 401 && response.statusCode != 403 else { throw unavailable("auth", driver: driver) }
-            guard response.statusCode == 200, response.data.count <= PiCatalogHTTP.maxBytes,
+            guard response.statusCode == 200, response.data.count <= ProviderCatalogHTTP.maxBytes,
                   let rows = try? JSONValue.parse(response.data)["data"]?.array else { throw unavailable("catalog", driver: driver) }
             // Catalogs can narrow the protocol list, never supply destinations,
             // SDK modules, headers, credentials or model parameters.
@@ -295,13 +295,13 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         let response: (statusCode: Int, data: Data)
         do {
             if let fetch { response = try await fetch(request) }
-            else { response = try await PiCatalogHTTP.fetch(request, skipVerification: skipTLS) }
+            else { response = try await ProviderCatalogHTTP.fetch(request, skipVerification: skipTLS) }
         } catch { throw unavailable("verification_network", driver: driver) }
         try Task.checkCancellation()
         switch response.statusCode {
         case 401, 403: throw unavailable("auth", driver: driver)
         case 429: throw unavailable("verification_limit", driver: driver)
-        case 200 where response.data.count <= PiCatalogHTTP.maxBytes: return response.data
+        case 200 where response.data.count <= ProviderCatalogHTTP.maxBytes: return response.data
         default: throw unavailable("verification_failed", driver: driver)
         }
     }
@@ -434,7 +434,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
     }
 }
 
-private enum PiCatalogHTTP {
+enum ProviderCatalogHTTP {
     static let maxBytes = 2 << 20
     static func fetch(_ request: URLRequest, skipVerification: Bool) async throws -> (Int, Data) {
         guard let url = request.url else { throw URLError(.badURL) }

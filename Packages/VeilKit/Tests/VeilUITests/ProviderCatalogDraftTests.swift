@@ -53,6 +53,19 @@ import VeilUI
         #expect(legacy.addresses == ["anthropic-messages": "https://legacy.example"])
     }
 
+    @Test func refreshingASavedPlanReplacesTheOldCatalogAndKeepsManualAdditions() {
+        let saved = VPCustomModelProvider.with {
+            $0.baseURL = "https://open.bigmodel.cn/api/coding/paas/v4"
+            $0.manualOnly = true
+            $0.manualModelIds = ["glm-5.3-flashx", "glm-5.3-flashx-legal", "glm-5.3-flash"]
+        }
+        var draft = ProviderCatalogDraft(custom: saved, savedIDs: saved.manualModelIds)
+        draft.apply(.with { $0.modelIds = ["manual"] }, adding: true)
+        draft.apply(.with { $0.modelIds = ["GLM-Next", "GLM-5.3-Flash"] }, adding: false)
+        #expect(draft.ids == ["GLM-Next", "GLM-5.3-Flash", "manual"])
+        #expect(draft.configuration(baseURL: saved.baseURL).manualModelIds == draft.ids)
+    }
+
     @Test func reviewAndRefreshPreserveDecisions() throws {
         var draft = ProviderCatalogDraft(custom: .init(), savedIDs: [])
         var result = VPProviderCatalogPreviewResponse.with {

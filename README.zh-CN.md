@@ -179,7 +179,9 @@ Codex 要求提供商支持 Responses，使用 HTTPS 时需保留证书验证。
 
 Claude Code 仅支持 **Anthropic Messages**。在「添加自定义提供商 → 编程订阅」中选择套餐和区域后填写专属密钥。普通 API 和订阅入口分开保存。若套餐不提供模型列表，可手动填写模型 ID。关联后可切换已选模型。改用原生登录、API 密钥、Bedrock 或 Vertex 前请先解除关联。
 
-OpenCode Zen 和 Go 等提供商会在模型列表中标明各模型支持的协议。模型旁的 Chat、Responses 和 Messages 分别表示 Chat Completions、OpenAI Responses 和 Anthropic Messages。一个模型可支持多个协议。Claude Code 只显示支持 Messages 的模型，Codex 只显示支持 Responses 的模型。仅支持其他协议的模型会标为「暂不支持」，默认不选。
+对于 GLM Coding Plan 等有对应 [ZCode 公开模板](https://github.com/zai-org/ZCode/blob/main/config/provider/zcode-builtin.json)的预设，点「获取模型列表」或「重新获取」时，Veil 会从 ZCode 及其下载站读取该产品和地区默认启用的模型。无需安装 ZCode，也不会向它发送密钥。下载失败时保留原列表，可重试或手动添加模型 ID。自定义地址和没有对应模板的预设仍从提供商的 `/models` 获取列表。
+
+OpenCode Zen 和 Go 的模型按协议合并。模型旁的 Chat、Responses 和 Messages 分别表示 Chat Completions、OpenAI Responses 和 Anthropic Messages。一个模型可支持多个协议。Claude Code 只显示支持 Messages 的模型，Codex 只显示支持 Responses 的模型。仅支持其他协议的模型会标为「暂不支持」，默认不选。
 
 如果列表没有提供协议信息，Veil 会沿用自动检测。可在添加或编辑连接时点模型旁的协议菜单，或在「参数设置」中手动指定协议。重新获取列表会保留手动选择，选「自动」可恢复自动匹配。已有连接可点「重新获取」并保存来更新协议信息。测试一个模型成功不保证其他模型的访问权限。
 

@@ -138,13 +138,17 @@ extension HostContext {
         return try await finalizeAPIKeyChange(id: id, driver: driver, support: support)
     }
 
-    /// Read the saved endpoint and key together. Preview never probes an
-    /// adapter, changes the library, or exposes a credential to the client.
+    /// Manual IDs and public templates need no vault access. For an endpoint
+    /// lookup, read the saved address and key together.
     func previewCatalog(_ request: VPProviderCatalogPreviewRequest) async throws -> VPProviderCatalogPreviewResponse {
         let ids: [String]
         var apis: [String: VPModelAPIs] = [:]
         if !request.manualIds.isEmpty {
             ids = try PiCustomProvider.validatedModelIDs(request.manualIds)
+        } else if let templates = request.catalogTemplates {
+            let catalog = try await ZCodeProviderCatalog.load(templates: templates, fetch: providerVerificationFetch)
+            ids = catalog.modelIDs
+            apis = catalog.modelAPIs.mapValues { values in .with { $0.apis = values } }
         } else {
             let key = request.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
             let previous: PiCustomProvider?

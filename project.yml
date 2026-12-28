@@ -13,7 +13,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.2.36"
+    MARKETING_VERSION: "0.2.37"
     CURRENT_PROJECT_VERSION: "1"
     ONLY_ACTIVE_ARCH: YES
     CODE_SIGN_STYLE: Manual
@@ -43,6 +43,12 @@ targets:
           copyFiles:
             destination: executables
       - path: Apps/VeilMac/Resources/llama-LICENSE.txt
+        type: file
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: Licenses
+      - path: Apps/VeilMac/Resources/bloub-LICENSE.txt
         type: file
         buildPhase:
           copyFiles:

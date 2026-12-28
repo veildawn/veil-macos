@@ -1,5 +1,6 @@
 import Observation
 import os
+import SwiftUI
 import Testing
 import VeilProtocol
 @testable import VeilUI
@@ -219,15 +220,24 @@ import VeilProtocol
     }
 
     @Test func everyAvatarConfigurationFitsTheExistingMemberRecord() {
-        #expect(MemberAvatarStyle.Form.allCases.count == 20)
+        #expect(MemberAvatarStyle.Form.allCases.count == 34)
+        #expect(MemberAvatarStyle.Eyes.allCases.count == 19)
+        #expect(MemberAvatarStyle.Material.allCases == [.flat, .plush, .jelly, .sticker, .matrix])
+        #expect(MemberAvatarStyle.Gaze.allCases == [.auto, .center, .up, .side])
         var ids = Set<String>()
         for form in MemberAvatarStyle.Form.allCases {
             for eyes in MemberAvatarStyle.Eyes.allCases {
-                for animated in [true, false] {
-                    let look = MemberAvatarStyle(form: form, eyes: eyes, animated: animated)
-                    #expect(look.token.utf8.count <= 32)
-                    #expect(ids.insert(look.token).inserted)
-                    #expect(MemberAvatarStyle(token: look.token) == look)
+                for material in MemberAvatarStyle.Material.allCases {
+                    for gaze in MemberAvatarStyle.Gaze.allCases {
+                        for animated in [true, false] {
+                            let look = MemberAvatarStyle(form: form, eyes: eyes, material: material,
+                                                         gaze: gaze, animated: animated)
+                            let token = look.token
+                            #expect(token.utf8.count <= 32)
+                            #expect(ids.insert(token).inserted)
+                            #expect(MemberAvatarStyle(token: token) == look)
+                        }
+                    }
                 }
             }
         }
@@ -235,9 +245,38 @@ import VeilProtocol
 
     @Test func onlyVersionedAvatarTokensSelectCustomStyles() {
         #expect(MemberAvatarStyle(token: "v1.fish.round.1") == MemberAvatarStyle(form: .fish, eyes: .round))
-        #expect(MemberAvatarStyle(token: "v1.cat.focus.0").animated == false)
-        for bad in ["", "missing", "cat", "hare", "bird", "fish", "v1.cat..1", "v1.bean.round.2", "v2.bird.glance.1"] {
+        var cat = MemberAvatarStyle(token: "v1.cat.focus.0")
+        #expect(cat == MemberAvatarStyle(form: .cat, eyes: .focus, animated: false))
+        cat.material = .plush
+        #expect(MemberAvatarStyle(token: cat.token) == cat)
+        cat.material = .jelly
+        #expect(cat.token == "v2.cat.focus.jelly.a.0")
+        #expect(MemberAvatarStyle(token: cat.token) == cat)
+        cat.material = .flat
+        #expect(cat.token == "v1.cat.focus.0")
+        for bad in ["", "missing", "cat", "hare", "bird", "fish", "v1.cat..1", "v1.bean.round.2", "v2.bird.glance.1",
+                    "v2.cat.grin.fake.a.1", "v2.cat.grin.plush.z.0", "v2.cat.grin.plush.a.2", "v2.cat.grin.plush.a.1.0"] {
             #expect(MemberAvatarStyle(token: bad) == MemberAvatarStyle(form: .bean))
+        }
+    }
+
+    @Test func avatarEyesStayInsideEverySilhouetteWhenLookingAround() {
+        let box = CGRect(x: 0, y: 0, width: 64, height: 64)
+        for form in MemberAvatarStyle.Form.allCases {
+            let outline = AvatarOutline(form: form).path(in: box)
+            for eyes in MemberAvatarStyle.Eyes.allCases {
+                for gaze in MemberAvatarStyle.Gaze.allCases {
+                    let style = MemberAvatarStyle(form: form, eyes: eyes, gaze: gaze)
+                    let face = AvatarEyes(style: style).path(in: box)
+                    let dx = box.width * style.eyeMotion.width
+                    let dy = box.height * style.eyeMotion.height
+                    #expect(!face.cgPath.isEmpty)
+                    for pose in [face, face.offsetBy(dx: dx, dy: 0), face.offsetBy(dx: 0, dy: dy),
+                                 face.offsetBy(dx: dx, dy: dy / 2)] {
+                        #expect(pose.subtracting(outline).cgPath.isEmpty, "Eyes escaped \(style.token)")
+                    }
+                }
+            }
         }
     }
 }
