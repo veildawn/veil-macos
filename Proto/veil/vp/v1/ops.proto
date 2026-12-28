@@ -667,6 +667,8 @@ message ProviderCatalogPreviewRequest {
   // If present, only validate and match these IDs offline.
   repeated string manual_ids = 6;
   bool skip_certificate_verification = 7;
+  string api = 8;
+  bool anthropic_bearer = 9;
 }
 
 message ProviderCatalogPreviewResponse {

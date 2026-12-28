@@ -1,3 +1,4 @@
+import Foundation
 import VeilEngine
 import VeilProtocol
 import VeilProviders
@@ -23,7 +24,7 @@ extension HostContext {
     func withCredentialChange<T>(_ raw: String, updatingCLI: Bool = false, _ change: () async throws -> T) async throws -> T {
         let id: InstanceID = try Self.id(raw, "instance_id")
         guard let kind = await processor.read({ $0.instances[id]?.driver }),
-              drivers[kind]?.descriptor.exclusiveResponsesProvider == true else { return try await change() }
+              drivers[kind]?.descriptor.exclusiveProviderAPI != nil else { return try await change() }
         try reserveCredentials(id)
         defer { releaseCredentials(id) }
         if !updatingCLI { try await requireUnboundInstance(id) }
@@ -45,15 +46,25 @@ extension HostContext {
             let id: InstanceID = try Self.id(raw, "instance_id")
             guard var record = await processor.read({ $0.instances[id] }),
                   let driver = drivers[record.driver], driver.descriptor.supportsCustomModelProviders,
-                  change.entry != nil else { throw DomainError(VPErrorCode.providerUnsupported) }
-            if driver.descriptor.exclusiveResponsesProvider {
+                  let entry = change.entry else { throw DomainError(VPErrorCode.providerUnsupported) }
+            if request.action != .unlink {
+                let api = entry.provider.config.api
+                if let required = driver.descriptor.exclusiveProviderAPI {
+                    guard api == required, !entry.provider.config.skipCertificateVerification else {
+                        throw DomainError(VPErrorCode.providerUnsupported)
+                    }
+                } else if api == VPCustomModelProvider.messagesAPI {
+                    throw DomainError(VPErrorCode.providerUnsupported)
+                }
+            }
+            if driver.descriptor.exclusiveProviderAPI != nil {
                 try reserveCredentials(id)
                 reserved.append(id)
                 guard let latest = await processor.read({ $0.instances[id] }) else { throw DomainError(VPErrorCode.providerNotFound) }
                 record = latest
             }
             guard !(await setup.isRunning(id)) else { throw DomainError(VPErrorCode.setupAlreadyRunning) }
-            if driver.descriptor.exclusiveResponsesProvider, request.action == .link {
+            if driver.descriptor.exclusiveProviderAPI != nil, request.action == .link {
                 try await requireUnboundInstance(id)
                 guard record.canBindExclusiveProvider else { throw DomainError(VPErrorCode.providerUnsupported) }
                 // A terminal login may have completed since the UI last refreshed.
@@ -64,14 +75,21 @@ extension HostContext {
                 }
             }
             if request.action == .unlink {
-                if driver.descriptor.exclusiveResponsesProvider { record.state = .checking }
+                if driver.descriptor.exclusiveProviderAPI != nil { record.state = .checking }
                 record.models.removeAll { $0.providerID == request.id }
                 record.capabilities.modelProviders.removeAll { $0.id == request.id }
             } else if request.action != .promote {
                 let env = try await library.variables(record, preview: change)
-                record = try await verifyCustomProvider(request.id, record: record, driver: driver, env: env)
+                record = try await verifyProviderCandidate(request.id, record: record, driver: driver, env: env)
             }
             updated.append(record)
+        }
+        // Validate once per connection, including new, unlinked presets. Model-only
+        // edits, removal and background refreshes never generate a paid request.
+        if let entry = change.entry,
+           [.create, .edit, .promote].contains(request.action) ||
+            (request.action == .link && entry.provider.config.api == VPCustomModelProvider.messagesAPI) {
+            try await entry.provider.verifyConnection(key: change.secret, fetch: providerVerificationFetch)
         }
         let current = await instanceMap()
         guard updated.allSatisfy({ current[$0.id] != nil }) else { throw DomainError(VPErrorCode.providerNotFound) }
@@ -91,15 +109,19 @@ extension HostContext {
 }
 
 extension AgentLibrary {
-    func injectExclusiveProvider(_ binding: SharedProvider, for record: InstanceRecord,
+    func injectExclusiveProvider(_ binding: SharedProvider, api: String, for record: InstanceRecord,
                                  preview: SharedChange?, into env: inout [String: String]) throws {
         let linked = linkedProviders(record.id)
         guard record.nativeLoginObserved == false, record.authMode == .vendorCLI,
               state.cloudConfigs?[record.id.rawValue] == nil, linked.count <= 1,
               linked.first.map({ $0.provider.id == binding.provider.id }) ?? record.canBindExclusiveProvider,
-              binding.provider.config.api == "openai-responses",
+              binding.provider.config.api == api,
               !binding.provider.config.skipCertificateVerification else {
             throw DomainError(VPErrorCode.providerUnsupported, ["driver": record.driver])
+        }
+        if let host = URL(string: binding.provider.config.baseURL)?.host,
+           PiCustomProvider.loopback(host) {
+            env = SessionManager.bypassingProxyForLoopback(env)
         }
         if binding.provider.usesKey {
             env[binding.provider.variable] = try preview?.secret ?? sharedKey(binding)

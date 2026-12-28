@@ -35,7 +35,22 @@ extension VPModelInfo {
     }
 }
 
+extension VPCapabilities {
+    public var bindingAPI: String? {
+        if !exclusiveProviderApi.isEmpty { return exclusiveProviderApi }
+        return exclusiveResponsesProvider ? "openai-responses" : nil
+    }
+}
+
 extension VPCustomModelProvider {
+    public static let messagesAPI = "anthropic-messages"
+
+    public func canLink(to caps: VPCapabilities) -> Bool {
+        guard caps.supportsCustomModelProviders else { return false }
+        if let required = caps.bindingAPI { return api == required && !skipCertificateVerification }
+        return ["openai-completions", "openai-responses"].contains(api)
+    }
+
     public static let idPrefix = "veil-"
 
     /// Historical custom providers without a saved name use the slug after

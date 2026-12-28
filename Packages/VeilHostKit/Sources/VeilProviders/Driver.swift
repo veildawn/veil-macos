@@ -57,7 +57,7 @@ public struct DriverDescriptor: Sendable, Equatable {
     public var cloudProviderSupport: CloudProviderSupport?
     /// This driver can project a user-supplied OpenAI-compatible catalog.
     public var supportsCustomModelProviders: Bool
-    public var exclusiveResponsesProvider: Bool
+    public var exclusiveProviderAPI: String?
     /// True when logging in adds another provider to an already-runnable instance
     /// instead of replacing the instance's sole account.
     public var additiveLogin: Bool
@@ -73,7 +73,7 @@ public struct DriverDescriptor: Sendable, Equatable {
                 apiKeySupport: APIKeySupport? = nil,
                 cloudProviderSupport: CloudProviderSupport? = nil,
                 supportsCustomModelProviders: Bool = false,
-                exclusiveResponsesProvider: Bool = false,
+                exclusiveProviderAPI: String? = nil,
                 additiveLogin: Bool = false) {
         self.isSynthetic = isSynthetic
         self.isPlaceholder = isPlaceholder
@@ -92,7 +92,7 @@ public struct DriverDescriptor: Sendable, Equatable {
         self.apiKeySupport = apiKeySupport
         self.cloudProviderSupport = cloudProviderSupport
         self.supportsCustomModelProviders = supportsCustomModelProviders
-        self.exclusiveResponsesProvider = exclusiveResponsesProvider
+        self.exclusiveProviderAPI = exclusiveProviderAPI
         self.additiveLogin = additiveLogin
     }
 }

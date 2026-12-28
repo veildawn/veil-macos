@@ -53,9 +53,18 @@ import VeilEngine
         #expect(launch.models.map(\.id) == ids)
         #expect(launch.models.filter(\.isDefault).map(\.id) == ["team/model"])
         let local = try await PiCustomProvider.prepare(id: "veil-local", config: config, key: "", manualOnly: true)
+        try await local.verifyConnection(key: "") { request in
+            #expect(request.url?.path == "/v1/responses")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            return (200, Data(#"{"object":"response","status":"completed","output":[]}"#.utf8))
+        }
+        await #expect(throws: DomainError.self) {
+            try await local.verifyConnection(key: "") { _ in (200, Data(#"{"data":[]}"#.utf8)) }
+        }
         try PiCustomProvider.inject([local], into: &env, driver: "codex")
         let keyless = try CodexLaunch(env)
         #expect(!keyless.arguments.joined().contains("env_key"))
+        #expect(keyless.arguments.joined().contains("requires_openai_auth=false"))
         #expect(keyless.environment[local.variable] == nil)
         try Data("{}".utf8).write(to: home.appendingPathComponent("auth.json"))
         #expect(throws: ProviderFailure.self) { try CodexLaunch(env) }

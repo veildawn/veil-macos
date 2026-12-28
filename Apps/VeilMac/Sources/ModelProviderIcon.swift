@@ -52,7 +52,7 @@ struct ModelProviderIcon: View {
             ["xai", "grok"], ["mistral", "mistralai"], ["openrouter"], ["ollama"],
             ["github", "copilot"], ["azure"], ["aws", "amazonbedrock", "bedrock"],
             ["vertex", "googlevertex", "googlecloud"], ["siliconflow"],
-            ["doubao"], ["mimo", "xiaomi"], ["stepfun"], ["groq"],
+            ["doubao"], ["mimo", "xiaomi"], ["stepfun", "step"], ["groq"],
             ["together", "togetherai"], ["fireworks", "fireworksai"], ["nvidia"],
             ["meta", "llama"], ["perplexity"], ["cohere"], ["huggingface", "hf"],
             ["vercel"], ["opencode"], ["cloudflare"], ["hunyuan", "tencent"],

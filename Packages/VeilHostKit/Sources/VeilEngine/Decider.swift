@@ -455,7 +455,7 @@ struct DecisionContext {
                 record.environmentRevision = existing.environmentRevision ?? record.environmentRevision
                 record.preferences = existing.preferences
                 // Never let a stale probe or a logout erase a previous sign-in.
-                if existing.capabilities.exclusiveResponsesProvider == true || record.capabilities.exclusiveResponsesProvider == true {
+                if existing.capabilities.bindingAPI != nil || record.capabilities.bindingAPI != nil {
                     if existing.nativeLoginObserved == true || record.authMode != .vendorCLI || record.account != nil ||
                         (record.state.isRunnable && record.capabilities.modelProviders.isEmpty) {
                         record.nativeLoginObserved = true

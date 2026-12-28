@@ -141,7 +141,18 @@ final class AgentLibraryModel {
     }
 
     static func message(_ error: Error) -> String {
-        githubMessage(error) ?? VeilLabels.error((error as? VPRemoteError)?.error ?? VPVeilError(code: VPErrorCode.connectionClosed))
+        if let remote = error as? VPRemoteError {
+            switch remote.error.args["reason"] {
+            case "anthropic_messages": return String(localized: "models.anthropic.failed")
+            case "verification_failed": return String(localized: "providers.verify.failed")
+            case "verification_network": return String(localized: "providers.verify.network")
+            case "verification_limit": return String(localized: "providers.verify.limit")
+            case "auth": return String(localized: "providers.custom.badKey")
+            case "network": return String(localized: "providers.custom.fetchFailed")
+            default: break
+            }
+        }
+        return githubMessage(error) ?? VeilLabels.error((error as? VPRemoteError)?.error ?? VPVeilError(code: VPErrorCode.connectionClosed))
     }
 }
 

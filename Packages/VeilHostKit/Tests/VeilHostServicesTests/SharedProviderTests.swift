@@ -9,6 +9,24 @@ import VeilSystem
 import VeilTransport
 @testable import VeilHostServices
 
+/// Only catalog and conversation fixtures should hit the integration test's loopback servers.
+let verifiedFixture: UsageHTTPFetch = { request in
+    switch request.url?.lastPathComponent {
+    case "models":
+        if request.url?.host == "generativelanguage.googleapis.com" {
+            return (200, Data(#"{"models":[{"name":"models/demo"}]}"#.utf8))
+        }
+        return (200, Data(#"{"data":[{"id":"demo"}]}"#.utf8))
+    case "messages":
+        return (200, Data("data: {\"type\":\"message_start\",\"message\":{\"type\":\"message\",\"role\":\"assistant\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n".utf8))
+    case "completions":
+        return (200, Data(#"{"choices":[{"message":{"role":"assistant"},"finish_reason":"length"}]}"#.utf8))
+    case "responses":
+        return (200, Data(#"{"object":"response","status":"completed","output":[]}"#.utf8))
+    default: throw URLError(.badURL)
+    }
+}
+
 @Suite struct SharedProviderTests {
     private let target = "veil-example"
     private let variable = "VEIL_PI_VEIL_EXAMPLE_API_KEY"
@@ -22,6 +40,71 @@ import VeilTransport
             $0.custom.manualOnly = true
             $0.custom.manualModelIds = ["demo"]
             $0.apiKey = "fixture-token"
+        }
+    }
+
+    @Test func keyVerificationPrecedesSavingUnlinkedPresetsAndRotation() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = InMemorySecretVault()
+        let paths = OSAllocatedUnfairLock(initialState: [String]())
+        var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
+                                            worktreesRoot: root.appendingPathComponent("worktrees").path,
+                                            scratchRoot: root.appendingPathComponent("scratch").path, drivers: [PiDriver()],
+                                            resolveLoginShell: false, appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = vault
+        config.secretVault = InMemorySecretVault()
+        config.inboundMCPSecretVault = InMemorySecretVault()
+        config.providerVerificationFetch = { request in
+            paths.withLock { $0.append(request.url?.path ?? "") }
+            let token = request.value(forHTTPHeaderField: "Authorization")
+            if token == "Bearer rejected" { return (401, Data()) }
+            if token == "Bearer timeout" { throw URLError(.timedOut) }
+            if token == "Bearer public-list" { return (200, Data(#"{"data":[{"id":"demo"}]}"#.utf8)) }
+            #expect(token == "Bearer fixture-token")
+            return try await verifiedFixture(request)
+        }
+        let host = try await VeilHost.start(config)
+        defer { Task { await host.shutdown() } }
+        let (server, app) = InMemoryTransport.pair()
+        host.serve(server)
+        let client = VPClient(transport: app)
+        _ = try await client.handshake(kind: .macApp, appVersion: "test")
+        defer { client.close() }
+        var library = try await client.call(.environmentList, VPLibraryRequest())
+        for (api, base, path) in [(VPCustomModelProvider.messagesAPI, "/api/coding", "/v1/messages"),
+                                  ("openai-completions", "/api/coding/v3", "/chat/completions"),
+                                  ("openai-responses", "/api/coding/v3", "/responses")] {
+            var request = createRequest()
+            request.revision = library.revision
+            request.id = "veil-" + api
+            request.custom.baseURL = "https://ark.cn-beijing.volces.com" + base
+            request.custom.api = api
+            request.custom.anthropicBearer = true
+            let original = try vault.listNames()
+            request.apiKey = "rejected"
+            await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, request) }
+            #expect(try vault.listNames() == original)
+            #expect(try await client.call(.environmentList, VPLibraryRequest()) == library)
+            request.apiKey = "fixture-token"
+            library = try await client.call(.sharedProviderChange, request)
+            request.action = .edit
+            request.revision = library.revision
+            let names = try vault.listNames()
+            for invalid in ["rejected", "public-list", "timeout"] {
+                request.apiKey = invalid
+                await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, request) }
+                #expect(try vault.listNames() == names)
+                #expect(try await client.call(.environmentList, VPLibraryRequest()) == library)
+                let (_, saved) = try await host.context.library.sharedPreview(request.id, needsKey: true)
+                #expect(saved == "fixture-token")
+            }
+            request.action = .models
+            request.apiKey = ""
+            library = try await client.call(.sharedProviderChange, request)
+            let actual = paths.withLock { values in defer { values.removeAll() }; return values }
+            #expect(actual == Array(repeating: base + path, count: 5))
         }
     }
 
@@ -75,6 +158,7 @@ import VeilTransport
         config.apiKeyVault = InMemorySecretVault()
         config.secretVault = InMemorySecretVault()
         config.inboundMCPSecretVault = InMemorySecretVault()
+        config.providerVerificationFetch = verifiedFixture
         let host = try await VeilHost.start(config)
         do {
             let (server, app) = InMemoryTransport.pair()
@@ -377,6 +461,73 @@ import VeilTransport
         }
     }
 
+    @Test func claudeBindingRejectsOtherProtocolsAndNativeCredentials() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try EngineStore(path: root.appendingPathComponent("host.sqlite").path)
+        let vault = InMemorySecretVault()
+        let library = try AgentLibrary(store: store, environment: AgentEnvironment(data: root, base: { ["PATH": "/usr/bin:/bin"] }),
+                                       drivers: DriverRegistry([ClaudeDriver()]), apiKeys: vault)
+        var caps = ClaudeDriver.capabilities
+        caps.supportsCustomModelProviders = true
+        let empty = InstanceRecord(id: .make(), driver: "claude", authMode: .vendorCLI,
+                                   state: .notLoggedIn, capabilities: caps, models: [])
+        let wire = VPMap.instance(empty).capabilities
+        #expect(wire.bindingAPI == VPCustomModelProvider.messagesAPI)
+        #expect(!wire.exclusiveResponsesProvider)
+        var revision: UInt64 = 0
+        for api in ["openai-completions", "openai-responses", VPCustomModelProvider.messagesAPI] {
+            var request = createRequest()
+            request.id = "veil-" + api
+            request.custom.api = api
+            request.custom.manualModelIds = ["claude-demo"]
+            request.revision = revision
+            let command = UUID().uuidString
+            let create = try #require(try await library.prepareSharedChange(request, command: command))
+            revision = try await library.commitSharedChange(create, request: request, command: command)
+            let link = VPSharedProviderChangeRequest.with {
+                $0.id = request.id; $0.action = .link; $0.instanceID = empty.id.rawValue; $0.revision = revision
+            }
+            let proposed = try #require(try await library.prepareSharedChange(link, command: "link"))
+            if api != VPCustomModelProvider.messagesAPI {
+                #expect(!request.custom.canLink(to: wire))
+                await #expect(throws: DomainError.self) { try await library.variables(empty, preview: proposed) }
+                continue
+            }
+            #expect(request.custom.canLink(to: wire))
+            for mutate: (inout InstanceRecord) -> Void in [
+                { $0.nativeLoginObserved = nil }, { $0.nativeLoginObserved = true }, { $0.authMode = .apiKey },
+                { $0.state = .ready }, { $0.cloudProvider = "bedrock" }, { $0.account = AccountInfo(kind: "oauth") }
+            ] {
+                var occupied = empty
+                mutate(&occupied)
+                #expect(!VPMap.instance(occupied).capabilities.supportsCustomModelProviders)
+                await #expect(throws: DomainError.self) { try await library.variables(occupied, preview: proposed) }
+            }
+            let preview = try await library.variables(empty, preview: proposed)
+            for name in ["NO_PROXY", "no_proxy"] {
+                #expect(preview[name]?.split(separator: ",").contains("127.0.0.1") == true)
+            }
+            #expect(preview["ANTHROPIC_API_KEY"] == nil)
+            #expect(preview["VEIL_PI_VEIL_ANTHROPIC_MESSAGES_API_KEY"] == "fixture-token")
+            #expect(try await library.variables(empty)["VEIL_PI_VEIL_ANTHROPIC_MESSAGES_API_KEY"] == nil)
+            revision = try await library.commitSharedChange(proposed, request: link, command: "link")
+            var edit = request
+            edit.action = .edit; edit.revision = revision; edit.apiKey = ""
+            let unchanged = try #require(try await library.prepareSharedChange(edit, command: "edit"))
+            #expect(unchanged.secret == "fixture-token")
+            edit.custom.anthropicBearer = true
+            let changed = try #require(try await library.prepareSharedChange(edit, command: "edit"))
+            #expect(changed.entry?.provider.config.anthropicBearer == true)
+            var unlink = link
+            unlink.action = .unlink; unlink.revision = revision
+            let removal = try #require(try await library.prepareSharedChange(unlink, command: "unlink"))
+            _ = try await library.commitSharedChange(removal, request: unlink, command: "unlink")
+            #expect(try await library.variables(empty)["VEIL_PI_VEIL_ANTHROPIC_MESSAGES_API_KEY"] == nil)
+        }
+    }
+
     @Test func codexBindingRequiresConfirmedEmptyInstance() throws {
         var caps = CodexDriver.capabilities
         caps.supportsCustomModelProviders = true
@@ -397,10 +548,56 @@ import VeilTransport
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_CODEX"] == "1"))
     func codexBindsOnlyBeforeFirstLoginThroughRPC() async throws {
+        try await exerciseExclusiveBinding(driver: CodexDriver(), api: "openai-responses")
+    }
+
+    private struct FixtureClaude: ProviderDriver {
+        let executable: String
+        let kind = "claude"
+        let descriptor = ClaudeDriver.descriptor
+        func probe(_ context: ProbeContext) async -> ProbeResult {
+            var context = context
+            context.executablePath = executable
+            return await ClaudeDriver().probe(context)
+        }
+
+        func harvestCatalog(_ context: HarvestContext) async -> HarvestResult {
+            var context = context
+            context.executablePath = executable
+            return await ClaudeDriver().harvestCatalog(context)
+        }
+
+        func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
+            try await ClaudeDriver().openSession(request)
+        }
+    }
+
+    @Test func claudeBindingThroughRPC() async throws {
+        let executable = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: executable) }
+        let script = #"""
+        #!/bin/sh
+        case "$1" in
+          --version) echo '2.1.340 (Claude Code)' ;;
+          auth) echo '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}'; exit 1 ;;
+          -p) test "$ANTHROPIC_BASE_URL" = "https://ark.cn-beijing.volces.com/api/coding" || exit 2
+              test -n "$ANTHROPIC_AUTH_TOKEN" || exit 3
+              read -r request
+              id=$(printf '%s' "$request" | sed -E 's/.*"request_id" *: *"([^"]+)".*/\1/')
+              echo '{"type":"control_response","response":{"subtype":"success","request_id":"'"$id"'","response":{"models":[{"value":"native"}]}}}'
+              ;;
+          *) exit 4 ;;
+        esac
+        """#
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        try await exerciseExclusiveBinding(driver: FixtureClaude(executable: executable.path), api: VPCustomModelProvider.messagesAPI)
+    }
+
+    private func exerciseExclusiveBinding(driver: any ProviderDriver, api: String) async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let driver = CodexDriver()
         let vault = InMemorySecretVault()
         var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
                                             worktreesRoot: root.appendingPathComponent("worktrees").path,
@@ -409,6 +606,7 @@ import VeilTransport
         config.apiKeyVault = vault
         config.secretVault = InMemorySecretVault()
         config.inboundMCPSecretVault = InMemorySecretVault()
+        config.providerVerificationFetch = verifiedFixture
         let host = try await VeilHost.start(config)
         do {
             try await host.probeProviders()
@@ -418,7 +616,7 @@ import VeilTransport
             _ = try await client.handshake(kind: .macApp, appVersion: "test")
             defer { client.close() }
             let list = try await client.call(.providerList)
-            let instance = try #require(list.providers.first { $0.driver == "codex" })
+            let instance = try #require(list.providers.first { $0.driver == driver.kind })
             let id = InstanceID(instance.id)
             try #require(instance.state == .notLoggedIn)
             try #require(instance.capabilities.supportsCustomModelProviders)
@@ -434,7 +632,11 @@ import VeilTransport
             }
             await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, link) }
             request.action = .edit
-            request.custom.api = "openai-responses"
+            request.custom.api = api
+            if api == VPCustomModelProvider.messagesAPI {
+                request.custom.baseURL = "https://ark.cn-beijing.volces.com/api/coding"
+                request.custom.anthropicBearer = true
+            }
             request.custom.manualModelIds = ["demo", "team/reasoner"]
             request.revision = library.revision
             library = try await client.call(.sharedProviderChange, request)
@@ -457,7 +659,7 @@ import VeilTransport
             await #expect(throws: VPRemoteError.self) { try await client.call(.providerAPIKeyPut, key) }
             let cloud = VPProviderCloudConfigPutRequest.with {
                 $0.instanceID = instance.id
-                $0.cloudProvider = "azure"
+                $0.cloudProvider = api == "openai-responses" ? "azure" : "bedrock"
                 $0.endpoint = "https://example.com"
             }
             await #expect(throws: VPRemoteError.self) { try await client.call(.providerCloudConfigPut, cloud) }
@@ -468,9 +670,9 @@ import VeilTransport
             try await host.probeProviders()
             let disabled = try #require(await host.context.instanceMap()[id])
             #expect(!disabled.state.isRunnable)
-            #expect(VPMap.instance(disabled).capabilities.exclusiveResponsesProvider)
+            #expect(VPMap.instance(disabled).capabilities.bindingAPI == api)
             #expect(disabled.models.isEmpty)
-            request.custom.api = "openai-responses"
+            request.custom.api = api
             request.custom.manualModelIds = ["replacement"]
             request.apiKey = "rotated-fixture-token"
             library = try await client.call(.sharedProviderChange, request)
@@ -494,7 +696,7 @@ import VeilTransport
             // Simulate a login followed by logout and another successful empty probe.
             var signedIn = empty
             signedIn.state = .ready
-            signedIn.account = AccountInfo(kind: "chatgpt")
+            signedIn.account = AccountInfo(kind: "oauth")
             try await host.context.processor.submit(.updateInstances([signedIn]))
             try await host.probeProviders()
             let loggedOut = try #require(await host.context.instanceMap()[id])
@@ -525,6 +727,7 @@ import VeilTransport
         config.apiKeyVault = vault
         config.secretVault = InMemorySecretVault()
         config.inboundMCPSecretVault = InMemorySecretVault()
+        config.providerVerificationFetch = verifiedFixture
         let host = try await VeilHost.start(config)
         do {
             try await host.probeProviders()
@@ -605,6 +808,7 @@ import VeilTransport
         config.apiKeyVault = vault
         config.secretVault = InMemorySecretVault()
         config.inboundMCPSecretVault = InMemorySecretVault()
+        config.providerVerificationFetch = verifiedFixture
         let host = try await VeilHost.start(config)
         do {
             try await host.probeProviders()

@@ -5,6 +5,7 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
     public var displayName: String?
     public var baseURL: String
     public var api: String
+    public var anthropicBearer: Bool
     public var manualModelIDs: [String]
     public var manualOnly: Bool = false
     public var skipCertificateVerification: Bool
@@ -12,10 +13,11 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
     public var models: [CustomModelSettings] = []
 
     public init(baseURL: String, api: String, manualModelIDs: [String], models: [CustomModelSettings] = [],
-                skipCertificateVerification: Bool = false, displayName: String? = nil) {
+                skipCertificateVerification: Bool = false, displayName: String? = nil, anthropicBearer: Bool = false) {
         self.displayName = displayName
         self.baseURL = baseURL
         self.api = api
+        self.anthropicBearer = anthropicBearer
         self.manualModelIDs = manualModelIDs
         self.skipCertificateVerification = skipCertificateVerification
         self.models = models
@@ -27,6 +29,7 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
         displayName = try values.decodeIfPresent(String.self, forKey: .displayName)
         baseURL = try values.decode(String.self, forKey: .baseURL)
         api = try values.decode(String.self, forKey: .api)
+        anthropicBearer = try values.decodeIfPresent(Bool.self, forKey: .anthropicBearer) ?? false
         manualModelIDs = try values.decode([String].self, forKey: .manualModelIDs)
         manualOnly = try values.decodeIfPresent(Bool.self, forKey: .manualOnly) ?? false
         skipCertificateVerification = try values.decodeIfPresent(Bool.self, forKey: .skipCertificateVerification) ?? false

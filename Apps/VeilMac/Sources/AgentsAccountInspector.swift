@@ -28,12 +28,12 @@ struct AgentAccountInspector: View {
     }
 
     private var canLinkProvider: Bool {
-        provider.capabilities.exclusiveResponsesProvider && provider.capabilities.supportsCustomModelProviders &&
+        provider.capabilities.bindingAPI != nil && provider.capabilities.supportsCustomModelProviders &&
         provider.state == .notLoggedIn && !setup.isRunning
     }
 
-    private var codexBound: Bool {
-        provider.capabilities.exclusiveResponsesProvider && (!provider.capabilities.modelProviders.isEmpty ||
+    private var exclusiveProviderBound: Bool {
+        provider.capabilities.bindingAPI != nil && (!provider.capabilities.modelProviders.isEmpty ||
             host.agentLibrary.catalog.sharedProviders.contains { $0.instanceIds.contains(provider.id) })
     }
 
@@ -132,7 +132,7 @@ struct AgentAccountInspector: View {
     /// Named, not icon-only: these act on this instance alone.
     private var actions: some View {
         HStack(spacing: 8) {
-            if environment?.isolated == true && !codexBound {
+            if environment?.isolated == true && !exclusiveProviderBound {
                 Button {
                     Task {
                         if !setup.isRunning { await host.startSetup(instance: provider.id, action: .configure) }
@@ -278,7 +278,7 @@ struct AgentAccountInspector: View {
             } else if provider.state == .notLoggedIn && !setup.isRunning {
                 notLoggedInBanner
             }
-            if provider.usesModelProviders || codexBound || canLinkProvider {
+            if provider.usesModelProviders || exclusiveProviderBound || canLinkProvider {
                 ModelProvidersPanel(provider: provider, onAddAccount: onAddAccount, onShowOutput: onShowOutput) { targetProvider, target, plan in
                     window.providerSetup = .login(targetProvider, target, plan)
                 }
@@ -295,7 +295,7 @@ struct AgentAccountInspector: View {
                 if provider.capabilities.accountUsage || provider.hasAccount || liveUsage != nil {
                     usageSection
                 }
-                if !provider.usesModelProviders && !codexBound && !setup.isRunning {
+                if !provider.usesModelProviders && !exclusiveProviderBound && !setup.isRunning {
                     if !provider.capabilities.accountLoginTargets.isEmpty { loginTargetsSection }
                     if !provider.capabilities.apiKeyEnvVar.isEmpty { apiKeyAuthSection }
                     if !provider.capabilities.cloudProviders.isEmpty { cloudAuthSection }

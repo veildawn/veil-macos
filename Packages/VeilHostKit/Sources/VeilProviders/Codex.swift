@@ -24,7 +24,7 @@ public struct CodexDriver: ProviderDriver {
                                                                                  loginArguments: ["login", "--with-api-key"],
                                                                                  logoutArguments: ["logout"]),
                                                   cloudProviderSupport: CloudProviderSupport(providers: ["azure"]),
-                                                  supportsCustomModelProviders: true, exclusiveResponsesProvider: true)
+                                                  supportsCustomModelProviders: true, exclusiveProviderAPI: "openai-responses")
     public var descriptor: DriverDescriptor { Self.descriptor }
     private let pool = CodexServerPool()
 
@@ -32,7 +32,7 @@ public struct CodexDriver: ProviderDriver {
 
     public static var capabilities: Capabilities {
         var capabilities = Capabilities(permissionModes: [.supervised, .autoAcceptEdits, .auto, .fullAccess])
-        capabilities.exclusiveResponsesProvider = descriptor.exclusiveResponsesProvider
+        capabilities.exclusiveProviderAPI = descriptor.exclusiveProviderAPI
         capabilities.supervisedReadOnly = true
         capabilities.modeSupport = [
             .supervised: RuntimeModeSupport(nativeID: "approvalPolicy=untrusted; approvalsReviewer=user; sandbox=read-only"),
@@ -251,7 +251,7 @@ struct CodexLaunch {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         func quoted(_ value: String) throws -> String { String(decoding: try encoder.encode(value), as: UTF8.self) }
-        var table = try "name=\(quoted(provider.id)),base_url=\(quoted(provider.config.baseURL)),wire_api=\"responses\""
+        var table = try "name=\(quoted(provider.id)),base_url=\(quoted(provider.config.baseURL)),wire_api=\"responses\",requires_openai_auth=false"
         if provider.usesKey { table += ",env_key=\"\(provider.variable)\"" }
         else { environment[provider.variable] = nil }
         arguments += try ["-c", "model_provider=\(quoted(provider.id))", "-c", "model_providers.\(provider.id)={\(table)}",

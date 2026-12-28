@@ -324,11 +324,10 @@ private final class StdinCLIAPIKeyMockDriver: ProviderDriver, @unchecked Sendabl
             }
         }
 
-        let socket = "/tmp/veil-apikey-mp-\(UUID().uuidString.prefix(8)).sock"
         let vault = InMemorySecretVault()
         var config = VeilHost.Configuration(
             dataDirectory: "\(dir)/data",
-            socketPath: socket,
+            socketPath: nil,
             worktreesRoot: "\(dir)/worktrees",
             scratchRoot: "\(dir)/scratch",
             drivers: [ModelProvidersMockDriver(cliPath: scriptPath)],
@@ -336,12 +335,18 @@ private final class StdinCLIAPIKeyMockDriver: ProviderDriver, @unchecked Sendabl
             appVersion: "test",
             probeOnStart: false
         )
+        config.providerVerificationFetch = { request in
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-invalid" { return (401, Data()) }
+            return try await verifiedFixture(request)
+        }
         config.apiKeyVault = vault
         let host = try await VeilHost.start(config)
         defer { Task { await host.shutdown() } }
         try await host.probeProviders()
 
-        let client = VPClient(transport: try UnixSocketConnector.connect(path: socket))
+        let (server, app) = InMemoryTransport.pair()
+        host.serve(server)
+        let client = VPClient(transport: app)
         _ = try await client.handshake(kind: .cli, appVersion: "test")
         defer { client.close() }
 
@@ -383,6 +388,7 @@ private final class StdinCLIAPIKeyMockDriver: ProviderDriver, @unchecked Sendabl
                 $0.modelProvider = "deepseek"
             })
         }
+        #expect(try vault.get("\(primary.id)/DEEPSEEK_API_KEY") == nil)
         let unchanged: VPProviderListResponse = try await client.call(.providerList)
         #expect(unchanged.providers.first { $0.id == primary.id }?.models == afterGoogle.provider.models)
         #expect(try vault.get("\(primary.id)/GEMINI_API_KEY") == "gk-primary")
@@ -416,6 +422,14 @@ private final class StdinCLIAPIKeyMockDriver: ProviderDriver, @unchecked Sendabl
         #expect(try vault.get("\(secondary.id)/GEMINI_API_KEY") == "gk-2")
         #expect(try vault.get("\(secondary.id)/DEEPSEEK_API_KEY") == "ds-2")
 
+        await #expect(throws: VPRemoteError.self) {
+            try await client.call(.providerAPIKeyPut, VPProviderAPIKeyPutRequest.with {
+                $0.instanceID = secondary.id
+                $0.apiKey = "fixture-invalid"
+                $0.modelProvider = "deepseek"
+            })
+        }
+        #expect(try vault.get("\(secondary.id)/DEEPSEEK_API_KEY") == "ds-2")
         let _: VPEmpty = try await client.call(.providerDelete, VPProviderDeleteRequest.with { $0.instanceID = secondary.id })
         #expect(try vault.get("\(secondary.id)/GEMINI_API_KEY") == nil)
         #expect(try vault.get("\(secondary.id)/DEEPSEEK_API_KEY") == nil)

@@ -37,6 +37,7 @@ struct ModelProvidersPanel: View {
     @State private var planningTarget: String?
     @State private var actionError: String?
     @State private var showTerminalOutput = false
+    @State private var addingExclusiveProvider = false
 
     private var live: VPProviderInstance { host.shell.providers[provider.id] ?? provider }
     private var setup: SetupStore { host.setupStore(for: provider.id) }
@@ -97,7 +98,7 @@ struct ModelProvidersPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !live.capabilities.exclusiveResponsesProvider { isolationNotice }
+            if live.capabilities.bindingAPI == nil { isolationNotice }
 
             ForEach(shared.filter { $0.apiKeyMissing && $0.instanceIds.contains(live.id) }, id: \.option.id) { entry in
                 HStack(spacing: 10) {
@@ -135,8 +136,8 @@ struct ModelProvidersPanel: View {
                 .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10))
             }
 
-            if live.capabilities.exclusiveResponsesProvider {
-                codexConnection
+            if live.capabilities.bindingAPI != nil {
+                exclusiveConnection
             } else {
                 Divider()
                 connectedSection
@@ -152,7 +153,7 @@ struct ModelProvidersPanel: View {
                 apiKeySection
             }
 
-            if !live.capabilities.exclusiveResponsesProvider, environment?.isolated == true, !live.executablePath.isEmpty {
+            if live.capabilities.bindingAPI == nil, environment?.isolated == true, !live.executablePath.isEmpty {
                 Divider()
                 advancedFooter
             }
@@ -163,6 +164,10 @@ struct ModelProvidersPanel: View {
         .sheet(item: $keySheetOption) { item in
             ModelProviderKeySheet(provider: live, option: item.option)
                 .environment(host)
+        }
+        .sheet(isPresented: $addingExclusiveProvider) {
+            PiCustomProviderSheet(scope: .shared(revision: host.agentLibrary.catalog.revision),
+                                  option: VPModelProviderOption(), requiredAPI: live.capabilities.bindingAPI).environment(host)
         }
         .sheet(item: $sharedEditor) { $0.environment(host) }
         .sheet(item: $customSheet) { item in
@@ -191,7 +196,7 @@ struct ModelProvidersPanel: View {
         }
     }
 
-    private var codexConnection: some View {
+    private var exclusiveConnection: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let entry = shared.first(where: { $0.instanceIds.contains(live.id) }) {
                 connectedRow(entry.option, modelCount: entry.modelIds.count)
@@ -200,16 +205,17 @@ struct ModelProvidersPanel: View {
                     Text("models.shared.title").font(.headline)
                     Spacer()
                     Menu("models.shared.link") {
-                        ForEach(shared.filter { $0.compatibleWithCodex && !$0.apiKeyMissing }, id: \.option.id) { entry in
+                        ForEach(shared.filter { $0.option.custom.canLink(to: live.capabilities) && !$0.apiKeyMissing }, id: \.option.id) { entry in
                             Button(entry.option.resolvedDisplayName) { changeLink(.link, id: entry.option.id) }
                         }
                         Divider()
+                        Button("providers.custom.add") { addingExclusiveProvider = true }
                         Button("settings.nav.models", action: manageShared)
                     }
                     .fixedSize()
                     .disabled(busy)
                 }
-                Text("models.codex.responses")
+                Text(live.capabilities.bindingHint)
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -249,7 +255,7 @@ struct ModelProvidersPanel: View {
                 if live.capabilities.supportsCustomModelProviders {
                     Menu("models.shared.link") {
                         ForEach(shared, id: \.option.id) { entry in
-                            if !entry.apiKeyMissing, !entry.instanceIds.contains(live.id), !options.contains(where: { $0.id == entry.option.id }) {
+                            if entry.option.custom.canLink(to: live.capabilities), !entry.apiKeyMissing, !entry.instanceIds.contains(live.id), !options.contains(where: { $0.id == entry.option.id }) {
                                 Button(entry.option.resolvedDisplayName) { changeLink(.link, id: entry.option.id) }
                             }
                         }
@@ -598,6 +604,7 @@ struct ModelProviderKeySheet: View {
     @State private var apiKey = ""
     @State private var saving = false
     @State private var result: LoginProgress?
+    @State private var failure: String?
 
     private var live: VPProviderInstance { host.shell.providers[provider.id] ?? provider }
     private var trimmed: String { apiKey.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -619,10 +626,11 @@ struct ModelProviderKeySheet: View {
                 ProviderLoginStatus(name: option.displayName, phase: phase).title.font(.headline)
             }
             if result != .verified {
+                Text("providers.verify.native").font(.caption).foregroundStyle(.secondary)
                 APIKeyFormFields(
                     envLabel: option.apiKeyEnvVar,
                     apiKey: $apiKey,
-                    errorText: result == .failed ? String(localized: "login.keyRecovery") : nil,
+                    errorText: result == .failed ? (failure ?? String(localized: "login.keyRecovery")) : nil,
                     onSubmit: save
                 )
                 .disabled(saving)
@@ -652,9 +660,15 @@ struct ModelProviderKeySheet: View {
         result = nil
         Task {
             defer { saving = false }
-            let updated = try? await host.setProviderAPIKey(instance: live.id, apiKey: trimmed, modelProvider: option.id)
-            apiKey = ""
-            result = updated?.isReady == true && updated?.connectedModelProviders[option.id] != nil ? .verified : .failed
+            failure = nil
+            do {
+                let updated = try await host.setProviderAPIKey(instance: live.id, apiKey: trimmed, modelProvider: option.id)
+                apiKey = ""
+                result = updated.isReady && updated.connectedModelProviders[option.id] != nil ? .verified : .failed
+            } catch {
+                failure = AgentLibraryModel.message(error)
+                result = .failed
+            }
         }
     }
 }

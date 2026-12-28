@@ -175,6 +175,12 @@ Open **Settings → Model settings → Add custom provider**, then choose **Link
 
 For Codex, link one shared provider to a new instance before its first sign-in. Choose Responses API and keep certificate verification enabled for HTTPS. You can switch between the provider’s models. Unlink it before using native sign-in, API key login or Azure. Signing out later does not restore eligibility. For instances created before login tracking was available, create a new instance.
 
+Claude Code also requires a new instance that has never signed in. It accepts one shared **Anthropic Messages** provider. Under **Add custom provider → Coding subscriptions**, select your plan, region and protocol, then enter the plan key. Subscription and pay-as-you-go connections are separate. Enter model IDs manually if the plan has no model list. You can switch between selected models. Unlink before using native sign-in, API key login, Bedrock or Vertex.
+
+For a local proxy, choose **Custom → Import CLI settings** in a new shared connection. Pick Codex `.codex/config.toml` or Claude Code `.claude/settings.json`. Review the active endpoint, protocol and model IDs, then enter the key if required. Veil imports a snapshot. It leaves credentials, hooks, custom headers and later file changes out. HTTP imports are limited to loopback. Recheck the address before saving.
+
+Veil verifies the key before saving a model connection, including built-in subscriptions and manually entered model IDs. It sends a fixed test to the first selected model and requests at most one output token for Chat Completions or Messages, or 16 for Responses. Linking Claude also checks the Messages stream. Tests may incur charges and include no conversation or project data. A failed check leaves the previous key and connection intact. Editing only model parameters does not send a test.
+
 After you save a supported shared provider, the host periodically checks its quota using the saved key. **Usage & balances → Provider quota & balance** shows one card per shared provider, even if no instance is linked. The DeepSeek and Kimi presets show API balances. Kimi Coding plan limits require the Coding endpoint.
 
 In **Settings → Model settings**, select a shared provider and expand a model to edit its context window, maximum output, image input and reasoning levels. Saving changes affects every linked instance.

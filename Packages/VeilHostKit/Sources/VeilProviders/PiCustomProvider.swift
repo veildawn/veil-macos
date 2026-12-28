@@ -32,7 +32,9 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
               !PiProviders.options.contains(where: { $0.id == id }) else {
             throw invalid("model_provider")
         }
-        guard ["openai-completions", "openai-responses"].contains(config.api) else { throw invalid("api") }
+        let messages = config.api == VPCustomModelProvider.messagesAPI
+        guard messages || ["openai-completions", "openai-responses"].contains(config.api),
+              !messages || !config.skipCertificateVerification else { throw invalid("api") }
         let rawName = config.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayName: String?
         if let rawName, !rawName.isEmpty {
@@ -41,12 +43,12 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         } else {
             displayName = nil
         }
-        let endpoint = try normalized(config.baseURL)
+        let endpoint = try normalized(config.baseURL, messages: messages)
         return CustomModelProvider(baseURL: endpoint.absoluteString, api: config.api,
                                    manualModelIDs: try validatedModelIDs(config.manualModelIDs),
                                    models: try validated(config.models),
                                    skipCertificateVerification: endpoint.scheme == "https" && config.skipCertificateVerification,
-                                   displayName: displayName)
+                                   displayName: displayName, anthropicBearer: messages && config.anthropicBearer)
     }
 
     public static func validatedModelIDs(_ ids: [String]) throws -> [String] {
@@ -82,7 +84,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         }
     }
 
-    static func normalized(_ input: String) throws -> URL {
+    static func normalized(_ input: String, messages: Bool = false) throws -> URL {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.utf8.count <= 2048, !text.contains("\\"),
               var parts = URLComponents(string: text, encodingInvalidCharacters: false),
@@ -100,12 +102,15 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         parts.host = host
         while parts.path.hasSuffix("/") { parts.path.removeLast() }
         if parts.path.hasSuffix("/models") { parts.path.removeLast("/models".count) }
-        if parts.path.isEmpty { parts.path = "/v1" }
+        if messages {
+            if parts.path.hasSuffix("/v1/messages") { parts.path.removeLast("/messages".count) }
+            if !parts.path.hasSuffix("/v1") { parts.path += "/v1" }
+        } else if parts.path.isEmpty { parts.path = "/v1" }
         guard let url = parts.url, url.host?.lowercased() == host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")) else { throw invalid("base_url") }
         return url
     }
 
-    static func loopback(_ host: String) -> Bool {
+    package static func loopback(_ host: String) -> Bool {
         ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host)
     }
 
@@ -137,9 +142,20 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
               !key.isEmpty || loopback(endpoint.host ?? "") else { throw invalid("api_key") }
         var ids = config.manualModelIDs
         if !manualOnly {
-            var request = URLRequest(url: endpoint.appendingPathComponent("models"), timeoutInterval: 12)
+            var catalogURL = endpoint.appendingPathComponent("models")
+            if config.api == VPCustomModelProvider.messagesAPI,
+               let path = AnthropicEndpoint.presets.first(where: { $0.baseURL + "/v1" == config.baseURL })?.catalogPath,
+               var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) {
+                parts.path = path
+                if let url = parts.url { catalogURL = url }
+            }
+            var request = URLRequest(url: catalogURL, timeoutInterval: 12)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+            if config.api == VPCustomModelProvider.messagesAPI {
+                Self.authorizeMessages(&request, key: key, bearer: config.anthropicBearer)
+            } else if !key.isEmpty {
+                request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+            }
             let response: (statusCode: Int, data: Data)
             do {
                 if let fetch {
@@ -161,9 +177,107 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             guard !found.isEmpty else { throw unavailable("empty", driver: driver) }
             ids = unique(ids + found)
         }
+        if config.api == VPCustomModelProvider.messagesAPI {
+            guard !ids.contains(where: { $0 == "default" || $0.hasPrefix("-") }) else { throw invalid("manual_models") }
+        }
         guard !ids.isEmpty else { throw invalid("manual_models") }
         guard ids.count <= 4096 else { throw unavailable("catalog", driver: driver) }
         return Self(id: id, config: config, modelIDs: ids, usesKey: !key.isEmpty)
+    }
+
+    private static func authorizeMessages(_ request: inout URLRequest, key: String, bearer: Bool) {
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        guard !key.isEmpty else { return }
+        if bearer { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+        else { request.setValue(key, forHTTPHeaderField: "x-api-key") }
+    }
+
+    /// A public catalog or a manually supplied model ID cannot authenticate a key.
+    /// Send only a fixed prompt, never a conversation, to the exact inference route.
+    package func verifyConnection(key: String, fetch: UsageHTTPFetch? = nil) async throws {
+        guard let model = modelIDs.first, !usesKey || !key.isEmpty else { throw Self.invalid("api_key") }
+        let messages = config.api == VPCustomModelProvider.messagesAPI
+        let base = try Self.normalized(config.baseURL, messages: messages)
+        guard usesKey || Self.loopback(base.host ?? "") else { throw Self.invalid("api_key") }
+        if !usesKey && config.api == "openai-completions" { return }
+        let path: String
+        let body: JSONValue
+        switch config.api {
+        case VPCustomModelProvider.messagesAPI:
+            guard !config.skipCertificateVerification else { throw Self.invalid("api") }
+            path = "messages"
+            body = ["model": .string(model), "messages": [["role": "user", "content": "Hi"]],
+                    "max_tokens": 1, "stream": true]
+        case "openai-completions":
+            path = "chat/completions"
+            let limit = base.host == "api.openai.com" ? "max_completion_tokens" : "max_tokens"
+            body = .object(["model": .string(model), "messages": [["role": "user", "content": "Hi"]],
+                            limit: 1, "stream": false])
+        case "openai-responses":
+            path = "responses"
+            body = ["model": .string(model), "input": "Hi", "max_output_tokens": 16, "store": false, "stream": false]
+        default: throw Self.invalid("api")
+        }
+        var request = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(messages ? "text/event-stream" : "application/json", forHTTPHeaderField: "Accept")
+        if messages {
+            Self.authorizeMessages(&request, key: usesKey ? key : "local", bearer: config.anthropicBearer)
+        } else if usesKey {
+            request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        }
+        request.httpBody = try body.serialized()
+        let driver = messages ? "claude" : "pi"
+        let data = try await Self.verificationData(request, driver: driver, skipTLS: config.skipCertificateVerification, fetch: fetch)
+        let incompatible = Self.unavailable(messages ? "anthropic_messages" : "verification_failed", driver: driver)
+        if messages {
+            guard Self.isMessagesStream(data) else { throw incompatible }
+            return
+        }
+        guard let json = try? JSONValue.parse(data), json["error"] == nil || json["error"] == .null else {
+            throw incompatible
+        }
+        if config.api == "openai-completions" {
+            guard let choice = json["choices"]?.array?.first, choice["message"]?["role"]?.string == "assistant",
+                  ["stop", "length"].contains(choice["finish_reason"]?.string ?? "") else { throw incompatible }
+        } else {
+            guard json["object"]?.string == "response", json["output"]?.array != nil,
+                  json["status"]?.string == "completed" ||
+                    (json["status"]?.string == "incomplete" &&
+                     json["incomplete_details"]?["reason"]?.string == "max_output_tokens") else { throw incompatible }
+        }
+    }
+
+    static func verificationData(_ request: URLRequest, driver: String, skipTLS: Bool = false,
+                                 fetch: UsageHTTPFetch?) async throws -> Data {
+        let response: (statusCode: Int, data: Data)
+        do {
+            if let fetch { response = try await fetch(request) }
+            else { response = try await PiCatalogHTTP.fetch(request, skipVerification: skipTLS) }
+        } catch { throw unavailable("verification_network", driver: driver) }
+        try Task.checkCancellation()
+        switch response.statusCode {
+        case 401, 403: throw unavailable("auth", driver: driver)
+        case 429: throw unavailable("verification_limit", driver: driver)
+        case 200 where response.data.count <= PiCatalogHTTP.maxBytes: return response.data
+        default: throw unavailable("verification_failed", driver: driver)
+        }
+    }
+
+    private static func isMessagesStream(_ data: Data) -> Bool {
+        var started = false
+        for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) where line.hasPrefix("data:") {
+            guard let event = try? JSONValue.parse(Data(line.dropFirst(5).utf8)) else { return false }
+            switch event["type"]?.string {
+            case "message_start":
+                started = event["message"]?["type"]?.string == "message" && event["message"]?["role"]?.string == "assistant"
+            case "message_stop": return started
+            case "error": return false
+            default: break
+            }
+        }
+        return false
     }
 
     static func unavailable(_ reason: String, driver: String) -> DomainError {

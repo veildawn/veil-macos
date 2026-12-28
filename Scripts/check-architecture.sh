@@ -176,7 +176,7 @@ NETWORK_ALLOW = {
     "Packages/VeilHostKit/Sources/VeilHostServices/BuiltinSkills.swift": "manual checks and downloads from the official Impeccable and Matt Pocock GitHub releases",
     "Packages/VeilKit/Sources/VeilClientRuntime/ReleaseNotes.swift": "reads public GitHub release notes for the installed Veil tag",
     CREDENTIAL_HOME: "official account-usage endpoints, with the instance's own credentials (PRV-09)",
-    "Packages/VeilHostKit/Sources/VeilProviders/PiCustomProvider.swift": "GET /models on user request; HTTP or HTTPS, no redirects, bounded response",
+    "Packages/VeilHostKit/Sources/VeilProviders/PiCustomProvider.swift": "Catalog GET and bounded inference POST for explicit connection checks, no redirects, bounded response",
     "Packages/VeilHostKit/Sources/VeilProviders/ProviderHTTPS.swift": "per-provider certificate exception for catalog and streaming model requests, no redirects",
     "Packages/VeilHostKit/Sources/VeilProviders/KimiTransport.swift": "the private loopback kimi web process the host started",
     "Packages/VeilHostKit/Sources/VeilProviders/OpenCodeHTTP.swift": "the loopback `opencode serve` the host started",

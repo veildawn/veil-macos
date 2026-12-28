@@ -31,7 +31,9 @@ public struct ClaudeDriver: ProviderDriver {
                                                           "bedrock": ["CLAUDE_CODE_USE_BEDROCK": "1"],
                                                           "vertex": ["CLAUDE_CODE_USE_VERTEX": "1"],
                                                       ]
-                                                  ))
+                                                  ),
+                                                  supportsCustomModelProviders: true,
+                                                  exclusiveProviderAPI: VPCustomModelProvider.messagesAPI)
     public var descriptor: DriverDescriptor { Self.descriptor }
 
     public init() {}
@@ -44,6 +46,7 @@ public struct ClaudeDriver: ProviderDriver {
             .auto: RuntimeModeSupport(nativeID: "auto"),
             .fullAccess: RuntimeModeSupport(nativeID: "bypassPermissions"),
         ]
+        capabilities.exclusiveProviderAPI = descriptor.exclusiveProviderAPI
         capabilities.resume = true
         capabilities.steer = true
         capabilities.imageInput = true
@@ -64,10 +67,26 @@ public struct ClaudeDriver: ProviderDriver {
     }
 
     public func probe(_ context: ProbeContext) async -> ProbeResult {
+        let launch: ClaudeLaunch
+        do { launch = try ClaudeLaunch(context.environment) }
+        catch {
+            return ProbeResult(state: .error, capabilities: Self.capabilities,
+                               error: DomainError(VPErrorCode.providerUnsupported, ["driver": kind]))
+        }
         let cli: VerifiedCLI
-        switch await probeStandardCLI(context, capabilities: Self.capabilities) {
+        switch await probeStandardCLI(context, capabilities: Self.capabilities, environment: launch.versionEnvironment) {
         case .ready(let verified): cli = verified
         case .failed(let result): return result
+        }
+        if let provider = launch.provider {
+            var caps = Self.capabilities
+            caps.accountUsage = false
+            caps.apiKeyEnvVar = nil
+            caps.cloudProviders = nil
+            caps.supportsCustomModelProviders = true
+            caps.modelProviders = [provider.option]
+            return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path,
+                               capabilities: caps, models: launch.models)
         }
         let setup = DomainError.Recovery.runSetup(instance: context.instanceID, driver: kind)
         let customBase = context.environment["ANTHROPIC_BASE_URL"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
@@ -99,7 +118,11 @@ public struct ClaudeDriver: ProviderDriver {
             || cloudBackend != nil
             || (customBase && hasAPIKeyEnv)
         guard loggedIn else {
-            return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities,
+            var caps = Self.capabilities
+            caps.supportsCustomModelProviders = json["loggedIn"]?.bool == false &&
+                [0, 1].contains(auth.exitCode) && ["none", ""].contains(json["authMethod"]?.string ?? "") &&
+                Self.hasEmptyLogin(context.environment)
+            return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: caps,
                                error: DomainError(VPErrorCode.providerNotLoggedIn, ["driver": kind], recovery: [setup]))
         }
         let rawAuthMethod = json["authMethod"]?.string
@@ -125,6 +148,8 @@ public struct ClaudeDriver: ProviderDriver {
         guard let path = locateExecutable(override: request.executablePath, environment: request.environment)
         else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": kind]) }
 
+        let launch = try ClaudeLaunch(Self.sessionEnvironment(request))
+        let selected = try launch.resolve(request.selection.model)
         let nativeID = request.resumeNativeSessionID ?? UUID().uuidString
         var arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                          "--include-partial-messages", "--permission-prompt-tool=stdio", "--permission-prompts", "host",
@@ -132,7 +157,7 @@ public struct ClaudeDriver: ProviderDriver {
         if request.resumeNativeSessionID == nil { arguments += ["--session-id", nativeID] }
         arguments.append("--allow-dangerously-skip-permissions")
         if let resume = request.resumeNativeSessionID { arguments += ["--resume", resume] }
-        if let model = request.selection.model, !model.isEmpty, model != "default" { arguments += ["--model", model] }
+        if let model = selected, !model.isEmpty, model != "default" { arguments += ["--model", model] }
         // Apply effort only through the reversible control setting. A launch
         // flag would remain underneath it when a later turn returns to default.
         if let instructions = request.systemInstructions, !instructions.isEmpty { arguments += ["--append-system-prompt", instructions] }
@@ -162,7 +187,7 @@ public struct ClaudeDriver: ProviderDriver {
 
         let process: ChildProcess
         do {
-            process = try ChildProcess(executable: path, arguments: arguments, environment: Self.sessionEnvironment(request), directory: request.workspacePath)
+            process = try ChildProcess(executable: path, arguments: arguments, environment: launch.environment, directory: request.workspacePath)
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "spawn"])
         }
@@ -171,7 +196,7 @@ public struct ClaudeDriver: ProviderDriver {
         stderrTail.drain(process.stderr)
         let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: kind, owner: request.sessionID.rawValue)
         let connection = ClaudeConnection(process: process, trace: trace)
-        let session = ClaudeSession(connection: connection, process: process, nativeID: nativeID, request: request, stderrTail: stderrTail)
+        let session = ClaudeSession(connection: connection, process: process, nativeID: nativeID, request: request, stderrTail: stderrTail, boundModels: launch.models)
         do {
             try await session.initialize()
             return session
@@ -203,6 +228,58 @@ public struct ClaudeDriver: ProviderDriver {
         case .auto: "auto"
         case .fullAccess: "bypassPermissions"
         }
+    }
+}
+
+/// Every Claude execution path consumes the same isolated provider snapshot.
+struct ClaudeLaunch {
+    private(set) var environment: [String: String]
+    let provider: PiCustomProvider?
+    let models: [ModelInfo]
+
+    var versionEnvironment: [String: String] {
+        guard provider != nil else { return environment }
+        return environment.filter { $0.key != "ANTHROPIC_API_KEY" && $0.key != "ANTHROPIC_AUTH_TOKEN" }
+    }
+
+    init(_ env: [String: String]) throws {
+        environment = env
+        let providers = try PiCustomProvider.take(from: &environment)
+        provider = providers.first
+        guard let provider else { models = []; return }
+        guard providers.count == 1, ClaudeDriver.hasEmptyLogin(environment),
+              provider.config.api == VPCustomModelProvider.messagesAPI, !provider.config.skipCertificateVerification,
+              provider.config.baseURL.hasSuffix("/v1"), let first = provider.modelIDs.first,
+              let key = environment.removeValue(forKey: provider.variable), !key.isEmpty else {
+            throw ProviderFailure(VPErrorCode.providerUnsupported)
+        }
+        // The Anthropic SDK appends /v1/messages itself. Retain gateway path prefixes.
+        environment["ANTHROPIC_BASE_URL"] = String(provider.config.baseURL.dropLast(3))
+        environment[provider.config.anthropicBearer ? "ANTHROPIC_AUTH_TOKEN" : "ANTHROPIC_API_KEY"] = key
+        environment["ANTHROPIC_MODEL"] = first
+        environment["CLAUDE_CODE_SUBAGENT_MODEL"] = first
+        for family in ["HAIKU", "SONNET", "OPUS"] {
+            environment["ANTHROPIC_DEFAULT_" + family + "_MODEL"] = first
+        }
+        let settings = provider.settings
+        models = provider.modelIDs.enumerated().map { index, id in
+            let choices = settings[id]?.efforts.filter { ["low", "medium", "high", "xhigh", "max"].contains($0) } ?? []
+            var model = ModelInfo(id: id, isDefault: index == 0, efforts: choices.isEmpty ? [] : ["default"] + choices,
+                                  defaultEffort: choices.isEmpty ? nil : "default",
+                                  providerID: provider.id, providerName: provider.displayName)
+            model.effortOptionsKnown = true
+            return model
+        }
+    }
+
+    func resolve(_ selection: String?) throws -> String? { try Self.resolve(selection, in: models) }
+
+    static func resolve(_ selection: String?, in models: [ModelInfo]) throws -> String? {
+        let selected = selection.flatMap { $0.isEmpty ? nil : $0 }
+        guard let first = models.first else { return selected }
+        guard let selected, selected != "default" else { return first.id }
+        guard models.contains(where: { $0.id == selected }) else { throw ProviderFailure(VPErrorCode.providerModelUnavailable) }
+        return selected
     }
 }
 
@@ -345,8 +422,11 @@ final class ClaudeSession: ProviderSession {
     }
     let state = OSAllocatedUnfairLock(initialState: State())
 
+    private let boundModels: [ModelInfo]
+
     init(connection: ClaudeConnection, process: ChildProcess?, nativeID: String, request: SessionRequest,
-         stderrTail: StderrTailBuffer? = nil) {
+         stderrTail: StderrTailBuffer? = nil, boundModels: [ModelInfo] = []) {
+        self.boundModels = boundModels
         self.connection = connection
         self.process = process
         self.nativeID = nativeID
@@ -371,7 +451,7 @@ final class ClaudeSession: ProviderSession {
         do {
             let response = try await connection.control("initialize", timeout: .seconds(90))
             continuation.yield(SessionEvent(.sessionReady(nativeSessionID: nativeID)))
-            let models = ClaudeMapping.models(response["models"])
+            let models = boundModels.isEmpty ? ClaudeMapping.models(response["models"]) : boundModels
             let commands = ClaudeMapping.slashCommands(response["commands"])
             state.withLock {
                 $0.effortChoices = Dictionary(models.map { ($0.id, $0.efforts) }, uniquingKeysWith: { first, _ in first })
@@ -396,7 +476,7 @@ final class ClaudeSession: ProviderSession {
     /// MA-20: confirm each setting once per process. A failed/timed-out
     /// change leaves that setting unknown; never send under stale permissions.
     private func configure(_ turn: TurnStart) async throws {
-        let model = turn.selection.model.flatMap { $0.isEmpty ? nil : $0 } ?? "default"
+        let model = try ClaudeLaunch.resolve(turn.selection.model, in: boundModels) ?? "default"
         var resolvedEffort = turn.selection.options[VPSelectionOption.effort].flatMap { $0.isEmpty ? nil : $0 } ?? "default"
         if resolvedEffort != "default", let choices = state.withLock({ $0.effortChoices[model] }) {
             if choices.isEmpty {
@@ -684,17 +764,18 @@ extension ClaudeDriver {
             arguments.append("--strict-mcp-config")
         }
         do {
+            let launch = try ClaudeLaunch(context.environment)
             return try await withManagedProcess(
                 executable: path,
                 arguments: arguments,
-                environment: context.environment,
+                environment: launch.environment,
                 directory: context.workspacePath,
                 driver: kind,
                 owner: context.instanceID.rawValue,
                 observer: context.processObserver
             ) { process, _ in
                 let harvested = try await Self.harvestResult(connection: ClaudeConnection(process: process, trace: nil))
-                return HarvestResult(models: harvested.models, slashCommands: harvested.slashCommands)
+                return HarvestResult(models: launch.provider == nil ? harvested.models : launch.models, slashCommands: harvested.slashCommands)
             }
         } catch let failure as ProviderFailure {
             return HarvestResult(models: [], error: failure.error)

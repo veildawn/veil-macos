@@ -36,6 +36,7 @@ import VeilTransport
                                             scratchRoot: root.appendingPathComponent("scratch").path, drivers: [driver],
                                             resolveLoginShell: false, appVersion: "test", probeOnStart: false)
         config.apiKeyVault = vault
+        config.providerVerificationFetch = verifiedFixture
         config.secretVault = InMemorySecretVault()
         config.inboundMCPSecretVault = InMemorySecretVault()
         let host = try await VeilHost.start(config)

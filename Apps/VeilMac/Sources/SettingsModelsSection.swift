@@ -3,12 +3,6 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
-extension VPSharedModelProvider {
-    var compatibleWithCodex: Bool {
-        option.custom.api == "openai-responses" && !option.custom.skipCertificateVerification
-    }
-}
-
 struct SettingsModelsSection: View {
     private enum Selection: Hashable {
         case shared(String)
@@ -34,7 +28,7 @@ struct SettingsModelsSection: View {
     private var entries: [VPSharedModelProvider] { library.catalog.sharedProviders }
     private var instances: [VPProviderInstance] {
         AgentOrder.sorted(host.shell.providers.values).filter {
-            $0.capabilities.supportsCustomModelProviders || $0.capabilities.exclusiveResponsesProvider
+            $0.capabilities.supportsCustomModelProviders || $0.capabilities.bindingAPI != nil
         }
     }
 
@@ -405,11 +399,13 @@ struct SettingsModelsSection: View {
 
     private func linkRestriction(_ instance: VPProviderInstance, _ entry: VPSharedModelProvider) -> LocalizedStringKey? {
         if entry.instanceIds.contains(instance.id) { return nil }
-        if instance.capabilities.exclusiveResponsesProvider {
+        if instance.capabilities.bindingAPI != nil {
             if entries.contains(where: { $0.instanceIds.contains(instance.id) }) { return "models.codex.bound" }
             guard instance.state == .notLoggedIn, instance.capabilities.supportsCustomModelProviders,
                   !host.setupStore(for: instance.id).isRunning else { return "models.codex.empty" }
-            guard entry.compatibleWithCodex else { return "models.codex.responses" }
+            guard entry.option.custom.canLink(to: instance.capabilities) else { return instance.capabilities.bindingHint }
+        } else if !entry.option.custom.canLink(to: instance.capabilities) {
+            return "models.anthropic.exclusive"
         }
         if entry.apiKeyMissing { return "models.connection.key_missing" }
         if instance.capabilities.modelProviders.contains(where: { $0.id == entry.option.id }) {
@@ -443,7 +439,7 @@ struct SettingsModelsSection: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             ModelTagPill(
-                                title: custom.api == "openai-responses" ? "providers.custom.responses" : "providers.custom.completions",
+                                title: custom.apiTitle,
                                 tint: VeilTheme.link,
                                 filled: true
                             )
@@ -577,6 +573,10 @@ struct SettingsModelsSection: View {
                         }
                         .scrollIndicators(.hidden)
                     }
+                }
+                if custom.api == VPCustomModelProvider.messagesAPI {
+                    Text("models.anthropic.verify").font(.caption).foregroundStyle(VeilTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(16)
@@ -782,7 +782,7 @@ struct SettingsModelsSection: View {
                     Text("providers.custom.api")
                         .foregroundStyle(VeilTheme.secondaryText)
                         .frame(width: 78, alignment: .leading)
-                    Text(local.option.custom.api == "openai-responses" ? "providers.custom.responses" : "providers.custom.completions")
+                    Text(local.option.custom.apiTitle)
                 }
                 if modelCount > 0 {
                     HStack(alignment: .firstTextBaseline) {
@@ -811,6 +811,9 @@ struct SettingsModelsSection: View {
                 .background(VeilTheme.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.danger.opacity(0.25)))
             } else {
+                if !local.option.apiKeyEnvVar.isEmpty {
+                    Text("providers.verify.native").font(.caption).foregroundStyle(.secondary)
+                }
                 Text("models.local.hint")
                     .font(.system(size: 12.5))
                     .foregroundStyle(VeilTheme.secondaryText)

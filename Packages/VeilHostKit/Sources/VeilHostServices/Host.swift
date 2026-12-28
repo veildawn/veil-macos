@@ -50,6 +50,7 @@ final class HostContext: Sendable {
     let setup: SetupFlows
     let changingCredentials = OSAllocatedUnfairLock(initialState: Set<InstanceID>())
     let library: AgentLibrary
+    let providerVerificationFetch: UsageHTTPFetch?
     let observer: any ProcessObserver
     /// One-shot catalog harvests for session-catalog agents (ACP, zcode) — see `ProviderDriver.harvestCatalog`.
     let harvester: CatalogHarvester
@@ -128,8 +129,10 @@ final class HostContext: Sendable {
          workBoard: WorkBoard, shareInbox: ShareInbox, executionWindows: ExecutionWindowCoordinator,
          waitManager: WaitManager, secretService: OneShotSecretService, scheduledTasks: ScheduledTaskService, team: TeamService,
          eventRules: EventRuleWatcher, keepAwake: KeepAwakeController, mobiles: MobileDevices,
+         providerVerificationFetch: UsageHTTPFetch? = nil,
          mobileLinkExecutable: URL? = nil, mobileLinkVault: (any SecretVault)? = nil, mobileRelayURL: String? = nil) {
         self.library = library
+        self.providerVerificationFetch = providerVerificationFetch
         self.observer = observer
         self.processor = processor
         self.browser = browser
@@ -363,7 +366,7 @@ final class HostContext: Sendable {
             let reason = (error as? DomainError) ?? DomainError(VPErrorCode.isolationFailed)
             var caps = Capabilities()
             // A lost key must leave the link visible for repair or removal.
-            if driver.descriptor.exclusiveResponsesProvider { caps.exclusiveResponsesProvider = true }
+            caps.exclusiveProviderAPI = driver.descriptor.exclusiveProviderAPI
             return ProbeResult(state: .error, capabilities: caps, error: reason)
         }
     }
@@ -411,6 +414,7 @@ public final class VeilHost: Sendable {
         /// Injected in tests to avoid touching Keychain or system power assertions.
         public var secretVault: (any SecretVault)? = nil
         public var skillGitHubVault: (any SecretVault)? = nil
+        var providerVerificationFetch: UsageHTTPFetch?
         public var apiKeyVault: (any SecretVault)? = nil
         public var inboundMCPSecretVault: (any SecretVault)? = nil
         public var keepAwakeBackend: (any PowerAssertionBackend)? = nil
@@ -745,6 +749,7 @@ public final class VeilHost: Sendable {
                                   waitManager: waitManager, secretService: secretService, scheduledTasks: scheduledTasks, team: team,
                                   eventRules: eventRules,
                                   keepAwake: keepAwake, mobiles: mobiles,
+                                  providerVerificationFetch: configuration.providerVerificationFetch,
                                   mobileLinkExecutable: configuration.mobileLinkExecutable
                                       ?? (executable?.lastPathComponent == "veild"
                                           ? executable?.deletingLastPathComponent().appendingPathComponent("veil-link") : nil),

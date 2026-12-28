@@ -24,7 +24,10 @@ extension ClaudeDriver: ToolFreeGeneration {
             throw ProviderFailure(VPErrorCode.providerUnsupported)
         }
         // Pass text on stdin, never in the OS-visible argv or a prompt file.
-        let output = try await CommandRunner.run(path, Self.utilityArguments(request.selection), environment: request.environment,
+        let launch = try ClaudeLaunch(request.environment)
+        var selection = request.selection
+        selection.model = try launch.resolve(selection.model)
+        let output = try await CommandRunner.run(path, Self.utilityArguments(selection), environment: launch.environment,
             directory: request.workspacePath, timeout: .seconds(30), maxOutputBytes: 8192, standardInput: Data(input.utf8),
             onStart: { request.processObserver?.started($0, kind: kind, owner: request.sessionID.rawValue) },
             onExit: { request.processObserver?.exited($0) })

@@ -46,7 +46,7 @@ extension ACPDriver {
     }
 }
 
-typealias UsageHTTPFetch = @Sendable (URLRequest) async throws -> (statusCode: Int, data: Data)
+package typealias UsageHTTPFetch = @Sendable (URLRequest) async throws -> (statusCode: Int, data: Data)
 
 private final class RejectUsageRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(
@@ -83,7 +83,19 @@ enum UsageHTTP {
 }
 
 extension ClaudeDriver {
+    static func hasEmptyLogin(_ env: [String: String]) -> Bool {
+        guard env["VEIL_AGENT_INSTANCE"] != nil, let dir = env["CLAUDE_CONFIG_DIR"],
+              let home = try? IsolatedStorage.verifiedHome(in: env),
+              let config = try? IsolatedStorage.resolvePath(dir, inside: home, isolated: true),
+              let files = try? FileManager.default.contentsOfDirectory(atPath: config.path),
+              !files.contains(".credentials.json"), readOAuthAccount(environment: env) == nil else { return false }
+        return ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN",
+                "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]
+            .allSatisfy { env[$0, default: ""].isEmpty }
+    }
+
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
+        guard context.environment[PiCustomProvider.catalogVariable] == nil else { return nil }
         guard let path = context.executablePath else { throw ProviderFailure(VPErrorCode.providerNotInstalled) }
         // --bare skips the CLI's own subscription login. Instead disable all
         // hooks and MCP servers; send control requests only, never a user frame.

@@ -48,10 +48,19 @@ extension HostContext {
             guard !modelProvider.isEmpty, let envVar = environmentVariables[modelProvider] else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
             }
-            try await library.setAPIKey(trimmed, for: id, environmentVariable: envVar)
+            // A failed probe must leave the active credential and session untouched.
+            let revision = await library.revision(id)
+            var env = try await library.variables(record)
+            env[envVar] = trimmed
+            let verified = try await verifyProviderCandidate(modelProvider, record: record, driver: driver, env: env)
+            try await PiCustomProvider.verifyBuiltInKey(trimmed, provider: modelProvider, driver: record.driver,
+                                                        models: verified.models, fetch: providerVerificationFetch)
+            guard await processor.read({ $0.instances[id] != nil }) else { throw DomainError(VPErrorCode.providerNotFound) }
+            let updated = try await library.savePiProviders(nil, for: id, expectedRevision: revision, variable: envVar, key: trimmed)
+            return try await publishVerifiedProvider(verified, driver: driver, revision: updated)
         }
 
-        return try await finalizeAPIKeyChange(id: id, driver: driver, support: support, adding: modelProvider)
+        return try await finalizeAPIKeyChange(id: id, driver: driver, support: support)
     }
 
     func deleteProviderAPIKey(_ request: VPProviderAPIKeyDeleteRequest, commandID: String, origin: Origin) async throws -> VPProviderUpdateResponse {
@@ -157,7 +166,8 @@ extension HostContext {
             let input = VPCustomModelProvider.with {
                 $0.baseURL = request.baseURL
                 $0.skipCertificateVerification = request.skipCertificateVerification
-                $0.api = "openai-completions" // Both API styles discover via GET /models.
+                $0.api = request.api.isEmpty ? "openai-completions" : request.api
+                $0.anthropicBearer = request.anthropicBearer
             }
             let (provider, _) = try await Self.prepareCustomProvider(request.id, input: input, key: key,
                 previous: previous, savedKey: savedKey, modelsOnly: false, driver: driver)
@@ -174,6 +184,7 @@ extension HostContext {
     private func savePiProvider(_ request: VPProviderAPIKeyPutRequest, record: InstanceRecord, driver: any ProviderDriver,
                                 target: String, key: String) async throws -> VPProviderUpdateResponse {
         let id = record.id
+        guard request.custom.api != VPCustomModelProvider.messagesAPI else { throw DomainError(VPErrorCode.providerUnsupported) }
         let (revision, current, environment) = try await library.piPreview(record, editing: target)
         var providers = current
         let previous = providers.first { $0.id == target }
@@ -188,12 +199,20 @@ extension HostContext {
         else { providers.append(custom) }
         try PiCustomProvider.inject(providers, into: &env, driver: record.driver)
         if custom.usesKey { env[custom.variable] = secret }
-        let verified = try await verifyCustomProvider(target, record: record, driver: driver, env: env)
+        if !request.modelSettingsOnly {
+            try await custom.verifyConnection(key: secret, fetch: providerVerificationFetch)
+        }
+        let verified = try await verifyProviderCandidate(target, record: record, driver: driver, env: env)
         guard await processor.read({ $0.instances[id] != nil }) else { throw DomainError(VPErrorCode.providerNotFound) }
         let updated = try await library.savePiProviders(providers, for: id, expectedRevision: revision,
                                                        variable: custom.variable, key: custom.usesKey ? secret : nil)
-        try await processor.submit(.environmentRevisions([id: updated]))
-        await driver.closeInstance(id)
+        return try await publishVerifiedProvider(verified, driver: driver, revision: updated)
+    }
+
+    private func publishVerifiedProvider(_ verified: InstanceRecord, driver: any ProviderDriver,
+                                         revision: UInt64) async throws -> VPProviderUpdateResponse {
+        try await processor.submit(.environmentRevisions([verified.id: revision]))
+        await driver.closeInstance(verified.id)
         try await processor.submit(.updateInstances([verified]))
         return VPProviderUpdateResponse.with { $0.provider = VPMap.instance(verified) }
     }
@@ -238,7 +257,7 @@ extension HostContext {
             }
             let config = try PiCustomProvider.validated(id: target, config: .init(
                 baseURL: input.baseURL, api: input.api, manualModelIDs: input.manualModelIds, models: overrides,
-                skipCertificateVerification: input.skipCertificateVerification, displayName: input.displayName))
+                skipCertificateVerification: input.skipCertificateVerification, displayName: input.displayName, anthropicBearer: input.anthropicBearer))
             if secret.isEmpty, let previous, previous.usesKey {
                 guard previous.config.baseURL == config.baseURL, let saved = savedKey, !saved.isEmpty else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])
@@ -250,8 +269,8 @@ extension HostContext {
         return (custom, secret)
     }
 
-    func verifyCustomProvider(_ target: String, record: InstanceRecord, driver: any ProviderDriver,
-                              env: [String: String]) async throws -> InstanceRecord {
+    func verifyProviderCandidate(_ target: String, record: InstanceRecord, driver: any ProviderDriver,
+                                 env: [String: String]) async throws -> InstanceRecord {
         let id = record.id
         let result = await driver.probe(ProbeContext(instanceID: id, environment: env, processObserver: observer))
         if let error = result.error, !result.state.isRunnable { throw error }
@@ -286,23 +305,11 @@ extension HostContext {
     private func finalizeAPIKeyChange(
         id: InstanceID,
         driver: any ProviderDriver,
-        support: APIKeySupport, adding target: String = ""
+        support: APIKeySupport
     ) async throws -> VPProviderUpdateResponse {
         let revision = try await library.invalidate(id)
         try await processor.submit(.environmentRevisions([id: revision]))
         await driver.closeInstance(id)
-        if !target.isEmpty, case .modelProviders = support {
-            guard let record = await processor.read({ $0.instances[id] }) else { throw DomainError(VPErrorCode.providerNotFound) }
-            let result = await Self.isolatedProbe(driver, record, library, observer: observer)
-            let candidate = Self.applying(result, to: record, entry: manifest.first { $0.driver == record.driver },
-                                          latest: releases.latest(record.driver, path: result.executablePath))
-            guard let verified = await Self.verifyProvider(target, previous: record, candidate: candidate,
-                                                          probe: result, harvester: harvester) else {
-                throw DomainError(VPErrorCode.providerModelUnavailable, ["driver": record.driver])
-            }
-            try await processor.submit(.updateInstances([verified]))
-            return VPProviderUpdateResponse.with { $0.provider = VPMap.instance(verified) }
-        }
         try? await probe(only: id)
         if case .modelProviders = support {
             try? await harvester.refresh(id)

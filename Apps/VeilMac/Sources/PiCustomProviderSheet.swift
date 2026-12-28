@@ -3,6 +3,28 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+extension VPCapabilities {
+    var bindingHint: LocalizedStringKey {
+        bindingAPI == VPCustomModelProvider.messagesAPI ? "models.anthropic.verify" : "models.codex.responses"
+    }
+}
+
+extension ModelProviderPreset {
+    var apiTitle: LocalizedStringKey { VPCustomModelProvider.title(for: api) }
+}
+
+extension VPCustomModelProvider {
+    var apiTitle: LocalizedStringKey { Self.title(for: api) }
+
+    static func title(for api: String) -> LocalizedStringKey {
+        switch api {
+        case Self.messagesAPI: "providers.custom.messages"
+        case "openai-responses": "providers.custom.responses"
+        default: "providers.custom.completions"
+        }
+    }
+}
+
 enum ModelProviderScope {
     case instance(VPProviderInstance)
     case shared(revision: UInt64)
@@ -38,6 +60,8 @@ struct PiCustomProviderSheet: View {
     let scope: ModelProviderScope
     let option: VPModelProviderOption
     let apiKeyMissing: Bool
+    let requiredAPI: String?
+    @State private var bearer: Bool
     @State private var slug: String
     @State private var displayName: String
     @State private var baseURL: String
@@ -58,18 +82,22 @@ struct PiCustomProviderSheet: View {
     @State private var fetchGeneration = 0
 
     init(scope: ModelProviderScope, option: VPModelProviderOption, savedIDs: [String] = [],
-         initialPreset: String? = nil, apiKeyMissing: Bool = false) {
+         initialPreset: String? = nil, apiKeyMissing: Bool = false, requiredAPI: String? = nil) {
         self.scope = scope
         self.option = option
         self.apiKeyMissing = apiKeyMissing
-        _presetTag = State(initialValue: initialPreset ?? (option.hasCustom ? ModelProviderPreset.customTag : ModelProviderPreset.defaultPreset.slug))
+        self.requiredAPI = requiredAPI
+        _bearer = State(initialValue: option.custom.anthropicBearer)
+        let preferred = requiredAPI.flatMap { api in ModelProviderPreset.all.first { $0.api == api }?.slug }
+        _presetTag = State(initialValue: initialPreset ?? preferred ?? (option.hasCustom
+            ? ModelProviderPreset.customTag : ModelProviderPreset.defaultPreset.slug))
         _slug = State(initialValue: String(option.id.dropFirst(VPCustomModelProvider.idPrefix.count)))
         _displayName = State(initialValue: option.hasCustom
             ? VPCustomModelProvider.resolvedDisplayName(option.custom.displayName, id: option.id)
             : "")
         _baseURL = State(initialValue: option.custom.baseURL)
         _skipCertificateVerification = State(initialValue: option.custom.skipCertificateVerification)
-        _api = State(initialValue: option.hasCustom ? option.custom.api : "openai-completions")
+        _api = State(initialValue: requiredAPI ?? (option.hasCustom ? option.custom.api : "openai-completions"))
         var ids = savedIDs
         if option.hasCustom, case .instance(let provider) = scope {
             ids = provider.models.filter { $0.providerID == option.id }
@@ -101,6 +129,39 @@ struct PiCustomProviderSheet: View {
         while taken.contains(VPCustomModelProvider.idPrefix + "\(preset.slug)-\(index)") { index += 1 }
         return "\(preset.slug)-\(index)"
     }
+    private var shared: Bool {
+        if case .shared = scope { return true }
+        return false
+    }
+    private var linked: Bool {
+        shared && option.hasCustom && host.agentLibrary.catalog.sharedProviders.contains {
+            $0.option.id == option.id && !$0.instanceIds.isEmpty
+        }
+    }
+    private var messages: Bool { effectiveAPI == VPCustomModelProvider.messagesAPI }
+    private var protocolVariants: [ModelProviderPreset] {
+        guard requiredAPI == nil, let vendor = currentPreset?.vendor else { return [] }
+        return ModelProviderPreset.all.filter { $0.vendor == vendor && (shared || $0.api != VPCustomModelProvider.messagesAPI) }
+    }
+    private var plans: [ModelProviderPreset] {
+        guard let requiredAPI else { return ModelProviderPreset.codingPlans }
+        return ModelProviderPreset.all.filter { $0.api == requiredAPI && $0.isCodingPlan }
+    }
+    private var standaloneMessages: [ModelProviderPreset] {
+        guard shared else { return [] }
+        if requiredAPI == nil { return ModelProviderPreset.messagesOnly }
+        return ModelProviderPreset.messages.filter { $0.api == requiredAPI && !$0.isCodingPlan }
+    }
+    private var manualAllowed: Bool { !isPreset || messages || currentPreset?.isCodingPlan == true }
+
+    private var vendorSelection: Binding<String> {
+        Binding(get: {
+            if protocolVariants.count > 1, let vendor = currentPreset?.vendor { return vendor }
+            return presetTag
+        }, set: { presetTag = $0 })
+    }
+    private var effectiveBearer: Bool { messages && (isPreset ? currentPreset?.anthropicBearer == true : bearer) }
+
     private var effectiveBaseURL: String { isPreset ? (currentPreset?.baseURL ?? baseURL) : baseURL }
     private var effectiveName: String {
         (isPreset ? (currentPreset?.name ?? "") : displayName).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -132,7 +193,7 @@ struct PiCustomProviderSheet: View {
     }
     private var canSave: Bool {
         canFetch && !nameInvalid && !catalog.selected.isEmpty
-            && (!isPreset || (catalogFetched && !connectionChanged))
+            && (manualAllowed || (catalogFetched && !connectionChanged))
     }
 
     var body: some View {
@@ -142,7 +203,9 @@ struct PiCustomProviderSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(option.hasCustom ? "models.connection.edit" : "providers.custom.add")
                         .font(.title3.weight(.semibold))
-                    Text("providers.custom.title").foregroundStyle(.secondary)
+                    Text(currentPreset?.isCodingPlan == true ? "providers.custom.plan.hint"
+                         : messages ? "models.anthropic.hint" : "providers.custom.title")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Group {
@@ -160,15 +223,24 @@ struct PiCustomProviderSheet: View {
                     skipCertificateVerification = false
                     connectionDidChange()
                 }
+                .onChange(of: api) {
+                    if messages { skipCertificateVerification = false }
+                    connectionDidChange()
+                }
+                .onChange(of: bearer) { connectionDidChange() }
                 .onChange(of: skipCertificateVerification) { connectionDidChange() }
                 .onChange(of: key) { connectionDidChange() }
             Divider()
             modelSection
+            if !key.isEmpty || !option.apiKeyEnvVar.isEmpty || messages || effectiveAPI == "openai-responses" {
+                Text(effectiveAPI == "openai-responses" ? "providers.verify.responses" : "providers.verify.one")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let failure {
                 Text(verbatim: failure).font(.callout).foregroundStyle(VeilTheme.danger)
                     .fixedSize(horizontal: false, vertical: true)
             } else if connectionChanged {
-                Text(isPreset ? "providers.custom.refetchRequired" : "providers.custom.changed")
+                Text(!manualAllowed ? "providers.custom.refetchRequired" : "providers.custom.changed")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -207,20 +279,29 @@ struct PiCustomProviderSheet: View {
             if !option.hasCustom {
                 GridRow {
                     Text("providers.custom.preset")
-                    Picker("providers.custom.preset", selection: $presetTag) {
+                    Picker("providers.custom.preset", selection: vendorSelection) {
                         Section("providers.custom.preset.codingPlans") {
-                            ForEach(ModelProviderPreset.codingPlans) { preset in
+                            ForEach(plans) { preset in
                                 Text(verbatim: preset.name).tag(preset.slug)
                             }
                         }
-                        Section("providers.custom.preset.modelAPIs") {
-                            ForEach(ModelProviderPreset.modelAPIs) { preset in
-                                Text(verbatim: preset.name).tag(preset.slug)
+                        if !standaloneMessages.isEmpty {
+                            Section("providers.custom.messages") {
+                                ForEach(standaloneMessages) { preset in
+                                    Text(verbatim: preset.name).tag(preset.slug)
+                                }
                             }
                         }
-                        Section("providers.custom.preset.platforms") {
-                            ForEach(ModelProviderPreset.platforms) { preset in
-                                Text(verbatim: preset.name).tag(preset.slug)
+                        if requiredAPI == nil {
+                            Section("providers.custom.preset.modelAPIs") {
+                                ForEach(ModelProviderPreset.modelAPIs) { preset in
+                                    Text(verbatim: preset.name).tag(preset.slug)
+                                }
+                            }
+                            Section("providers.custom.preset.platforms") {
+                                ForEach(ModelProviderPreset.platforms) { preset in
+                                    Text(verbatim: preset.name).tag(preset.slug)
+                                }
                             }
                         }
                         Divider()
@@ -229,6 +310,13 @@ struct PiCustomProviderSheet: View {
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if shared && !isPreset {
+                    GridRow {
+                        Color.clear.frame(width: 0, height: 0)
+                        Button("providers.custom.importCLI", action: importCLI)
+                            .help(Text("providers.custom.importHint"))
+                    }
                 }
             }
             GridRow {
@@ -272,7 +360,7 @@ struct PiCustomProviderSheet: View {
                     GridRow {
                         Color.clear.frame(width: 0, height: 0)
                         VStack(alignment: .leading, spacing: 4) {
-                            if scheme == "https" {
+                            if scheme == "https" && !messages {
                                 Toggle("providers.custom.skipCertificateVerification", isOn: $skipCertificateVerification)
                                     .toggleStyle(.checkbox)
                                     .controlSize(.regular)
@@ -303,16 +391,45 @@ struct PiCustomProviderSheet: View {
                                 : String(localized: "providers.custom.keySaved"), text: $key)
                 }
             }
-            if !isPreset {
+            if protocolVariants.count > 1 {
+                GridRow {
+                    Text("providers.custom.api")
+                    Picker("providers.custom.api", selection: $presetTag) {
+                        ForEach(protocolVariants) { preset in
+                            Text(preset.apiTitle).tag(preset.slug)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented)
+                }
+            } else if let preset = currentPreset, requiredAPI != nil || messages {
+                GridRow {
+                    Text("providers.custom.api")
+                    Text(preset.apiTitle).foregroundStyle(.secondary)
+                }
+            } else if !isPreset && requiredAPI == nil {
                 GridRow {
                     Text("providers.custom.api")
                     Picker("providers.custom.api", selection: $api) {
                         Text("providers.custom.completions").tag("openai-completions")
                         Text("providers.custom.responses").tag("openai-responses")
+                        if shared { Text("providers.custom.messages").tag(VPCustomModelProvider.messagesAPI) }
                     }
                     .labelsHidden()
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
+                    .disabled(linked)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            if messages {
+                GridRow {
+                    Text("models.anthropic.auth")
+                    if isPreset {
+                        Text(effectiveBearer ? "models.anthropic.bearer" : "models.anthropic.key")
+                    } else {
+                        Picker("models.anthropic.auth", selection: $bearer) {
+                            Text("models.anthropic.key").tag(false)
+                            Text("models.anthropic.bearer").tag(true)
+                        }.labelsHidden().pickerStyle(.segmented)
+                    }
                 }
             }
         }
@@ -335,7 +452,7 @@ struct PiCustomProviderSheet: View {
                 }
                 Spacer()
                 if preview != nil { ProgressView().controlSize(.small) }
-                if !isPreset {
+                if manualAllowed {
                     Button { adding = true } label: {
                         Label("providers.custom.manual", systemImage: "plus")
                     }
@@ -444,7 +561,50 @@ struct PiCustomProviderSheet: View {
         .padding(.horizontal, 12).frame(height: 39)
     }
 
+    private func importCLI() {
+        let panel = NSOpenPanel()
+        panel.showsHiddenFiles = true
+        panel.message = String(localized: "providers.custom.importHint")
+        panel.directoryURL = .homeDirectory
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let limit = ProviderConnectionImport.byteLimit
+            let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard info.isRegularFile == true, let bytes = info.fileSize, bytes <= limit else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            guard let data = try file.read(upToCount: limit + 1),
+                  let draft = ProviderConnectionImport(data: data, requiredAPI: requiredAPI) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            // Clear the previous key before changing the destination. Saving
+            // still goes through the host's normal connection checks.
+            presetDidChange()
+            api = draft.api
+            bearer = draft.bearer
+            baseURL = draft.baseURL
+            let stem = draft.api == VPCustomModelProvider.messagesAPI ? "claude-proxy" : "codex-proxy"
+            var candidate = stem
+            var index = 1
+            let taken = existingProviderIDs
+            while taken.contains(VPCustomModelProvider.idPrefix + candidate) {
+                index += 1
+                candidate = "\(stem)-\(index)"
+            }
+            slug = candidate
+            displayName = ""
+            if !draft.models.isEmpty { load(manual: draft.models) }
+        } catch {
+            failure = String(localized: "providers.custom.importFailed")
+        }
+    }
+
     private func presetDidChange() {
+        key = ""
+        manualIDs = ""
+        skipCertificateVerification = false
         fetchGeneration += 1
         preview?.cancel()
         preview = nil
@@ -463,7 +623,7 @@ struct PiCustomProviderSheet: View {
     }
 
     private func load(manual: [String] = []) {
-        guard !busy, canFetch || (!manual.isEmpty && !isPreset) else { return }
+        guard !busy, canFetch || (!manual.isEmpty && manualAllowed) else { return }
         failure = nil
         fetchGeneration += 1
         let generation = fetchGeneration
@@ -473,6 +633,8 @@ struct PiCustomProviderSheet: View {
                 $0.id = resolvedProviderID
                 $0.editing = option.hasCustom
                 $0.baseURL = effectiveBaseURL
+                $0.api = effectiveAPI
+                $0.anthropicBearer = effectiveBearer
                 $0.skipCertificateVerification = isPreset ? false : skipCertificateVerification
                 $0.apiKey = key
             } else {
@@ -502,6 +664,7 @@ struct PiCustomProviderSheet: View {
         failure = nil
         var config = catalog.configuration(baseURL: effectiveBaseURL, api: effectiveAPI)
         config.displayName = trimmedName
+        config.anthropicBearer = effectiveBearer
         config.skipCertificateVerification = isPreset ? false : skipCertificateVerification
         Task {
             defer { saving = false }
@@ -521,6 +684,8 @@ struct PiCustomProviderSheet: View {
             return
         }
         switch error.error.args["field"] ?? error.error.args["reason"] {
+        case "anthropic_messages", "verification_failed", "verification_network", "verification_limit":
+            failure = AgentLibraryModel.message(error)
         case "base_url": failure = String(localized: "providers.custom.badURL")
         case "model_provider": failure = String(localized: "providers.custom.badID")
         case "display_name": failure = String(localized: "providers.custom.badName")

@@ -133,7 +133,7 @@ actor AgentLibrary {
     /// key rotated in another window with a previous endpoint.
     func piPreview(_ record: InstanceRecord, editing target: String) throws -> (UInt64, [PiCustomProvider], [String: String]) {
         guard let descriptor = drivers[record.driver]?.descriptor, descriptor.supportsCustomModelProviders,
-              !descriptor.exclusiveResponsesProvider else { throw DomainError(VPErrorCode.providerUnsupported) }
+              descriptor.exclusiveProviderAPI == nil else { throw DomainError(VPErrorCode.providerUnsupported) }
         let linked = linkedProviders(record.id)
         guard !linked.contains(where: { $0.provider.id == target }) else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
@@ -145,19 +145,22 @@ actor AgentLibrary {
 
     /// Compare revisions so a slow catalog request cannot undo a later edit
     /// or removal. Never store keys in the host database.
-    func savePiProviders(_ providers: [PiCustomProvider], for id: InstanceID, expectedRevision: UInt64,
+    func savePiProviders(_ providers: [PiCustomProvider]?, for id: InstanceID, expectedRevision: UInt64,
                          variable: String, key: String?) throws -> UInt64 {
         guard revision(id) == expectedRevision else { throw DomainError(VPErrorCode.setupAlreadyRunning) }
         var next = state, lib = catalog
-        var configs = next.piProviders ?? [:]
-        let shared = linkedProviders(id).map(\.provider)
-        guard !shared.contains(where: { $0.variable == variable }) else {
-            throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
+        // Native keys change the environment revision but keep the custom catalog intact.
+        if let providers {
+            var configs = next.piProviders ?? [:]
+            let shared = linkedProviders(id).map(\.provider)
+            guard !shared.contains(where: { $0.variable == variable }) else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
+            }
+            let sharedIDs = Set(shared.map(\.id))
+            let local = providers.filter { !sharedIDs.contains($0.id) }
+            configs[id.rawValue] = local.isEmpty ? nil : local
+            next.piProviders = configs
         }
-        let sharedIDs = Set(shared.map(\.id))
-        let local = providers.filter { !sharedIDs.contains($0.id) }
-        configs[id.rawValue] = local.isEmpty ? nil : local
-        next.piProviders = configs
         lib.revision += 1
         next.catalog = try lib.serializedData()
         next.revisions[id.rawValue] = lib.revision
@@ -398,9 +401,12 @@ actor AgentLibrary {
         let row = settings(record)
         let profile = isolation(for: record.driver)
         var env = try environment.make(record, isolation: profile, grants: row)
-        if drivers[record.driver]?.descriptor.exclusiveResponsesProvider == true,
+        if let required = drivers[record.driver]?.descriptor.exclusiveProviderAPI,
            let binding = preview?.entry ?? linkedProviders(record.id).first {
-            try injectExclusiveProvider(binding, for: record, preview: preview, into: &env)
+            guard try apiKeys.get(apiKeyEntryName(for: record.id))?.isEmpty != false else {
+                throw DomainError(VPErrorCode.providerUnsupported)
+            }
+            try injectExclusiveProvider(binding, api: required, for: record, preview: preview, into: &env)
         } else if record.authMode == .cloudProvider, let cloud = state.cloudConfigs?[record.id.rawValue] {
             if let flags = drivers[record.driver]?.descriptor.cloudProviderSupport?.environmentFlags[cloud.provider] {
                 for (k, v) in flags { env[k] = v }

@@ -663,6 +663,7 @@ message CustomModelProvider {
   bool skip_certificate_verification = 10;
   // User-facing provider name. Empty falls back to the capitalized ID slug.
   string display_name = 11;
+  bool anthropic_bearer = 12;
 }
 
 message CustomModelPreset {
@@ -756,6 +757,8 @@ message Capabilities {
   SteeringMedia steering_media = 35;
   // A single shared Responses provider replaces native login on a never-authenticated instance.
   bool exclusive_responses_provider = 36;
+  // Required wire API for a single shared provider on a never-authenticated instance.
+  string exclusive_provider_api = 37;
 }
 
 enum SteeringMedia {

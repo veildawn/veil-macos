@@ -322,6 +322,8 @@ public struct Capabilities: Codable, Sendable, Equatable {
     public var declineFeedbackInApproval = false
     public var supportsCustomModelProviders: Bool?
     public var exclusiveResponsesProvider: Bool?
+    public var exclusiveProviderAPI: String?
+    public var bindingAPI: String? { exclusiveProviderAPI ?? (exclusiveResponsesProvider == true ? "openai-responses" : nil) }
     public var modelProviders: [ModelProviderOption] = []
 
     public init(permissionModes: Set<RuntimeMode> = [.supervised]) { self.permissionModes = permissionModes }
@@ -839,7 +841,7 @@ public struct InstanceRecord: Codable, Sendable, Equatable {
     /// nil on legacy instances whose login history cannot be verified.
     public var nativeLoginObserved: Bool?
     public var canBindExclusiveProvider: Bool {
-        capabilities.exclusiveResponsesProvider == true && nativeLoginObserved == false && state == .notLoggedIn &&
+        capabilities.bindingAPI != nil && nativeLoginObserved == false && state == .notLoggedIn &&
         authMode == .vendorCLI && cloudProvider == nil && account == nil && models.isEmpty &&
         capabilities.modelProviders.isEmpty && capabilities.supportsCustomModelProviders == true
     }
