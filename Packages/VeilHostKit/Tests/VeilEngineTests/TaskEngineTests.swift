@@ -561,7 +561,8 @@ import VeilProtocol
         #expect(h.thread(chatID).activeTurnID == nil)
     }
 
-    @Test func groupReviewsSurviveInterruptionAndHumanTakeoverWithoutReplayingOtherDeliveries() throws {
+    // Keep the large review scenarios off the synchronous test worker’s limited stack in Debug.
+    @Test func groupReviewsSurviveInterruptionAndHumanTakeoverWithoutReplayingOtherDeliveries() async throws {
         var h = Harness()
         let project = try h.addProject()
         let member = TaskMemberAssignee(memberID: "worker", memberName: "Bee", memberRevision: 1,

@@ -260,7 +260,7 @@ private final class RollbackRecordingDriver: ProviderDriver, @unchecked Sendable
         try "v0\n".write(toFile: "\(repo)/app.txt", atomically: true, encoding: .utf8)
         let ws = host1.context.workspace()
         try await ws.git.run(["add", "."], in: repo)
-        try await ws.git.run(["commit", "-q", "-m", "seed"], in: repo)
+        try await ws.git.run(["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "seed"], in: repo)
         let project: VPProjectAddResponse = try await client1.call(.projectAdd, VPProjectAddRequest.with {
             $0.path = repo
             $0.name = "Demo"
@@ -334,7 +334,7 @@ private final class RollbackRecordingDriver: ProviderDriver, @unchecked Sendable
         try "turn1-before\n".write(toFile: "\(repo)/app.txt", atomically: true, encoding: .utf8)
         let ws = host1.context.workspace()
         try await ws.git.run(["add", "."], in: repo)
-        try await ws.git.run(["commit", "-q", "-m", "seed"], in: repo)
+        try await ws.git.run(["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "seed"], in: repo)
         let project: VPProjectAddResponse = try await client1.call(.projectAdd, VPProjectAddRequest.with {
             $0.path = repo
             $0.name = "Demo"
