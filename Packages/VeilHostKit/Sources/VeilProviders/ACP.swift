@@ -343,9 +343,11 @@ public struct ACPDriver: ProviderDriver {
         }
         if kind == "antigravity", profile.providerRelays.isEmpty,
            request.installedVersion.map({ $0 >= AntigravityServer.minimumVersion }) ?? true {
-            // agy launches matching stdio servers once per process in its own
-            // working directory. HTTP endpoints instead belong to each session.
-            let settings = AppServerLaunch(request, workspace: request.hasStdioMCP ? request.workspacePath : nil)
+            // agy's shared backend accumulates every session's cwd (and its own
+            // launch directory) into process-wide active workspaces and rules,
+            // and stdio MCP children inherit the server cwd. Pool per workspace
+            // so same-project sessions share a process without cross-project leaks.
+            let settings = AntigravityServer.launchSettings(for: request)
             do {
                 let server = try await pool.server(instance: request.instanceID,
                                                    stamp: AppServerPool<AntigravityServer>.fileStamp(of: path),

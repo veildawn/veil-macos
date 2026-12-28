@@ -4,11 +4,17 @@ import VeilEngine
 import VeilProtocol
 import VeilSystem
 
-/// Antigravity 1.6.1 accepts independent cwd, modes and MCP lists on a single
-/// ACP connection. Authentication and the incoming stream belong to the process.
+/// Antigravity 1.6.1 accepts independent modes and MCP lists on a single ACP
+/// connection, but its shared backend accumulates every session's `cwd` (and
+/// its own launch directory) into process-wide active workspaces and rules.
+/// Pool per workspace so same-project sessions share a process without leaks.
 final class AntigravityServer: PooledServer, Sendable {
     static let minimumVersion = SemanticVersion("1.6.1")!
     struct RequiresDedicatedProcess: Error {}
+
+    static func launchSettings(for request: SessionRequest) -> AppServerLaunch {
+        AppServerLaunch(request, workspace: request.workspacePath)
+    }
 
     private let process: ChildProcess?
     private let rpc: JSONRPCConnection

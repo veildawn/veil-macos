@@ -877,7 +877,7 @@ extension HandoffTests {
         var entries = (1...12).map { entry(UInt64($0), .userMessage) }
         for i in entries.indices {
             entries[i].item.attachments = [.init(blobID: "id-\(i)", fileName: "\(i).png", mediaType: "image/png",
-                                                 byteSize: 1024 * 1024, path: "/example/\(i).png")]
+                                                 byteSize: UInt64(1024 * 1024), path: "/example/\(i).png")]
         }
         let material = Handoff.Material(spec: spec(), entries: entries)
         let result = Handoff.compose(material)
