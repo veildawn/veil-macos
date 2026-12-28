@@ -96,6 +96,28 @@ import VeilSystem
         }
     }
 
+    @Test func nodeVersionManagersDoNotPinGlobalNpmPackages() {
+        // nvm, fnm and nodenv pin the runtime only. A package installed with
+        // that runtime's npm lives in its node_modules and is owned by it.
+        let home = NSHomeDirectory()
+        for path in ["\(home)/.nvm/versions/node/v24.15.0/lib/node_modules/@deepseek-ai/dsh/lib/bin.js",
+                     "\(home)/.fnm/node-versions/v24.15.0/installation/lib/node_modules/@deepseek-ai/dsh/lib/bin.js",
+                     "\(home)/.nodenv/versions/v24.15.0/lib/node_modules/@deepseek-ai/dsh/lib/bin.js"] {
+            guard case let .packageManager(root) = InstallOwnership.detect(executable: path) else {
+                Issue.record("expected packageManager for \(path)")
+                return
+            }
+            #expect(root.hasSuffix("/lib"), Comment(rawValue: path))
+        }
+        // The runtime itself, and anything else the manager installed, stays pinned.
+        for path in ["\(home)/.nvm/versions/node/v24.15.0/bin/node",
+                     "\(home)/.nvm/versions/node/v24.15.0/project/node_modules/foo/cli.js",
+                     "\(home)/.fnm/node-versions/v22.0.0/installation/bin/claude",
+                     "\(home)/.nodenv/versions/v22.0.0/bin/claude"] {
+            #expect(InstallOwnership.detect(executable: path) == .versionManager, Comment(rawValue: path))
+        }
+    }
+
     @Test func ownershipChecksNodeModulesBeforeHomebrewPrefixAndExcludesAppBundles() throws {
         let hbNpm = "/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js"
         guard case .packageManager = InstallOwnership.detect(executable: hbNpm) else {
@@ -249,6 +271,54 @@ extension InstallOwnership {
         let pinned = "\(NSHomeDirectory())/.local/share/mise/installs/codex/0.147.0/bin/codex"
         #expect(SetupPlanner.plan(entry: codex, need: .outdated, executablePath: pinned)?.manual == true)
         #expect(SetupPlanner.plan(entry: codex, need: .outdated, executablePath: nil)?.manual == true)
+    }
+
+    @Test func npmInstallsUnderNodeVersionManagersUpdateWithTheirOwnNpm() throws {
+        // dsh under nvm: the Node runtime is pinned, the package is not, so
+        // the npm beside the executable is still the provable owner. npm finds
+        // its global prefix from the node that runs it, so the step runs the
+        // npm-cli.js behind the link with the node beside it, whatever the PATH.
+        let dsh = try #require(ProviderManifest.entry(for: "dsh"))
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("veil-nvm-\(UUID().uuidString.prefix(8))").path
+        let runtime = (base as NSString).resolvingSymlinksInPath + "/.nvm/versions/node/v24.15.0"
+        let modules = "\(runtime)/lib/node_modules/@deepseek-ai/dsh/lib"
+        let npmScripts = "\(runtime)/lib/node_modules/npm/bin"
+        try FileManager.default.createDirectory(atPath: modules, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: npmScripts, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: "\(runtime)/bin", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        FileManager.default.createFile(atPath: "\(modules)/bin.js", contents: Data())
+        let npmCLI = "\(npmScripts)/npm-cli.js"
+        // Node runs the script whether or not it carries an executable bit.
+        FileManager.default.createFile(atPath: npmCLI, contents: Data())
+        let nodeBinary = "\(runtime)/bin/node"
+        FileManager.default.createFile(atPath: nodeBinary, contents: Data(), attributes: [.posixPermissions: 0o755])
+        let npmBinary = "\(runtime)/bin/npm"
+        try FileManager.default.createSymbolicLink(atPath: npmBinary, withDestinationPath: "../lib/node_modules/npm/bin/npm-cli.js")
+        try FileManager.default.createSymbolicLink(atPath: "\(runtime)/bin/dsh", withDestinationPath: "../lib/node_modules/@deepseek-ai/dsh/lib/bin.js")
+
+        let plan = try #require(SetupPlanner.plan(entry: dsh, need: .outdated, executablePath: "\(runtime)/bin/dsh"))
+        #expect(!plan.manual)
+        #expect(plan.commands == ["\(npmBinary) install -g @deepseek-ai/dsh@latest --prefix \(runtime)"])
+        let step = try #require(plan.steps.first)
+        #expect(step.executable == nodeBinary)
+        #expect(step.arguments == [(npmCLI as NSString).resolvingSymlinksInPath, "install", "-g", "@deepseek-ai/dsh@latest", "--prefix", runtime])
+        #expect(step.viaShell == false)
+        #expect(plan.domains.contains("registry.npmjs.org"))
+
+        // A shim next to an unrelated npm must still target the true owner.
+        let shim = "\(base)/dsh"
+        try FileManager.default.createSymbolicLink(atPath: shim, withDestinationPath: "\(runtime)/bin/dsh")
+        FileManager.default.createFile(atPath: "\(base)/npm", contents: Data(), attributes: [.posixPermissions: 0o755])
+        #expect(SetupPlanner.plan(entry: dsh, need: .outdated, executablePath: shim)?.steps.first == step)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: npmCLI)
+        try FileManager.default.removeItem(atPath: nodeBinary)
+        #expect(SetupPlanner.plan(entry: dsh, need: .outdated, executablePath: shim)?.manual == true)
+        FileManager.default.createFile(atPath: nodeBinary, contents: Data(), attributes: [.posixPermissions: 0o755])
+        try FileManager.default.removeItem(atPath: npmBinary)
+        try FileManager.default.createSymbolicLink(atPath: npmBinary, withDestinationPath: "\(base)/npm")
+        #expect(SetupPlanner.plan(entry: dsh, need: .outdated, executablePath: shim)?.manual == true)
     }
 
     @Test func agentsWithoutAPackageChannelGetNoManagerPlans() throws {

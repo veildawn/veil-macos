@@ -213,8 +213,14 @@ public enum InstallOwnership: Equatable, Sendable {
     /// Path fragments of version managers that pin exact tool versions.
     private static let versionManagerMarkers = [
         "/mise/installs/", "/.asdf/installs/", "/.volta/", "/.rtx/installs/", "/.proto/tools/",
-        "/.nvm/", "/.fnm/", "/.nodenv/", "/.pyenv/", "/.rbenv/", "/.nix-profile/", "/nix/store/", "/.cargo/", "/.local/share/uv/",
+        "/.pyenv/", "/.rbenv/", "/.nix-profile/", "/nix/store/", "/.cargo/", "/.local/share/uv/",
     ]
+    /// Node version managers only switch the runtime. They never pin the npm
+    /// packages installed globally under one runtime, so those keep their npm
+    /// owner, which the planner resolves next to the executable.
+    static func isManagedNodePath(_ path: String) -> Bool {
+        ["/.nvm/", "/.fnm/", "/.nodenv/", "/fnm/node-versions/"].contains { path.contains($0) }
+    }
 
     public static func detect(executable: String, fileManager: FileManager = .default) -> InstallOwnership {
         // The whole symlink chain, so shims and bin links land where the bytes
@@ -223,9 +229,11 @@ public enum InstallOwnership: Equatable, Sendable {
         // Version managers first: their npm shims resolve inside the manager's
         // own tree, node_modules and all, but the pin still owns the version.
         for marker in versionManagerMarkers where path.contains(marker) { return .versionManager }
+        let packageRoot = path.range(of: "/node_modules/").map { String(path[..<$0.lowerBound]) }
+        if isManagedNodePath(path), packageRoot?.hasSuffix("/lib") != true { return .versionManager }
         // Check node_modules before Homebrew: `brew install node` puts global
         // npm packages under /opt/homebrew/lib/node_modules/...
-        if let range = path.range(of: "/node_modules/") { return .packageManager(root: String(path[..<range.lowerBound])) }
+        if let packageRoot { return .packageManager(root: packageRoot) }
         for prefix in ["/opt/homebrew/", "/usr/local/Cellar/", "/usr/local/Homebrew/"] where path.hasPrefix(prefix) {
             return .homebrew(prefix: prefix)
         }

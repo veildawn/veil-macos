@@ -83,8 +83,9 @@ public enum SetupPlanner {
     /// How one install may be updated (§7.8). Veil runs the update itself only
     /// when the install's owner is provable: the CLI's own updater for a
     /// standalone install, `brew upgrade` for Homebrew, the install's own npm
-    /// for npm. Anything else — unknown, read-only, pinned by a version
-    /// manager — gets the vendor's update command to run by hand.
+    /// for npm, including a global package inside an nvm-style Node runtime.
+    /// Anything else — unknown, read-only, pinned by a version manager — gets
+    /// the vendor's update command to run by hand.
     public enum UpdateResolution: Equatable, Sendable {
         case automatic(step: SetupStep, domains: [String])
         case manual(command: String)
@@ -101,10 +102,8 @@ public enum SetupPlanner {
                 return .automatic(step: step, domains: entry.updateDomains + ["ghcr.io"])
             }
         case let .packageManager(root):
-            if let package = entry.npmPackage, let npm = npmExecutable(near: executablePath, root: root, fileManager: fileManager) {
-                let display = "\(npm) install -g \(package)@latest"
-                let step = SetupStep(action: .update, display: display, executable: npm,
-                                     arguments: ["install", "-g", "\(package)@latest"], viaShell: false, acceptsTerminalInput: true)
+            if let package = entry.npmPackage,
+               let step = npmUpdateStep(package: package, near: executablePath, root: root, fileManager: fileManager) {
                 return .automatic(step: step, domains: entry.updateDomains + ["registry.npmjs.org"])
             }
         case .versionManager, .unknown:
@@ -113,16 +112,39 @@ public enum SetupPlanner {
         return .manual(command: entry.updateCommand)
     }
 
-    /// The npm that owns an npm-installed CLI: next to the executable first,
-    /// then in the install prefix the resolved path points into. Never a npm
-    /// from elsewhere — that one would install into its own prefix instead.
-    static func npmExecutable(near executablePath: String, root: String, fileManager: FileManager) -> String? {
+    /// Resolve a managed runtime from the package target. A shim directory
+    /// may contain a different npm, and npm's shebang consults the login PATH.
+    static func npmUpdateStep(package: String, near executablePath: String, root: String, fileManager: FileManager) -> SetupStep? {
+        let prefix = (root as NSString).deletingLastPathComponent
+        let managed = InstallOwnership.isManagedNodePath(root)
         let besideBinary = ((executablePath as NSString).deletingLastPathComponent as NSString).appendingPathComponent("npm")
-        let besideRoot = (((root as NSString).deletingLastPathComponent) as NSString).appendingPathComponent("bin/npm")
-        return [besideBinary, besideRoot].first { candidate in
-            var isDir: ObjCBool = false
-            return fileManager.fileExists(atPath: candidate, isDirectory: &isDir) && !isDir.boolValue && fileManager.isExecutableFile(atPath: candidate)
+        let owner = (prefix as NSString).appendingPathComponent("bin/npm")
+        let candidates = managed ? [owner] : [besideBinary, owner]
+        for npm in candidates {
+            var directory: ObjCBool = false
+            guard fileManager.fileExists(atPath: npm, isDirectory: &directory), !directory.boolValue else { continue }
+            let script = (npm as NSString).resolvingSymlinksInPath
+            let node = ((npm as NSString).deletingLastPathComponent as NSString).appendingPathComponent("node")
+            var arguments = ["install", "-g", "\(package)@latest"]
+            if managed {
+                // A missing runtime or a link into a different installation
+                // cannot prove ownership. Keep the manual command available.
+                guard script == "\(root)/node_modules/npm/bin/npm-cli.js",
+                      (node as NSString).resolvingSymlinksInPath.hasPrefix(prefix + "/") else { continue }
+                arguments += ["--prefix", prefix]
+            }
+            let display = ([npm] + arguments).joined(separator: " ")
+            if script.hasSuffix("/npm-cli.js"), fileManager.fileExists(atPath: node, isDirectory: &directory),
+               !directory.boolValue, fileManager.isExecutableFile(atPath: node) {
+                return SetupStep(action: .update, display: display, executable: node,
+                                 arguments: [script] + arguments, viaShell: false, acceptsTerminalInput: true)
+            }
+            if !managed, fileManager.isExecutableFile(atPath: npm) {
+                return SetupStep(action: .update, display: display, executable: npm,
+                                 arguments: arguments, viaShell: false, acceptsTerminalInput: true)
+            }
         }
+        return nil
     }
 
     /// `codex login` → run `codex` (resolved later) with `login`.
