@@ -142,6 +142,7 @@ extension HostContext {
     /// adapter, changes the library, or exposes a credential to the client.
     func previewCatalog(_ request: VPProviderCatalogPreviewRequest) async throws -> VPProviderCatalogPreviewResponse {
         let ids: [String]
+        var apis: [String: VPModelAPIs] = [:]
         if !request.manualIds.isEmpty {
             ids = try PiCustomProvider.validatedModelIDs(request.manualIds)
         } else {
@@ -173,9 +174,11 @@ extension HostContext {
             let (provider, _) = try await Self.prepareCustomProvider(request.id, input: input, key: key,
                 previous: previous, savedKey: savedKey, modelsOnly: false, driver: driver, shared: request.instanceID.isEmpty)
             ids = provider.modelIDs
+            apis = VPMap.modelAPIs(provider.config)
         }
         return .with {
             $0.modelIds = ids
+            $0.modelApis = apis
             $0.presets = VPMap.modelPresets(ids)
         }
     }
@@ -267,6 +270,8 @@ extension HostContext {
             var candidate = CustomModelProvider(
                 baseURL: input.baseURL, api: automatic ? preferred : input.api, manualModelIDs: input.manualModelIds, models: overrides,
                 skipCertificateVerification: input.skipCertificateVerification, displayName: input.displayName, anthropicBearer: input.anthropicBearer)
+            candidate.modelAPIs = input.modelApis.mapValues(\.apis)
+            candidate.modelAPIOverrides = input.modelApiOverrides
             if !input.apiBaseUrls.isEmpty {
                 candidate = try PiCustomProvider.explicitConfiguration(candidate, addresses: input.apiBaseUrls, shared: shared)
             } else if automatic {

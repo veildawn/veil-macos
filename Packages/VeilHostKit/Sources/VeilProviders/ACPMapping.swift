@@ -3,6 +3,54 @@ import VeilEngine
 import VeilProtocol
 import VeilSystem
 
+/// DSH and OpenCode choose an SDK per provider. Keep their private route
+/// names inside ACP, including during effort discovery and session resume.
+struct ACPModelRoutes: Sendable {
+    private var logical: [String: (id: String, provider: String)] = [:]
+    private var native: [String: String] = [:]
+
+    typealias Group = (routeID: String, provider: PiCustomProvider)
+
+    mutating func groups(for providers: [PiCustomProvider], driver: String) throws -> [Group] {
+        let routes = providers.flatMap { provider in
+            provider.runtimeGroups.enumerated().map { index, group -> Group in
+                // Underscores cannot occur in a user-configured provider ID.
+                (index == 0 ? provider.id : provider.id + "__" + group.config.api, group)
+            }
+        }
+        for (routeID, group) in routes where routeID != group.id {
+            for model in group.modelIDs {
+                func composite(_ provider: String) throws -> String {
+                    if driver == "dsh" {
+                        let data = try JSONSerialization.data(withJSONObject: [provider, model], options: .withoutEscapingSlashes)
+                        return String(decoding: data, as: UTF8.self)
+                    }
+                    return provider + "/" + model
+                }
+                let id = try composite(group.id)
+                let routed = try composite(routeID)
+                logical[routed] = (id, group.id)
+                native[id] = routed
+            }
+        }
+        return routes
+    }
+
+    func nativeID(_ id: String) -> String { native[id] ?? id }
+
+    func published(_ models: [ModelInfo]) -> [ModelInfo] {
+        guard !logical.isEmpty else { return models }
+        return models.map { model in
+            guard let entry = logical[model.id] else { return model }
+            var publicModel = model
+            publicModel.id = entry.id
+            publicModel.providerID = entry.provider
+            publicModel.providerName = nil
+            return publicModel
+        }
+    }
+}
+
 /// Pure translation between ACP messages and Veil's agent vocabulary.
 enum ACPMapping {
     /// Agent capabilities from `initialize`; agents may use either casing, and

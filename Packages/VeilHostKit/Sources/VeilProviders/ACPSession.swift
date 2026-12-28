@@ -276,6 +276,7 @@ final class ACPSession: ProviderSession {
         let (models, options, isLiveUpdate) = state.withLock { ($0.legacyModels, $0.configOptions, $0.opened) }
         var catalog = ACPMapping.catalog(models: models, configOptions: options, profile: profile, accountDefault: accountDefault)
         guard !catalog.isEmpty else { return }
+        catalog = profile.modelRoutes.published(catalog)
         if profile.probeModelOptions {
             // In a user session currentValue is the thread's selection. Only
             // the disposable probe can tell us the model's original default.
@@ -305,7 +306,7 @@ final class ACPSession: ProviderSession {
         } else {
             let (defaultModel, defaultEffort, effortOverridden) = state.withLock { ($0.defaultModel, $0.defaultEffort, $0.effortOverridden) }
             let targetModel = turn.selection.model.flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel
-            if let model = targetModel { try await applyModel(model) }
+            if let model = targetModel { try await applyModel(profile.modelRoutes.nativeID(model)) }
             let requestedEffort = turn.selection.options[VPSelectionOption.effort]
             if let effort = requestedEffort, !effort.isEmpty {
                 try await applyEffort(effort)

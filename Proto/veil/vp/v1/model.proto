@@ -672,6 +672,16 @@ message CustomModelProvider {
   // Per-API addresses for manual connections. All supplied APIs must verify.
   // On read, contains the verified addresses, including those of presets.
   map<string, string> api_base_urls = 15;
+  // Reviewed catalog hints. Absent ID means unknown, empty list means unsupported.
+  map<string, ModelAPIs> model_apis = 16;
+  // User choices survive a catalog refresh independently of inference parameters.
+  map<string, string> model_api_overrides = 17;
+  // Read only. Reopening an automatic preset preserves discovery semantics.
+  bool automatic_routes = 18;
+}
+
+message ModelAPIs {
+  repeated string apis = 1;
 }
 
 message CustomModelPreset {

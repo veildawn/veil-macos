@@ -51,10 +51,22 @@ extension VPCustomModelProvider {
 
     public var availableAPIs: [String] { supportedApis.isEmpty ? [api] : supportedApis }
 
+    public func apis(for model: String) -> [String]? {
+        modelApiOverrides[model].map { [$0] } ?? modelApis[model]?.apis
+    }
+
     public func canLink(to caps: VPCapabilities) -> Bool {
         guard caps.supportsCustomModelProviders else { return false }
-        if let required = caps.bindingAPI { return availableAPIs.contains(required) && !skipCertificateVerification }
-        return availableAPIs.contains { $0 == Self.completionsAPI || $0 == Self.responsesAPI }
+        let required = caps.bindingAPI
+        if required != nil && skipCertificateVerification { return false }
+        let ids = manualOnly ? manualModelIds : manualModelIds + Array(modelApis.keys) + Array(modelApiOverrides.keys)
+        return availableAPIs.contains { api in
+            guard Self.providerAPIs.contains(api) else { return false }
+            if let required, api != required { return false }
+            let legacy = required != nil || manualOnly || api == Self.completionsAPI || api == Self.responsesAPI
+            if ids.isEmpty { return legacy }
+            return ids.contains { apis(for: $0)?.contains(api) ?? legacy }
+        }
     }
 
     public static let idPrefix = "veil-"

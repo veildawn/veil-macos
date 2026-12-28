@@ -58,6 +58,7 @@ struct PiCustomProviderSheet: View {
     @State private var slug: String
     @State private var displayName: String
     @State private var endpoints: ProviderEndpointDraft
+    @State private var copiedURL: String?
     @State private var failedAPI: String?
     @State private var skipCertificateVerification: Bool
     @State private var key = ""
@@ -86,7 +87,9 @@ struct PiCustomProviderSheet: View {
         _displayName = State(initialValue: option.hasCustom
             ? VPCustomModelProvider.resolvedDisplayName(option.custom.displayName, id: option.id)
             : "")
-        _endpoints = State(initialValue: ProviderEndpointDraft(custom: option.custom))
+        var draft = ProviderEndpointDraft(custom: option.custom)
+        if let preset = Self.savedPreset(option.custom) { draft.values = preset.endpointURLs }
+        _endpoints = State(initialValue: draft)
         _skipCertificateVerification = State(initialValue: option.custom.skipCertificateVerification)
         var ids = savedIDs
         if option.hasCustom, case .instance(let provider) = scope {
@@ -127,10 +130,25 @@ struct PiCustomProviderSheet: View {
         let presets = ModelProviderPreset.modelAPIs + ModelProviderPreset.additionalAPIs
         return presets.filter { $0.supports(shared ? requiredAPI : VPCustomModelProvider.completionsAPI) }
     }
-    private var effectiveBaseURL: String { isPreset ? (currentPreset?.baseURL ?? "") : "" }
-    private var addresses: [String: String] { isPreset ? [:] : endpoints.addresses }
-    private var endpointAPIs: [String] {
-        VPCustomModelProvider.providerAPIs.filter { shared || $0 != VPCustomModelProvider.messagesAPI }
+
+    private static func savedPreset(_ custom: VPCustomModelProvider) -> ModelProviderPreset? {
+        guard custom.automaticRoutes, !custom.skipCertificateVerification else { return nil }
+        return ModelProviderPreset.all.first { $0.baseURL == custom.baseURL }
+    }
+
+    // Verified addresses of a preset are only a subset of its candidates.
+    // Keep automatic discovery until the user actually edits an address.
+    private var routingPreset: ModelProviderPreset? {
+        if isPreset { return currentPreset }
+        guard let preset = Self.savedPreset(option.custom), preset.endpointURLs == endpoints.addresses else { return nil }
+        return preset
+    }
+    private var effectiveBaseURL: String { routingPreset?.baseURL ?? "" }
+    private var addresses: [String: String] { routingPreset != nil ? [:] : endpoints.addresses }
+    private var endpointAPIs: [String] { VPCustomModelProvider.providerAPIs }
+    private var routingAPIs: [String] {
+        let urls = routingPreset?.endpointURLs ?? endpoints.addresses
+        return endpointAPIs.filter { urls[$0] != nil }
     }
     private var effectiveName: String {
         (isPreset ? (currentPreset?.name ?? "") : displayName).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -150,7 +168,7 @@ struct PiCustomProviderSheet: View {
     private var busy: Bool { saving || preview != nil }
     private var canFetch: Bool {
         let keyReady = !(isPreset || apiKeyMissing) || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let urlsReady = isPreset ? !trimmedURL.isEmpty : !addresses.isEmpty && endpoints.invalidAPI == nil
+        let urlsReady = routingPreset != nil ? !trimmedURL.isEmpty : !addresses.isEmpty && endpoints.invalidAPI == nil
         return !busy && host.connection == .connected && !effectiveSlug.isEmpty && urlsReady && keyReady
     }
     private var canSave: Bool {
@@ -189,6 +207,7 @@ struct PiCustomProviderSheet: View {
                 .onChange(of: key) { connectionDidChange() }
             Divider()
             modelSection
+                .onChange(of: routingAPIs, initial: true) { catalog.availableAPIs = routingAPIs }
             Text("providers.verify.automatic")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let failure {
@@ -226,8 +245,10 @@ struct PiCustomProviderSheet: View {
         .sheet(item: $editor) { item in
             let id = resolvedProviderID
             let name = VPCustomModelProvider.resolvedDisplayName(trimmedName, id: id)
-            CustomModelSettingsSheet(scope: scope, providerID: id, providerName: name, model: item) { change in
-                catalog.apply(change)
+            CustomModelSettingsSheet(scope: scope, providerID: id, providerName: name, model: item,
+                                     apis: routingAPIs, pinnedAPI: catalog.apiOverrides[item.id]) { change, api in
+                if let change { catalog.apply(change) }
+                catalog.setAPI(api, for: item.id)
             }
         }
     }
@@ -272,29 +293,28 @@ struct PiCustomProviderSheet: View {
                     }
                 }
             }
-            GridRow {
-                Text("providers.custom.name")
-                if isPreset {
-                    Text(verbatim: effectiveName).fontWeight(.medium)
-                } else {
-                    TextField(namePlaceholder, text: $displayName)
-                }
-            }
-            if nameInvalid {
-                GridRow {
-                    Color.clear.frame(width: 0, height: 0)
-                    Text("providers.custom.badName")
-                        .font(.callout).foregroundStyle(VeilTheme.danger)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if isPreset {
-                GridRow {
-                    Text("providers.custom.url")
-                    Text(verbatim: trimmedURL).foregroundStyle(.secondary).textSelection(.enabled)
-                        .lineLimit(1).truncationMode(.middle)
+            if isPreset, let preset = currentPreset {
+                ForEach(endpointAPIs, id: \.self) { api in
+                    if let url = preset.endpointURLs[api] {
+                        GridRow {
+                            Text(VPCustomModelProvider.title(for: api))
+                            presetAddress(url)
+                        }
+                    }
                 }
             } else {
+                GridRow {
+                    Text("providers.custom.name")
+                    TextField(namePlaceholder, text: $displayName)
+                }
+                if nameInvalid {
+                    GridRow {
+                        Color.clear.frame(width: 0, height: 0)
+                        Text("providers.custom.badName")
+                            .font(.callout).foregroundStyle(VeilTheme.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 endpointRows
             }
             GridRow {
@@ -309,6 +329,37 @@ struct PiCustomProviderSheet: View {
         }
         .controlSize(.large)
         .textFieldStyle(.roundedBorder)
+        .task(id: copiedURL) {
+            guard copiedURL != nil else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { copiedURL = nil }
+        }
+    }
+
+    private func presetAddress(_ url: String) -> some View {
+        let copied = copiedURL == url
+        return HStack(spacing: 6) {
+            Text(verbatim: url)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+            Button {
+                copyToPasteboard(url)
+                copiedURL = url
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 12))
+                    .foregroundStyle(copied ? VeilTheme.added : VeilTheme.secondaryText)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(copied ? "settings.copied" : "browser.copy_address")
+            .accessibilityLabel(Text(copied ? "settings.copied" : "browser.copy_address"))
+            .accessibilityValue(Text(verbatim: url))
+        }
     }
 
     private func exampleURL(_ api: String) -> String {
@@ -339,7 +390,7 @@ struct PiCustomProviderSheet: View {
             }
             .font(.callout).foregroundStyle(VeilTheme.danger)
         } else if !addresses.isEmpty {
-            if !endpoints.usesHTTP && requiredAPI == nil && addresses[VPCustomModelProvider.messagesAPI] == nil {
+            if !endpoints.usesHTTP && requiredAPI == nil && endpoints.addresses[VPCustomModelProvider.messagesAPI] == nil {
                 GridRow {
                     Color.clear.frame(width: 0, height: 0)
                     Toggle("providers.custom.skipCertificateVerification", isOn: $skipCertificateVerification)
@@ -423,13 +474,14 @@ struct PiCustomProviderSheet: View {
 
     private var modelList: some View {
         let rows = visible
-        let allSelected = !rows.isEmpty && rows.allSatisfy(catalog.isSelected)
+        let selectable = rows.filter(catalog.isSupported)
+        let allSelected = !selectable.isEmpty && selectable.allSatisfy(catalog.isSelected)
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button(allSelected ? "providers.custom.clearSelection" : "providers.custom.selectAll") {
-                    catalog.select(rows, enabled: !allSelected)
+                    catalog.select(selectable, enabled: !allSelected)
                 }
-                .buttonStyle(.link).disabled(rows.isEmpty)
+                .buttonStyle(.link).disabled(selectable.isEmpty)
                 Text("providers.custom.matched \(catalog.presetCount)")
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
@@ -450,7 +502,7 @@ struct PiCustomProviderSheet: View {
                     }
                 }
             }
-            .frame(height: CGFloat(min(isPreset ? 5 : 3, catalog.ids.count)) * 40)
+            .frame(height: CGFloat(min(isPreset ? 4 : 3, catalog.ids.count)) * 40)
         }
         .background(VeilTheme.background)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -465,12 +517,29 @@ struct PiCustomProviderSheet: View {
                 Text(verbatim: id).lineLimit(1).truncationMode(.middle).help(id)
             }
             .toggleStyle(.checkbox)
+            .disabled(!catalog.isSupported(id))
             Spacer(minLength: 4)
-            if model.effective == nil {
-                Text("providers.models.tokensHint").font(.caption).foregroundStyle(.secondary)
-            } else {
+            ViewThatFits(in: .horizontal) {
                 ModelCapabilitiesSummary(model: model)
+                Color.clear.frame(width: 0, height: 0)
             }
+            Menu {
+                Picker("providers.routing.title", selection: Binding(
+                    get: { catalog.apiOverrides[id] ?? "" },
+                    set: { catalog.setAPI($0.isEmpty ? nil : $0, for: id) }
+                )) {
+                    Text("providers.routing.auto").tag("")
+                    ForEach(routingAPIs, id: \.self) { api in
+                        Text(VPCustomModelProvider.title(for: api)).tag(api)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                ModelProtocolLabel(apis: catalog.apis(for: id), pinned: catalog.apiOverrides[id] != nil)
+            }
+            .menuStyle(.borderlessButton).controlSize(.small).fixedSize()
+            .accessibilityLabel(Text("providers.routing.title"))
+            .help("providers.routing.help")
             Button { editor = model } label: {
                 Label("models.parameters.open", systemImage: "slider.horizontal.3")
             }
@@ -480,6 +549,7 @@ struct PiCustomProviderSheet: View {
     }
 
     private func presetDidChange() {
+        copiedURL = nil
         key = ""
         manualIDs = ""
         skipCertificateVerification = false
@@ -492,6 +562,7 @@ struct PiCustomProviderSheet: View {
         filter = ""
         adding = false
         catalog = ProviderCatalogDraft(custom: VPCustomModelProvider(), savedIDs: [])
+        catalog.availableAPIs = routingAPIs
     }
 
     private func connectionDidChange() {

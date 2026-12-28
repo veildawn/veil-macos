@@ -76,8 +76,8 @@ extension OpenCodeDriver {
                 profile.providerRelays = try ProviderRelay.start(for: active, environment: &env)
             }
             var providers = config["providers"] as? [String: Any] ?? [:]
-            for provider in active {
-                providers[provider.id] = try OpenCodeProviders.entry(provider, relay: profile.providerRelays[provider.id])
+            for (routeID, provider) in try profile.modelRoutes.groups(for: active, driver: "opencode") {
+                providers[routeID] = try OpenCodeProviders.entry(provider, relay: profile.providerRelays[provider.id])
             }
             config["providers"] = providers
         }

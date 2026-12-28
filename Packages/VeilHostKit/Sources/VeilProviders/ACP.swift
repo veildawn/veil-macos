@@ -95,6 +95,7 @@ public struct ACPProfile: Sendable {
     public var apiKeySupport: APIKeySupport?
     var modelProviders: [ModelProviderOption] = []
     var providerRelays: [String: ProviderRelay] = [:]
+    var modelRoutes = ACPModelRoutes()
 
     public init(kind: String, executable: String, arguments: [String], defaultDirectories: [String], minimumVersion: SemanticVersion,
                 loginCheck: ACPLoginCheck? = nil, sessionModes: [RuntimeMode: String], modeFallbacks: [RuntimeMode: RuntimeMode] = [:], approvesEverything: Set<RuntimeMode>,
@@ -559,7 +560,8 @@ extension ACPDriver {
             } == true
             if let onPreliminary, willProbeOptions, !catalog.isEmpty {
                 let preliminaryCommands = await absorbed.commands
-                await onPreliminary(HarvestResult(models: catalog, slashCommands: preliminaryCommands, partialModelOptions: true))
+                await onPreliminary(HarvestResult(models: profile.modelRoutes.published(catalog), slashCommands: preliminaryCommands,
+                                                  partialModelOptions: true))
             }
             await discoverModelOptions(rpc: rpc, sessionID: sessionID, initial: options, catalog: &catalog,
                                        latestOptions: { await absorbed.options })
@@ -585,6 +587,6 @@ extension ACPDriver {
            let sessionID = result["sessionId"]?.string {
             _ = try? await rpc.request("session/delete", ["sessionId": .string(sessionID)], timeout: .seconds(5))
         }
-        return (catalog, commands)
+        return (profile.modelRoutes.published(catalog), commands)
     }
 }

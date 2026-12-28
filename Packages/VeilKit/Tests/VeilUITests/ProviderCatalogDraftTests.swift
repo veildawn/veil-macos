@@ -3,6 +3,34 @@ import VeilProtocol
 import VeilUI
 
 @Suite struct ProviderCatalogDraftTests {
+    @Test func presetURLsShowEachSupportedInferenceEndpoint() {
+        let kimi = ProviderEndpointDraft.presetURLs(slug: "kimi-code", baseURL: "https://api.kimi.com/coding/v1")
+        #expect(kimi == [
+            "openai-completions": "https://api.kimi.com/coding/v1/chat/completions",
+            "openai-responses": "https://api.kimi.com/coding/v1/responses",
+            "anthropic-messages": "https://api.kimi.com/coding/v1/messages",
+        ])
+        let glm = ProviderEndpointDraft.presetURLs(slug: "glm-coding", baseURL: "https://open.bigmodel.cn/api/coding/paas/v4")
+        #expect(glm["openai-responses"] == "https://open.bigmodel.cn/api/v1/responses")
+        #expect(glm["anthropic-messages"] == "https://open.bigmodel.cn/api/anthropic/v1/messages")
+        let anthropic = ProviderEndpointDraft.presetURLs(slug: "anthropic", baseURL: "https://api.anthropic.com")
+        #expect(anthropic == ["anthropic-messages": "https://api.anthropic.com/v1/messages"])
+        let openAI = ProviderEndpointDraft.presetURLs(slug: "openai", baseURL: "https://api.openai.com/v1")
+        #expect(openAI == [
+            "openai-completions": "https://api.openai.com/v1/chat/completions",
+            "openai-responses": "https://api.openai.com/v1/responses",
+        ])
+    }
+
+    @Test func codingPlansNeverAdvertiseMissingProtocolsOrOtherRegions() {
+        for plan in CodingPlanPreset.all {
+            let urls = ProviderEndpointDraft.presetURLs(slug: plan.slug, baseURL: plan.completions)
+            #expect(urls["openai-completions"] == plan.completions + "/chat/completions")
+            #expect(urls["openai-responses"] == plan.responses.map { $0 + "/responses" })
+            #expect(urls["anthropic-messages"] == plan.messages.map { $0 + "/v1/messages" })
+        }
+    }
+
     @Test func addressFieldsIgnoreWhitespaceAndRestoreSavedProtocols() {
         var draft = ProviderEndpointDraft(custom: .init())
         #expect(draft.addresses.isEmpty)
@@ -59,6 +87,40 @@ import VeilUI
         #expect(reverted.models.isEmpty)
         draft.select(draft.ids, enabled: false)
         #expect(draft.selected.isEmpty)
+    }
+
+    @Test func routeOverridesSurviveRefreshAndOnlyReviewedModelsAreSent() throws {
+        let responses = VPCustomModelProvider.responsesAPI
+        let messages = VPCustomModelProvider.messagesAPI
+        var draft = ProviderCatalogDraft(custom: .init(), savedIDs: [])
+        var catalog = VPProviderCatalogPreviewResponse.with {
+            $0.modelIds = ["unknown", "a", "both", "native"]
+            $0.modelApis = ["a": .with { $0.apis = [messages] },
+                            "both": .with { $0.apis = [responses, messages] }, "native": .init()]
+        }
+        draft.apply(try .init(serializedBytes: catalog.serializedData()), adding: false)
+        #expect(draft.selected == ["unknown", "a", "both"])
+        draft.select(draft.ids, enabled: true)
+        #expect(!draft.isSelected("native"))
+        draft.availableAPIs = [responses]
+        #expect(draft.selected == ["unknown", "both"])
+        draft.setAPI(responses, for: "a")
+        #expect(draft.isSelected("a"))
+        draft.apply(.with { $0.modelIds = ["manual", "a"] }, adding: true)
+        #expect(draft.modelAPIs["a"]?.apis == [messages])
+        draft.select(["both"], enabled: false)
+        catalog.modelApis["unknown"] = .with { $0.apis = [messages] }
+        draft.apply(catalog, adding: false)
+        let config = draft.configuration(baseURL: "https://example.org")
+        #expect(config.manualModelIds == ["a", "manual"])
+        #expect(config.modelApis.keys.sorted() == ["a"])
+        #expect(config.modelApiOverrides == ["a": responses])
+        #expect(config.models.isEmpty && config.editedModelIds.isEmpty)
+        var reopened = ProviderCatalogDraft(custom: config, savedIDs: [])
+        #expect(reopened.apis(for: "a") == [responses])
+        reopened.setAPI(nil, for: "a")
+        #expect(reopened.apis(for: "a") == [messages])
+        #expect(reopened.apis(for: "manual") == nil)
     }
 
     @Test func restorationOnlyTouchesSelectedOverrides() throws {

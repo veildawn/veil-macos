@@ -5,6 +5,25 @@ import VeilProtocol
 public struct ProviderEndpointDraft {
     public var values: [String: String]
 
+    /// Display inference URLs, not the model catalog or the base used for discovery.
+    /// Keep a row per protocol even when several share a base.
+    public static func presetURLs(slug: String, baseURL: String) -> [String: String] {
+        let plan = CodingPlanPreset.all.first { $0.slug == slug }
+        let messages = AnthropicEndpoint.presets.first { $0.slug == slug }
+        var urls: [String: String] = [:]
+        if messages == nil || messages?.completions != nil {
+            let chat = plan?.completions ?? messages?.completions ?? baseURL
+            urls[VPCustomModelProvider.completionsAPI] = chat + "/chat/completions"
+            if let responses = plan == nil ? chat : plan?.responses {
+                urls[VPCustomModelProvider.responsesAPI] = responses + "/responses"
+            }
+        }
+        if let messages {
+            urls[VPCustomModelProvider.messagesAPI] = messages.baseURL + "/v1/messages"
+        }
+        return urls
+    }
+
     public init(custom: VPCustomModelProvider) {
         values = custom.apiBaseUrls
         if values.isEmpty, !custom.baseURL.isEmpty {
@@ -35,6 +54,9 @@ public struct ProviderEndpointDraft {
 /// Keep overrides separate from presets so untouched models follow future updates.
 public struct ProviderCatalogDraft {
     public private(set) var ids: [String] = []
+    public private(set) var modelAPIs: [String: VPModelAPIs]
+    public private(set) var apiOverrides: [String: String]
+    public var availableAPIs = VPCustomModelProvider.providerAPIs
     private var presets: [String: VPCustomModelPreset] = [:]
     private var overrides: [String: VPCustomModelSettings] = [:]
     private var manual: [String]
@@ -42,6 +64,8 @@ public struct ProviderCatalogDraft {
     private let original: [String: VPCustomModelSettings]
 
     public init(custom: VPCustomModelProvider, savedIDs: [String]) {
+        modelAPIs = custom.modelApis
+        apiOverrides = custom.modelApiOverrides
         original = Dictionary(custom.models.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         overrides = original
         manual = custom.manualOnly ? [] : custom.manualModelIds
@@ -50,7 +74,18 @@ public struct ProviderCatalogDraft {
 
     public var selected: [String] { ids.filter(isSelected) }
 
-    public func isSelected(_ id: String) -> Bool { !excluded.contains(id) }
+    public func apis(for id: String) -> [String]? {
+        let declared = apiOverrides[id].map { [$0] } ?? modelAPIs[id]?.apis
+        return declared?.filter(availableAPIs.contains)
+    }
+
+    public func isSupported(_ id: String) -> Bool { apis(for: id)?.isEmpty != true }
+
+    public mutating func setAPI(_ api: String?, for id: String) {
+        apiOverrides[id] = api
+    }
+
+    public func isSelected(_ id: String) -> Bool { !excluded.contains(id) && isSupported(id) }
 
     public mutating func select(_ ids: [String], enabled: Bool) {
         if enabled { excluded.subtract(ids) }
@@ -74,6 +109,7 @@ public struct ProviderCatalogDraft {
             excluded.subtract(result.modelIds)
             merge(result.modelIds + ids, presets: result.presets)
         } else {
+            modelAPIs = result.modelApis
             merge(result.modelIds + manual, presets: result.presets)
         }
     }
@@ -91,6 +127,9 @@ public struct ProviderCatalogDraft {
             $0.api = api
             $0.manualOnly = true
             $0.manualModelIds = selected
+            let included = Set($0.manualModelIds)
+            $0.modelApis = modelAPIs.filter { included.contains($0.key) }
+            $0.modelApiOverrides = apiOverrides.filter { included.contains($0.key) }
             $0.editedModelIds = $0.manualModelIds.filter { original[$0] != overrides[$0] }
             $0.models = $0.editedModelIds.compactMap { overrides[$0] }
         }

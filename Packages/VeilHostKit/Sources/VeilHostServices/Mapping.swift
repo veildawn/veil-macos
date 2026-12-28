@@ -38,11 +38,18 @@ enum VPMap {
                 $0.custom.skipCertificateVerification = custom.skipCertificateVerification
                 $0.custom.manualModelIds = custom.manualModelIDs
                 $0.custom.manualOnly = custom.manualOnly
+                $0.custom.modelApis = modelAPIs(custom)
+                $0.custom.modelApiOverrides = custom.modelAPIOverrides
+                $0.custom.automaticRoutes = custom.automaticRoutes
                 $0.custom.supportsModelSettingsTarget = true
                 $0.custom.models = custom.models.map(settings)
                 $0.custom.presets = modelPresets(modelIDs)
             }
         }
+    }
+
+    static func modelAPIs(_ config: CustomModelProvider) -> [String: VPModelAPIs] {
+        config.modelAPIs.mapValues { apis in .with { $0.apis = apis } }
     }
 
     static func resolvedModelProviderName(_ model: ModelInfo, options: [String: ModelProviderOption]) -> String {

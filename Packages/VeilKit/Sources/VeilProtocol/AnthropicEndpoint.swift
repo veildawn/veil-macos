@@ -110,6 +110,7 @@ public struct CodingPlanPreset: Sendable {
         .init("ucloud-coding", "UCloud Coding Plan", "api.modelverse.cn", "/v1", ""),
         .init("infini-plan", "Infinigence Token Plan", "cloud.infini-ai.com", "/maas/coding/v1", "/maas/coding"),
         .init("qiniu-plan", "Qiniu Token Plan", "api.qnaigc.com", "/v1", ""),
-        .init("opencode-go", "OpenCode Go", "opencode.ai", "/inference/go/openai/v1", "/inference/go/anthropic"),
+        .init("opencode-go", "OpenCode Go", "opencode.ai", "/inference/go/openai/v1", "/inference/go/anthropic",
+              responses: "/inference/go/openai/v1"),
     ]
 }

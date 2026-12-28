@@ -2736,52 +2736,129 @@ public nonisolated struct VPRuntimeModeSupport: Sendable {
 }
 
 /// Non-secret configuration for an isolated, user-managed model catalog.
-public nonisolated struct VPCustomModelProvider: Sendable {
+public nonisolated struct VPCustomModelProvider: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var baseURL: String = String()
+  public var baseURL: String {
+    get {_storage._baseURL}
+    set {_uniqueStorage()._baseURL = newValue}
+  }
 
   /// Empty on write discovers all compatible APIs. Older clients pin one API.
-  public var api: String = String()
+  public var api: String {
+    get {_storage._api}
+    set {_uniqueStorage()._api = newValue}
+  }
 
-  public var manualModelIds: [String] = []
+  public var manualModelIds: [String] {
+    get {_storage._manualModelIds}
+    set {_uniqueStorage()._manualModelIds = newValue}
+  }
 
-  public var manualOnly: Bool = false
+  public var manualOnly: Bool {
+    get {_storage._manualOnly}
+    set {_uniqueStorage()._manualOnly = newValue}
+  }
 
   /// Capabilities the user declares per model. A catalog never states them.
-  public var models: [VPCustomModelSettings] = []
+  public var models: [VPCustomModelSettings] {
+    get {_storage._models}
+    set {_uniqueStorage()._models = newValue}
+  }
 
   /// Read-only projection. Never treated as a user override on write.
-  public var presets: [VPCustomModelPreset] = []
+  public var presets: [VPCustomModelPreset] {
+    get {_storage._presets}
+    set {_uniqueStorage()._presets = newValue}
+  }
 
   /// Write only, for model-settings-only updates. No models means restore the preset.
-  public var modelSettingsTarget: String = String()
+  public var modelSettingsTarget: String {
+    get {_storage._modelSettingsTarget}
+    set {_uniqueStorage()._modelSettingsTarget = newValue}
+  }
 
   /// Read only. Earlier hosts interpret models as a full replacement.
-  public var supportsModelSettingsTarget: Bool = false
+  public var supportsModelSettingsTarget: Bool {
+    get {_storage._supportsModelSettingsTarget}
+    set {_uniqueStorage()._supportsModelSettingsTarget = newValue}
+  }
 
   /// On connection edits, apply only these overrides. An omitted entry in
   /// models for a listed ID restores its preset.
-  public var editedModelIds: [String] = []
+  public var editedModelIds: [String] {
+    get {_storage._editedModelIds}
+    set {_uniqueStorage()._editedModelIds = newValue}
+  }
 
-  public var skipCertificateVerification: Bool = false
+  public var skipCertificateVerification: Bool {
+    get {_storage._skipCertificateVerification}
+    set {_uniqueStorage()._skipCertificateVerification = newValue}
+  }
 
   /// User-facing provider name. Empty falls back to the capitalized ID slug.
-  public var displayName: String = String()
+  public var displayName: String {
+    get {_storage._displayName}
+    set {_uniqueStorage()._displayName = newValue}
+  }
 
-  public var anthropicBearer: Bool = false
+  public var anthropicBearer: Bool {
+    get {_storage._anthropicBearer}
+    set {_uniqueStorage()._anthropicBearer = newValue}
+  }
 
   /// Read only. The host chooses the route and credentials for each instance.
-  public var supportedApis: [String] = []
+  public var supportedApis: [String] {
+    get {_storage._supportedApis}
+    set {_uniqueStorage()._supportedApis = newValue}
+  }
 
   /// Write only. When adding from an exclusive instance, its API must work.
-  public var requiredApi: String = String()
+  public var requiredApi: String {
+    get {_storage._requiredApi}
+    set {_uniqueStorage()._requiredApi = newValue}
+  }
 
   /// Per-API addresses for manual connections. All supplied APIs must verify.
   /// On read, contains the verified addresses, including those of presets.
-  public var apiBaseUrls: Dictionary<String,String> = [:]
+  public var apiBaseUrls: Dictionary<String,String> {
+    get {_storage._apiBaseUrls}
+    set {_uniqueStorage()._apiBaseUrls = newValue}
+  }
+
+  /// Reviewed catalog hints. Absent ID means unknown, empty list means unsupported.
+  public var modelApis: Dictionary<String,VPModelAPIs> {
+    get {_storage._modelApis}
+    set {_uniqueStorage()._modelApis = newValue}
+  }
+
+  /// User choices survive a catalog refresh independently of inference parameters.
+  public var modelApiOverrides: Dictionary<String,String> {
+    get {_storage._modelApiOverrides}
+    set {_uniqueStorage()._modelApiOverrides = newValue}
+  }
+
+  /// Read only. Reopening an automatic preset preserves discovery semantics.
+  public var automaticRoutes: Bool {
+    get {_storage._automaticRoutes}
+    set {_uniqueStorage()._automaticRoutes = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct VPModelAPIs: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var apis: [String] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2843,50 +2920,35 @@ public nonisolated struct VPCustomModelSettings: Sendable {
   public init() {}
 }
 
-public nonisolated struct VPModelProviderOption: @unchecked Sendable {
+public nonisolated struct VPModelProviderOption: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var id: String {
-    get {_storage._id}
-    set {_uniqueStorage()._id = newValue}
-  }
+  public var id: String = String()
 
-  public var displayName: String {
-    get {_storage._displayName}
-    set {_uniqueStorage()._displayName = newValue}
-  }
+  public var displayName: String = String()
 
-  public var accountLogin: Bool {
-    get {_storage._accountLogin}
-    set {_uniqueStorage()._accountLogin = newValue}
-  }
+  public var accountLogin: Bool = false
 
-  public var apiKeyEnvVar: String {
-    get {_storage._apiKeyEnvVar}
-    set {_uniqueStorage()._apiKeyEnvVar = newValue}
-  }
+  public var apiKeyEnvVar: String = String()
 
   public var custom: VPCustomModelProvider {
-    get {_storage._custom ?? VPCustomModelProvider()}
-    set {_uniqueStorage()._custom = newValue}
+    get {_custom ?? VPCustomModelProvider()}
+    set {_custom = newValue}
   }
   /// Returns true if `custom` has been explicitly set.
-  public var hasCustom: Bool {_storage._custom != nil}
+  public var hasCustom: Bool {self._custom != nil}
   /// Clears the value of `custom`. Subsequent reads from it will return its default value.
-  public mutating func clearCustom() {_uniqueStorage()._custom = nil}
+  public mutating func clearCustom() {self._custom = nil}
 
-  public var isOfficial: Bool {
-    get {_storage._isOfficial}
-    set {_uniqueStorage()._isOfficial = newValue}
-  }
+  public var isOfficial: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _storage = _StorageClass.defaultInstance
+  fileprivate var _custom: VPCustomModelProvider? = nil
 }
 
 /// What the agent natively supports (§7.3). Clients show only these; nothing
@@ -6071,7 +6133,192 @@ nonisolated extension VPRuntimeModeSupport: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CustomModelProvider"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0\u{3}edited_model_ids\0\u{3}skip_certificate_verification\0\u{3}display_name\0\u{3}anthropic_bearer\0\u{3}supported_apis\0\u{3}required_api\0\u{3}api_base_urls\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}base_url\0\u{1}api\0\u{3}manual_model_ids\0\u{3}manual_only\0\u{1}models\0\u{1}presets\0\u{3}model_settings_target\0\u{3}supports_model_settings_target\0\u{3}edited_model_ids\0\u{3}skip_certificate_verification\0\u{3}display_name\0\u{3}anthropic_bearer\0\u{3}supported_apis\0\u{3}required_api\0\u{3}api_base_urls\0\u{3}model_apis\0\u{3}model_api_overrides\0\u{3}automatic_routes\0")
+
+  fileprivate class _StorageClass {
+    var _baseURL: String = String()
+    var _api: String = String()
+    var _manualModelIds: [String] = []
+    var _manualOnly: Bool = false
+    var _models: [VPCustomModelSettings] = []
+    var _presets: [VPCustomModelPreset] = []
+    var _modelSettingsTarget: String = String()
+    var _supportsModelSettingsTarget: Bool = false
+    var _editedModelIds: [String] = []
+    var _skipCertificateVerification: Bool = false
+    var _displayName: String = String()
+    var _anthropicBearer: Bool = false
+    var _supportedApis: [String] = []
+    var _requiredApi: String = String()
+    var _apiBaseUrls: Dictionary<String,String> = [:]
+    var _modelApis: Dictionary<String,VPModelAPIs> = [:]
+    var _modelApiOverrides: Dictionary<String,String> = [:]
+    var _automaticRoutes: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _baseURL = source._baseURL
+      _api = source._api
+      _manualModelIds = source._manualModelIds
+      _manualOnly = source._manualOnly
+      _models = source._models
+      _presets = source._presets
+      _modelSettingsTarget = source._modelSettingsTarget
+      _supportsModelSettingsTarget = source._supportsModelSettingsTarget
+      _editedModelIds = source._editedModelIds
+      _skipCertificateVerification = source._skipCertificateVerification
+      _displayName = source._displayName
+      _anthropicBearer = source._anthropicBearer
+      _supportedApis = source._supportedApis
+      _requiredApi = source._requiredApi
+      _apiBaseUrls = source._apiBaseUrls
+      _modelApis = source._modelApis
+      _modelApiOverrides = source._modelApiOverrides
+      _automaticRoutes = source._automaticRoutes
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._baseURL) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._api) }()
+        case 3: try { try decoder.decodeRepeatedStringField(value: &_storage._manualModelIds) }()
+        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._manualOnly) }()
+        case 5: try { try decoder.decodeRepeatedMessageField(value: &_storage._models) }()
+        case 6: try { try decoder.decodeRepeatedMessageField(value: &_storage._presets) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._modelSettingsTarget) }()
+        case 8: try { try decoder.decodeSingularBoolField(value: &_storage._supportsModelSettingsTarget) }()
+        case 9: try { try decoder.decodeRepeatedStringField(value: &_storage._editedModelIds) }()
+        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._skipCertificateVerification) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._displayName) }()
+        case 12: try { try decoder.decodeSingularBoolField(value: &_storage._anthropicBearer) }()
+        case 13: try { try decoder.decodeRepeatedStringField(value: &_storage._supportedApis) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._requiredApi) }()
+        case 15: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &_storage._apiBaseUrls) }()
+        case 16: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMessageMap<SwiftProtobuf.ProtobufString,VPModelAPIs>.self, value: &_storage._modelApis) }()
+        case 17: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &_storage._modelApiOverrides) }()
+        case 18: try { try decoder.decodeSingularBoolField(value: &_storage._automaticRoutes) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      if !_storage._baseURL.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._baseURL, fieldNumber: 1)
+      }
+      if !_storage._api.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._api, fieldNumber: 2)
+      }
+      if !_storage._manualModelIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._manualModelIds, fieldNumber: 3)
+      }
+      if _storage._manualOnly != false {
+        try visitor.visitSingularBoolField(value: _storage._manualOnly, fieldNumber: 4)
+      }
+      if !_storage._models.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._models, fieldNumber: 5)
+      }
+      if !_storage._presets.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._presets, fieldNumber: 6)
+      }
+      if !_storage._modelSettingsTarget.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._modelSettingsTarget, fieldNumber: 7)
+      }
+      if _storage._supportsModelSettingsTarget != false {
+        try visitor.visitSingularBoolField(value: _storage._supportsModelSettingsTarget, fieldNumber: 8)
+      }
+      if !_storage._editedModelIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._editedModelIds, fieldNumber: 9)
+      }
+      if _storage._skipCertificateVerification != false {
+        try visitor.visitSingularBoolField(value: _storage._skipCertificateVerification, fieldNumber: 10)
+      }
+      if !_storage._displayName.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._displayName, fieldNumber: 11)
+      }
+      if _storage._anthropicBearer != false {
+        try visitor.visitSingularBoolField(value: _storage._anthropicBearer, fieldNumber: 12)
+      }
+      if !_storage._supportedApis.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._supportedApis, fieldNumber: 13)
+      }
+      if !_storage._requiredApi.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._requiredApi, fieldNumber: 14)
+      }
+      if !_storage._apiBaseUrls.isEmpty {
+        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: _storage._apiBaseUrls, fieldNumber: 15)
+      }
+      if !_storage._modelApis.isEmpty {
+        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMessageMap<SwiftProtobuf.ProtobufString,VPModelAPIs>.self, value: _storage._modelApis, fieldNumber: 16)
+      }
+      if !_storage._modelApiOverrides.isEmpty {
+        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: _storage._modelApiOverrides, fieldNumber: 17)
+      }
+      if _storage._automaticRoutes != false {
+        try visitor.visitSingularBoolField(value: _storage._automaticRoutes, fieldNumber: 18)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPCustomModelProvider, rhs: VPCustomModelProvider) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._baseURL != rhs_storage._baseURL {return false}
+        if _storage._api != rhs_storage._api {return false}
+        if _storage._manualModelIds != rhs_storage._manualModelIds {return false}
+        if _storage._manualOnly != rhs_storage._manualOnly {return false}
+        if _storage._models != rhs_storage._models {return false}
+        if _storage._presets != rhs_storage._presets {return false}
+        if _storage._modelSettingsTarget != rhs_storage._modelSettingsTarget {return false}
+        if _storage._supportsModelSettingsTarget != rhs_storage._supportsModelSettingsTarget {return false}
+        if _storage._editedModelIds != rhs_storage._editedModelIds {return false}
+        if _storage._skipCertificateVerification != rhs_storage._skipCertificateVerification {return false}
+        if _storage._displayName != rhs_storage._displayName {return false}
+        if _storage._anthropicBearer != rhs_storage._anthropicBearer {return false}
+        if _storage._supportedApis != rhs_storage._supportedApis {return false}
+        if _storage._requiredApi != rhs_storage._requiredApi {return false}
+        if _storage._apiBaseUrls != rhs_storage._apiBaseUrls {return false}
+        if _storage._modelApis != rhs_storage._modelApis {return false}
+        if _storage._modelApiOverrides != rhs_storage._modelApiOverrides {return false}
+        if _storage._automaticRoutes != rhs_storage._automaticRoutes {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPModelAPIs: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ModelAPIs"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}apis\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6079,91 +6326,21 @@ nonisolated extension VPCustomModelProvider: SwiftProtobuf.Message, SwiftProtobu
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.api) }()
-      case 3: try { try decoder.decodeRepeatedStringField(value: &self.manualModelIds) }()
-      case 4: try { try decoder.decodeSingularBoolField(value: &self.manualOnly) }()
-      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.models) }()
-      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.presets) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.modelSettingsTarget) }()
-      case 8: try { try decoder.decodeSingularBoolField(value: &self.supportsModelSettingsTarget) }()
-      case 9: try { try decoder.decodeRepeatedStringField(value: &self.editedModelIds) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.skipCertificateVerification) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self.displayName) }()
-      case 12: try { try decoder.decodeSingularBoolField(value: &self.anthropicBearer) }()
-      case 13: try { try decoder.decodeRepeatedStringField(value: &self.supportedApis) }()
-      case 14: try { try decoder.decodeSingularStringField(value: &self.requiredApi) }()
-      case 15: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.apiBaseUrls) }()
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.apis) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.baseURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 1)
-    }
-    if !self.api.isEmpty {
-      try visitor.visitSingularStringField(value: self.api, fieldNumber: 2)
-    }
-    if !self.manualModelIds.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.manualModelIds, fieldNumber: 3)
-    }
-    if self.manualOnly != false {
-      try visitor.visitSingularBoolField(value: self.manualOnly, fieldNumber: 4)
-    }
-    if !self.models.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.models, fieldNumber: 5)
-    }
-    if !self.presets.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.presets, fieldNumber: 6)
-    }
-    if !self.modelSettingsTarget.isEmpty {
-      try visitor.visitSingularStringField(value: self.modelSettingsTarget, fieldNumber: 7)
-    }
-    if self.supportsModelSettingsTarget != false {
-      try visitor.visitSingularBoolField(value: self.supportsModelSettingsTarget, fieldNumber: 8)
-    }
-    if !self.editedModelIds.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.editedModelIds, fieldNumber: 9)
-    }
-    if self.skipCertificateVerification != false {
-      try visitor.visitSingularBoolField(value: self.skipCertificateVerification, fieldNumber: 10)
-    }
-    if !self.displayName.isEmpty {
-      try visitor.visitSingularStringField(value: self.displayName, fieldNumber: 11)
-    }
-    if self.anthropicBearer != false {
-      try visitor.visitSingularBoolField(value: self.anthropicBearer, fieldNumber: 12)
-    }
-    if !self.supportedApis.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.supportedApis, fieldNumber: 13)
-    }
-    if !self.requiredApi.isEmpty {
-      try visitor.visitSingularStringField(value: self.requiredApi, fieldNumber: 14)
-    }
-    if !self.apiBaseUrls.isEmpty {
-      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.apiBaseUrls, fieldNumber: 15)
+    if !self.apis.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.apis, fieldNumber: 1)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: VPCustomModelProvider, rhs: VPCustomModelProvider) -> Bool {
-    if lhs.baseURL != rhs.baseURL {return false}
-    if lhs.api != rhs.api {return false}
-    if lhs.manualModelIds != rhs.manualModelIds {return false}
-    if lhs.manualOnly != rhs.manualOnly {return false}
-    if lhs.models != rhs.models {return false}
-    if lhs.presets != rhs.presets {return false}
-    if lhs.modelSettingsTarget != rhs.modelSettingsTarget {return false}
-    if lhs.supportsModelSettingsTarget != rhs.supportsModelSettingsTarget {return false}
-    if lhs.editedModelIds != rhs.editedModelIds {return false}
-    if lhs.skipCertificateVerification != rhs.skipCertificateVerification {return false}
-    if lhs.displayName != rhs.displayName {return false}
-    if lhs.anthropicBearer != rhs.anthropicBearer {return false}
-    if lhs.supportedApis != rhs.supportedApis {return false}
-    if lhs.requiredApi != rhs.requiredApi {return false}
-    if lhs.apiBaseUrls != rhs.apiBaseUrls {return false}
+  public static func ==(lhs: VPModelAPIs, rhs: VPModelAPIs) -> Bool {
+    if lhs.apis != rhs.apis {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6272,102 +6449,56 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
   public static let protoMessageName: String = _protobuf_package + ".ModelProviderOption"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}account_login\0\u{3}api_key_env_var\0\u{1}custom\0\u{3}is_official\0")
 
-  fileprivate class _StorageClass {
-    var _id: String = String()
-    var _displayName: String = String()
-    var _accountLogin: Bool = false
-    var _apiKeyEnvVar: String = String()
-    var _custom: VPCustomModelProvider? = nil
-    var _isOfficial: Bool = false
-
-      // This property is used as the initial default value for new instances of the type.
-      // The type itself is protecting the reference to its storage via CoW semantics.
-      // This will force a copy to be made of this reference when the first mutation occurs;
-      // hence, it is safe to mark this as `nonisolated(unsafe)`.
-      static nonisolated(unsafe) let defaultInstance = _StorageClass()
-
-    private init() {}
-
-    init(copying source: _StorageClass) {
-      _id = source._id
-      _displayName = source._displayName
-      _accountLogin = source._accountLogin
-      _apiKeyEnvVar = source._apiKeyEnvVar
-      _custom = source._custom
-      _isOfficial = source._isOfficial
-    }
-  }
-
-  fileprivate mutating func _uniqueStorage() -> _StorageClass {
-    if !isKnownUniquelyReferenced(&_storage) {
-      _storage = _StorageClass(copying: _storage)
-    }
-    return _storage
-  }
-
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    _ = _uniqueStorage()
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      while let fieldNumber = try decoder.nextFieldNumber() {
-        // The use of inline closures is to circumvent an issue where the compiler
-        // allocates stack space for every case branch when no optimizations are
-        // enabled. https://github.com/apple/swift-protobuf/issues/1034
-        switch fieldNumber {
-        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
-        case 2: try { try decoder.decodeSingularStringField(value: &_storage._displayName) }()
-        case 3: try { try decoder.decodeSingularBoolField(value: &_storage._accountLogin) }()
-        case 4: try { try decoder.decodeSingularStringField(value: &_storage._apiKeyEnvVar) }()
-        case 5: try { try decoder.decodeSingularMessageField(value: &_storage._custom) }()
-        case 6: try { try decoder.decodeSingularBoolField(value: &_storage._isOfficial) }()
-        default: break
-        }
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.displayName) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.accountLogin) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.apiKeyEnvVar) }()
+      case 5: try { try decoder.decodeSingularMessageField(value: &self._custom) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.isOfficial) }()
+      default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every if/case branch local when no optimizations
-      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-      // https://github.com/apple/swift-protobuf/issues/1182
-      if !_storage._id.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
-      }
-      if !_storage._displayName.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._displayName, fieldNumber: 2)
-      }
-      if _storage._accountLogin != false {
-        try visitor.visitSingularBoolField(value: _storage._accountLogin, fieldNumber: 3)
-      }
-      if !_storage._apiKeyEnvVar.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._apiKeyEnvVar, fieldNumber: 4)
-      }
-      try { if let v = _storage._custom {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-      } }()
-      if _storage._isOfficial != false {
-        try visitor.visitSingularBoolField(value: _storage._isOfficial, fieldNumber: 6)
-      }
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.displayName.isEmpty {
+      try visitor.visitSingularStringField(value: self.displayName, fieldNumber: 2)
+    }
+    if self.accountLogin != false {
+      try visitor.visitSingularBoolField(value: self.accountLogin, fieldNumber: 3)
+    }
+    if !self.apiKeyEnvVar.isEmpty {
+      try visitor.visitSingularStringField(value: self.apiKeyEnvVar, fieldNumber: 4)
+    }
+    try { if let v = self._custom {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    } }()
+    if self.isOfficial != false {
+      try visitor.visitSingularBoolField(value: self.isOfficial, fieldNumber: 6)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPModelProviderOption, rhs: VPModelProviderOption) -> Bool {
-    if lhs._storage !== rhs._storage {
-      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
-        let _storage = _args.0
-        let rhs_storage = _args.1
-        if _storage._id != rhs_storage._id {return false}
-        if _storage._displayName != rhs_storage._displayName {return false}
-        if _storage._accountLogin != rhs_storage._accountLogin {return false}
-        if _storage._apiKeyEnvVar != rhs_storage._apiKeyEnvVar {return false}
-        if _storage._custom != rhs_storage._custom {return false}
-        if _storage._isOfficial != rhs_storage._isOfficial {return false}
-        return true
-      }
-      if !storagesAreEqual {return false}
-    }
+    if lhs.id != rhs.id {return false}
+    if lhs.displayName != rhs.displayName {return false}
+    if lhs.accountLogin != rhs.accountLogin {return false}
+    if lhs.apiKeyEnvVar != rhs.apiKeyEnvVar {return false}
+    if lhs._custom != rhs._custom {return false}
+    if lhs.isOfficial != rhs.isOfficial {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

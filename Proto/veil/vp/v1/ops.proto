@@ -676,6 +676,7 @@ message ProviderCatalogPreviewRequest {
 message ProviderCatalogPreviewResponse {
   repeated string model_ids = 1;
   repeated CustomModelPreset presets = 2;
+  map<string, ModelAPIs> model_apis = 3;
 }
 
 // provider.apiKey.put (ONB-04, PRV-10): local-only, never logged or returned.

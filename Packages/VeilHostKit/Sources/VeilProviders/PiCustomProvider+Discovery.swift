@@ -27,7 +27,11 @@ private extension CustomModelProvider {
             }
             if api == VPCustomModelProvider.responsesAPI { routes.reverse() }
         }
-        if shared && !skipCertificateVerification && (plan == nil || plan?.messages != nil) {
+        // Keep legacy private providers on OpenAI protocols. Only an opted-in
+        // preset with a known Messages path may add it for a declared model.
+        let declaredMessages = messages != nil && (modelAPIOverrides.values.contains(VPCustomModelProvider.messagesAPI) ||
+            modelAPIs.contains { id, apis in modelAPIOverrides[id] == nil && apis.contains(VPCustomModelProvider.messagesAPI) })
+        if (shared || declaredMessages) && !skipCertificateVerification && (plan == nil || plan?.messages != nil) {
             let base = try PiCustomProvider.normalized(messages?.baseURL ?? baseURL, messages: true)
             routes.append(Route(api: VPCustomModelProvider.messagesAPI, baseURL: base.absoluteString,
                                 anthropicBearer: messages?.bearer ?? preferBearer))
@@ -57,7 +61,7 @@ extension PiCustomProvider {
     /// Manual entries are exhaustive. Do not expand them through the preset table,
     /// even when one of their URLs happens to match a preset.
     package static func explicitConfiguration(_ input: CustomModelProvider, addresses: [String: String],
-                                              shared: Bool) throws -> CustomModelProvider {
+                                              shared _: Bool) throws -> CustomModelProvider {
         let apis = VPCustomModelProvider.providerAPIs
         guard addresses.keys.allSatisfy(apis.contains) else { throw invalid("api") }
         var routes = try apis.compactMap { api -> Route? in
@@ -65,7 +69,7 @@ extension PiCustomProvider {
                   !address.isEmpty else { return nil }
             let messages = api == VPCustomModelProvider.messagesAPI
             do {
-                guard !messages || shared && !input.skipCertificateVerification else { throw invalid("api") }
+                guard !messages || !input.skipCertificateVerification else { throw invalid("api") }
                 let path = try normalized(address).path
                 for (other, suffix) in zip(apis, ["/chat/completions", "/responses", "/messages"])
                     where other != api && path.hasSuffix(suffix) { throw invalid("base_url") }
@@ -105,7 +109,9 @@ extension PiCustomProvider {
                 do {
                     let result = try await prepare(id: id, config: config.using(option), key: key,
                                                    manualOnly: false, driver: driver, fetch: fetch)
-                    return Self(id: id, config: config, modelIDs: result.modelIDs, usesKey: result.usesKey)
+                    var catalog = config
+                    catalog.modelAPIs = result.config.modelAPIs
+                    return Self(id: id, config: catalog, modelIDs: result.modelIDs, usesKey: result.usesKey)
                 } catch let error as DomainError {
                     guard error.code == VPErrorCode.providerModelUnavailable else { throw error }
                     if error.args["reason"] == "network" {
@@ -119,35 +125,61 @@ extension PiCustomProvider {
         throw failure ?? invalid("api")
     }
 
+    /// Prefer an explicit match to a model with no metadata. Do not try
+    /// incompatible IDs or multiply paid probes by the size of the catalog.
+    func probeModel(for api: String) -> String? {
+        modelIDs.first { config.apis(for: $0)?.contains(api) == true }
+            ?? modelIDs.first { config.apis(for: $0) == nil }
+    }
+
+    private func verify(_ route: Route, key: String, fetch: UsageHTTPFetch?) async throws -> Route {
+        var failure = Self.invalid("api")
+        for option in route.authenticationOptions {
+            try Task.checkCancellation()
+            let candidate = Self(id: id, config: config.using(option), modelIDs: modelIDs, usesKey: usesKey)
+            do {
+                try await candidate.verifyConnection(key: key, probeLocal: true, fetch: fetch)
+                return option
+            } catch let error as DomainError {
+                // Retry a different header only after rejection, never on
+                // timeout or after a successful but incompatible stream.
+                guard ["auth", "verification_failed"].contains(error.args["reason"]) else { throw error }
+                failure = error
+            }
+        }
+        throw failure
+    }
+
     /// Keep one verified route per API in deterministic order, independent of
     /// which request finishes first. All routes share one key and reviewed catalog.
     package func detectingAPIs(key: String, shared: Bool, required: String = "", preferBearer: Bool = false,
                                fetch: UsageHTTPFetch? = nil) async throws -> Self {
-        let routes = try config.candidates(shared: shared, preferBearer: preferBearer)
-        guard required.isEmpty || routes.contains(where: { $0.api == required }) else { throw Self.incompatibleAPI }
+        let candidates = try config.candidates(shared: shared, preferBearer: preferBearer)
+        let routes = candidates.filter { probeModel(for: $0.api) != nil }
+        var mandatory = Set(config.modelAPIOverrides.values)
+        if !required.isEmpty { mandatory.insert(required) }
+        if config.explicitEndpoints { mandatory.formUnion(candidates.map(\.api)) }
+        if let missing = mandatory.subtracting(routes.map(\.api)).sorted().first {
+            var error = Self.incompatibleAPI
+            error.args["api"] = missing
+            throw error
+        }
+        guard !routes.isEmpty else { throw Self.incompatibleAPI }
         let results = try await withThrowingTaskGroup(of: (String, Result<Route, DomainError>).self) { group in
             for route in routes {
                 group.addTask {
                     try Task.checkCancellation()
                     if route.api == VPCustomModelProvider.messagesAPI,
-                       modelIDs.contains(where: { $0 == "default" || $0.hasPrefix("-") }) {
+                       modelIDs.contains(where: { id in
+                           (id == "default" || id.hasPrefix("-")) && (config.apis(for: id)?.contains(route.api) ?? true)
+                       }) {
                         return (route.api, .failure(Self.invalid("manual_models")))
                     }
-                    var failure = Self.invalid("api")
-                    for option in route.authenticationOptions {
-                        try Task.checkCancellation()
-                        let candidate = Self(id: id, config: config.using(option), modelIDs: modelIDs, usesKey: usesKey)
-                        do {
-                            try await candidate.verifyConnection(key: key, probeLocal: true, fetch: fetch)
-                            return (route.api, .success(option))
-                        } catch let error as DomainError {
-                            failure = error
-                            // Retry a different header only after a rejection. Do not
-                            // repeat a successful but incompatible stream or a timeout.
-                            if !["auth", "verification_failed"].contains(error.args["reason"]) { break }
-                        }
+                    do {
+                        return (route.api, .success(try await verify(route, key: key, fetch: fetch)))
+                    } catch let error as DomainError {
+                        return (route.api, .failure(error))
                     }
-                    return (route.api, .failure(failure))
                 }
             }
             var results: [String: Result<Route, DomainError>] = [:]
@@ -157,15 +189,12 @@ extension PiCustomProvider {
         }
         // All probes have finished. Do not silently drop a failed manual endpoint
         // or change the saved provider when another address happened to succeed.
-        if config.explicitEndpoints {
-            for route in routes {
-                if case .failure(var error) = results[route.api] {
-                    error.args["api"] = route.api
-                    throw error
-                }
+        for route in routes where mandatory.contains(route.api) {
+            if case .failure(var error) = results[route.api] {
+                error.args["api"] = route.api
+                throw error
             }
         }
-        if !required.isEmpty { _ = try results[required]?.get() }
         let verified = routes.compactMap { try? results[$0.api]?.get() }
         guard let first = verified.first else {
             let errors = routes.compactMap { route -> DomainError? in
@@ -176,24 +205,66 @@ extension PiCustomProvider {
                 ?? errors.first ?? Self.invalid("api")
         }
         var selected = config.using(first)
+        selected.automaticRoutes = !config.explicitEndpoints
         selected.alternateRoutes = Array(verified.dropFirst())
         return Self(id: id, config: selected, modelIDs: modelIDs, usesKey: usesKey)
+    }
+
+    /// A native CLI's default model may require a different protocol from
+    /// the first preset URL. Verify only one of the CLI's advertised models.
+    func verifyNativeCatalog(key: String, models: [String], fetch: UsageHTTPFetch?) async throws {
+        let routes = try config.candidates(shared: true, preferBearer: false)
+        for id in models {
+            guard let apis = config.apis(for: id), let route = routes.first(where: { apis.contains($0.api) }) else { continue }
+            let candidate = Self(id: self.id, config: config, modelIDs: [id], usesKey: usesKey)
+            _ = try await candidate.verify(route, key: key, fetch: fetch)
+            return
+        }
+        throw Self.incompatibleAPI
     }
 
     private static var incompatibleAPI: DomainError {
         DomainError(VPErrorCode.providerUnsupported, ["reason": "incompatible_api"])
     }
 
+    /// A single-protocol agent gets all matching models. Other agents choose
+    /// one verified route per model, with the saved default taking precedence.
+    private func route(for model: String, required: String? = nil) -> Route? {
+        let declared = config.apis(for: model)
+        return config.routes.first { route in
+            if let required, required != route.api { return false }
+            if let declared { return declared.contains(route.api) }
+            return required != nil || config.manualOnly || route.api != VPCustomModelProvider.messagesAPI
+        }
+    }
+
+    private func restricted(to ids: [String], config: CustomModelProvider) -> Self {
+        let allowed = Set(ids)
+        var subset = config
+        subset.manualModelIDs = config.manualModelIDs.filter(allowed.contains)
+        subset.models = config.models.filter { allowed.contains($0.id) }
+        subset.modelAPIs = config.modelAPIs.filter { allowed.contains($0.key) }
+        subset.modelAPIOverrides = config.modelAPIOverrides.filter { allowed.contains($0.key) }
+        return Self(id: id, config: subset, modelIDs: ids, usesKey: usesKey)
+    }
+
     package func forBinding(_ api: String?) throws -> Self {
-        guard let api else {
-            guard config.api != VPCustomModelProvider.messagesAPI else { throw Self.incompatibleAPI }
-            return self
+        guard api == nil || !config.skipCertificateVerification else { throw Self.incompatibleAPI }
+        let ids = modelIDs.filter { route(for: $0, required: api) != nil }
+        guard !ids.isEmpty else { throw Self.incompatibleAPI }
+        if let api, let route = config.routes.first(where: { $0.api == api }) {
+            return restricted(to: ids, config: config.using(route))
         }
-        guard !config.skipCertificateVerification else { throw Self.incompatibleAPI }
-        if config.api == api { return self }
-        guard let route = config.alternateRoutes.first(where: { $0.api == api }) else {
-            throw Self.incompatibleAPI
+        return ids == modelIDs ? self : restricted(to: ids, config: config)
+    }
+
+    /// Only for multi-protocol adapters. IDs stay unique even when the
+    /// provider advertises multiple protocols for the same model.
+    var runtimeGroups: [Self] {
+        let byAPI = Dictionary(grouping: modelIDs) { route(for: $0)?.api }
+        return config.routes.compactMap { route in
+            guard let ids = byAPI[route.api] else { return nil }
+            return restricted(to: ids, config: config.using(route))
         }
-        return Self(id: id, config: config.using(route), modelIDs: modelIDs, usesKey: usesKey)
     }
 }

@@ -22,6 +22,7 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
     public var alternateRoutes: [Route] = []
     /// Manual addresses are exhaustive. Never discover extra destinations on promotion.
     package var explicitEndpoints = false
+    package var automaticRoutes = false
     package var routes: [Route] {
         [Route(api: api, baseURL: baseURL, anthropicBearer: anthropicBearer)] + alternateRoutes
     }
@@ -34,7 +35,16 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
     public var manualModelIDs: [String]
     public var manualOnly: Bool = false
     public var skipCertificateVerification: Bool
-    /// A catalog never states capabilities, so the user declares them per model.
+    /// Catalog hints are scoped to this connection. Missing means unknown,
+    /// an empty list means the catalog only advertises unsupported protocols.
+    public var modelAPIs: [String: [String]] = [:]
+    public var modelAPIOverrides: [String: String] = [:]
+
+    package func apis(for model: String) -> [String]? {
+        modelAPIOverrides[model].map { [$0] } ?? modelAPIs[model]
+    }
+
+    /// User-declared model parameters are independent of routing.
     public var models: [CustomModelSettings] = []
 
     public init(baseURL: String, api: String, manualModelIDs: [String], models: [CustomModelSettings] = [],
@@ -58,8 +68,16 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
         alternateRoutes = try values.decodeIfPresent([Route].self, forKey: .alternateRoutes) ?? []
         explicitEndpoints = try values.decodeIfPresent(Bool.self, forKey: .explicitEndpoints) ?? false
         discoveryBaseURL = try values.decodeIfPresent(String.self, forKey: .discoveryBaseURL)
+        // Earlier presets only recorded their verified subset. Reopen
+        // OpenCode with its other same-product routes available on refresh.
+        let original = discoveryBaseURL ?? baseURL
+        let mayRestore = !explicitEndpoints
+        automaticRoutes = try values.decodeIfPresent(Bool.self, forKey: .automaticRoutes) ?? (mayRestore &&
+            AnthropicEndpoint.presets.contains { ($0.slug == "opencode" || $0.slug == "opencode-go") && $0.completions == original })
         manualModelIDs = try values.decode([String].self, forKey: .manualModelIDs)
         manualOnly = try values.decodeIfPresent(Bool.self, forKey: .manualOnly) ?? false
+        modelAPIs = try values.decodeIfPresent([String: [String]].self, forKey: .modelAPIs) ?? [:]
+        modelAPIOverrides = try values.decodeIfPresent([String: String].self, forKey: .modelAPIOverrides) ?? [:]
         skipCertificateVerification = try values.decodeIfPresent(Bool.self, forKey: .skipCertificateVerification) ?? false
         models = try values.decodeIfPresent([CustomModelSettings].self, forKey: .models) ?? []
     }

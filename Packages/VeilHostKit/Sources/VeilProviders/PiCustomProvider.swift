@@ -49,6 +49,15 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
                                          models: try validated(config.models),
                                          skipCertificateVerification: endpoint.scheme == "https" && config.skipCertificateVerification,
                                          displayName: displayName, anthropicBearer: messages && config.anthropicBearer)
+        let reviewed = Set(result.manualModelIDs)
+        let allowed = VPCustomModelProvider.providerAPIs
+        guard config.modelAPIs.allSatisfy({ id, apis in
+            reviewed.contains(id) && apis.count <= allowed.count && apis.allSatisfy(allowed.contains)
+        }), config.modelAPIOverrides.allSatisfy({ reviewed.contains($0.key) && allowed.contains($0.value) }) else {
+            throw invalid("api")
+        }
+        result.modelAPIs = config.modelAPIs.mapValues { apis in allowed.filter(apis.contains) }
+        result.modelAPIOverrides = config.modelAPIOverrides
         if config.explicitEndpoints {
             result.explicitEndpoints = true
             result.alternateRoutes = config.alternateRoutes
@@ -178,11 +187,16 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
             guard response.statusCode != 401 && response.statusCode != 403 else { throw unavailable("auth", driver: driver) }
             guard response.statusCode == 200, response.data.count <= PiCatalogHTTP.maxBytes,
                   let rows = try? JSONValue.parse(response.data)["data"]?.array else { throw unavailable("catalog", driver: driver) }
-            // Never accept API keys, headers, endpoints or capabilities from a catalog.
+            // Catalogs can narrow the protocol list, never supply destinations,
+            // SDK modules, headers, credentials or model parameters.
             let found = unique(rows.compactMap { row -> String? in
                 guard let model = row["id"]?.string, validModelID(model),
                       model != key, key.utf8.count < 8 || !model.contains(key),
                       row["type"]?.string.map({ $0 == "chat" || $0 == "model" }) ?? true else { return nil }
+                if let apis = Self.catalogAPIs(row) {
+                    let combined = (config.modelAPIs[model] ?? []) + apis
+                    config.modelAPIs[model] = VPCustomModelProvider.providerAPIs.filter(combined.contains)
+                }
                 return model
             })
             guard !found.isEmpty else { throw unavailable("empty", driver: driver) }
@@ -196,6 +210,21 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         return Self(id: id, config: config, modelIDs: ids, usesKey: !key.isEmpty)
     }
 
+    /// OpenCode Zen and Go expose a models.dev protocol map. A model may
+    /// advertise several protocols, and the same ID can differ between plans.
+    private static func catalogAPIs(_ row: JSONValue) -> [String]? {
+        guard let api = row["api"]?.object, api.values.contains(where: { $0.object != nil }) else { return nil }
+        return api.compactMap { key, value in
+            guard value.object != nil else { return nil }
+            switch key {
+            case "chat-completions": return VPCustomModelProvider.completionsAPI
+            case "responses": return VPCustomModelProvider.responsesAPI
+            case "messages": return VPCustomModelProvider.messagesAPI
+            default: return nil
+            }
+        }
+    }
+
     private static func authorizeMessages(_ request: inout URLRequest, key: String, bearer: Bool) {
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         guard !key.isEmpty else { return }
@@ -206,7 +235,8 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
     /// A public catalog or a manually supplied model ID cannot authenticate a key.
     /// Send only a fixed prompt, never a conversation, to the exact inference route.
     package func verifyConnection(key: String, probeLocal: Bool = false, fetch: UsageHTTPFetch? = nil) async throws {
-        guard let model = modelIDs.first, !usesKey || !key.isEmpty else { throw Self.invalid("api_key") }
+        guard !usesKey || !key.isEmpty else { throw Self.invalid("api_key") }
+        guard let model = probeModel(for: config.api) else { throw Self.invalid("api") }
         let messages = config.api == VPCustomModelProvider.messagesAPI
         let base = try Self.normalized(config.baseURL, messages: messages)
         guard usesKey || Self.loopback(base.host ?? "") else { throw Self.invalid("api_key") }
@@ -305,10 +335,31 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
 
     var entry: JSONValue { entry(baseURL: nil) }
 
+    /// pi-ai's Anthropic SDK appends /v1/messages. OpenCode and the
+    /// verification client append only /messages to the normalized base.
+    func piBaseURL(_ relay: String?) -> String {
+        let url = relay ?? config.baseURL
+        return config.api == VPCustomModelProvider.messagesAPI && url.hasSuffix("/v1") ? String(url.dropLast(3)) : url
+    }
+
     func entry(baseURL: String?) -> JSONValue {
         let settings = settings
-        return ["baseUrl": .string(baseURL ?? config.baseURL), "api": .string(config.api), "apiKey": .string("$" + variable),
-                "models": .array(modelIDs.map { .object(Self.piModel($0, settings[$0])) })]
+        let groups = runtimeGroups
+        let primary = groups.first ?? self
+        let routes = Dictionary(uniqueKeysWithValues: groups.flatMap { group in
+            group.modelIDs.map { ($0, (group.config.api, group.piBaseURL(baseURL))) }
+        })
+        let models = modelIDs.compactMap { id -> JSONValue? in
+            guard let (api, url) = routes[id] else { return nil }
+            var row = Self.piModel(id, settings[id])
+            if api != primary.config.api {
+                row["api"] = .string(api)
+                row["baseUrl"] = .string(url)
+            }
+            return .object(row)
+        }
+        return ["baseUrl": .string(primary.piBaseURL(baseURL)), "api": .string(primary.config.api),
+                "apiKey": .string("$" + variable), "models": .array(models)]
     }
 
     /// Pi offers off through high for any reasoning model and treats xhigh
@@ -360,7 +411,11 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         env[catalogVariable] = nil
         guard !providers.isEmpty else { return }
         guard env["VEIL_AGENT_INSTANCE"] != nil else { throw DomainError(VPErrorCode.isolationFailed) }
-        let data = try JSONEncoder().encode(providers)
+        let active = try providers.map { provider in
+            if driver == "codex" || driver == "claude" { return provider }
+            return try provider.forBinding(nil)
+        }
+        let data = try JSONEncoder().encode(active)
         guard data.count <= 96 << 10 else { throw unavailable("catalog", driver: driver) }
         env[catalogVariable] = String(decoding: data, as: UTF8.self)
         for provider in providers where !provider.usesKey {

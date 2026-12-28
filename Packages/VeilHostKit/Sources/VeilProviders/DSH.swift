@@ -49,6 +49,7 @@ public struct DSHDriver: ProviderDriver {
     struct Routes {
         var profile = ACPProfile.dsh
         let providers: [PiCustomProvider]
+        let groups: [ACPModelRoutes.Group]
         let officialEnabled: Bool
         var configured: Bool { officialEnabled || !providers.isEmpty }
 
@@ -56,6 +57,7 @@ public struct DSHDriver: ProviderDriver {
             let custom = try PiCustomProvider.take(from: &environment)
             officialEnabled = environment[key]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             providers = custom.filter { environment[$0.variable]?.isEmpty == false && !$0.modelIDs.isEmpty }
+            groups = try profile.modelRoutes.groups(for: providers, driver: "dsh")
             profile.modelProviders = [ModelProviderOption(id: official, displayName: "DeepSeek", apiKeyEnvVar: key, isOfficial: true)]
                 + custom.map(\.option)
             // The profile sends images only when a route declares a vision
@@ -70,16 +72,18 @@ public struct DSHDriver: ProviderDriver {
         // expressions or put credentials in the patch or process arguments.
         func patch(bridge: Bool = false) throws -> Data {
             var routes: [String: Any] = [:]
-            for provider in providers {
+            for (routeID, provider) in groups {
                 let settings = provider.settings
-                routes[provider.id] = [
-                    "apiKeyEnv": provider.variable, "api": provider.config.api, "baseURL": profile.providerRelays[provider.id]?.baseURL ?? provider.config.baseURL,
+                routes[routeID] = [
+                    "apiKeyEnv": provider.variable, "api": provider.config.api,
+                    "baseURL": provider.piBaseURL(profile.providerRelays[provider.id]?.baseURL),
                     "models": provider.modelIDs.map { PiCustomProvider.dshModel($0, settings[$0]) },
                 ] as [String: Any]
             }
             var rows: [[String: Any]] = providers.isEmpty ? [] : [["id": "llm-pi-ai", "config": ["providers": routes]]]
             if !officialEnabled, let first = providers.first, let model = first.modelIDs.first {
-                rows.append(["id": "acp", "config": ["provider": first.id, "model": model]])
+                let routeID = groups.first { $0.provider.id == first.id && $0.provider.modelIDs.contains(model) }?.routeID ?? first.id
+                rows.append(["id": "acp", "config": ["provider": routeID, "model": model]])
                 rows.append(["id": "llm-deepseek", "disabled": true])
                 rows.append(["id": "llm-deepseek-account", "disabled": true])
             }

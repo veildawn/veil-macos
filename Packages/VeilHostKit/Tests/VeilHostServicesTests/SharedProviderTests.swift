@@ -318,6 +318,66 @@ let verifiedFixture: UsageHTTPFetch = { request in
         }
     }
 
+    @Test func modelProtocolsSurvivePreviewSaveAndParameterEdits() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let hits = OSAllocatedUnfairLock(initialState: [String]())
+        let endpoint = try LoopbackHTTPServer { request in
+            hits.withLock { $0.append(request.path) }
+            return .text(200, #"""
+                {"data":[{"id":"a","api":{"messages":{}}},{"id":"b","api":{"responses":{}}},
+                 {"id":"c","api":{"chat-completions":{},"messages":{}}},{"id":"d","api":{"generate-content":{}}}]}
+                """#, type: "application/json")
+        }
+        defer { endpoint.stop() }
+        var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
+            worktreesRoot: root.appendingPathComponent("worktrees").path, scratchRoot: root.appendingPathComponent("scratch").path,
+            drivers: [PiDriver()], resolveLoginShell: false, appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = InMemorySecretVault()
+        config.secretVault = InMemorySecretVault()
+        config.inboundMCPSecretVault = InMemorySecretVault()
+        config.providerVerificationFetch = { request in
+            let url = try #require(request.url)
+            let body = try JSONValue.parse(try #require(request.httpBody))
+            let model = try #require(body["model"]?.string)
+            hits.withLock { $0.append(url.path + " " + model) }
+            return try await verifiedFixture(request)
+        }
+        let host = try await VeilHost.start(config)
+        defer { Task { await host.shutdown() } }
+        let preview = VPProviderCatalogPreviewRequest.with {
+            $0.id = target
+            $0.baseURL = "http://127.0.0.1:\(endpoint.port)"
+            $0.apiKey = "fixture-token"
+        }
+        let catalog = try await host.context.previewCatalog(preview)
+        #expect(catalog.modelApis["d"]?.apis == [])
+        var request = createRequest()
+        request.revision = await host.context.library.list([]).revision
+        request.custom.api = ""
+        request.custom.baseURL = preview.baseURL
+        request.custom.manualModelIds = ["a", "b", "c"]
+        request.custom.modelApis = catalog.modelApis.filter { $0.key != "d" }
+        request.custom.modelApiOverrides = ["c": "openai-completions"]
+        let saved = try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+        request.action = .models
+        request.revision = saved.revision
+        request.custom = .with { $0.models = [.with { $0.id = "a"; $0.contextWindow = 8192 }] }
+        let edited = try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+        let entry = try #require(edited.sharedProviders.first)
+        #expect(entry.option.custom.modelApiOverrides == ["c": "openai-completions"])
+        #expect(entry.option.custom.apis(for: "a") == ["anthropic-messages"])
+        #expect(entry.option.custom.apis(for: "b") == ["openai-responses"])
+        #expect(entry.option.custom.apis(for: "c") == ["openai-completions"])
+        #expect(entry.option.custom.automaticRoutes)
+        #expect(hits.withLock { $0.sorted() } == ["/v1/chat/completions c", "/v1/messages a", "/v1/models", "/v1/responses b"])
+        let (restored, _) = try await host.context.library.sharedPreview(target, needsKey: false)
+        let provider = try #require(restored)
+        #expect(try provider.forBinding("openai-responses").modelIDs == ["b"])
+        #expect(try provider.forBinding("anthropic-messages").modelIDs == ["a"])
+    }
+
     // The mapped address reaches the same fixture but is outside the provider's
     // keyless localhost list. Exercise HTTP discovery on both validation paths.
     @Test(arguments: ["127.0.0.1", "[::ffff:127.0.0.1]"])

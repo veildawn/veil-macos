@@ -8,7 +8,7 @@ import VeilUI
 struct CustomModelSettingsSheet: View {
     private enum Destination {
         case provider(VPCustomModelProvider)
-        case catalog((ModelSettingsDraft.Change) -> Void)
+        case catalog((ModelSettingsDraft.Change?, String?) -> Void)
 
         var action: LocalizedStringKey {
             switch self {
@@ -25,6 +25,9 @@ struct CustomModelSettingsSheet: View {
     private let providerName: String
     private let destination: Destination
     @State private var draft: ModelSettingsDraft
+    private var apis: [String] = []
+    private var originalAPI = ""
+    @State private var selectedAPI = ""
     @FocusState private var focusedLevel: String?
     @State private var saving = false
     @State private var failure: String?
@@ -39,11 +42,14 @@ struct CustomModelSettingsSheet: View {
     }
 
     init(scope: ModelProviderScope, providerID: String, providerName: String? = nil, model: ModelCapabilities,
-         onApply: @escaping (ModelSettingsDraft.Change) -> Void) {
+         apis: [String], pinnedAPI: String?, onApply: @escaping (ModelSettingsDraft.Change?, String?) -> Void) {
         self.scope = scope
         self.providerID = providerID
         self.providerName = VPCustomModelProvider.resolvedDisplayName(providerName, id: providerID)
         destination = .catalog(onApply)
+        self.apis = apis
+        originalAPI = pinnedAPI ?? ""
+        _selectedAPI = State(initialValue: originalAPI)
         _draft = State(initialValue: ModelSettingsDraft(model))
     }
 
@@ -97,7 +103,8 @@ struct CustomModelSettingsSheet: View {
                     .disabled(saving)
                 Button(destination.action) { save() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(saving || host.connection != .connected || review.change == nil)
+                    .disabled(saving || host.connection != .connected || review.issue != nil ||
+                              (review.change == nil && selectedAPI == originalAPI))
             }
         }
         .padding(22)
@@ -107,6 +114,16 @@ struct CustomModelSettingsSheet: View {
 
     @ViewBuilder private var editor: some View {
         ModelFormGroup {
+            if !apis.isEmpty {
+                Picker("providers.routing.title", selection: $selectedAPI) {
+                    Text("providers.routing.auto").tag("")
+                    ForEach(apis, id: \.self) { api in
+                        Text(VPCustomModelProvider.title(for: api)).tag(api)
+                    }
+                }
+                .help("providers.routing.help")
+                Divider()
+            }
             HStack(spacing: 20) {
                 tokenField("providers.models.context", $draft.context, help: "models.help.context")
                 tokenField("providers.models.maxOutput", $draft.maxOutput, help: "models.help.output")
@@ -196,14 +213,15 @@ struct CustomModelSettingsSheet: View {
     }
 
     private func save() {
-        guard !saving, host.connection == .connected, let change = draft.review.change else { return }
+        guard !saving, host.connection == .connected, draft.review.issue == nil else { return }
         let config: VPCustomModelProvider
         switch destination {
         case .catalog(let apply):
-            apply(change)
+            apply(draft.review.change, selectedAPI.isEmpty ? nil : selectedAPI)
             dismiss()
             return
         case .provider(let custom):
+            guard let change = draft.review.change else { return }
             config = change.configuration(for: custom)
         }
         saving = true

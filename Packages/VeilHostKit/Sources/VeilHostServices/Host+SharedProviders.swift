@@ -61,7 +61,7 @@ extension HostContext {
                   let entry = change.entry else { throw DomainError(VPErrorCode.providerUnsupported) }
             if request.action != .unlink {
                 let route = try entry.provider.forBinding(driver.descriptor.exclusiveProviderAPI)
-                if request.action == .link, route.config.api == VPCustomModelProvider.messagesAPI {
+                if request.action == .link, driver.descriptor.exclusiveProviderAPI == VPCustomModelProvider.messagesAPI {
                     messagesLink = route
                 }
             }

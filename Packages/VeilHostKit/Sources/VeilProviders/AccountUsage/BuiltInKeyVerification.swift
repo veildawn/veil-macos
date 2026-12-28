@@ -64,6 +64,16 @@ extension PiCustomProvider {
             config = .init(baseURL: base, api: provider == "meta" ? "openai-responses" : "openai-completions",
                            manualModelIDs: [upstream])
         }
+        if provider == "opencode" || provider == "opencode-go" {
+            var lookup = config
+            lookup.manualModelIDs = []
+            let catalog = try await prepare(id: "veil-verify", config: lookup, key: key, manualOnly: false, driver: driver, fetch: fetch)
+            if !catalog.config.modelAPIs.isEmpty {
+                let ids = [upstream] + available.compactMap { VPModelInfo.upstreamID($0.id, provider: provider) }
+                try await catalog.verifyNativeCatalog(key: key, models: ids, fetch: fetch)
+                return
+            }
+        }
         let candidate = try await prepare(id: "veil-verify", config: config, key: key, manualOnly: true, driver: driver)
         try await candidate.verifyConnection(key: key, fetch: fetch)
     }

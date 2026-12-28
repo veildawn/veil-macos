@@ -294,44 +294,29 @@ public nonisolated struct VPSharedModelProvider: Sendable {
 }
 
 /// Local management only. The API key is write-only.
-public nonisolated struct VPSharedProviderChangeRequest: @unchecked Sendable {
+public nonisolated struct VPSharedProviderChangeRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var revision: UInt64 {
-    get {_storage._revision}
-    set {_uniqueStorage()._revision = newValue}
-  }
+  public var revision: UInt64 = 0
 
-  public var action: VPSharedProviderChangeRequest.Action {
-    get {_storage._action}
-    set {_uniqueStorage()._action = newValue}
-  }
+  public var action: VPSharedProviderChangeRequest.Action = .unspecified
 
-  public var id: String {
-    get {_storage._id}
-    set {_uniqueStorage()._id = newValue}
-  }
+  public var id: String = String()
 
-  public var instanceID: String {
-    get {_storage._instanceID}
-    set {_uniqueStorage()._instanceID = newValue}
-  }
+  public var instanceID: String = String()
 
   public var custom: VPCustomModelProvider {
-    get {_storage._custom ?? VPCustomModelProvider()}
-    set {_uniqueStorage()._custom = newValue}
+    get {_custom ?? VPCustomModelProvider()}
+    set {_custom = newValue}
   }
   /// Returns true if `custom` has been explicitly set.
-  public var hasCustom: Bool {_storage._custom != nil}
+  public var hasCustom: Bool {self._custom != nil}
   /// Clears the value of `custom`. Subsequent reads from it will return its default value.
-  public mutating func clearCustom() {_uniqueStorage()._custom = nil}
+  public mutating func clearCustom() {self._custom = nil}
 
-  public var apiKey: String {
-    get {_storage._apiKey}
-    set {_uniqueStorage()._apiKey = newValue}
-  }
+  public var apiKey: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -395,7 +380,7 @@ public nonisolated struct VPSharedProviderChangeRequest: @unchecked Sendable {
 
   public init() {}
 
-  fileprivate var _storage = _StorageClass.defaultInstance
+  fileprivate var _custom: VPCustomModelProvider? = nil
 }
 
 public nonisolated struct VPBuiltinMcpServer: Sendable {
@@ -1239,102 +1224,56 @@ nonisolated extension VPSharedProviderChangeRequest: SwiftProtobuf.Message, Swif
   public static let protoMessageName: String = _protobuf_package + ".SharedProviderChangeRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}action\0\u{1}id\0\u{3}instance_id\0\u{1}custom\0\u{3}api_key\0")
 
-  fileprivate class _StorageClass {
-    var _revision: UInt64 = 0
-    var _action: VPSharedProviderChangeRequest.Action = .unspecified
-    var _id: String = String()
-    var _instanceID: String = String()
-    var _custom: VPCustomModelProvider? = nil
-    var _apiKey: String = String()
-
-      // This property is used as the initial default value for new instances of the type.
-      // The type itself is protecting the reference to its storage via CoW semantics.
-      // This will force a copy to be made of this reference when the first mutation occurs;
-      // hence, it is safe to mark this as `nonisolated(unsafe)`.
-      static nonisolated(unsafe) let defaultInstance = _StorageClass()
-
-    private init() {}
-
-    init(copying source: _StorageClass) {
-      _revision = source._revision
-      _action = source._action
-      _id = source._id
-      _instanceID = source._instanceID
-      _custom = source._custom
-      _apiKey = source._apiKey
-    }
-  }
-
-  fileprivate mutating func _uniqueStorage() -> _StorageClass {
-    if !isKnownUniquelyReferenced(&_storage) {
-      _storage = _StorageClass(copying: _storage)
-    }
-    return _storage
-  }
-
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    _ = _uniqueStorage()
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      while let fieldNumber = try decoder.nextFieldNumber() {
-        // The use of inline closures is to circumvent an issue where the compiler
-        // allocates stack space for every case branch when no optimizations are
-        // enabled. https://github.com/apple/swift-protobuf/issues/1034
-        switch fieldNumber {
-        case 1: try { try decoder.decodeSingularUInt64Field(value: &_storage._revision) }()
-        case 2: try { try decoder.decodeSingularEnumField(value: &_storage._action) }()
-        case 3: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
-        case 4: try { try decoder.decodeSingularStringField(value: &_storage._instanceID) }()
-        case 5: try { try decoder.decodeSingularMessageField(value: &_storage._custom) }()
-        case 6: try { try decoder.decodeSingularStringField(value: &_storage._apiKey) }()
-        default: break
-        }
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.revision) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.action) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
+      case 5: try { try decoder.decodeSingularMessageField(value: &self._custom) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
+      default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every if/case branch local when no optimizations
-      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-      // https://github.com/apple/swift-protobuf/issues/1182
-      if _storage._revision != 0 {
-        try visitor.visitSingularUInt64Field(value: _storage._revision, fieldNumber: 1)
-      }
-      if _storage._action != .unspecified {
-        try visitor.visitSingularEnumField(value: _storage._action, fieldNumber: 2)
-      }
-      if !_storage._id.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 3)
-      }
-      if !_storage._instanceID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._instanceID, fieldNumber: 4)
-      }
-      try { if let v = _storage._custom {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-      } }()
-      if !_storage._apiKey.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._apiKey, fieldNumber: 6)
-      }
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.revision != 0 {
+      try visitor.visitSingularUInt64Field(value: self.revision, fieldNumber: 1)
+    }
+    if self.action != .unspecified {
+      try visitor.visitSingularEnumField(value: self.action, fieldNumber: 2)
+    }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 3)
+    }
+    if !self.instanceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 4)
+    }
+    try { if let v = self._custom {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    } }()
+    if !self.apiKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.apiKey, fieldNumber: 6)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPSharedProviderChangeRequest, rhs: VPSharedProviderChangeRequest) -> Bool {
-    if lhs._storage !== rhs._storage {
-      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
-        let _storage = _args.0
-        let rhs_storage = _args.1
-        if _storage._revision != rhs_storage._revision {return false}
-        if _storage._action != rhs_storage._action {return false}
-        if _storage._id != rhs_storage._id {return false}
-        if _storage._instanceID != rhs_storage._instanceID {return false}
-        if _storage._custom != rhs_storage._custom {return false}
-        if _storage._apiKey != rhs_storage._apiKey {return false}
-        return true
-      }
-      if !storagesAreEqual {return false}
-    }
+    if lhs.revision != rhs.revision {return false}
+    if lhs.action != rhs.action {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs.instanceID != rhs.instanceID {return false}
+    if lhs._custom != rhs._custom {return false}
+    if lhs.apiKey != rhs.apiKey {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

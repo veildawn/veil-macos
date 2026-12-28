@@ -68,7 +68,8 @@ extension OpenCodeProviders {
     /// OpenCode 2 reads the key from the named variable. Keep credentials out
     /// of the inline config, including when using a session-local relay.
     static func entry(_ provider: PiCustomProvider, relay: ProviderRelay?) throws -> [String: Any] {
-        let responses = provider.config.api == "openai-responses"
+        let responses = provider.config.api == VPCustomModelProvider.responsesAPI
+        let messages = provider.config.api == VPCustomModelProvider.messagesAPI
         let settings = provider.settings
         var models: [String: Any] = [:]
         for id in provider.modelIDs {
@@ -93,6 +94,7 @@ extension OpenCodeProviders {
                         var variant: [String: Any] = ["id": level]
                         if let value = model.effortValues[level] ?? (level == "off" ? nil : level) {
                             if responses { variant["body"] = ["reasoning": ["effort": value]] }
+                            else if messages { variant["body"] = ["output_config": ["effort": value]] }
                             else { variant["body"] = ["reasoning_effort": value] }
                         }
                         return variant
@@ -105,7 +107,8 @@ extension OpenCodeProviders {
         let safeName = provider.displayName.contains("{") ? provider.id : provider.displayName
         return [
             "name": safeName, "env": [provider.variable],
-            "package": responses ? "@opencode/ai/providers/openai" : "@opencode/ai/providers/openai-compatible",
+            "package": messages ? "@opencode/ai/providers/anthropic" :
+                (responses ? "@opencode/ai/providers/openai" : "@opencode/ai/providers/openai-compatible"),
             "settings": ["baseURL": relay?.baseURL ?? provider.config.baseURL], "models": models,
         ]
     }

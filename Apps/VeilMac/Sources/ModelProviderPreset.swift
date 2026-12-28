@@ -1,11 +1,20 @@
 import Foundation
 import VeilProtocol
+import VeilUI
 
 /// One choice per product and region. The host checks its available routes.
 struct ModelProviderPreset: Identifiable {
     let slug: String
     let name: String
     let baseURL: String
+    let endpointURLs: [String: String]
+
+    init(slug: String, name: String, baseURL: String) {
+        self.slug = slug
+        self.name = name
+        self.baseURL = baseURL
+        endpointURLs = ProviderEndpointDraft.presetURLs(slug: slug, baseURL: baseURL)
+    }
 
     var id: String { slug }
     var providerID: String { VPCustomModelProvider.idPrefix + slug }
@@ -91,12 +100,7 @@ struct ModelProviderPreset: Identifiable {
 
     func supports(_ required: String?) -> Bool {
         guard let required else { return true }
-        let messages = AnthropicEndpoint.presets.first { $0.slug == slug }
-        if required == VPCustomModelProvider.messagesAPI { return messages != nil }
-        if required == VPCustomModelProvider.responsesAPI, let plan = CodingPlanPreset.all.first(where: { $0.slug == slug }) {
-            return plan.responses != nil
-        }
-        return messages == nil || messages?.completions != nil
+        return endpointURLs[required] != nil
     }
 
     static let all = codingPlans + modelAPIs + additionalAPIs + platforms

@@ -21,6 +21,7 @@ struct SettingsModelsSection: View {
     @State private var deleting: String?
     @State private var modelFilter = ""
     @State private var expandedModelID: String?
+    @State private var managingInstances = false
     @State private var saving = false
     @State private var failure: String?
 
@@ -397,84 +398,257 @@ struct SettingsModelsSection: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func linkRestriction(_ instance: VPProviderInstance, _ entry: VPSharedModelProvider) -> LocalizedStringKey? {
+    // MARK: - Shared provider instances
+
+    private func linkRestriction(_ instance: VPProviderInstance, _ entry: VPSharedModelProvider) -> String? {
         if entry.instanceIds.contains(instance.id) { return nil }
-        if instance.capabilities.bindingAPI != nil {
-            if entries.contains(where: { $0.instanceIds.contains(instance.id) }) { return "models.codex.bound" }
+        if let required = instance.capabilities.bindingAPI {
+            if entries.contains(where: { $0.instanceIds.contains(instance.id) }) { return String(localized: "models.codex.bound") }
             guard instance.state == .notLoggedIn, instance.capabilities.supportsCustomModelProviders,
-                  !host.setupStore(for: instance.id).isRunning else { return "models.codex.empty" }
-            guard entry.option.custom.canLink(to: instance.capabilities) else { return instance.capabilities.bindingHint }
+                  !host.setupStore(for: instance.id).isRunning else { return String(localized: "models.codex.empty") }
+            guard entry.option.custom.canLink(to: instance.capabilities) else {
+                let api = required == VPCustomModelProvider.messagesAPI ? "Anthropic Messages" : "Responses API"
+                return String(localized: "models.instances.requires_api \(api)")
+            }
         } else if !entry.option.custom.canLink(to: instance.capabilities) {
-            return "models.anthropic.exclusive"
+            return String(localized: "models.anthropic.exclusive")
         }
-        if entry.apiKeyMissing { return "models.connection.key_missing" }
+        if entry.apiKeyMissing { return String(localized: "models.connection.key_missing") }
         if instance.capabilities.modelProviders.contains(where: { $0.id == entry.option.id }) {
-            return "models.instances.conflict_hint"
+            return String(localized: "models.instances.conflict_hint")
         }
         return nil
     }
+
+    @ViewBuilder
+    private func instanceLinks(_ entry: VPSharedModelProvider) -> some View {
+        let ids = entry.instanceIds
+        if ids.isEmpty && instances.isEmpty {
+            Text("models.instances.none")
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .frame(minHeight: 32)
+        } else {
+            HStack(spacing: 10) {
+                if ids.isEmpty {
+                    Text("models.unlinked")
+                        .foregroundStyle(VeilTheme.secondaryText)
+                } else {
+                    Text("models.instances.linked \(ids.count)")
+                        .foregroundStyle(VeilTheme.primaryText)
+                    HStack(spacing: 4) {
+                        ForEach(Array(ids.prefix(3)), id: \.self) { id in
+                            if let instance = host.shell.providers[id] {
+                                AgentTile(instance.driver, size: 22)
+                                    .help(Text(verbatim: instanceName(instance)))
+                            }
+                        }
+                    }
+                }
+                Spacer(minLength: 4)
+                Button(ids.isEmpty ? "models.shared.link_instance" : "agents.manage") {
+                    managingInstances.toggle()
+                }
+                .buttonStyle(SecondaryCapsuleStyle())
+                .accessibilityIdentifier("settings.models.instances")
+                .popover(isPresented: $managingInstances, arrowEdge: .top) {
+                    instancePicker(entry)
+                }
+            }
+            .font(.system(size: 12.5, weight: .medium))
+            .frame(minHeight: 34)
+            .onChange(of: entry.option.id) { managingInstances = false }
+        }
+    }
+
+    private func instancePicker(_ entry: VPSharedModelProvider) -> some View {
+        let candidates = instances
+        // Keep switch positions stable while toggling and explain each restriction only once.
+        let groups = Dictionary(grouping: candidates) { linkRestriction($0, entry) }
+        let available = groups[nil] ?? []
+        let reasons = groups.keys.compactMap { $0 }.sorted()
+        // A saved link must remain removable even if the instance or its capabilities disappeared.
+        let candidateIDs = Set(candidates.map(\.id))
+        let missing = entry.instanceIds.filter { !candidateIDs.contains($0) }
+        let rows = VStack(alignment: .leading, spacing: 0) {
+            ForEach(available, id: \.id) { instance in
+                let linked = entry.instanceIds.contains(instance.id)
+                Toggle(isOn: Binding(get: { linked }, set: { enabled in
+                    change(enabled ? .link : .unlink, entry.option.id, instance.id)
+                })) {
+                    HStack(spacing: 10) {
+                        AgentTile(instance.driver, size: 24)
+                        Text(verbatim: instanceName(instance))
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                            .help(Text(verbatim: instanceName(instance)))
+                        Spacer(minLength: 8)
+                    }
+                }
+                .toggleStyle(.switch)
+                .tint(VeilTheme.accent)
+                .controlSize(.small)
+                .frame(minHeight: 40)
+                .help(linked ? "models.instances.unlink_hint" : "models.instances.link_hint")
+            }
+            ForEach(missing, id: \.self) { id in
+                HStack(spacing: 10) {
+                    Image(systemName: "questionmark.circle")
+                        .foregroundStyle(VeilTheme.secondaryText)
+                        .frame(width: 24)
+                    Text(verbatim: host.shell.providers[id].map(instanceName) ?? id)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .help(Text(verbatim: id))
+                    Spacer(minLength: 8)
+                    Button("models.shared.unlink") { change(.unlink, entry.option.id, id) }
+                        .controlSize(.small)
+                }
+                .frame(minHeight: 40)
+            }
+            ForEach(reasons, id: \.self) { reason in
+                if !available.isEmpty || !missing.isEmpty || reason != reasons.first {
+                    Divider().padding(.vertical, 8)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "lock")
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    Text(verbatim: reason)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(VeilTheme.secondaryText)
+                .padding(.vertical, 6)
+                .accessibilityAddTraits(.isHeader)
+                ForEach(groups[reason] ?? [], id: \.id) { instance in
+                    HStack(spacing: 10) {
+                        AgentTile(instance.driver, size: 22).frame(width: 24)
+                        Text(verbatim: instanceName(instance))
+                            .foregroundStyle(VeilTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(minHeight: 32)
+                }
+            }
+        }
+        .font(.system(size: 12.5))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("models.shared.link_instance")
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if saving { ProgressView().controlSize(.mini) }
+                Spacer()
+                Button("action.done") { managingInstances = false }
+                    .buttonStyle(.link)
+                    .foregroundStyle(VeilTheme.link)
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            Divider()
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }.scrollIndicatorsFlash(onAppear: true)
+            }
+            .frame(maxHeight: 360)
+            .disabled(saving)
+            .padding(.vertical, 8)
+        }
+        .frame(width: 360)
+        .foregroundStyle(VeilTheme.primaryText)
+        .background(VeilTheme.surfaceRaised)
+    }
+
+    // MARK: - Shared provider detail
 
     private func sharedDetail(_ entry: VPSharedModelProvider) -> some View {
         let id = entry.option.id
         let custom = entry.option.custom
         let isHTTP = ProviderEndpointDraft(custom: custom).usesHTTP
         let hasKey = !entry.option.apiKeyEnvVar.isEmpty
+        let endpoint = custom.apiBaseUrls[custom.api] ?? custom.baseURL
+        let inlineAPI = custom.availableAPIs.count == 1 && !custom.skipCertificateVerification && !isHTTP
+            ? custom.availableAPIs.first : nil
         let query = modelFilter.trimmingCharacters(in: .whitespaces)
         let visibleModels = query.isEmpty
             ? entry.modelIds
             : entry.modelIds.filter { $0.localizedCaseInsensitiveContains(query) }
-        let orphanedIDs = entry.instanceIds.filter { host.shell.providers[$0] == nil }
 
         return VStack(alignment: .leading, spacing: 0) {
-            // Provider Header + One-Click Instance Strip
+            // Provider header
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(spacing: 12) {
                     ModelProviderIcon(id: id, size: 38)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 7) {
-                            Text(verbatim: entry.option.resolvedDisplayName)
+                            let name = Text(verbatim: entry.option.resolvedDisplayName)
                                 .font(.system(size: 15.5, weight: .semibold))
                                 .foregroundStyle(VeilTheme.primaryText)
                                 .textSelection(.enabled)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            if custom.availableAPIs.count == 1 {
-                                ModelTagPill(title: VPCustomModelProvider.title(for: custom.api), tint: VeilTheme.link, filled: true)
-                            }
-                            if custom.skipCertificateVerification || isHTTP {
-                                ModelTagPill(
-                                    title: isHTTP ? "models.connection.http" : "providers.custom.skipCertificateVerification",
-                                    icon: "exclamationmark.triangle", tint: VeilTheme.warning, filled: true
-                                )
-                            }
-                        }
-                        if custom.availableAPIs.count > 1 {
-                            HStack(spacing: 5) {
-                                ForEach(custom.availableAPIs, id: \.self) { api in
-                                    ModelTagPill(title: VPCustomModelProvider.title(for: api), tint: VeilTheme.link, filled: true)
+                                .help(Text(verbatim: entry.option.resolvedDisplayName))
+                            if let inlineAPI {
+                                let tag = ModelTagPill(title: VPCustomModelProvider.title(for: inlineAPI), tint: VeilTheme.link, filled: true)
+                                    .fixedSize()
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 7) { name; tag }.fixedSize()
+                                    VStack(alignment: .leading, spacing: 4) { name; tag }
                                 }
+                            } else {
+                                name
+                            }
+                            Spacer(minLength: 0)
+                            HStack(spacing: 6) {
+                                Button("providers.custom.edit") {
+                                    editor = SharedProviderEditor(entry: entry, revision: library.catalog.revision)
+                                }
+                                .buttonStyle(SecondaryCapsuleStyle())
+                                Menu {
+                                    Button("models.shared.delete", role: .destructive) { deleting = id }
+                                        .disabled(!entry.instanceIds.isEmpty)
+                                    if !entry.instanceIds.isEmpty {
+                                        Text("models.shared.delete_hint")
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis.circle")
+                                        .font(.system(size: 15))
+                                        .foregroundStyle(VeilTheme.secondaryText)
+                                }
+                                .menuStyle(.borderlessButton)
+                                .menuIndicator(.hidden)
+                                .fixedSize()
+                                .accessibilityLabel(Text("action.more"))
                             }
                         }
                         HStack(spacing: 6) {
                             Text(verbatim: id)
                                 .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(VeilTheme.tertiaryText)
+                                .foregroundStyle(VeilTheme.secondaryText)
                                 .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(Text(verbatim: id))
                                 .textSelection(.enabled)
                             Text(verbatim: "·")
                                 .font(.system(size: 11))
                                 .foregroundStyle(VeilTheme.tertiaryText)
-                            Text(verbatim: custom.apiBaseUrls[custom.api] ?? custom.baseURL)
+                            Text(verbatim: endpoint)
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(VeilTheme.secondaryText)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
+                                .help(Text(verbatim: endpoint))
                                 .textSelection(.enabled)
-                                .layoutPriority(1)
                             if entry.apiKeyMissing {
                                 Label("models.connection.key_missing", systemImage: "key.slash")
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(VeilTheme.warning)
+                                    .fixedSize()
                             } else {
                                 Image(systemName: hasKey ? "key.fill" : "key.slash")
                                     .font(.system(size: 10))
@@ -483,93 +657,23 @@ struct SettingsModelsSection: View {
                             }
                         }
                     }
-                    Spacer(minLength: 6)
-                    HStack(spacing: 6) {
-                        Button("providers.custom.edit") {
-                            editor = SharedProviderEditor(entry: entry, revision: library.catalog.revision)
+                }
+                if inlineAPI == nil {
+                    FlowWrap(spacing: 6) {
+                        ForEach(custom.availableAPIs, id: \.self) { api in
+                            ModelTagPill(title: VPCustomModelProvider.title(for: api), tint: VeilTheme.link, filled: true)
                         }
-                        .buttonStyle(SecondaryCapsuleStyle())
-                        Menu {
-                            Button("models.shared.delete", role: .destructive) { deleting = id }
-                                .disabled(!entry.instanceIds.isEmpty)
-                            if !entry.instanceIds.isEmpty {
-                                Text("models.shared.delete_hint")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.system(size: 15))
-                                .foregroundStyle(VeilTheme.secondaryText)
+                        if custom.skipCertificateVerification || isHTTP {
+                            ModelTagPill(
+                                title: isHTTP ? "models.connection.http" : "providers.custom.skipCertificateVerification",
+                                icon: "exclamationmark.triangle", tint: VeilTheme.warning, filled: true
+                            )
                         }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .accessibilityLabel(Text("action.more"))
                     }
                 }
 
-                // One-Click Instance Link Strip
-                HStack(spacing: 8) {
-                    Text("models.shared.link_instance")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .fixedSize()
+                instanceLinks(entry)
 
-                    if instances.isEmpty && orphanedIDs.isEmpty {
-                        Text("models.instances.none")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(VeilTheme.tertiaryText)
-                    } else {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 6) {
-                                ForEach(instances, id: \.id) { instance in
-                                    let linked = entry.instanceIds.contains(instance.id)
-                                    let restriction = linkRestriction(instance, entry)
-                                    let blocked = restriction != nil
-                                    Button {
-                                        change(linked ? .unlink : .link, id, instance.id)
-                                    } label: {
-                                        HStack(spacing: 5) {
-                                            AgentTile(instance.driver, size: 16)
-                                            Text(verbatim: instanceName(instance))
-                                                .font(.system(size: 11.5, weight: linked ? .medium : .regular))
-                                            Image(systemName: linked ? "checkmark.circle.fill" : (blocked ? "lock.fill" : "plus.circle"))
-                                                .font(.system(size: 11))
-                                                .foregroundStyle(linked ? VeilTheme.added : (blocked ? VeilTheme.warning : VeilTheme.tertiaryText))
-                                        }
-                                        .foregroundStyle(linked ? VeilTheme.primaryText : VeilTheme.secondaryText)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(linked ? VeilTheme.added.opacity(0.11) : VeilTheme.surface, in: Capsule())
-                                        .overlay(Capsule().strokeBorder(linked ? VeilTheme.added.opacity(0.38) : VeilTheme.border.opacity(0.8)))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(blocked)
-                                    .help(restriction ?? (linked ? "models.instances.unlink_hint" : "models.instances.link_hint"))
-                                }
-                                ForEach(orphanedIDs, id: \.self) { raw in
-                                    HStack(spacing: 5) {
-                                        Text(verbatim: raw)
-                                            .font(.system(size: 11.5))
-                                        Button {
-                                            change(.unlink, id, raw)
-                                        } label: {
-                                            Image(systemName: "xmark")
-                                                .font(.system(size: 9, weight: .semibold))
-                                        }
-                                        .buttonStyle(.borderless)
-                                        .help("models.shared.unlink")
-                                        .accessibilityLabel(Text("models.shared.unlink"))
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(VeilTheme.surface, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(VeilTheme.border))
-                                }
-                            }
-                        }
-                        .scrollIndicators(.hidden)
-                    }
-                }
                 if custom.availableAPIs.contains(VPCustomModelProvider.messagesAPI) {
                     Text("models.anthropic.verify").font(.caption).foregroundStyle(VeilTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -657,6 +761,9 @@ struct SettingsModelsSection: View {
                                             .truncationMode(.middle)
                                             .help(modelID)
                                         Spacer(minLength: 6)
+                                        if custom.apis(for: modelID) != nil {
+                                            ModelProtocolLabel(custom, model: modelID)
+                                        }
                                         rowCapabilities(model)
                                     }
                                     .padding(.horizontal, 16)
@@ -847,6 +954,7 @@ struct SettingsModelsSection: View {
         _ instance: String = "",
         selectAfter: Selection? = nil
     ) {
+        guard !saving else { return }
         let revision = library.catalog.revision
         saving = true
         failure = nil
@@ -858,6 +966,7 @@ struct SettingsModelsSection: View {
                     selection = selectAfter
                 }
             } catch {
+                managingInstances = false
                 failure = AgentLibraryModel.message(error)
             }
         }
@@ -885,112 +994,5 @@ private struct ModelTagPill: View {
         .padding(.vertical, 2.5)
         .background(filled ? tint.opacity(0.12) : VeilTheme.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(filled ? tint.opacity(0.24) : VeilTheme.border.opacity(0.75)))
-    }
-}
-
-// MARK: - Shared Model List Components (Used by ModelProvidersPanel & AgentsAccountInspectorTabs)
-
-struct ProviderModelsList: View {
-    let scope: ModelProviderScope
-    let option: VPModelProviderOption
-    let ids: [String]
-    @State private var filter = ""
-
-    private var visible: [String] {
-        let query = filter.trimmingCharacters(in: .whitespaces)
-        return ids.count <= 6 || query.isEmpty ? ids : ids.filter { $0.localizedCaseInsensitiveContains(query) }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("agents.models \(ids.count)").font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                Spacer()
-                if ids.count > 6 {
-                    TextField("providers.models.filter", text: $filter)
-                        .textFieldStyle(.roundedBorder).frame(width: 180)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(VeilTheme.surface)
-            if visible.isEmpty {
-                Text(ids.isEmpty ? "providers.models.empty" : "providers.panel.no_matches")
-                    .font(.callout).foregroundStyle(.secondary).padding(12)
-            } else if ids.count > 6 {
-                ScrollView { rows }.frame(height: 244)
-            } else {
-                rows
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(VeilTheme.border))
-    }
-
-    private var rows: some View {
-        LazyVStack(spacing: 0) {
-            ForEach(visible, id: \.self) { id in
-                Divider()
-                HStack(spacing: 10) {
-                    Text(verbatim: id).lineLimit(1).truncationMode(.middle).help(id)
-                    Spacer(minLength: 4)
-                    ModelCapabilitiesSummary(model: ModelCapabilities(id: id, custom: option.custom))
-                    ModelSettingsButton(scope: scope, option: option, modelID: id)
-                }
-                .padding(.horizontal, 12).frame(height: 39)
-            }
-        }
-    }
-}
-
-struct ModelCapabilitiesSummary: View {
-    let model: ModelCapabilities
-
-    var body: some View {
-        if let settings = model.effective {
-            HStack(spacing: 8) {
-                if !settings.efforts.isEmpty {
-                    Image(systemName: "brain").help("providers.models.thinking")
-                }
-                if settings.imageInput {
-                    Image(systemName: "photo").help("providers.models.image")
-                }
-                if settings.contextWindow > 0 {
-                    Text(verbatim: TokenFormat.compact(UInt64(settings.contextWindow)))
-                        .monospacedDigit().help("providers.models.context")
-                }
-                if model.isCustomized {
-                    Text("providers.custom.kind").foregroundStyle(VeilTheme.accent)
-                } else if let preset = model.preset {
-                    Text("models.parameters.builtin").help(Text("providers.models.preset \(preset.source)"))
-                }
-            }
-            .font(.caption).foregroundStyle(.secondary)
-            .fixedSize()
-        }
-    }
-}
-
-struct ModelSettingsButton: View {
-    let scope: ModelProviderScope
-    let option: VPModelProviderOption
-    let modelID: String
-    private struct Editor: Identifiable {
-        let id: String
-        let scope: ModelProviderScope
-        let option: VPModelProviderOption
-    }
-
-    @State private var editor: Editor?
-
-    var body: some View {
-        Button {
-            editor = Editor(id: modelID, scope: scope, option: option)
-        } label: {
-            Label("models.parameters.open", systemImage: "slider.horizontal.3")
-        }
-        .fixedSize()
-        .sheet(item: $editor) { item in
-            CustomModelSettingsSheet(scope: item.scope, option: item.option, modelID: item.id)
-        }
     }
 }
