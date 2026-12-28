@@ -214,7 +214,8 @@ public final class TimelinePresentation {
                 default: return nil
                 }
             } else if item.turnID == activeTurnID || layoutTurnIDs.contains(item.turnID)
-                        || turns[item.turnID]?.status == .interrupted {
+                        || turns[item.turnID]?.status == .interrupted
+                        || turns[item.turnID]?.status == .queued {
                 return nil
             } else if let firstTurn, let turn = turns[item.turnID], turn.ordinal > firstTurn {
                 return nil
@@ -326,6 +327,8 @@ public final class TimelinePresentation {
         var visible = items.compactMap { raw -> VPItem? in
             if raw.toolCall.hasSubagent { return nil }
             if Self.isSettledNativeReasoning(raw, turns: turns, activeTurnID: activeTurnID) { return nil }
+            // Queued turns are presented in QueuedTurnsStrip until they actually start.
+            if !raw.turnID.isEmpty, turns[raw.turnID]?.status == .queued { return nil }
             if let rules, ChatTimelineRules.hides(raw, resetOrdinal: rules.resetOrdinal) { return nil }
             var item = raw
             if item.isLegacyRetry {

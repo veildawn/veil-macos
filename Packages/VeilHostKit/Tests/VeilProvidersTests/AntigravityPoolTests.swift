@@ -1,7 +1,15 @@
 import Foundation
+import os
 import Testing
 import VeilEngine
 @testable import VeilProviders
+
+private final class TestAntigravityPooledServer: PooledServer, Sendable {
+    private let closed = OSAllocatedUnfairLock(initialState: false)
+    var isClosed: Bool { closed.withLock { $0 } }
+    func scheduleIdleShutdownIfEmpty() {}
+    func shutdownNow() async { closed.withLock { $0 = true } }
+}
 
 @Suite struct AntigravityPoolTests {
     private func request(_ name: String) -> SessionRequest {
@@ -81,8 +89,47 @@ import VeilEngine
         #expect(server.isClosed)
     }
 
+    @Test func poolsPerWorkspaceEvenWithoutStdioMCP() async throws {
+        var first = request("a")
+        first.environment = ["HOME": "/isolated/home"]
+        var sibling = request("a-sibling")
+        sibling.workspacePath = first.workspacePath
+        sibling.environment = first.environment
+        var other = request("b")
+        other.environment = first.environment
+
+        let firstSettings = AntigravityServer.launchSettings(for: first)
+        let siblingSettings = AntigravityServer.launchSettings(for: sibling)
+        let otherSettings = AntigravityServer.launchSettings(for: other)
+        #expect(!first.hasStdioMCP)
+        #expect(firstSettings.workspace == "/work/a")
+        #expect(firstSettings.directory == "/work/a")
+        #expect(otherSettings.workspace == "/work/b")
+        #expect(otherSettings.directory == "/work/b")
+
+        let pool = AppServerPool<TestAntigravityPooledServer>()
+        let instanceID = first.instanceID
+        do {
+            let serverA = try await pool.server(instance: instanceID, stamp: "agy@1", revision: 1, settings: firstSettings) {
+                TestAntigravityPooledServer()
+            }
+            let serverASibling = try await pool.server(instance: sibling.instanceID, stamp: "agy@1", revision: 1, settings: siblingSettings) {
+                TestAntigravityPooledServer()
+            }
+            let serverB = try await pool.server(instance: other.instanceID, stamp: "agy@1", revision: 1, settings: otherSettings) {
+                TestAntigravityPooledServer()
+            }
+            #expect(serverA === serverASibling)
+            #expect(serverA !== serverB)
+        } catch {
+            await pool.close(instance: instanceID)
+            throw error
+        }
+        await pool.close(instance: instanceID)
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_AGY"] != nil))
-    func realAgentSharesConnectionAcrossWorkspaces() async throws {
+    func realAgentPoolsPerWorkspaceAndIsolatesDifferentWorkspaces() async throws {
         let path = try #require(ProcessInfo.processInfo.environment["VEIL_TEST_AGY"])
         let driver = ACPDriver(.antigravity)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -90,10 +137,10 @@ import VeilEngine
         for dir in ["a", "b", ".gemini", "tmp"] {
             try FileManager.default.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
-        func isolated(_ name: String) -> SessionRequest {
+        func isolated(_ name: String, workspace: String? = nil) -> SessionRequest {
             var input = request(name)
             input.mcp = nil
-            input.workspacePath = root.appendingPathComponent(name).path
+            input.workspacePath = root.appendingPathComponent(workspace ?? name).path
             input.executablePath = path
             input.environment = [
                 "HOME": root.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": root.path + "/tmp",
@@ -104,28 +151,32 @@ import VeilEngine
             ]
             return input
         }
-        let first = isolated("a"), second = isolated("b")
+        let first = isolated("a"), firstSibling = isolated("a-sibling", workspace: "a"), second = isolated("b")
         do {
             async let openingA = driver.openSession(first)
+            async let openingA2 = driver.openSession(firstSibling)
             async let openingB = driver.openSession(second)
-            let sessions = try await (openingA, openingB)
+            let sessions = try await (openingA, openingA2, openingB)
             let a = try #require(sessions.0 as? ACPSession)
-            let b = try #require(sessions.1 as? ACPSession)
-            #expect(a.rpc === b.rpc)
-            #expect(a.sessionID != b.sessionID)
+            let a2 = try #require(sessions.1 as? ACPSession)
+            let b = try #require(sessions.2 as? ACPSession)
+            #expect(a.rpc === a2.rpc)
+            #expect(a.sessionID != a2.sessionID)
+            #expect(a.rpc !== b.rpc)
             try await a.setRuntimeMode(.autoAcceptEdits)
-            #expect(b.state.withLock { $0.legacyModeCurrent } == "default")
+            #expect(a2.state.withLock { $0.legacyModeCurrent } == "default")
             await a.close()
-            try await b.setRuntimeMode(.autoAcceptEdits)
+            try await a2.setRuntimeMode(.autoAcceptEdits)
+            await a2.close()
             await b.close()
 
             // A stdio child inherits the server cwd. Only same-workspace
-            // sessions may share it, even if the command and environment match.
+            // sessions share a server, even if the command and environment match.
             var local = first
             local.externalMCP = [.init(name: "example", transport: .stdio(command: "/usr/bin/false", arguments: [], environment: [:]))]
             let localSession = try await driver.openSession(local)
             let left = try #require(localSession as? ACPSession)
-            #expect(left.rpc !== a.rpc)
+            #expect(left.rpc === a.rpc)
             var another = second
             another.externalMCP = local.externalMCP
             let otherSession = try await driver.openSession(another)
