@@ -1,16 +1,13 @@
 import Foundation
 import VeilProtocol
 
-/// Each preset pins a protocol, gateway and credential format. A vendor can offer
-/// more than one route without changing any of its existing connections.
+/// One choice per product and region. The host checks its available routes.
 struct ModelProviderPreset: Identifiable {
     let slug: String
     let name: String
     let baseURL: String
 
     var id: String { slug }
-    var api = "openai-completions"
-    var anthropicBearer = false
     var providerID: String { VPCustomModelProvider.idPrefix + slug }
 
     static let defaultPreset = ModelProviderPreset(slug: "kimi", name: String(localized: "providers.custom.preset.kimi"), baseURL: "https://api.moonshot.cn/v1")
@@ -54,11 +51,6 @@ struct ModelProviderPreset: Identifiable {
         ModelProviderPreset(slug: $0.slug, name: planTitle($0), baseURL: $0.completions)
     }
 
-    static let responses = CodingPlanPreset.all.compactMap { plan -> ModelProviderPreset? in
-        guard let url = plan.responses else { return nil }
-        return ModelProviderPreset(slug: plan.slug + "-responses", name: planTitle(plan), baseURL: url, api: "openai-responses")
-    }
-
     static let modelAPIs: [ModelProviderPreset] = [
         ModelProviderPreset(slug: "cohere", name: "Cohere", baseURL: "https://api.cohere.ai/compatibility/v1"),
         ModelProviderPreset(slug: "deepseek", name: "DeepSeek", baseURL: "https://api.deepseek.com/v1"),
@@ -88,24 +80,25 @@ struct ModelProviderPreset: Identifiable {
         ModelProviderPreset(slug: "vercel", name: "Vercel AI Gateway", baseURL: "https://ai-gateway.vercel.sh/v1"),
     ]
 
-    static let openAICompatible = codingPlans + modelAPIs + platforms
-    static let messages = AnthropicEndpoint.presets.map { endpoint in
-        let title = openAICompatible.first { $0.slug == endpoint.slug }?.name ?? endpoint.name ?? endpoint.slug
-        return ModelProviderPreset(slug: endpoint.slug + "-messages", name: title, baseURL: endpoint.baseURL,
-                                   api: VPCustomModelProvider.messagesAPI, anthropicBearer: endpoint.bearer)
-    }
-
-    var vendor: String {
-        switch api {
-        case VPCustomModelProvider.messagesAPI: String(slug.dropLast("-messages".count))
-        case "openai-responses": String(slug.dropLast("-responses".count))
-        default: slug
+    static let additionalAPIs: [ModelProviderPreset] = {
+        let listed = Set((codingPlans + modelAPIs + platforms).map(\.slug))
+        return AnthropicEndpoint.presets.filter { !listed.contains($0.slug) }.map {
+            ModelProviderPreset(slug: $0.slug, name: $0.name ?? $0.slug, baseURL: $0.completions ?? $0.baseURL)
         }
+    }()
+
+    var isCodingPlan: Bool { Self.codingPlans.contains { $0.slug == slug } }
+
+    func supports(_ required: String?) -> Bool {
+        guard let required else { return true }
+        let messages = AnthropicEndpoint.presets.first { $0.slug == slug }
+        if required == VPCustomModelProvider.messagesAPI { return messages != nil }
+        if required == VPCustomModelProvider.responsesAPI, let plan = CodingPlanPreset.all.first(where: { $0.slug == slug }) {
+            return plan.responses != nil
+        }
+        return messages == nil || messages?.completions != nil
     }
 
-    var isCodingPlan: Bool { Self.codingPlans.contains { $0.slug == vendor } }
-
-    static let all = openAICompatible + responses + messages
-    static let messagesOnly = messages.filter { preset in !openAICompatible.contains { $0.slug == preset.vendor } }
+    static let all = codingPlans + modelAPIs + additionalAPIs + platforms
     static let customTag = "custom"
 }

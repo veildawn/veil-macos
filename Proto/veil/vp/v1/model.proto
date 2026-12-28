@@ -646,6 +646,7 @@ enum LoginTargetKind {
 // Non-secret configuration for an isolated, user-managed model catalog.
 message CustomModelProvider {
   string base_url = 1;
+  // Empty on write discovers all compatible APIs. Older clients pin one API.
   string api = 2;
   repeated string manual_model_ids = 3;
   bool manual_only = 4;
@@ -664,6 +665,10 @@ message CustomModelProvider {
   // User-facing provider name. Empty falls back to the capitalized ID slug.
   string display_name = 11;
   bool anthropic_bearer = 12;
+  // Read only. The host chooses the route and credentials for each instance.
+  repeated string supported_apis = 13;
+  // Write only. When adding from an exclusive instance, its API must work.
+  string required_api = 14;
 }
 
 message CustomModelPreset {

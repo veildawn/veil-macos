@@ -2,10 +2,27 @@ import Foundation
 import VeilProtocol
 
 public struct CustomModelProvider: Codable, Sendable, Equatable {
+    /// The default route stays in the original fields for existing stores and drivers.
+    public struct Route: Codable, Sendable, Equatable {
+        public let api: String
+        public let baseURL: String
+        public let anthropicBearer: Bool
+
+        public init(api: String, baseURL: String, anthropicBearer: Bool = false) {
+            self.api = api
+            self.baseURL = baseURL
+            self.anthropicBearer = anthropicBearer
+        }
+    }
+
     public var displayName: String?
     public var baseURL: String
     public var api: String
     public var anthropicBearer: Bool
+    public var alternateRoutes: [Route] = []
+    /// A successful protocol may use a different path from the one the user entered.
+    package var discoveryBaseURL: String?
+    package var connectionBaseURL: String { discoveryBaseURL ?? baseURL }
     public var manualModelIDs: [String]
     public var manualOnly: Bool = false
     public var skipCertificateVerification: Bool
@@ -30,6 +47,8 @@ public struct CustomModelProvider: Codable, Sendable, Equatable {
         baseURL = try values.decode(String.self, forKey: .baseURL)
         api = try values.decode(String.self, forKey: .api)
         anthropicBearer = try values.decodeIfPresent(Bool.self, forKey: .anthropicBearer) ?? false
+        alternateRoutes = try values.decodeIfPresent([Route].self, forKey: .alternateRoutes) ?? []
+        discoveryBaseURL = try values.decodeIfPresent(String.self, forKey: .discoveryBaseURL)
         manualModelIDs = try values.decode([String].self, forKey: .manualModelIDs)
         manualOnly = try values.decodeIfPresent(Bool.self, forKey: .manualOnly) ?? false
         skipCertificateVerification = try values.decodeIfPresent(Bool.self, forKey: .skipCertificateVerification) ?? false

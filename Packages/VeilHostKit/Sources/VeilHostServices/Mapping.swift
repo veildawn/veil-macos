@@ -30,8 +30,9 @@ enum VPMap {
             $0.isOfficial = option.isOfficial
             if let custom = option.custom {
                 $0.custom.displayName = custom.displayName ?? ""
-                $0.custom.baseURL = custom.baseURL
+                $0.custom.baseURL = custom.connectionBaseURL
                 $0.custom.api = custom.api
+                $0.custom.supportedApis = [custom.api] + custom.alternateRoutes.map(\.api)
                 $0.custom.anthropicBearer = custom.anthropicBearer
                 $0.custom.skipCertificateVerification = custom.skipCertificateVerification
                 $0.custom.manualModelIds = custom.manualModelIDs

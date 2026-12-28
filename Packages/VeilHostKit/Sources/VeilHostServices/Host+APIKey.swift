@@ -166,11 +166,11 @@ extension HostContext {
             let input = VPCustomModelProvider.with {
                 $0.baseURL = request.baseURL
                 $0.skipCertificateVerification = request.skipCertificateVerification
-                $0.api = request.api.isEmpty ? "openai-completions" : request.api
+                $0.api = request.api
                 $0.anthropicBearer = request.anthropicBearer
             }
             let (provider, _) = try await Self.prepareCustomProvider(request.id, input: input, key: key,
-                previous: previous, savedKey: savedKey, modelsOnly: false, driver: driver)
+                previous: previous, savedKey: savedKey, modelsOnly: false, driver: driver, shared: request.instanceID.isEmpty)
             ids = provider.modelIDs
         }
         return .with {
@@ -192,16 +192,21 @@ extension HostContext {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
         }
         var env = environment
-        let (custom, secret) = try await Self.prepareCustomProvider(target, input: request.custom, key: key,
+        let (prepared, secret) = try await Self.prepareCustomProvider(target, input: request.custom, key: key,
             previous: previous, savedKey: previous.flatMap { env[$0.variable] }, modelsOnly: request.modelSettingsOnly,
             driver: record.driver)
+        var custom = prepared
+        if !request.modelSettingsOnly {
+            if request.custom.api.isEmpty {
+                custom = try await prepared.detectingAPIs(key: secret, shared: false, fetch: providerVerificationFetch)
+            } else {
+                try await custom.verifyConnection(key: secret, fetch: providerVerificationFetch)
+            }
+        }
         if let index = providers.firstIndex(where: { $0.id == target }) { providers[index] = custom }
         else { providers.append(custom) }
         try PiCustomProvider.inject(providers, into: &env, driver: record.driver)
         if custom.usesKey { env[custom.variable] = secret }
-        if !request.modelSettingsOnly {
-            try await custom.verifyConnection(key: secret, fetch: providerVerificationFetch)
-        }
         let verified = try await verifyProviderCandidate(target, record: record, driver: driver, env: env)
         guard await processor.read({ $0.instances[id] != nil }) else { throw DomainError(VPErrorCode.providerNotFound) }
         let updated = try await library.savePiProviders(providers, for: id, expectedRevision: revision,
@@ -219,7 +224,7 @@ extension HostContext {
 
     static func prepareCustomProvider(_ target: String, input: VPCustomModelProvider, key: String,
                                       previous: PiCustomProvider?, savedKey: String?, modelsOnly: Bool,
-                                      driver: String) async throws -> (PiCustomProvider, String) {
+                                      driver: String, shared: Bool = false) async throws -> (PiCustomProvider, String) {
         let models = input.models.map { model in
             CustomModelSettings(id: model.id, efforts: model.efforts, effortValues: model.effortValues,
                                 effortNames: model.effortNames, imageInput: model.imageInput,
@@ -255,16 +260,26 @@ extension HostContext {
                 }
                 overrides = (previous?.config.models ?? []).filter { !edited.contains($0.id) } + models
             }
+            let automatic = input.api.isEmpty
+            let base = try automatic ? PiCustomProvider.normalized(input.baseURL, automatic: true).absoluteString : input.baseURL
+            let preferred = previous?.config.api == VPCustomModelProvider.responsesAPI
+                ? VPCustomModelProvider.responsesAPI : VPCustomModelProvider.completionsAPI
             let config = try PiCustomProvider.validated(id: target, config: .init(
-                baseURL: input.baseURL, api: input.api, manualModelIDs: input.manualModelIds, models: overrides,
+                baseURL: base, api: automatic ? preferred : input.api, manualModelIDs: input.manualModelIds, models: overrides,
                 skipCertificateVerification: input.skipCertificateVerification, displayName: input.displayName, anthropicBearer: input.anthropicBearer))
             if secret.isEmpty, let previous, previous.usesKey {
-                guard previous.config.baseURL == config.baseURL, let saved = savedKey, !saved.isEmpty else {
+                guard previous.config.connectionBaseURL == config.baseURL, let saved = savedKey, !saved.isEmpty else {
                     throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])
                 }
                 secret = saved
             }
-            custom = try await PiCustomProvider.prepare(id: target, config: config, key: secret, manualOnly: input.manualOnly, driver: driver)
+            if automatic && !input.manualOnly {
+                custom = try await PiCustomProvider.discoverCatalog(id: target, config: config, key: secret, driver: driver,
+                                                                   shared: shared, preferBearer: input.anthropicBearer)
+            } else {
+                custom = try await PiCustomProvider.prepare(id: target, config: config, key: secret,
+                                                          manualOnly: input.manualOnly, driver: driver)
+            }
         }
         return (custom, secret)
     }

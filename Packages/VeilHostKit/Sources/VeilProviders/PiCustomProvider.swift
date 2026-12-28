@@ -84,7 +84,7 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         }
     }
 
-    static func normalized(_ input: String, messages: Bool = false) throws -> URL {
+    package static func normalized(_ input: String, messages: Bool = false, automatic: Bool = false) throws -> URL {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.utf8.count <= 2048, !text.contains("\\"),
               var parts = URLComponents(string: text, encodingInvalidCharacters: false),
@@ -102,6 +102,12 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
         parts.host = host
         while parts.path.hasSuffix("/") { parts.path.removeLast() }
         if parts.path.hasSuffix("/models") { parts.path.removeLast("/models".count) }
+        if automatic {
+            for suffix in ["/chat/completions", "/responses", "/messages"] where parts.path.hasSuffix(suffix) {
+                parts.path.removeLast(suffix.count)
+                break
+            }
+        }
         if messages {
             if parts.path.hasSuffix("/v1/messages") { parts.path.removeLast("/messages".count) }
             if !parts.path.hasSuffix("/v1") { parts.path += "/v1" }
@@ -194,12 +200,12 @@ public struct PiCustomProvider: Codable, Sendable, Equatable {
 
     /// A public catalog or a manually supplied model ID cannot authenticate a key.
     /// Send only a fixed prompt, never a conversation, to the exact inference route.
-    package func verifyConnection(key: String, fetch: UsageHTTPFetch? = nil) async throws {
+    package func verifyConnection(key: String, probeLocal: Bool = false, fetch: UsageHTTPFetch? = nil) async throws {
         guard let model = modelIDs.first, !usesKey || !key.isEmpty else { throw Self.invalid("api_key") }
         let messages = config.api == VPCustomModelProvider.messagesAPI
         let base = try Self.normalized(config.baseURL, messages: messages)
         guard usesKey || Self.loopback(base.host ?? "") else { throw Self.invalid("api_key") }
-        if !usesKey && config.api == "openai-completions" { return }
+        if !usesKey && !probeLocal && config.api == "openai-completions" { return }
         let path: String
         let body: JSONValue
         switch config.api {

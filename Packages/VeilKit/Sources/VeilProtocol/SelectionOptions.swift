@@ -43,12 +43,16 @@ extension VPCapabilities {
 }
 
 extension VPCustomModelProvider {
+    public static let completionsAPI = "openai-completions"
+    public static let responsesAPI = "openai-responses"
     public static let messagesAPI = "anthropic-messages"
+
+    public var availableAPIs: [String] { supportedApis.isEmpty ? [api] : supportedApis }
 
     public func canLink(to caps: VPCapabilities) -> Bool {
         guard caps.supportsCustomModelProviders else { return false }
-        if let required = caps.bindingAPI { return api == required && !skipCertificateVerification }
-        return ["openai-completions", "openai-responses"].contains(api)
+        if let required = caps.bindingAPI { return availableAPIs.contains(required) && !skipCertificateVerification }
+        return availableAPIs.contains { $0 == Self.completionsAPI || $0 == Self.responsesAPI }
     }
 
     public static let idPrefix = "veil-"

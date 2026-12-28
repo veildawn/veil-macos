@@ -54,7 +54,7 @@ public struct ProviderCatalogDraft {
         for preset in matches { presets[preset.settings.id] = preset }
     }
 
-    public func configuration(baseURL: String, api: String) -> VPCustomModelProvider {
+    public func configuration(baseURL: String, api: String = "") -> VPCustomModelProvider {
         .with {
             $0.baseURL = baseURL
             $0.api = api

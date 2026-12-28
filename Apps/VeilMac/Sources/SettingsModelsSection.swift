@@ -438,25 +438,21 @@ struct SettingsModelsSection: View {
                                 .textSelection(.enabled)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            ModelTagPill(
-                                title: custom.apiTitle,
-                                tint: VeilTheme.link,
-                                filled: true
-                            )
-                            if custom.skipCertificateVerification {
+                            if custom.availableAPIs.count == 1 {
+                                ModelTagPill(title: VPCustomModelProvider.title(for: custom.api), tint: VeilTheme.link, filled: true)
+                            }
+                            if custom.skipCertificateVerification || isHTTP {
                                 ModelTagPill(
-                                    title: "providers.custom.skipCertificateVerification",
-                                    icon: "exclamationmark.triangle",
-                                    tint: VeilTheme.warning,
-                                    filled: true
+                                    title: isHTTP ? "models.connection.http" : "providers.custom.skipCertificateVerification",
+                                    icon: "exclamationmark.triangle", tint: VeilTheme.warning, filled: true
                                 )
-                            } else if isHTTP {
-                                ModelTagPill(
-                                    title: "models.connection.http",
-                                    icon: "exclamationmark.triangle",
-                                    tint: VeilTheme.warning,
-                                    filled: true
-                                )
+                            }
+                        }
+                        if custom.availableAPIs.count > 1 {
+                            HStack(spacing: 5) {
+                                ForEach(custom.availableAPIs, id: \.self) { api in
+                                    ModelTagPill(title: VPCustomModelProvider.title(for: api), tint: VeilTheme.link, filled: true)
+                                }
                             }
                         }
                         HStack(spacing: 6) {
@@ -574,7 +570,7 @@ struct SettingsModelsSection: View {
                         .scrollIndicators(.hidden)
                     }
                 }
-                if custom.api == VPCustomModelProvider.messagesAPI {
+                if custom.availableAPIs.contains(VPCustomModelProvider.messagesAPI) {
                     Text("models.anthropic.verify").font(.caption).foregroundStyle(VeilTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -782,7 +778,9 @@ struct SettingsModelsSection: View {
                     Text("providers.custom.api")
                         .foregroundStyle(VeilTheme.secondaryText)
                         .frame(width: 78, alignment: .leading)
-                    Text(local.option.custom.apiTitle)
+                    ForEach(local.option.custom.availableAPIs, id: \.self) { api in
+                        ModelTagPill(title: VPCustomModelProvider.title(for: api), tint: VeilTheme.link, filled: true)
+                    }
                 }
                 if modelCount > 0 {
                     HStack(alignment: .firstTextBaseline) {
@@ -812,7 +810,7 @@ struct SettingsModelsSection: View {
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(VeilTheme.danger.opacity(0.25)))
             } else {
                 if !local.option.apiKeyEnvVar.isEmpty {
-                    Text("providers.verify.native").font(.caption).foregroundStyle(.secondary)
+                    Text("providers.verify.automatic").font(.caption).foregroundStyle(.secondary)
                 }
                 Text("models.local.hint")
                     .font(.system(size: 12.5))

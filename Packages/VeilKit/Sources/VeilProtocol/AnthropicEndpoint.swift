@@ -8,37 +8,41 @@ public struct AnthropicEndpoint: Sendable {
     public let name: String?
     public let bearer: Bool
     public let catalogPath: String?
+    /// The matching OpenAI-compatible base on the same product and origin.
+    public let completions: String?
 
-    private init(_ slug: String, _ baseURL: String, _ name: String? = nil, bearer: Bool = true, catalog: String? = nil) {
+    private init(_ slug: String, _ baseURL: String, _ name: String? = nil, bearer: Bool = true,
+                 chatPath: String? = nil, sharedCatalog: Bool = false) {
         self.slug = slug
         self.baseURL = baseURL
         self.name = name
         self.bearer = bearer
-        self.catalogPath = catalog
+        self.catalogPath = sharedCatalog ? chatPath.map { $0 + "/models" } : nil
+        self.completions = chatPath.flatMap { URL(string: $0, relativeTo: URL(string: baseURL))?.absoluteString }
     }
 
     public static let presets: [Self] = CodingPlanPreset.all.compactMap { plan in
         guard let messages = plan.messages else { return nil }
         return Self(plan.slug, messages, plan.name, bearer: plan.bearer,
-                    catalog: plan.bearer ? URL(string: plan.completions).map { $0.path + "/models" } : nil)
+                    chatPath: URL(string: plan.completions)?.path, sharedCatalog: plan.bearer)
     } + [
         .init("anthropic", "https://api.anthropic.com", "Anthropic", bearer: false),
         .init("ant-ling", "https://api.ant-ling.com/anthropic", "Ant Ling", bearer: false),
-        .init("mimo", "https://api.xiaomimimo.com/anthropic", "Xiaomi MiMo", catalog: "/v1/models"),
-        .init("deepseek", "https://api.deepseek.com/anthropic", catalog: "/v1/models"),
-        .init("doubao", "https://ark.cn-beijing.volces.com/api/compatible", catalog: "/api/v3/models"),
-        .init("xai", "https://api.x.ai"),
-        .init("kimi", "https://api.moonshot.cn/anthropic", catalog: "/v1/models"),
-        .init("minimax", "https://api.minimaxi.com/anthropic"),
-        .init("moonshot", "https://api.moonshot.ai/anthropic", catalog: "/v1/models"),
-        .init("qwen", "https://dashscope.aliyuncs.com/apps/anthropic", catalog: "/compatible-mode/v1/models"),
-        .init("baseten", "https://inference.baseten.co"),
-        .init("fireworks", "https://api.fireworks.ai/inference"),
-        .init("huggingface", "https://router.huggingface.co"),
-        .init("opencode", "https://opencode.ai/inference/anthropic", catalog: "/inference/openai/v1/models"),
-        .init("openrouter", "https://openrouter.ai/api"),
-        .init("siliconflow", "https://api.siliconflow.cn", bearer: false),
-        .init("vercel", "https://ai-gateway.vercel.sh/claude-code", catalog: "/v1/models"),
+        .init("mimo", "https://api.xiaomimimo.com/anthropic", "Xiaomi MiMo", chatPath: "/v1", sharedCatalog: true),
+        .init("deepseek", "https://api.deepseek.com/anthropic", chatPath: "/v1", sharedCatalog: true),
+        .init("doubao", "https://ark.cn-beijing.volces.com/api/compatible", chatPath: "/api/v3", sharedCatalog: true),
+        .init("xai", "https://api.x.ai", chatPath: "/v1"),
+        .init("kimi", "https://api.moonshot.cn/anthropic", chatPath: "/v1", sharedCatalog: true),
+        .init("minimax", "https://api.minimaxi.com/anthropic", chatPath: "/v1"),
+        .init("moonshot", "https://api.moonshot.ai/anthropic", chatPath: "/v1", sharedCatalog: true),
+        .init("qwen", "https://dashscope.aliyuncs.com/apps/anthropic", chatPath: "/compatible-mode/v1", sharedCatalog: true),
+        .init("baseten", "https://inference.baseten.co", chatPath: "/v1"),
+        .init("fireworks", "https://api.fireworks.ai/inference", chatPath: "/inference/v1"),
+        .init("huggingface", "https://router.huggingface.co", chatPath: "/v1"),
+        .init("opencode", "https://opencode.ai/inference/anthropic", chatPath: "/inference/openai/v1", sharedCatalog: true),
+        .init("openrouter", "https://openrouter.ai/api", chatPath: "/api/v1"),
+        .init("siliconflow", "https://api.siliconflow.cn", bearer: false, chatPath: "/v1"),
+        .init("vercel", "https://ai-gateway.vercel.sh/claude-code", chatPath: "/v1", sharedCatalog: true),
     ]
 }
 

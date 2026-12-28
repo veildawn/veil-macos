@@ -69948,146 +69948,6 @@
         }
       }
     },
-    "models.anthropic.hint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If discovery is unavailable, enter model IDs manually."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一覧を取得できない場合はモデル ID を手入力してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "목록을 가져올 수 없으면 모델 ID를 직접 입력하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "若无法获取列表，可手动输入模型 ID。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "若無法取得清單，可手動輸入模型 ID。"
-          }
-        }
-      }
-    },
-    "models.anthropic.auth" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Authentication"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "認証方式"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "인증 방식"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鉴权方式"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "驗證方式"
-          }
-        }
-      }
-    },
-    "models.anthropic.key" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x-api-key"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x-api-key"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x-api-key"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x-api-key"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x-api-key"
-          }
-        }
-      }
-    },
-    "models.anthropic.bearer" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Authorization · Bearer"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Authorization · Bearer"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Authorization · Bearer"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Authorization · Bearer"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Authorization · Bearer"
-          }
-        }
-      }
-    },
     "providers.custom.plan.hint" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -71214,31 +71074,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The first model did not return a valid Anthropic Messages stream. Check the endpoint, model ID and protocol."
+            "value" : "The first model did not return a valid Anthropic Messages stream. Check the endpoint and model ID."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "先頭のモデルから有効な Anthropic Messages ストリームが返されませんでした。URL、モデル ID、プロトコルを確認してください。"
+            "value" : "先頭のモデルから有効な Anthropic Messages ストリームが返されませんでした。接続先とモデル ID を確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "첫 모델이 유효한 Anthropic Messages 스트림을 반환하지 않았습니다. 주소, 모델 ID 및 프로토콜을 확인하세요."
+            "value" : "첫 번째 모델이 올바른 Anthropic Messages 스트림을 반환하지 않았습니다. 엔드포인트와 모델 ID를 확인하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首个模型未返回有效的 Anthropic Messages 流，请检查地址、模型 ID 和协议。"
+            "value" : "首个模型未返回有效的 Anthropic Messages 流，请检查接口地址和模型 ID。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首個模型未傳回有效的 Anthropic Messages 串流，請檢查網址、模型 ID 和通訊協定。"
+            "value" : "第一個模型未傳回有效的 Anthropic Messages 串流，請檢查端點位址和模型 ID。"
           }
         }
       }
@@ -72363,72 +72223,37 @@
         }
       }
     },
-    "providers.verify.one" : {
+    "providers.verify.automatic" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saving tests the first model with up to 1 output token. Charges may apply."
+            "value" : "Veil tests the first selected model to detect supported APIs. Each test may incur charges and requests up to 16 output tokens."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存時に先頭のモデルで最大 1 出力トークンをリクエストします。料金が発生する場合があります。"
+            "value" : "選択した先頭のモデルにテストリクエストを送り、対応する API を自動検出します。各リクエストは最大 16 出力トークンで、料金が発生する場合があります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "저장 시 첫 모델로 최대 1개의 출력 토큰을 요청하며 요금이 발생할 수 있습니다."
+            "value" : "선택한 첫 번째 모델에 테스트 요청을 보내 지원되는 API를 자동으로 확인합니다. 요청마다 최대 16개의 출력 토큰을 요청하며 요금이 발생할 수 있습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存前会用首个模型验证密钥，最多请求 1 个输出 token，可能计费。"
+            "value" : "保存时会用选中的第一个模型分别测试各协议。每次测试最多请求 16 个输出 token，可能计费。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "儲存前會用首個模型驗證金鑰，最多請求 1 個輸出 token，可能計費。"
-          }
-        }
-      }
-    },
-    "providers.verify.responses" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saving tests the first model with up to 16 output tokens. Charges may apply."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存時に先頭のモデルで最大 16 出力トークンをリクエストします。料金が発生する場合があります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "저장 시 첫 모델로 최대 16개의 출력 토큰을 요청하며 요금이 발생할 수 있습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存前会用首个模型验证密钥，最多请求 16 个输出 token，可能计费。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "儲存前會用首個模型驗證金鑰，最多請求 16 個輸出 token，可能計費。"
+            "value" : "儲存時會用選取的第一個模型分別測試各協定。每次測試最多請求 16 個輸出 token，可能計費。"
           }
         }
       }
@@ -72538,37 +72363,72 @@
         }
       }
     },
+    "providers.verify.incompatible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This connection doesn’t support the API required by an instance. Check the key, endpoint and selected models. Your settings are unchanged."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この接続はインスタンスに必要な API に対応していません。キー、接続先、選択したモデルを確認してください。設定は変更されていません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결은 인스턴스에 필요한 API를 지원하지 않습니다. 키, 엔드포인트 및 선택한 모델을 확인하세요. 설정은 변경되지 않았습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接不支持实例所需的协议。请检查密钥、接口地址和所选模型。原设置已保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此連線不支援執行個體所需的協定。請檢查金鑰、端點位址和所選模型。原設定已保留。"
+          }
+        }
+      }
+    },
     "providers.verify.failed" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verification failed. Check the endpoint, protocol and access to the first model."
+            "value" : "Verification failed. Check the endpoint and access to the first selected model."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "確認できませんでした。接続先、プロトコル、先頭モデルの利用権限を確認してください。"
+            "value" : "検証に失敗しました。接続先と、選択した先頭のモデルの利用権限を確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "확인에 실패했습니다. 주소, 프로토콜과 첫 모델의 접근 권한을 확인하세요."
+            "value" : "검증에 실패했습니다. 엔드포인트와 선택한 첫 번째 모델에 대한 접근 권한을 확인하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "验证未通过，请检查接口地址、协议和首个模型的使用权限。"
+            "value" : "验证未通过，请检查接口地址和首个选中模型的使用权限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "驗證未通過，請檢查介面網址、通訊協定和首個模型的使用權限。"
+            "value" : "驗證未通過，請檢查端點位址和第一個選取模型的使用權限。"
           }
         }
       }
@@ -72744,111 +72604,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模型 ID"
-          }
-        }
-      }
-    },
-    "providers.custom.importCLI" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import CLI settings…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLI 設定を読み込む…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLI 설정 가져오기…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从 CLI 配置导入…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從 CLI 設定匯入…"
-          }
-        }
-      }
-    },
-    "providers.custom.importFailed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No compatible connection found. Check the file, API and endpoint address."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "互換性のある接続が見つかりません。ファイル、API、接続先を確認してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "호환되는 연결을 찾지 못했습니다. 파일, API 및 주소를 확인하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未找到兼容的连接，请检查配置文件、协议和接口地址。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "找不到相容的連線，請檢查設定檔、協定和端點。"
-          }
-        }
-      }
-    },
-    "providers.custom.importHint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select Codex config.toml or Claude Code settings.json. Review the endpoint and models before saving. Enter credentials separately."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex の config.toml または Claude Code の settings.json を選択してください。保存前に接続先とモデルを確認し、認証情報は別途入力してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex config.toml 또는 Claude Code settings.json을 선택하세요. 저장 전에 주소와 모델을 확인하고 인증 정보는 따로 입력하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择 Codex 的 config.toml 或 Claude Code 的 settings.json。保存前请核对接口地址和模型，密钥需单独填写。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇 Codex 的 config.toml 或 Claude Code 的 settings.json。儲存前請核對端點和模型，金鑰需另行輸入。"
           }
         }
       }
@@ -73419,31 +73174,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI-compatible provider"
+            "value" : "Veil automatically uses the APIs your provider supports."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 互換プロバイダー"
+            "value" : "プロバイダーが対応する API を自動的に使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 호환 공급자"
+            "value" : "제공자가 지원하는 API를 자동으로 사용합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 兼容提供商"
+            "value" : "Veil 会自动使用提供商支持的协议。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 相容提供商"
+            "value" : "Veil 會自動使用供應商支援的協定。"
           }
         }
       }
@@ -124820,41 +124575,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "矽基流動 SiliconFlow"
-          }
-        }
-      }
-    },
-    "providers.custom.refetchRequired" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connection changed. Fetch the model list again to save."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続情報が変更されました。保存するにはモデル一覧を再度取得してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "연결 정보가 변경되었습니다. 저장하려면 모델 목록을 다시 가져오세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接信息已更改，请重新获取模型列表后再保存。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連線資訊已更改，請重新取得模型列表後再儲存。"
           }
         }
       }

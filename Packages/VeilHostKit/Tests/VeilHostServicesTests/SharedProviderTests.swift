@@ -43,6 +43,107 @@ let verifiedFixture: UsageHTTPFetch = { request in
         }
     }
 
+    @Test func oneKeyBindsThreeVerifiedRoutesAcrossRestarts() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = InMemorySecretVault()
+        let drivers: [any ProviderDriver] = [PiDriver(), CodexDriver(), ClaudeDriver()]
+        let paths = OSAllocatedUnfairLock(initialState: [String]())
+        var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
+                                            worktreesRoot: root.appendingPathComponent("worktrees").path,
+                                            scratchRoot: root.appendingPathComponent("scratch").path, drivers: drivers,
+                                            resolveLoginShell: false, appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = vault
+        config.secretVault = InMemorySecretVault()
+        config.inboundMCPSecretVault = InMemorySecretVault()
+        config.providerVerificationFetch = { request in
+            let url = try #require(request.url)
+            #expect(url.host == "open.bigmodel.cn")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token")
+            paths.withLock { $0.append(url.path) }
+            return try await verifiedFixture(request)
+        }
+        let host = try await VeilHost.start(config)
+        defer { Task { await host.shutdown() } }
+        let library = host.context.library
+        var request = createRequest()
+        request.custom.api = ""
+        request.custom.baseURL = "https://open.bigmodel.cn/api/coding/paas/v4"
+        request.custom.requiredApi = VPCustomModelProvider.responsesAPI
+        request.revision = await library.list([]).revision
+        let created = try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+        let entry = try #require(created.sharedProviders.first)
+        #expect(entry.option.custom.availableAPIs == ["openai-completions", "openai-responses", "anthropic-messages"])
+        #expect(try vault.listNames().count == 1)
+        request.action = .models
+        request.revision = created.revision
+        request.apiKey = ""
+        request.custom.models = [.with { $0.id = "demo"; $0.contextWindow = 4096 }]
+        let edited = try await host.context.changeSharedProvider(request, command: UUID().uuidString)
+        #expect(edited.sharedProviders.first?.option.custom.supportedApis == entry.option.custom.supportedApis)
+        #expect(paths.withLock { $0.sorted() } == ["/api/anthropic/v1/messages", "/api/coding/paas/v4/chat/completions", "/api/v1/responses"])
+
+        // Stage isolated instances directly so this also runs without any vendor CLI installed.
+        var revision = edited.revision
+        let records = drivers.map { driver in
+            var caps = Capabilities()
+            caps.supportsCustomModelProviders = true
+            caps.exclusiveProviderAPI = driver.descriptor.exclusiveProviderAPI
+            return InstanceRecord(id: .make(), driver: driver.kind, authMode: .vendorCLI, state: .notLoggedIn,
+                                  capabilities: caps, models: [], version: AgentIsolation.profiles[driver.kind]?.version)
+        }
+        for record in records {
+            #expect(entry.option.custom.canLink(to: VPMap.instance(record).capabilities))
+            let link = VPSharedProviderChangeRequest.with {
+                $0.id = target; $0.revision = revision; $0.action = .link; $0.instanceID = record.id.rawValue
+            }
+            let command = UUID().uuidString
+            let proposal = try #require(try await library.prepareSharedChange(link, command: command))
+            _ = try await library.variables(record, preview: proposal)
+            revision = try await library.commitSharedChange(proposal, request: link, command: command)
+        }
+        let reopened = try AgentLibrary(store: host.context.store, environment: AgentEnvironment(data: root, base: { [:] }),
+                                        drivers: DriverRegistry(drivers), apiKeys: vault)
+        let expected = ["pi": ("openai-completions", "/api/coding/paas/v4"),
+                        "codex": ("openai-responses", "/api/v1"), "claude": ("anthropic-messages", "/api/anthropic/v1")]
+        for record in records {
+            let env = try await reopened.variables(record)
+            #expect(env[variable] == "fixture-token")
+            let json = try #require(env[PiCustomProvider.catalogVariable])
+            #expect(!json.contains("fixture-token"))
+            let provider = try #require(try JSONDecoder().decode([PiCustomProvider].self, from: Data(json.utf8)).first)
+            let route = try #require(expected[record.driver])
+            #expect(provider.config.api == route.0)
+            #expect(provider.config.baseURL == "https://open.bigmodel.cn" + route.1)
+            #expect(provider.config.anthropicBearer == (record.driver == "claude"))
+            #expect(provider.config.models.first?.contextWindow == 4096)
+        }
+    }
+
+    @Test func aDifferentInferencePathDoesNotChangeTheSavedKeyDestination() async throws {
+        var input = createRequest().custom
+        input.api = ""
+        input.baseURL = "https://example.org/proxy"
+        let (prepared, key) = try await HostContext.prepareCustomProvider(target, input: input, key: "fixture",
+            previous: nil, savedKey: nil, modelsOnly: false, driver: "pi", shared: true)
+        let saved = try await prepared.detectingAPIs(key: key, shared: true) { request in
+            guard request.url?.path == "/proxy/v1/messages" else { return (404, Data()) }
+            return try await verifiedFixture(request)
+        }
+        let restored = try JSONDecoder().decode(PiCustomProvider.self, from: JSONEncoder().encode(saved))
+        #expect(restored.config.baseURL == "https://example.org/proxy/v1")
+        #expect(VPMap.modelProvider(restored.option, modelIDs: restored.modelIDs).custom.baseURL == input.baseURL)
+        let (_, reused) = try await HostContext.prepareCustomProvider(target, input: input, key: "",
+            previous: restored, savedKey: key, modelsOnly: false, driver: "pi", shared: true)
+        #expect(reused == key)
+        input.baseURL = "https://example.org/other"
+        await #expect(throws: DomainError.self) {
+            try await HostContext.prepareCustomProvider(target, input: input, key: "",
+                previous: restored, savedKey: key, modelsOnly: false, driver: "pi", shared: true)
+        }
+    }
+
     @Test func keyVerificationPrecedesSavingUnlinkedPresetsAndRotation() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -179,12 +280,14 @@ let verifiedFixture: UsageHTTPFetch = { request in
             #expect(after.revision == before.revision && after.sharedProviders.isEmpty)
             var save = createRequest()
             save.revision = before.revision
+            save.custom.api = ""
             save.custom.baseURL = preview.baseURL
             save.custom.manualModelIds = ["gpt-5.5"]
             save.custom.editedModelIds = ["gpt-5.5"]
             save.custom.models = [.with { $0.id = "gpt-5.5"; $0.contextWindow = 64000 }]
             let saved = try await client.call(.sharedProviderChange, save)
             #expect(saved.sharedProviders.first?.modelIds == ["gpt-5.5"])
+            #expect(saved.sharedProviders.first?.option.custom.supportedApis.count == 3)
             #expect(saved.sharedProviders.first?.option.custom.models.first?.contextWindow == 64000)
             save.revision = saved.revision
             save.action = .edit
@@ -572,7 +675,7 @@ let verifiedFixture: UsageHTTPFetch = { request in
         }
     }
 
-    @Test func claudeBindingThroughRPC() async throws {
+    @Test(arguments: [false, true]) func claudeBindingThroughRPC(automatic: Bool) async throws {
         let executable = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: executable) }
         let script = #"""
@@ -591,10 +694,11 @@ let verifiedFixture: UsageHTTPFetch = { request in
         """#
         try script.write(to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-        try await exerciseExclusiveBinding(driver: FixtureClaude(executable: executable.path), api: VPCustomModelProvider.messagesAPI)
+        try await exerciseExclusiveBinding(driver: FixtureClaude(executable: executable.path),
+                                           api: VPCustomModelProvider.messagesAPI, automatic: automatic)
     }
 
-    private func exerciseExclusiveBinding(driver: any ProviderDriver, api: String) async throws {
+    private func exerciseExclusiveBinding(driver: any ProviderDriver, api: String, automatic: Bool = false) async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -606,7 +710,14 @@ let verifiedFixture: UsageHTTPFetch = { request in
         config.apiKeyVault = vault
         config.secretVault = InMemorySecretVault()
         config.inboundMCPSecretVault = InMemorySecretVault()
-        config.providerVerificationFetch = verifiedFixture
+        config.providerVerificationFetch = { request in
+            if request.url?.lastPathComponent == "messages",
+               request.value(forHTTPHeaderField: "Authorization") == "Bearer chat-only" ||
+               request.value(forHTTPHeaderField: "x-api-key") == "chat-only" {
+                return (403, Data())
+            }
+            return try await verifiedFixture(request)
+        }
         let host = try await VeilHost.start(config)
         do {
             try await host.probeProviders()
@@ -632,10 +743,10 @@ let verifiedFixture: UsageHTTPFetch = { request in
             }
             await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, link) }
             request.action = .edit
-            request.custom.api = api
+            request.custom.api = automatic ? "" : api
             if api == VPCustomModelProvider.messagesAPI {
-                request.custom.baseURL = "https://ark.cn-beijing.volces.com/api/coding"
-                request.custom.anthropicBearer = true
+                request.custom.baseURL = "https://ark.cn-beijing.volces.com/api/coding" + (automatic ? "/v3" : "")
+                request.custom.anthropicBearer = !automatic
             }
             request.custom.manualModelIds = ["demo", "team/reasoner"]
             request.revision = library.revision
@@ -664,15 +775,21 @@ let verifiedFixture: UsageHTTPFetch = { request in
             }
             await #expect(throws: VPRemoteError.self) { try await client.call(.providerCloudConfigPut, cloud) }
             request.revision = library.revision
-            request.custom.api = "openai-completions"
+            if automatic {
+                request.apiKey = "chat-only"
+                request.custom.supportedApis = [api]
+            } else {
+                request.custom.api = "openai-completions"
+            }
             await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, request) }
+            #expect(try await host.context.library.variables(record)[variable] == "fixture-token")
             for name in try vault.listNames() { try vault.delete(name) }
             try await host.probeProviders()
             let disabled = try #require(await host.context.instanceMap()[id])
             #expect(!disabled.state.isRunnable)
             #expect(VPMap.instance(disabled).capabilities.bindingAPI == api)
             #expect(disabled.models.isEmpty)
-            request.custom.api = api
+            request.custom.api = automatic ? "" : api
             request.custom.manualModelIds = ["replacement"]
             request.apiKey = "rotated-fixture-token"
             library = try await client.call(.sharedProviderChange, request)

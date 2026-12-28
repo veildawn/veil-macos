@@ -933,7 +933,7 @@ extension AgentLibrary {
             let key = request.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
             let saved = try key.isEmpty || request.action == .models ? original.map(sharedKey) : nil
             let (provider, secret) = try await HostContext.prepareCustomProvider(id, input: request.custom, key: key,
-                previous: original?.provider, savedKey: saved, modelsOnly: request.action == .models, driver: "pi")
+                previous: original?.provider, savedKey: saved, modelsOnly: request.action == .models, driver: "pi", shared: true)
             let instances = original?.instances ?? []
             let entry = SharedProvider(provider: provider, instances: instances, keyName: original?.keyName)
             return SharedChange(entry: entry, affected: instances, secret: secret)

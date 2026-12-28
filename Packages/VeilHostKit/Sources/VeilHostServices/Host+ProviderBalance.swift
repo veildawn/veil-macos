@@ -7,7 +7,7 @@ extension AgentLibrary {
     func sharedQuotaCredentials(_ id: String) throws -> (ModelProviderQuotaKind, String) {
         let (provider, key) = try sharedPreview(id, needsKey: true)
         guard let provider, let key, !key.isEmpty,
-              let kind = ModelProviderQuotaKind(baseURL: provider.config.baseURL) else {
+              let kind = ModelProviderQuotaKind(baseURL: provider.config.connectionBaseURL) else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
         }
         return (kind, key)
@@ -32,10 +32,10 @@ extension HostContext {
         if let json = env[PiCustomProvider.catalogVariable], !json.isEmpty,
            let providers = try? JSONDecoder().decode([PiCustomProvider].self, from: Data(json.utf8)),
            let match = providers.first(where: { $0.id == modelProviderID }) {
-            customBaseURL = match.config.baseURL
+            customBaseURL = match.config.connectionBaseURL
             customVariable = match.variable
         } else if let option = record.capabilities.modelProviders.first(where: { $0.id == modelProviderID }), option.custom != nil {
-            customBaseURL = option.custom?.baseURL
+            customBaseURL = option.custom?.connectionBaseURL
         }
 
         let kind: ModelProviderQuotaKind?

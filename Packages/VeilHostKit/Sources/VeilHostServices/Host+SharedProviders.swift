@@ -32,9 +32,20 @@ extension HostContext {
     }
 
     func changeSharedProvider(_ request: VPSharedProviderChangeRequest, command: String) async throws -> VPAgentLibrary {
-        guard let change = try await library.prepareSharedChange(request, command: command) else {
+        guard var change = try await library.prepareSharedChange(request, command: command) else {
             let records = Array(await instanceMap().values)
             return withBuiltinMCP(await library.list(records), records: records)
+        }
+
+        // Resolve once, before probing any linked driver. A failed rotation or a
+        // lost required route must leave the entire previous connection intact.
+        let verifiesConnection = [.create, .edit, .promote].contains(request.action)
+        let automatic = request.action == .promote || request.custom.api.isEmpty
+        if verifiesConnection && automatic, var entry = change.entry {
+            let required = request.action == .promote ? entry.provider.config.api : request.custom.requiredApi
+            entry.provider = try await entry.provider.detectingAPIs(key: change.secret, shared: true,
+                required: required, preferBearer: request.custom.anthropicBearer, fetch: providerVerificationFetch)
+            change.entry = entry
         }
 
         // A catalog fetch happens once. Check every affected adapter against
@@ -42,19 +53,16 @@ extension HostContext {
         var reserved: [InstanceID] = []
         defer { for id in reserved { releaseCredentials(id) } }
         var updated: [InstanceRecord] = []
+        var messagesLink: PiCustomProvider?
         for raw in change.affected.sorted() {
             let id: InstanceID = try Self.id(raw, "instance_id")
             guard var record = await processor.read({ $0.instances[id] }),
                   let driver = drivers[record.driver], driver.descriptor.supportsCustomModelProviders,
                   let entry = change.entry else { throw DomainError(VPErrorCode.providerUnsupported) }
             if request.action != .unlink {
-                let api = entry.provider.config.api
-                if let required = driver.descriptor.exclusiveProviderAPI {
-                    guard api == required, !entry.provider.config.skipCertificateVerification else {
-                        throw DomainError(VPErrorCode.providerUnsupported)
-                    }
-                } else if api == VPCustomModelProvider.messagesAPI {
-                    throw DomainError(VPErrorCode.providerUnsupported)
+                let route = try entry.provider.forBinding(driver.descriptor.exclusiveProviderAPI)
+                if request.action == .link, route.config.api == VPCustomModelProvider.messagesAPI {
+                    messagesLink = route
                 }
             }
             if driver.descriptor.exclusiveProviderAPI != nil {
@@ -84,13 +92,11 @@ extension HostContext {
             }
             updated.append(record)
         }
-        // Validate once per connection, including new, unlinked presets. Model-only
-        // edits, removal and background refreshes never generate a paid request.
-        if let entry = change.entry,
-           [.create, .edit, .promote].contains(request.action) ||
-            (request.action == .link && entry.provider.config.api == VPCustomModelProvider.messagesAPI) {
+        // Legacy requests pin one route. Only Claude rechecks its stream on link.
+        if verifiesConnection && !automatic, let entry = change.entry {
             try await entry.provider.verifyConnection(key: change.secret, fetch: providerVerificationFetch)
         }
+        try await messagesLink?.verifyConnection(key: change.secret, fetch: providerVerificationFetch)
         let current = await instanceMap()
         guard updated.allSatisfy({ current[$0.id] != nil }) else { throw DomainError(VPErrorCode.providerNotFound) }
         if request.action == .link, let id = reserved.first, current[id]?.canBindExclusiveProvider != true {
@@ -112,21 +118,20 @@ extension AgentLibrary {
     func injectExclusiveProvider(_ binding: SharedProvider, api: String, for record: InstanceRecord,
                                  preview: SharedChange?, into env: inout [String: String]) throws {
         let linked = linkedProviders(record.id)
+        let provider = try binding.provider.forBinding(api)
         guard record.nativeLoginObserved == false, record.authMode == .vendorCLI,
               state.cloudConfigs?[record.id.rawValue] == nil, linked.count <= 1,
-              linked.first.map({ $0.provider.id == binding.provider.id }) ?? record.canBindExclusiveProvider,
-              binding.provider.config.api == api,
-              !binding.provider.config.skipCertificateVerification else {
+              linked.first.map({ $0.provider.id == provider.id }) ?? record.canBindExclusiveProvider else {
             throw DomainError(VPErrorCode.providerUnsupported, ["driver": record.driver])
         }
-        if let host = URL(string: binding.provider.config.baseURL)?.host,
+        if let host = URL(string: provider.config.baseURL)?.host,
            PiCustomProvider.loopback(host) {
             env = SessionManager.bypassingProxyForLoopback(env)
         }
-        if binding.provider.usesKey {
-            env[binding.provider.variable] = try preview?.secret ?? sharedKey(binding)
+        if provider.usesKey {
+            env[provider.variable] = try preview?.secret ?? sharedKey(binding)
         }
-        try PiCustomProvider.inject([binding.provider], into: &env, driver: record.driver)
+        try PiCustomProvider.inject([provider], into: &env, driver: record.driver)
     }
 
     struct SharedProvider: Codable, Sendable {
