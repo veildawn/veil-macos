@@ -36,6 +36,31 @@ import VeilEngine
                        environment: ["PATH": "/usr/bin:/bin"], executablePath: executable)
     }
 
+    @Test func customLaunchUsesOnlyTheBoundCatalogAndKeepsSecretsOffArguments() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let ids = ["team/model", "other"]
+        let config = CustomModelProvider(baseURL: "http://127.0.0.1:1234/v1", api: "openai-responses", manualModelIDs: ids)
+        let provider = try await PiCustomProvider.prepare(id: "veil-test", config: config, key: "fixture-secret", manualOnly: true)
+        var env = ["VEIL_AGENT_INSTANCE": "pin_test", "CODEX_HOME": home.path, provider.variable: "fixture-secret"]
+        try PiCustomProvider.inject([provider], into: &env, driver: "codex")
+        let launch = try CodexLaunch(env)
+        #expect(launch.environment[PiCustomProvider.catalogVariable] == nil)
+        #expect(launch.environment[provider.variable] == "fixture-secret")
+        #expect(!launch.arguments.joined().contains("fixture-secret"))
+        #expect(launch.arguments.joined().contains(provider.variable))
+        #expect(launch.models.map(\.id) == ids)
+        #expect(launch.models.filter(\.isDefault).map(\.id) == ["team/model"])
+        let local = try await PiCustomProvider.prepare(id: "veil-local", config: config, key: "", manualOnly: true)
+        try PiCustomProvider.inject([local], into: &env, driver: "codex")
+        let keyless = try CodexLaunch(env)
+        #expect(!keyless.arguments.joined().contains("env_key"))
+        #expect(keyless.environment[local.variable] == nil)
+        try Data("{}".utf8).write(to: home.appendingPathComponent("auth.json"))
+        #expect(throws: ProviderFailure.self) { try CodexLaunch(env) }
+    }
+
     @Test func anUpdateInPlaceSpawnsAFreshServerWhileTheOldOneLivesOn() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("veil-pool-\(UUID().uuidString.prefix(8))").path
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)

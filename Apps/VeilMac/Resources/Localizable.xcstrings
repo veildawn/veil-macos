@@ -69884,31 +69884,171 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect a provider once and link Pi, DeepSeek or OpenCode instances. Linked instances share the connection and each model’s settings."
+            "value" : "Share a connection across Pi, DeepSeek, OpenCode and Codex. Codex requires a new instance that has never signed in."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi、DeepSeek、OpenCode のインスタンスを接続すると、接続情報とモデルごとの設定が共有されます。"
+            "value" : "Pi、DeepSeek、OpenCode、Codex で接続を共有できます。Codex にはログイン履歴のない新しいインスタンスが必要です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pi, DeepSeek 또는 OpenCode 인스턴스를 연결하면 연결 정보와 각 모델의 설정을 공유합니다."
+            "value" : "Pi, DeepSeek, OpenCode, Codex 간에 연결을 공유합니다. Codex는 로그인한 적이 없는 새 인스턴스가 필요합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关联 Pi、DeepSeek 或 OpenCode 实例后，共用连接信息和各模型的参数。"
+            "value" : "Pi、DeepSeek、OpenCode 和 Codex 可共用连接。Codex 仅限从未登录过的新实例。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關聯 Pi、DeepSeek 或 OpenCode 實例後，共用連線資訊和各模型的參數。"
+            "value" : "Pi、DeepSeek、OpenCode 和 Codex 可共用連線。Codex 僅限從未登入過的新實例。"
+          }
+        }
+      }
+    },
+    "models.codex.before_login" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in or link a shared provider below. After the first sign-in, this instance can no longer link a provider, even if you sign out."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログインするか、下で共有プロバイダーを連携してください。一度ログインすると、ログアウト後もこのインスタンスには連携できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인하거나 아래에서 공유 제공업체를 연결하세요. 한 번 로그인한 인스턴스는 로그아웃해도 제공업체를 연결할 수 없습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可直接登录，或在下方关联共享提供商。此实例一旦登录，即使退出也无法再关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可直接登入，或在下方關聯共享供應商。此實例一旦登入，即使登出也無法再關聯。"
+          }
+        }
+      }
+    },
+    "models.codex.empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a new Codex instance and link it before signing in."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい Codex インスタンスを作成し、ログインする前に連携してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 Codex 인스턴스를 만들고 로그인하기 전에 연결하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请新建 Codex 实例，在首次登录前关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請新增 Codex 實例，在首次登入前關聯。"
+          }
+        }
+      }
+    },
+    "models.codex.bound" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlink the current provider first."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に現在のプロバイダーの連携を解除してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 현재 제공업체 연결을 해제하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先解除当前提供商的关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先解除目前供應商的關聯。"
+          }
+        }
+      }
+    },
+    "models.codex.responses" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex can link one Responses API provider. Certificate verification must stay enabled for HTTPS."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex は Responses API プロバイダーを 1 つ連携できます。HTTPS では証明書の検証が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex는 Responses API 제공업체 하나를 연결할 수 있습니다. HTTPS는 인증서 검증이 필요합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 可关联一个支持 Responses API 的提供商。使用 HTTPS 时需开启证书验证。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 可關聯一個支援 Responses API 的供應商。使用 HTTPS 時需開啟憑證驗證。"
           }
         }
       }

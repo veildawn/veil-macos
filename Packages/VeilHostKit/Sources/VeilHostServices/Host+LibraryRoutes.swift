@@ -46,7 +46,10 @@ extension HostContext {
         routes.on(.threadDraftPut) { host, request, call in try await host.handleThreadDraftPut(request, call) }
         routes.on(.providerSetupStart) { host, request, _ in
             guard let action = VPMap.action(request.action) else { throw DomainError(VPErrorCode.invalidArgument, ["field": "action"]) }
-            try await host.setup.start(try Self.id(request.instanceID, "instance_id"), action: action, loginTarget: request.loginTarget)
+            let id: InstanceID = try Self.id(request.instanceID, "instance_id")
+            try await host.withCredentialChange(request.instanceID, updatingCLI: action == .update) {
+                try await host.setup.start(id, action: action, loginTarget: request.loginTarget)
+            }
             return VPEmpty()
         }
         routes.on(.providerSetupCancel) { host, request, _ in

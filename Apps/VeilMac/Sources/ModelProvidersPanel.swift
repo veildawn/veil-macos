@@ -97,7 +97,7 @@ struct ModelProvidersPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            isolationNotice
+            if !live.capabilities.exclusiveResponsesProvider { isolationNotice }
 
             ForEach(shared.filter { $0.apiKeyMissing && $0.instanceIds.contains(live.id) }, id: \.option.id) { entry in
                 HStack(spacing: 10) {
@@ -135,8 +135,12 @@ struct ModelProvidersPanel: View {
                 .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10))
             }
 
-            Divider()
-            connectedSection
+            if live.capabilities.exclusiveResponsesProvider {
+                codexConnection
+            } else {
+                Divider()
+                connectedSection
+            }
 
             if !subscriptionOptions.isEmpty {
                 Divider()
@@ -148,7 +152,7 @@ struct ModelProvidersPanel: View {
                 apiKeySection
             }
 
-            if environment?.isolated == true, !live.executablePath.isEmpty {
+            if !live.capabilities.exclusiveResponsesProvider, environment?.isolated == true, !live.executablePath.isEmpty {
                 Divider()
                 advancedFooter
             }
@@ -185,6 +189,34 @@ struct ModelProvidersPanel: View {
                 Text("providers.panel.disconnect.message \(target.displayName)")
             }
         }
+    }
+
+    private var codexConnection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let entry = shared.first(where: { $0.instanceIds.contains(live.id) }) {
+                connectedRow(entry.option, modelCount: entry.modelIds.count)
+            } else if live.state == .notLoggedIn {
+                HStack {
+                    Text("models.shared.title").font(.headline)
+                    Spacer()
+                    Menu("models.shared.link") {
+                        ForEach(shared.filter { $0.compatibleWithCodex && !$0.apiKeyMissing }, id: \.option.id) { entry in
+                            Button(entry.option.resolvedDisplayName) { changeLink(.link, id: entry.option.id) }
+                        }
+                        Divider()
+                        Button("settings.nav.models", action: manageShared)
+                    }
+                    .fixedSize()
+                    .disabled(busy)
+                }
+                Text("models.codex.responses")
+                    .font(.system(size: 12))
+                    .foregroundStyle(VeilTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .background(VeilTheme.surface, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var isolationNotice: some View {

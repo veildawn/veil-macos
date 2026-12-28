@@ -122,7 +122,9 @@ actor AgentLibrary {
         state.piProviders?[id.rawValue] ?? []
     }
 
-    private func linkedProviders(_ id: InstanceID) -> [SharedProvider] {
+    func hasLinkedProvider(_ id: InstanceID) -> Bool { !linkedProviders(id).isEmpty }
+
+    func linkedProviders(_ id: InstanceID) -> [SharedProvider] {
         (state.sharedProviders ?? [:]).values.filter { $0.instances.contains(id.rawValue) }
             .sorted { $0.provider.id < $1.provider.id }
     }
@@ -130,7 +132,8 @@ actor AgentLibrary {
     /// The URL and saved key must come from the same snapshot. Never pair a
     /// key rotated in another window with a previous endpoint.
     func piPreview(_ record: InstanceRecord, editing target: String) throws -> (UInt64, [PiCustomProvider], [String: String]) {
-        guard drivers[record.driver]?.descriptor.supportsCustomModelProviders == true else { throw DomainError(VPErrorCode.providerUnsupported) }
+        guard let descriptor = drivers[record.driver]?.descriptor, descriptor.supportsCustomModelProviders,
+              !descriptor.exclusiveResponsesProvider else { throw DomainError(VPErrorCode.providerUnsupported) }
         let linked = linkedProviders(record.id)
         guard !linked.contains(where: { $0.provider.id == target }) else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
@@ -395,7 +398,10 @@ actor AgentLibrary {
         let row = settings(record)
         let profile = isolation(for: record.driver)
         var env = try environment.make(record, isolation: profile, grants: row)
-        if record.authMode == .cloudProvider, let cloud = state.cloudConfigs?[record.id.rawValue] {
+        if drivers[record.driver]?.descriptor.exclusiveResponsesProvider == true,
+           let binding = preview?.entry ?? linkedProviders(record.id).first {
+            try injectExclusiveProvider(binding, for: record, preview: preview, into: &env)
+        } else if record.authMode == .cloudProvider, let cloud = state.cloudConfigs?[record.id.rawValue] {
             if let flags = drivers[record.driver]?.descriptor.cloudProviderSupport?.environmentFlags[cloud.provider] {
                 for (k, v) in flags { env[k] = v }
             }
@@ -897,7 +903,7 @@ actor AgentLibrary {
 }
 
 extension AgentLibrary {
-    private func sharedKey(_ entry: SharedProvider) throws -> String {
+    func sharedKey(_ entry: SharedProvider) throws -> String {
         guard entry.provider.usesKey else { return "" }
         guard let key = try entry.savedKey(in: apiKeys), !key.isEmpty else { throw DomainError(VPErrorCode.secretUnavailable) }
         return key

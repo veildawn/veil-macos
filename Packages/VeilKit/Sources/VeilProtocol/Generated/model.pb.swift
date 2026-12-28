@@ -3049,6 +3049,12 @@ public nonisolated struct VPCapabilities: @unchecked Sendable {
     set {_uniqueStorage()._steeringMedia = newValue}
   }
 
+  /// A single shared Responses provider replaces native login on a never-authenticated instance.
+  public var exclusiveResponsesProvider: Bool {
+    get {_storage._exclusiveResponsesProvider}
+    set {_uniqueStorage()._exclusiveResponsesProvider = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6269,7 +6275,7 @@ nonisolated extension VPModelProviderOption: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Capabilities"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}permission_modes\0\u{1}steer\0\u{1}resume\0\u{1}rollback\0\u{1}fork\0\u{3}plan_mode\0\u{3}model_switch_in_session\0\u{3}native_history_injection\0\u{3}system_instructions\0\u{3}structured_output\0\u{3}image_input\0\u{1}mcp\0\u{3}native_subagents\0\u{3}usage_reporting\0\u{1}compaction\0\u{3}mode_support\0\u{4}\u{2}app_account_model_examples\0\u{3}account_login_targets\0\u{3}account_usage\0\u{3}is_synthetic\0\u{3}login_target_kind\0\u{3}api_key_env_var\0\u{3}decline_feedback_in_approval\0\u{3}skill_command_prefix\0\u{3}model_providers\0\u{3}supervised_read_only\0\u{3}native_compact_window\0\u{3}tool_free_generation\0\u{3}cloud_providers\0\u{3}long_running_goal\0\u{3}reports_cache_expiry\0\u{3}supports_custom_model_providers\0\u{3}account_usage_requires_quota\0\u{3}steering_media\0\u{b}account_models_require_app\0\u{c}\u{11}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}permission_modes\0\u{1}steer\0\u{1}resume\0\u{1}rollback\0\u{1}fork\0\u{3}plan_mode\0\u{3}model_switch_in_session\0\u{3}native_history_injection\0\u{3}system_instructions\0\u{3}structured_output\0\u{3}image_input\0\u{1}mcp\0\u{3}native_subagents\0\u{3}usage_reporting\0\u{1}compaction\0\u{3}mode_support\0\u{4}\u{2}app_account_model_examples\0\u{3}account_login_targets\0\u{3}account_usage\0\u{3}is_synthetic\0\u{3}login_target_kind\0\u{3}api_key_env_var\0\u{3}decline_feedback_in_approval\0\u{3}skill_command_prefix\0\u{3}model_providers\0\u{3}supervised_read_only\0\u{3}native_compact_window\0\u{3}tool_free_generation\0\u{3}cloud_providers\0\u{3}long_running_goal\0\u{3}reports_cache_expiry\0\u{3}supports_custom_model_providers\0\u{3}account_usage_requires_quota\0\u{3}steering_media\0\u{3}exclusive_responses_provider\0\u{b}account_models_require_app\0\u{c}\u{11}\u{1}")
 
   fileprivate class _StorageClass {
     var _permissionModes: [VPRuntimeMode] = []
@@ -6306,6 +6312,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
     var _supportsCustomModelProviders: Bool = false
     var _accountUsageRequiresQuota: Bool = false
     var _steeringMedia: VPSteeringMedia = .unspecified
+    var _exclusiveResponsesProvider: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -6350,6 +6357,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
       _supportsCustomModelProviders = source._supportsCustomModelProviders
       _accountUsageRequiresQuota = source._accountUsageRequiresQuota
       _steeringMedia = source._steeringMedia
+      _exclusiveResponsesProvider = source._exclusiveResponsesProvider
     }
   }
 
@@ -6402,6 +6410,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
         case 33: try { try decoder.decodeSingularBoolField(value: &_storage._supportsCustomModelProviders) }()
         case 34: try { try decoder.decodeSingularBoolField(value: &_storage._accountUsageRequiresQuota) }()
         case 35: try { try decoder.decodeSingularEnumField(value: &_storage._steeringMedia) }()
+        case 36: try { try decoder.decodeSingularBoolField(value: &_storage._exclusiveResponsesProvider) }()
         default: break
         }
       }
@@ -6512,6 +6521,9 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
       if _storage._steeringMedia != .unspecified {
         try visitor.visitSingularEnumField(value: _storage._steeringMedia, fieldNumber: 35)
       }
+      if _storage._exclusiveResponsesProvider != false {
+        try visitor.visitSingularBoolField(value: _storage._exclusiveResponsesProvider, fieldNumber: 36)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6555,6 +6567,7 @@ nonisolated extension VPCapabilities: SwiftProtobuf.Message, SwiftProtobuf._Mess
         if _storage._supportsCustomModelProviders != rhs_storage._supportsCustomModelProviders {return false}
         if _storage._accountUsageRequiresQuota != rhs_storage._accountUsageRequiresQuota {return false}
         if _storage._steeringMedia != rhs_storage._steeringMedia {return false}
+        if _storage._exclusiveResponsesProvider != rhs_storage._exclusiveResponsesProvider {return false}
         return true
       }
       if !storagesAreEqual {return false}

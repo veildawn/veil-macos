@@ -5,6 +5,13 @@ import VeilProtocol
 import VeilSystem
 
 enum IsolatedStorage {
+    /// Check presence only, including dangling symlinks. An unreadable home is never eligible.
+    static func hasNoCodexCredentials(_ env: [String: String]) -> Bool {
+        guard let home = env["CODEX_HOME"], env["VEIL_AGENT_INSTANCE"] != nil,
+              let files = try? FileManager.default.contentsOfDirectory(atPath: home) else { return false }
+        return !files.contains("auth.json")
+    }
+
     static func verifiedHome(in environment: [String: String]) throws -> URL {
         guard let home = environment["HOME"], !home.isEmpty, home.hasPrefix("/") else {
             throw ProviderFailure(VPErrorCode.isolationFailed)

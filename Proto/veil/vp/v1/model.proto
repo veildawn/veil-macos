@@ -754,6 +754,8 @@ message Capabilities {
   bool account_usage_requires_quota = 34;
   // Encoding used for attachments when guiding the running turn.
   SteeringMedia steering_media = 35;
+  // A single shared Responses provider replaces native login on a never-authenticated instance.
+  bool exclusive_responses_provider = 36;
 }
 
 enum SteeringMedia {

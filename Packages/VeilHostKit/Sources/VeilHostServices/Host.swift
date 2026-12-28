@@ -48,6 +48,7 @@ final class HostContext: Sendable {
     let dataDirectory: String
     let summaryModel: SummaryModel
     let setup: SetupFlows
+    let changingCredentials = OSAllocatedUnfairLock(initialState: Set<InstanceID>())
     let library: AgentLibrary
     let observer: any ProcessObserver
     /// One-shot catalog harvests for session-catalog agents (ACP, zcode) — see `ProviderDriver.harvestCatalog`.
@@ -360,7 +361,10 @@ final class HostContext: Sendable {
             return await driver.probe(ProbeContext(instanceID: record.id, environment: env, processObserver: observer))
         } catch {
             let reason = (error as? DomainError) ?? DomainError(VPErrorCode.isolationFailed)
-            return ProbeResult(state: .error, capabilities: Capabilities(), error: reason)
+            var caps = Capabilities()
+            // A lost key must leave the link visible for repair or removal.
+            if driver.descriptor.exclusiveResponsesProvider { caps.exclusiveResponsesProvider = true }
+            return ProbeResult(state: .error, capabilities: caps, error: reason)
         }
     }
 

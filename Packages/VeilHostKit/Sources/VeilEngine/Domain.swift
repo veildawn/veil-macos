@@ -321,6 +321,7 @@ public struct Capabilities: Codable, Sendable, Equatable {
     public var structuredSkillInput: Bool?
     public var declineFeedbackInApproval = false
     public var supportsCustomModelProviders: Bool?
+    public var exclusiveResponsesProvider: Bool?
     public var modelProviders: [ModelProviderOption] = []
 
     public init(permissionModes: Set<RuntimeMode> = [.supervised]) { self.permissionModes = permissionModes }
@@ -835,6 +836,14 @@ public struct InstanceRecord: Codable, Sendable, Equatable {
     public var driver: String
     public var displayName: String?
     public var authMode: AuthMode
+    /// nil on legacy instances whose login history cannot be verified.
+    public var nativeLoginObserved: Bool?
+    public var canBindExclusiveProvider: Bool {
+        capabilities.exclusiveResponsesProvider == true && nativeLoginObserved == false && state == .notLoggedIn &&
+        authMode == .vendorCLI && cloudProvider == nil && account == nil && models.isEmpty &&
+        capabilities.modelProviders.isEmpty && capabilities.supportsCustomModelProviders == true
+    }
+
     public var cloudProvider: String? = nil
     public var state: ProviderSetupState
     public var capabilities: Capabilities
@@ -864,6 +873,7 @@ public struct InstanceRecord: Codable, Sendable, Equatable {
         self.driver = driver
         self.displayName = displayName
         self.authMode = authMode
+        nativeLoginObserved = authMode != .vendorCLI || account != nil || (state.isRunnable && capabilities.modelProviders.isEmpty)
         self.state = state
         self.capabilities = capabilities
         self.models = models

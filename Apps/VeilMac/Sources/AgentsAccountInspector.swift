@@ -27,6 +27,16 @@ struct AgentAccountInspector: View {
         host.agentLibrary.catalog.environments.first { $0.instanceID == provider.id }
     }
 
+    private var canLinkProvider: Bool {
+        provider.capabilities.exclusiveResponsesProvider && provider.capabilities.supportsCustomModelProviders &&
+        provider.state == .notLoggedIn && !setup.isRunning
+    }
+
+    private var codexBound: Bool {
+        provider.capabilities.exclusiveResponsesProvider && (!provider.capabilities.modelProviders.isEmpty ||
+            host.agentLibrary.catalog.sharedProviders.contains { $0.instanceIds.contains(provider.id) })
+    }
+
     private var usageRecord: UsageRecord? { host.usage.record(for: provider) }
     private var liveUsage: VPProviderUsageResponse? { usageRecord?.response }
     private var loadingUsage: Bool { usageRecord?.loading == true }
@@ -100,7 +110,7 @@ struct AgentAccountInspector: View {
                 }
                 if let login = setup.loginProgress, login.active {
                     (setup.providerStatus(for: provider)?.title ?? Text(login.title))
-                } else if provider.state == .notLoggedIn && activeTab == .config && !provider.usesModelProviders {
+                } else if provider.state == .notLoggedIn && activeTab == .config && !provider.usesModelProviders && !canLinkProvider {
                     Text("agents.log_in_hint")
                 } else {
                     Text(verbatim: VeilLabels.providerState(provider))
@@ -122,7 +132,7 @@ struct AgentAccountInspector: View {
     /// Named, not icon-only: these act on this instance alone.
     private var actions: some View {
         HStack(spacing: 8) {
-            if environment?.isolated == true {
+            if environment?.isolated == true && !codexBound {
                 Button {
                     Task {
                         if !setup.isRunning { await host.startSetup(instance: provider.id, action: .configure) }
@@ -268,7 +278,7 @@ struct AgentAccountInspector: View {
             } else if provider.state == .notLoggedIn && !setup.isRunning {
                 notLoggedInBanner
             }
-            if provider.usesModelProviders {
+            if provider.usesModelProviders || codexBound || canLinkProvider {
                 ModelProvidersPanel(provider: provider, onAddAccount: onAddAccount, onShowOutput: onShowOutput) { targetProvider, target, plan in
                     window.providerSetup = .login(targetProvider, target, plan)
                 }
@@ -285,7 +295,7 @@ struct AgentAccountInspector: View {
                 if provider.capabilities.accountUsage || provider.hasAccount || liveUsage != nil {
                     usageSection
                 }
-                if !provider.usesModelProviders && !setup.isRunning {
+                if !provider.usesModelProviders && !codexBound && !setup.isRunning {
                     if !provider.capabilities.accountLoginTargets.isEmpty { loginTargetsSection }
                     if !provider.capabilities.apiKeyEnvVar.isEmpty { apiKeyAuthSection }
                     if !provider.capabilities.cloudProviders.isEmpty { cloudAuthSection }
@@ -402,7 +412,7 @@ struct AgentAccountInspector: View {
                     Text("agents.config.login_required.title")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(VeilTheme.primaryText)
-                    Text("agents.config.login_required.body")
+                    Text(canLinkProvider ? "models.codex.before_login" : "agents.config.login_required.body")
                         .font(.system(size: 12))
                         .foregroundStyle(VeilTheme.secondaryText)
                 }

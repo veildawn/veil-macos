@@ -3,6 +3,12 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+extension VPSharedModelProvider {
+    var compatibleWithCodex: Bool {
+        option.custom.api == "openai-responses" && !option.custom.skipCertificateVerification
+    }
+}
+
 struct SettingsModelsSection: View {
     private enum Selection: Hashable {
         case shared(String)
@@ -27,7 +33,9 @@ struct SettingsModelsSection: View {
     private var library: AgentLibraryModel { host.agentLibrary }
     private var entries: [VPSharedModelProvider] { library.catalog.sharedProviders }
     private var instances: [VPProviderInstance] {
-        AgentOrder.sorted(host.shell.providers.values).filter { $0.capabilities.supportsCustomModelProviders }
+        AgentOrder.sorted(host.shell.providers.values).filter {
+            $0.capabilities.supportsCustomModelProviders || $0.capabilities.exclusiveResponsesProvider
+        }
     }
 
     private var localProviders: [Local] {
@@ -395,6 +403,21 @@ struct SettingsModelsSection: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func linkRestriction(_ instance: VPProviderInstance, _ entry: VPSharedModelProvider) -> LocalizedStringKey? {
+        if entry.instanceIds.contains(instance.id) { return nil }
+        if instance.capabilities.exclusiveResponsesProvider {
+            if entries.contains(where: { $0.instanceIds.contains(instance.id) }) { return "models.codex.bound" }
+            guard instance.state == .notLoggedIn, instance.capabilities.supportsCustomModelProviders,
+                  !host.setupStore(for: instance.id).isRunning else { return "models.codex.empty" }
+            guard entry.compatibleWithCodex else { return "models.codex.responses" }
+        }
+        if entry.apiKeyMissing { return "models.connection.key_missing" }
+        if instance.capabilities.modelProviders.contains(where: { $0.id == entry.option.id }) {
+            return "models.instances.conflict_hint"
+        }
+        return nil
+    }
+
     private func sharedDetail(_ entry: VPSharedModelProvider) -> some View {
         let id = entry.option.id
         let custom = entry.option.custom
@@ -508,7 +531,8 @@ struct SettingsModelsSection: View {
                             HStack(spacing: 6) {
                                 ForEach(instances, id: \.id) { instance in
                                     let linked = entry.instanceIds.contains(instance.id)
-                                    let blocked = !linked && instance.capabilities.modelProviders.contains { $0.id == id }
+                                    let restriction = linkRestriction(instance, entry)
+                                    let blocked = restriction != nil
                                     Button {
                                         change(linked ? .unlink : .link, id, instance.id)
                                     } label: {
@@ -516,7 +540,7 @@ struct SettingsModelsSection: View {
                                             AgentTile(instance.driver, size: 16)
                                             Text(verbatim: instanceName(instance))
                                                 .font(.system(size: 11.5, weight: linked ? .medium : .regular))
-                                            Image(systemName: linked ? "checkmark.circle.fill" : (blocked ? "exclamationmark.circle" : "plus.circle"))
+                                            Image(systemName: linked ? "checkmark.circle.fill" : (blocked ? "lock.fill" : "plus.circle"))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(linked ? VeilTheme.added : (blocked ? VeilTheme.warning : VeilTheme.tertiaryText))
                                         }
@@ -527,8 +551,8 @@ struct SettingsModelsSection: View {
                                         .overlay(Capsule().strokeBorder(linked ? VeilTheme.added.opacity(0.38) : VeilTheme.border.opacity(0.8)))
                                     }
                                     .buttonStyle(.plain)
-                                    .disabled(blocked || (!linked && entry.apiKeyMissing))
-                                    .help(blocked ? "models.instances.conflict_hint" : (linked ? "models.instances.unlink_hint" : "models.instances.link_hint"))
+                                    .disabled(blocked)
+                                    .help(restriction ?? (linked ? "models.instances.unlink_hint" : "models.instances.link_hint"))
                                 }
                                 ForEach(orphanedIDs, id: \.self) { raw in
                                     HStack(spacing: 5) {

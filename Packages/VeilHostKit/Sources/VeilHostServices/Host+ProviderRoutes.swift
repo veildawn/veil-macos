@@ -98,27 +98,27 @@ extension HostContext {
     }
 
     func handleProviderAPIKeyPut(_ request: VPProviderAPIKeyPutRequest, _ call: CallContext) async throws -> VPProviderUpdateResponse {
-        return try await putProviderAPIKey(
-            request, commandID: call.commandID, origin: .local
-        )
+        try await withCredentialChange(request.instanceID) {
+            try await putProviderAPIKey(request, commandID: call.commandID, origin: .local)
+        }
     }
 
     func handleProviderAPIKeyDelete(_ request: VPProviderAPIKeyDeleteRequest, _ call: CallContext) async throws -> VPProviderUpdateResponse {
-        return try await deleteProviderAPIKey(
-            request, commandID: call.commandID, origin: .local
-        )
+        try await withCredentialChange(request.instanceID) {
+            try await deleteProviderAPIKey(request, commandID: call.commandID, origin: .local)
+        }
     }
 
     func handleProviderCloudConfigPut(_ request: VPProviderCloudConfigPutRequest, _ call: CallContext) async throws -> VPProviderUpdateResponse {
-        return try await putProviderCloudConfig(
-            request, commandID: call.commandID, origin: .local
-        )
+        try await withCredentialChange(request.instanceID) {
+            try await putProviderCloudConfig(request, commandID: call.commandID, origin: .local)
+        }
     }
 
     func handleProviderCloudConfigDelete(_ request: VPProviderCloudConfigDeleteRequest, _ call: CallContext) async throws -> VPProviderUpdateResponse {
-        return try await deleteProviderCloudConfig(
-            request, commandID: call.commandID, origin: .local
-        )
+        try await withCredentialChange(request.instanceID) {
+            try await deleteProviderCloudConfig(request, commandID: call.commandID, origin: .local)
+        }
     }
 
     func handleProviderManifestRefresh(_ request: VPProviderManifestRefreshRequest, _ call: CallContext) async throws -> VPProviderManifestRefreshResponse {

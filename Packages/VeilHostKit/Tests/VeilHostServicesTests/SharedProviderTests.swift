@@ -377,6 +377,141 @@ import VeilTransport
         }
     }
 
+    @Test func codexBindingRequiresConfirmedEmptyInstance() throws {
+        var caps = CodexDriver.capabilities
+        caps.supportsCustomModelProviders = true
+        let empty = InstanceRecord(id: .make(), driver: "codex", authMode: .vendorCLI,
+                                   state: .notLoggedIn, capabilities: caps, models: [])
+        #expect(VPMap.instance(empty).capabilities.supportsCustomModelProviders)
+        for mutate: (inout InstanceRecord) -> Void in [
+            { $0.nativeLoginObserved = nil }, { $0.nativeLoginObserved = true },
+            { $0.state = .loggingIn }, { $0.state = .ready }, { $0.authMode = .apiKey },
+            { $0.cloudProvider = "azure" }, { $0.account = AccountInfo(kind: "chatgpt") },
+            { $0.models = [.init(id: "old")] }, { $0.capabilities.supportsCustomModelProviders = false }
+        ] {
+            var occupied = empty
+            mutate(&occupied)
+            #expect(!VPMap.instance(occupied).capabilities.supportsCustomModelProviders)
+        }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_CODEX"] == "1"))
+    func codexBindsOnlyBeforeFirstLoginThroughRPC() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let driver = CodexDriver()
+        let vault = InMemorySecretVault()
+        var config = VeilHost.Configuration(dataDirectory: root.appendingPathComponent("data").path, socketPath: nil,
+                                            worktreesRoot: root.appendingPathComponent("worktrees").path,
+                                            scratchRoot: root.appendingPathComponent("scratch").path, drivers: [driver],
+                                            resolveLoginShell: false, appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = vault
+        config.secretVault = InMemorySecretVault()
+        config.inboundMCPSecretVault = InMemorySecretVault()
+        let host = try await VeilHost.start(config)
+        do {
+            try await host.probeProviders()
+            let (server, app) = InMemoryTransport.pair()
+            host.serve(server)
+            let client = VPClient(transport: app)
+            _ = try await client.handshake(kind: .macApp, appVersion: "test")
+            defer { client.close() }
+            let list = try await client.call(.providerList)
+            let instance = try #require(list.providers.first { $0.driver == "codex" })
+            let id = InstanceID(instance.id)
+            try #require(instance.state == .notLoggedIn)
+            try #require(instance.capabilities.supportsCustomModelProviders)
+            var library = try await client.call(.environmentList, VPLibraryRequest())
+            var request = createRequest()
+            request.revision = library.revision
+            library = try await client.call(.sharedProviderChange, request)
+            var link = VPSharedProviderChangeRequest.with {
+                $0.action = .link
+                $0.id = target
+                $0.instanceID = instance.id
+                $0.revision = library.revision
+            }
+            await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, link) }
+            request.action = .edit
+            request.custom.api = "openai-responses"
+            request.custom.manualModelIds = ["demo", "team/reasoner"]
+            request.revision = library.revision
+            library = try await client.call(.sharedProviderChange, request)
+            link.revision = library.revision
+            library = try await client.call(.sharedProviderChange, link)
+            #expect(library.sharedProviders.first?.instanceIds == [instance.id])
+            try await host.probeProviders()
+            let record = try #require(await host.context.instanceMap()[id])
+            #expect(record.state.isRunnable)
+            #expect(record.models.map(\.id) == ["demo", "team/reasoner"])
+            #expect(record.models.allSatisfy { $0.providerID == target })
+            let env = try await host.context.library.variables(record)
+            #expect(env[variable] == "fixture-token")
+            let selection = ModelSelection(instance: id, model: "team/reasoner")
+            let session = try await driver.openSession(SessionRequest(
+                threadID: .make(), sessionID: .make(), instanceID: id, workspacePath: root.path,
+                selection: selection, runtimeMode: .supervised, environment: env, executablePath: record.executablePath))
+            await session.close()
+            let key = VPProviderAPIKeyPutRequest.with { $0.instanceID = instance.id; $0.apiKey = "fixture-token" }
+            await #expect(throws: VPRemoteError.self) { try await client.call(.providerAPIKeyPut, key) }
+            let cloud = VPProviderCloudConfigPutRequest.with {
+                $0.instanceID = instance.id
+                $0.cloudProvider = "azure"
+                $0.endpoint = "https://example.com"
+            }
+            await #expect(throws: VPRemoteError.self) { try await client.call(.providerCloudConfigPut, cloud) }
+            request.revision = library.revision
+            request.custom.api = "openai-completions"
+            await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, request) }
+            for name in try vault.listNames() { try vault.delete(name) }
+            try await host.probeProviders()
+            let disabled = try #require(await host.context.instanceMap()[id])
+            #expect(!disabled.state.isRunnable)
+            #expect(VPMap.instance(disabled).capabilities.exclusiveResponsesProvider)
+            #expect(disabled.models.isEmpty)
+            request.custom.api = "openai-responses"
+            request.custom.manualModelIds = ["replacement"]
+            request.apiKey = "rotated-fixture-token"
+            library = try await client.call(.sharedProviderChange, request)
+            let restored = try #require(await host.context.instanceMap()[id])
+            #expect(restored.models.map(\.id) == ["replacement"])
+            #expect(try await host.context.library.variables(restored)[variable] == "rotated-fixture-token")
+            request.id = "veil-other"
+            request.action = .create
+            request.revision = library.revision
+            library = try await client.call(.sharedProviderChange, request)
+            link.revision = library.revision
+            link.id = request.id
+            await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, link) }
+            link.id = target
+            link.action = .unlink
+            library = try await client.call(.sharedProviderChange, link)
+            let empty = try #require(await host.context.instanceMap()[id])
+            #expect(empty.canBindExclusiveProvider)
+            #expect(try await host.context.library.variables(empty)[variable] == nil)
+
+            // Simulate a login followed by logout and another successful empty probe.
+            var signedIn = empty
+            signedIn.state = .ready
+            signedIn.account = AccountInfo(kind: "chatgpt")
+            try await host.context.processor.submit(.updateInstances([signedIn]))
+            try await host.probeProviders()
+            let loggedOut = try #require(await host.context.instanceMap()[id])
+            #expect(loggedOut.state == .notLoggedIn)
+            #expect(loggedOut.nativeLoginObserved == true)
+            let stored = try #require(try host.context.store.instances().first { $0.id == id })
+            #expect(stored.nativeLoginObserved == true)
+            link.revision = library.revision
+            link.action = .link
+            await #expect(throws: VPRemoteError.self) { try await client.call(.sharedProviderChange, link) }
+        } catch {
+            await host.shutdown()
+            throw error
+        }
+        await host.shutdown()
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_LOCAL_OPENCODE"] == "1"))
     func openCodeLinksEditsAndUnlinksThroughRPC() async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)

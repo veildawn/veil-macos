@@ -23,7 +23,8 @@ public struct CodexDriver: ProviderDriver {
                                                   apiKeySupport: .vendorCLILogin(envLabel: "OPENAI_API_KEY",
                                                                                  loginArguments: ["login", "--with-api-key"],
                                                                                  logoutArguments: ["logout"]),
-                                                  cloudProviderSupport: CloudProviderSupport(providers: ["azure"]))
+                                                  cloudProviderSupport: CloudProviderSupport(providers: ["azure"]),
+                                                  supportsCustomModelProviders: true, exclusiveResponsesProvider: true)
     public var descriptor: DriverDescriptor { Self.descriptor }
     private let pool = CodexServerPool()
 
@@ -31,6 +32,7 @@ public struct CodexDriver: ProviderDriver {
 
     public static var capabilities: Capabilities {
         var capabilities = Capabilities(permissionModes: [.supervised, .autoAcceptEdits, .auto, .fullAccess])
+        capabilities.exclusiveResponsesProvider = descriptor.exclusiveResponsesProvider
         capabilities.supervisedReadOnly = true
         capabilities.modeSupport = [
             .supervised: RuntimeModeSupport(nativeID: "approvalPolicy=untrusted; approvalsReviewer=user; sandbox=read-only"),
@@ -56,18 +58,52 @@ public struct CodexDriver: ProviderDriver {
     }
 
     public func probe(_ context: ProbeContext) async -> ProbeResult {
+        let launch: CodexLaunch
+        do { launch = try CodexLaunch(context.environment) }
+        catch {
+            return ProbeResult(state: .error, capabilities: Self.capabilities,
+                               error: DomainError(VPErrorCode.providerUnsupported, ["driver": kind]))
+        }
         let cli: VerifiedCLI
-        switch await probeStandardCLI(context, capabilities: Self.capabilities) {
+        switch await probeStandardCLI(context, capabilities: Self.capabilities, environment: launch.environment) {
         case .ready(let verified): cli = verified
         case .failed(let result): return result
+        }
+        if let provider = launch.provider {
+            var caps = Self.capabilities
+            caps.accountUsage = false
+            caps.apiKeyEnvVar = nil
+            caps.cloudProviders = nil
+            caps.supportsCustomModelProviders = true
+            caps.modelProviders = [provider.option]
+            do {
+                let skills = try await Self.withProbeServer(executable: cli.path, environment: launch.environment,
+                    arguments: launch.arguments, instanceID: context.instanceID, observer: context.processObserver) { rpc in
+                    let account = try await rpc.request("account/read", ["refreshToken": false], timeout: .seconds(10))
+                    let config = try await rpc.request("config/read", ["includeLayers": false], timeout: .seconds(5))
+                    guard account["requiresOpenaiAuth"]?.bool == false, account["account"]?.isNull == true,
+                          config["config"]?["model_provider"]?.string == provider.id else {
+                        throw ProviderFailure(VPErrorCode.providerUnsupported)
+                    }
+                    return (try? await Self.fetchSkills(rpc, cwd: launch.environment["HOME"])) ?? []
+                }
+                return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path, capabilities: caps,
+                                   models: launch.models, slashCommands: CodexMapping.slashCommands(skills))
+            } catch {
+                return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path, capabilities: caps,
+                                   error: DomainError(VPErrorCode.providerModelUnavailable, ["driver": kind]))
+            }
         }
         // `codex login status` is passive: it reads the local auth state only.
         let login = try? await CommandRunner.run(cli.path, ["login", "status"], environment: context.environment, timeout: .seconds(20))
         let probeData = await Self.listModels(executable: cli.path, environment: context.environment,
                                               instanceID: context.instanceID, observer: context.processObserver)
         let hasAzureCloud = context.environment["AZURE_OPENAI_ENDPOINT"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        if login?.exitCode != 0 && probeData.requiresOpenaiAuth != false && !hasAzureCloud {
-            return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: Self.capabilities,
+        if login?.exitCode != 0 && probeData.requiresOpenaiAuth != false && !hasAzureCloud && probeData.account == nil {
+            var caps = Self.capabilities
+            caps.supportsCustomModelProviders = login?.exitCode == 1 && probeData.requiresOpenaiAuth == true &&
+                IsolatedStorage.hasNoCodexCredentials(context.environment)
+            return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: caps,
                                error: DomainError(VPErrorCode.providerNotLoggedIn, ["driver": kind],
                                                   recovery: [.runSetup(instance: context.instanceID, driver: kind)]))
         }
@@ -110,6 +146,7 @@ public struct CodexDriver: ProviderDriver {
     }
 
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
+        if context.environment[PiCustomProvider.catalogVariable] != nil { return nil }
         guard let path = context.executablePath else { throw ProviderFailure(VPErrorCode.providerNotInstalled) }
         return try await Self.withProbeServer(executable: path, environment: context.environment,
                                               instanceID: context.instanceID, observer: context.processObserver) { rpc in
@@ -132,12 +169,13 @@ public struct CodexDriver: ProviderDriver {
     }
 
     private static func withProbeServer<T>(executable: String, environment: [String: String],
+                                            arguments: [String] = ["app-server"],
                                             instanceID: InstanceID, observer: (any ProcessObserver)?,
                                             read: (JSONRPCConnection) async throws -> T) async throws -> T {
         let directory = environment["VEIL_AGENT_INSTANCE"] == nil ? NSTemporaryDirectory() : environment["HOME"]
         return try await withManagedProcess(
             executable: executable,
-            arguments: ["app-server"],
+            arguments: arguments,
             environment: environment,
             directory: directory,
             driver: "codex",
@@ -193,6 +231,46 @@ public struct CodexDriver: ProviderDriver {
     }
 }
 
+/// Keep overrides local to this process. Only the name of the key goes on argv.
+struct CodexLaunch {
+    var environment: [String: String]
+    var arguments = ["app-server"]
+    let provider: PiCustomProvider?
+
+    init(_ env: [String: String]) throws {
+        environment = env
+        let providers = try PiCustomProvider.take(from: &environment)
+        provider = providers.first
+        guard let provider else { return }
+        guard providers.count == 1, IsolatedStorage.hasNoCodexCredentials(env),
+              provider.config.api == "openai-responses", !provider.config.skipCertificateVerification,
+              let first = provider.modelIDs.first,
+              !provider.usesKey || environment[provider.variable]?.isEmpty == false else {
+            throw ProviderFailure(VPErrorCode.providerUnsupported)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        func quoted(_ value: String) throws -> String { String(decoding: try encoder.encode(value), as: UTF8.self) }
+        var table = try "name=\(quoted(provider.id)),base_url=\(quoted(provider.config.baseURL)),wire_api=\"responses\""
+        if provider.usesKey { table += ",env_key=\"\(provider.variable)\"" }
+        else { environment[provider.variable] = nil }
+        arguments += try ["-c", "model_provider=\(quoted(provider.id))", "-c", "model_providers.\(provider.id)={\(table)}",
+                          "-c", "model=\(quoted(first))"]
+    }
+
+    var models: [ModelInfo] {
+        guard let provider else { return [] }
+        let settings = provider.settings
+        return provider.modelIDs.enumerated().map { index, id in
+            let efforts = settings[id]?.efforts.filter { ["minimal", "low", "medium", "high", "xhigh"].contains($0) } ?? []
+            var model = ModelInfo(id: id, isDefault: index == 0, efforts: efforts,
+                                  providerID: provider.id, providerName: provider.displayName)
+            model.effortOptionsKnown = true
+            return model
+        }
+    }
+}
+
 actor CodexServerPool {
     /// Keyed by instance and the executable's stamp: an updated CLI means a
     /// new binary, and new sessions must not reuse a server still running the
@@ -207,13 +285,14 @@ actor CodexServerPool {
         guard let path = CodexDriver.descriptor.locateExecutable(override: request.executablePath, environment: request.environment)
         else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": "codex"]) }
         let settings = AppServerLaunch(request)
+        let launch = try CodexLaunch(settings.environment)
         return try await pool.server(instance: request.instanceID,
                                      stamp: AppServerPool<CodexAppServer>.fileStamp(of: path),
                                      revision: request.environmentRevision,
                                      settings: settings) {
             let process: ChildProcess
             do {
-                process = try ChildProcess(executable: path, arguments: ["app-server"], environment: settings.environment, directory: settings.directory)
+                process = try ChildProcess(executable: path, arguments: launch.arguments, environment: launch.environment, directory: settings.directory)
             } catch {
                 throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "codex", "reason": "spawn"])
             }
@@ -222,7 +301,7 @@ actor CodexServerPool {
             let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: "codex", owner: request.instanceID.rawValue)
             let server = CodexAppServer(rpc: JSONRPCConnection(process: process, trace: trace), process: process, instanceID: request.instanceID,
                                         observer: request.processObserver)
-            try await server.initialize()
+            try await server.initialize(customModels: launch.models)
             return server
         }
     }
@@ -276,7 +355,7 @@ final class CodexAppServer: PooledServer, Sendable {
 
     /// `readingCatalog`: also read the agent's model list for this
     /// connection's sessions to publish. Recordings made before that pass false.
-    func initialize(readingCatalog: Bool = true) async throws {
+    func initialize(readingCatalog: Bool = true, customModels: [ModelInfo] = []) async throws {
         do {
             // A turn can switch to Full Access on this pooled connection.
             // Codex gates its granular approval policy at initialize time.
@@ -291,6 +370,11 @@ final class CodexAppServer: PooledServer, Sendable {
         }
         self.readingCatalog.withLock { $0 = readingCatalog }
         guard readingCatalog else { return }
+        // model/list is the built-in OpenAI catalog even on a custom endpoint.
+        if !customModels.isEmpty {
+            catalog.withLock { $0 = customModels }
+            return
+        }
         if let models = try? await CodexDriver.fetchModels(rpc), !models.isEmpty { catalog.withLock { $0 = models } }
     }
 
@@ -302,6 +386,9 @@ final class CodexAppServer: PooledServer, Sendable {
                 "sandbox": .string(policy.sandbox),
             ]
             if let model = request.selection.model { params["model"] = .string(model) }
+            if let providerID = catalog.withLock({ $0.first?.providerID }) {
+                params["modelProvider"] = .string(providerID)
+            }
             if let instructions = request.systemInstructions { params["developerInstructions"] = .string(instructions) }
             // The host MCP server, per thread through `config` (§7.2): the token
             // travels on stdin, never on a command line. Tool calls may wait up to

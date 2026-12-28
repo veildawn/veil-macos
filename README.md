@@ -173,6 +173,8 @@ DeepSeek requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applica
 
 Open **Settings → Model settings → Add custom provider**, then choose **Link instance** to share a provider across Pi, DeepSeek and OpenCode instances. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
 
+For Codex, link one shared provider to a new instance before its first sign-in. Choose Responses API and keep certificate verification enabled for HTTPS. You can switch between the provider’s models. Unlink it before using native sign-in, API key login or Azure. Signing out later does not restore eligibility. For instances created before login tracking was available, create a new instance.
+
 After you save a supported shared provider, the host periodically checks its quota using the saved key. **Usage & balances → Provider quota & balance** shows one card per shared provider, even if no instance is linked. The DeepSeek and Kimi presets show API balances. Kimi Coding plan limits require the Coding endpoint.
 
 In **Settings → Model settings**, select a shared provider and expand a model to edit its context window, maximum output, image input and reasoning levels. Saving changes affects every linked instance.

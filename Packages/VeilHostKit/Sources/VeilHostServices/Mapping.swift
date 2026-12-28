@@ -832,10 +832,14 @@ enum VPMap {
                 $0.cloudProviders = capabilities.cloudProviders ?? []
                 $0.skillCommandPrefix = capabilities.skillCommandPrefix ?? ""
                 $0.declineFeedbackInApproval = capabilities.declineFeedbackInApproval
-                $0.supportsCustomModelProviders = capabilities.supportsCustomModelProviders == true
+                $0.exclusiveResponsesProvider = capabilities.exclusiveResponsesProvider == true
+                $0.supportsCustomModelProviders = $0.exclusiveResponsesProvider
+                    ? record.canBindExclusiveProvider || !capabilities.modelProviders.isEmpty
+                    : capabilities.supportsCustomModelProviders == true
                 $0.modelProviders = capabilities.modelProviders.map { option in
                     let ids: [String] = option.custom == nil ? [] : record.models.compactMap { model in
                         guard model.providerID == option.id else { return nil }
+                        if capabilities.exclusiveResponsesProvider == true { return model.id }
                         return VPModelInfo.upstreamID(model.id, provider: option.id)
                     }
                     return modelProvider(option, modelIDs: ids)

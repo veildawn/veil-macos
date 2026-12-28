@@ -454,6 +454,15 @@ struct DecisionContext {
                 record.createdAt = existing.createdAt
                 record.environmentRevision = existing.environmentRevision ?? record.environmentRevision
                 record.preferences = existing.preferences
+                // Never let a stale probe or a logout erase a previous sign-in.
+                if existing.capabilities.exclusiveResponsesProvider == true || record.capabilities.exclusiveResponsesProvider == true {
+                    if existing.nativeLoginObserved == true || record.authMode != .vendorCLI || record.account != nil ||
+                        (record.state.isRunnable && record.capabilities.modelProviders.isEmpty) {
+                        record.nativeLoginObserved = true
+                    } else {
+                        record.nativeLoginObserved = existing.nativeLoginObserved
+                    }
+                }
                 state.instances[record.id] = record
                 touch(.instance(record.id))
             }
@@ -466,6 +475,7 @@ struct DecisionContext {
             guard var record = state.instances[id] else { throw DomainError(VPErrorCode.providerNotFound, ["instance": id.rawValue]) }
             let nextCloud = authMode == .cloudProvider ? cloudProvider : nil
             if record.authMode != authMode || record.cloudProvider != nextCloud {
+                if authMode != .vendorCLI { record.nativeLoginObserved = true }
                 record.authMode = authMode
                 record.cloudProvider = nextCloud
                 state.instances[id] = record
