@@ -93,6 +93,7 @@ struct SwitchPolicyTests {
         #expect(launch.input.first?.text.hasPrefix("Continue the interrupted task") == true)
         #expect(launch.handoff != nil)
         #expect(h.thread(id).limitResetAt == nil)
+        #expect(h.thread(id).resumeAfterResetAt == nil)
         #expect(h.turn(turn).selection.instance == h.codex)
         #expect(h.state.items.values.contains { $0.notice?.code == "quota.switched" })
         let next = try #require(h.thread(id).activeTurnID)
@@ -117,6 +118,7 @@ struct SwitchPolicyTests {
         #expect(h.thread(id).selection.instance == h.codex)
         #expect(h.thread(id).status == .limited)
         #expect(h.thread(id).activeTurnID == nil)
+        #expect(h.thread(id).resumeAfterResetAt == h.clock.addingTimeInterval(300))
         #expect(h.state.items.values.allSatisfy { $0.notice?.code.hasPrefix("quota.") != true })
         #expect(h.state.accountCooldowns.isEmpty)
     }

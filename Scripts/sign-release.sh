@@ -12,23 +12,19 @@ bin=.build/update-tools/bin
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 umask 077
-# Keep explicit CI overrides in memory. Local releases use Veil's Keychain account.
-signing_key=${SPARKLE_PRIVATE_KEY:-}
-unset SPARKLE_PRIVATE_KEY
-run_sparkle() {
-  local tool=$1
-  shift
-  if [[ -n $signing_key ]]; then
-    printf '%s' "$signing_key" | "$bin/$tool" --ed-key-file - "$@"
-  else
-    "$bin/$tool" --account com.veildawn.veil "$@"
-  fi
-}
 if [[ -z ${VEIL_APPCAST_NOTES:-} ]]; then
   export VEIL_APPCAST_NOTES="$work/notes.xml"
   gh release view "v$version" -R "$repo" --json body --jq .body |
     python3 Scripts/appcast-notes.py > "$VEIL_APPCAST_NOTES"
 fi
+if [[ -n ${SPARKLE_PRIVATE_KEY:-} ]]; then
+  printf '%s' "$SPARKLE_PRIVATE_KEY" > "$work/key"
+  unset SPARKLE_PRIVATE_KEY
+  key=$work/key
+else
+  key="$HOME/.config/veil-release/ed25519"
+fi
+[[ -s "$key" ]] || { echo "Missing Sparkle signing key" >&2; exit 1; }
 archives="$work/archives"
 mkdir "$archives"
 image="Veil-$version-$arch.dmg"
@@ -40,7 +36,7 @@ for previous in "$@"; do
   cp "$previous" "$archives/"
 done
 prefix="https://github.com/$repo/releases/download/v$version/"
-run_sparkle generate_appcast --versions "$version" --maximum-deltas "$#" \
+"$bin/generate_appcast" --ed-key-file "$key" --versions "$version" --maximum-deltas "$#" \
   --download-url-prefix "$prefix" --link "https://github.com/$repo/releases/tag/v$version" \
   -o "$archives/$feed" "$archives"
 # Sparkle uses the same default delta filename for both CPU architectures.
@@ -77,8 +73,8 @@ if len(descriptions) != 2 or not all(d.text for d in descriptions):
     sys.exit("Missing localized release notes")
 path.write_text(xml)
 PY
-run_sparkle sign_update "$archives/$feed"
-run_sparkle sign_update --verify "$archives/$feed"
+"$bin/sign_update" --ed-key-file "$key" "$archives/$feed"
+"$bin/sign_update" --ed-key-file "$key" --verify "$archives/$feed"
 cp "$archives/$feed" dist/
 chmod 644 "dist/$feed"
 for delta in "$archives"/*-"$arch".delta; do

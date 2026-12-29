@@ -801,7 +801,7 @@ extension DecisionContext {
         if turn.status == .limited, config.autoSwitchAccount, !wasStopping, thread.lifecycle == .active {
             rotateExhaustedAccount(thread: &thread, turn: turn, outcome: outcome, checks: quotaChecks)
         }
-        if turn.status == .limited, !wasStopping, !thread.queuedTurnIDs.isEmpty, state.waitsForReset(thread) {
+        if turn.status == .limited, !wasStopping, thread.lifecycle == .active, state.waitsForReset(thread) {
             thread.resumeAfterResetAt = resetTarget(thread)
         }
         put(thread)

@@ -31,7 +31,18 @@ import VeilProtocol
         let limited = try #require(await processor.read { $0.threads[threadID] })
         #expect(limited.status == .limited)
         #expect(limited.limitResetAt == resetAt)
-        #expect(limited.resumeAfterResetAt == nil)
+        #expect(limited.resumeAfterResetAt == resetAt)
+        #expect(await processor.read { $0.resetResumesDue(at: Date(timeIntervalSinceNow: 60)) } == false)
+
+        try await processor.submit(CommandEnvelope(
+            id: .make(),
+            origin: .local,
+            issuedAt: Date(),
+            command: .setResumeAfterReset(threadID: threadID, enabled: false)
+        ))
+        let disarmed = try #require(await processor.read { $0.threads[threadID] })
+        #expect(disarmed.resumeAfterResetAt == nil)
+        #expect(disarmed.status == .limited)
 
         try await processor.submit(CommandEnvelope(
             id: .make(),
@@ -145,5 +156,43 @@ import VeilProtocol
         try h.agent(other, #require(busy), .turnCompleted(.completed))
         #expect(h.thread(id).activeTurnID == resume)
         #expect(h.thread(id).queuedTurnIDs == [queued])
+    }
+
+    @Test func quotaExhaustedWithoutResetTimeAutoResumesAfterFiveMinutes() throws {
+        var h = Harness()
+        h.state.config.autoSwitchAccount = false
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        try h.agent(id, #require(initial), .turnCompleted(.quotaExhausted(resetAt: nil)))
+        let target = h.clock.addingTimeInterval(300)
+        #expect(h.thread(id).status == .limited)
+        #expect(h.thread(id).resumeAfterResetAt == target)
+        #expect(!h.state.resetResumesDue(at: target.addingTimeInterval(-1)))
+
+        h.clock = target
+        try h.run(.triggerDueResetResumes, origin: .system)
+        let resumed = try #require(h.thread(id).activeTurnID)
+        let input = try #require(h.turn(resumed).inputItemIDs.first)
+        #expect(h.state.items[input]?.notice?.code == "turn.resumed")
+        #expect(h.thread(id).resumeAfterResetAt == nil)
+    }
+
+    @Test func explicitStopBeforeLimitDoesNotArmResetResume() throws {
+        var h = Harness()
+        h.state.config.autoSwitchAccount = false
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let turn = try #require(initial)
+        try h.agent(id, turn, .turnStarted(nativeTurnID: "t1"))
+        try h.run(.interruptTurn(threadID: id))
+        let reset = h.clock.addingTimeInterval(60)
+        try h.agent(id, turn, .turnCompleted(.limited(resetAt: reset)))
+        #expect(h.thread(id).status == .limited)
+        #expect(h.thread(id).resumeAfterResetAt == nil)
+
+        h.clock = reset.addingTimeInterval(1)
+        #expect(!h.state.resetResumesDue(at: h.clock))
+        try h.run(.triggerDueResetResumes, origin: .system)
+        #expect(h.thread(id).activeTurnID == nil)
     }
 }
