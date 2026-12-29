@@ -212,8 +212,8 @@ struct ACPChildren: Sendable {
         var name = input?["name"]?.string ?? input?["subagent_type"]?.string
         var task = input?["prompt"]?.string ?? input?["description"]?.string
         switch format {
-        case .opencode:
-            // Routed to OpenCodeChildren by ACPSession; never generic ACP launch handling.
+        case .opencode, .minimax:
+            // ACPSession routes these calls to provider-specific child trackers.
             return nil
         case .kiro:
             if let key = call["_meta"]?["kiro"]?["agentSubtaskId"]?.string { launchByTask[key] = id }

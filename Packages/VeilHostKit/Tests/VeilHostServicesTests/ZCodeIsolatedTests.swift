@@ -68,9 +68,9 @@ struct ZCodeIsolatedTests {
             return await driver.harvestCatalog(.init(instanceID: record.id, environment: launch,
                                                        executablePath: app.path, workspacePath: data.path))
         }
-        try login.complete(exitCode: 1)
+        try await login.complete(exitCode: 1)
         #expect(await harvest("bigmodel").error?.code == VPErrorCode.providerNotLoggedIn)
-        try login.complete(exitCode: 0)
+        try await login.complete(exitCode: 0)
         for missing in ["", "zai"] {
             let result = await harvest(missing)
             #expect(result.error?.code == VPErrorCode.providerNotLoggedIn)

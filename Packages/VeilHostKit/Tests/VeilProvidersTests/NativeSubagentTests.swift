@@ -5,6 +5,22 @@ import VeilEngine
 @testable import VeilProviders
 
 @Suite struct NativeSubagentTests {
+    @Test func minimaxTaskCanStartWithoutOutputAndFinishWithNestedDetails() {
+        var children = MinimaxChildren()
+        let start = children.toolCall(call: [
+            "name": "task", "toolCallId": "a", "status": "in_progress",
+            "rawInput": ["description": "Review changes"]
+        ], turn: "turn", activeTurn: "turn")
+        #expect(start.handled)
+        #expect(start.changes.first?.kind == .started)
+        let finish = children.toolCall(call: [
+            "name": "task", "toolCallId": "a", "status": "completed",
+            "rawOutput": ["details": ["status": "failed"]]
+        ], turn: "turn", activeTurn: "turn")
+        #expect(finish.changes.first?.kind == .completed)
+        #expect(finish.changes.first?.item.status == .failed)
+    }
+
     @Test func interleavedKiroWorkStaysWithItsOwnLaunch() async throws {
         let server = ScriptedACPServer(answers: [
             "initialize": ["protocolVersion": 1, "agentCapabilities": [:]],

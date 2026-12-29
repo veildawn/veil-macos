@@ -83,7 +83,7 @@ enum MinimaxAccountUsage {
         let file = prefsDir.appendingPathComponent("mcode-region.json")
         var regions: [String: JSONValue] = [:]
         if let data = try IsolatedStorage.readRegularFile(file),
-           let existing = try? JSONValue.parse(data)?["regions"]?.object {
+           let existing = try? JSONValue.parse(data)["regions"]?.object {
             regions = existing
         }
         regions["prod"] = .string(code)
@@ -161,7 +161,7 @@ enum MinimaxAccountUsage {
 
     // MARK: - Subscription quota
 
-    static func fetch(_ context: ProbeContext, httpFetch: UsageHTTPFetch = UsageHTTP.live,
+    static func fetch(_ context: ProbeContext, httpFetch: @escaping UsageHTTPFetch = UsageHTTP.live,
                       now: @escaping @Sendable () -> Date = { Date() }) async throws -> AccountInfo? {
         if context.environment[apiKeyEnv]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
             let global = preferredRegionCode(environment: context.environment) == "en"
@@ -196,7 +196,7 @@ enum MinimaxAccountUsage {
                 throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": "minimax"])
             }
             do {
-                let refreshed = try await refreshToken(code: code, refreshToken: refreshToken,
+                let refreshed = try await Self.refreshToken(code: code, refreshToken: refreshToken,
                                                        stored: stored, staleToken: auth.accessToken,
                                                        httpFetch: httpFetch, now: now)
                 auth.accessToken = refreshed
@@ -421,8 +421,8 @@ enum MinimaxAccountUsage {
     }
 
     private static func refreshToken(code: String, refreshToken: String, stored: StoredFile,
-                                     staleToken: String, httpFetch: UsageHTTPFetch,
-                                     now: () -> Date) async throws -> String {
+                                     staleToken: String, httpFetch: @escaping UsageHTTPFetch,
+                                     now: @escaping @Sendable () -> Date) async throws -> String {
         let key = stored.url.standardizedFileURL.path + "|" + code
         return try await RefreshCoordinator.shared.refresh(key: key) {
             if let data = try? IsolatedStorage.readRegularFile(stored.url),

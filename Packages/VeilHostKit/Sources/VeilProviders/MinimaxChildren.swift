@@ -87,7 +87,7 @@ struct MinimaxChildren: Sendable {
 
         let status = call["status"]?.string
         let details = call["rawOutput"]?["details"] ?? call["rawOutput"]
-        let detailStatus = details["status"]?.string?.lowercased()
+        let detailStatus = details?["status"]?.string?.lowercased()
         let finalText = Self.field(call, ["final_text", "finalText"])?.string
             ?? Self.tag("task_result", in: text)
         let isBackgroundAck = text?.contains("<task_background") == true
