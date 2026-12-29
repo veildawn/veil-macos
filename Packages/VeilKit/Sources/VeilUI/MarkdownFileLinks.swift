@@ -97,8 +97,12 @@ public enum MarkdownFileLinks {
     }
 
     private static let githubLineRegex = try! NSRegularExpression(pattern: #"#L(\d+)(?:-L?(\d+))?$"#)
-    private static let colonLineRegex = try! NSRegularExpression(pattern: #":(\d+)(?::\d+)?$"#)
-    private static let forbiddenChars = CharacterSet(charactersIn: "*?<>|\"';()[]{} \t\r\n")
+    private static let colonLineRegex = try! NSRegularExpression(pattern: #":(\d+)(?::\d+|-(\d+))?$"#)
+    private static let forbiddenChars = CharacterSet(charactersIn: "*?<>|\"';()[]{}\t\r\n")
+
+    private static func isAbbreviated(_ path: String) -> Bool {
+        path.split(separator: "/").contains { $0 == "..." || $0 == "…" }
+    }
 
     private static let knownExtensionlessNames: Set<String> = [
         "Makefile", "Dockerfile", "Procfile", "Gemfile", "Podfile",
@@ -110,7 +114,8 @@ public enum MarkdownFileLinks {
     /// Recognize inline paths without probing the workspace.
     public static func parseCandidate(_ span: String) -> MarkdownFileReference? {
         var raw = span.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty, raw.count <= 260 else { return nil }
+        guard !raw.isEmpty, raw.utf8.count < 1024,
+              !raw.contains(" ") || ((raw.hasPrefix("/") || raw.hasPrefix("~/")) && !raw.contains(" -") && !raw.contains(" /")) else { return nil }
         guard raw.rangeOfCharacter(from: forbiddenChars) == nil else { return nil }
         guard !raw.contains("://"), !raw.lowercased().hasPrefix("mailto:") else { return nil }
         guard !raw.hasPrefix("-"), !raw.hasPrefix("@"), !raw.hasPrefix("$"), !raw.hasPrefix("#") else {
@@ -126,13 +131,14 @@ public enum MarkdownFileLinks {
         } else if let stripped = stripLineSuffix(colonLineRegex, from: raw) {
             raw = stripped.path
             line = stripped.line
+            endLine = stripped.endLine
         }
 
         let explicitPath = raw.hasPrefix("./") || raw.hasPrefix("/") || raw.hasPrefix("~/")
         if raw.hasPrefix("./") {
             raw = String(raw.dropFirst(2))
         }
-        guard !raw.isEmpty, !raw.hasSuffix("/"), !raw.contains("//") else { return nil }
+        guard !raw.isEmpty, !isAbbreviated(raw), !raw.hasSuffix("/"), !raw.contains("//") else { return nil }
 
         let segments = raw.dropFirst(raw.hasPrefix("/") ? 1 : 0).split(separator: "/", omittingEmptySubsequences: false)
         guard !segments.isEmpty else { return nil }
@@ -159,6 +165,7 @@ public enum MarkdownFileLinks {
     }
 
     public static func url(for reference: MarkdownFileReference) -> URL? {
+        guard !isAbbreviated(reference.path) else { return nil }
         var components = URLComponents()
         components.scheme = scheme
         components.host = "open"
@@ -175,7 +182,7 @@ public enum MarkdownFileLinks {
         guard url.scheme == scheme,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let rawPath = components.queryItems?.first(where: { $0.name == "path" })?.value,
-              !rawPath.isEmpty else {
+              !rawPath.isEmpty, !isAbbreviated(rawPath) else {
             return nil
         }
         let line = components.queryItems?.first(where: { $0.name == "line" })?.value.flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
@@ -279,7 +286,7 @@ public enum MarkdownFileLinks {
         if let ref = parseURL(url) { return ref }
         guard url.scheme == nil || url.isFileURL, url.host == nil || url.host == "" else { return nil }
         var path = url.path(percentEncoded: false)
-        guard !path.isEmpty else { return nil }
+        guard !path.isEmpty, !isAbbreviated(path) else { return nil }
         if path.hasPrefix("./") { path.removeFirst(2) }
         if let fragment = url.fragment, let parsed = stripLineSuffix(githubLineRegex, from: path + "#" + fragment) {
             return MarkdownFileReference(path: parsed.path, line: parsed.line, endLine: parsed.endLine)
@@ -349,7 +356,7 @@ extension MarkdownFileLinks {
                   let range = Range(match.range, in: result),
                   !result[range].runs.contains(where: { $0.link != nil || $0.inlinePresentationIntent?.contains(.code) == true })
             else { continue }
-            var chip = AttributedString(" " + (path as NSString).lastPathComponent + " ")
+            var chip = AttributedString(" " + path + " ")
             chip.link = url
             chip.backgroundColor = VeilTheme.inlineCode
             result.replaceSubrange(range, with: chip)

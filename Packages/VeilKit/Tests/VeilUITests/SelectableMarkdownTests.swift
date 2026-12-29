@@ -113,6 +113,11 @@ import Testing
         view.activateLink(target, modifiers: [], pasteboard: board)
         #expect(opened == [target])
         #expect(board.string(forType: .string) == nil)
+        let path = "/tmp/My Files/test.swift"
+        let file = try #require(MarkdownFileLinks.url(for: .init(path: path, line: 10)))
+        view.activateLink(file, modifiers: .option, pasteboard: board)
+        #expect(board.string(forType: .string) == path)
+        #expect(opened == [target])
     }
 
     @Test func shortBubbleKeepsItsNaturalWidth() throws {

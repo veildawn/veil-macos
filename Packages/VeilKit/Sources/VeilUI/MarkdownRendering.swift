@@ -557,8 +557,8 @@ private struct MarkdownLinkRouter: ViewModifier {
             content.environment(\.openURL, documentOpenURL)
         } else if action != nil || webURL != nil {
             content.environment(\.openURL, OpenURLAction { url in
-                if let action, let ref = MarkdownFileLinks.parseURL(url) {
-                    action(ref)
+                if url.scheme == MarkdownFileLinks.scheme {
+                    if let ref = MarkdownFileLinks.parseURL(url) { action?(ref) }
                     return .handled
                 }
                 if let webURL, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
@@ -728,8 +728,9 @@ public struct InlineText: View, Equatable {
                     attributed[run.range].link = nil
                     continue
                 }
-                if enableFileLinks, let ref = MarkdownFileLinks.localReference(link) {
-                    attributed[run.range].link = MarkdownFileLinks.url(for: ref)
+                if enableFileLinks, link.scheme == nil || link.isFileURL || link.scheme == MarkdownFileLinks.scheme {
+                    attributed[run.range].link = MarkdownFileLinks.localReference(link).flatMap(MarkdownFileLinks.url)
+                    if attributed[run.range].link == nil { continue }
                 }
                 attributed[run.range].foregroundColor = VeilTheme.link
             }

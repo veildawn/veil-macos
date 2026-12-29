@@ -21,7 +21,27 @@ import VeilProtocol
         #expect(MarkdownFileLinks.parseCandidate("../Example.swift:7") == .init(path: "../Example.swift", line: 7))
         #expect(MarkdownFileLinks.parseCandidate("--flag=foo.json") == nil)
         #expect(MarkdownFileLinks.parseCandidate("foo bar.swift") == nil)
+        #expect(MarkdownFileLinks.parseCandidate("/usr/bin/env -i") == nil)
+        #expect(MarkdownFileLinks.parseCandidate("/bin/cat /tmp/config.json") == nil)
         #expect(MarkdownFileLinks.parseCandidate("v1.2.3") == nil)
+    }
+
+    @Test @MainActor func fileLinksRequireCompletePathsAndKeepSpacesAndLineRanges() throws {
+        for path in [".../agents/auth.json", "/tmp/…/auth.json", "~/.../a.md", "src/.../file.swift"] {
+            #expect(MarkdownFileLinks.parseCandidate(path) == nil)
+            let value = InlineText.attributed("`\(path)` <ref_file file=\"\(path)\"/> [file](\(path))",
+                                              size: 14, enableFileLinks: true)
+            #expect(value.runs.allSatisfy { $0.link == nil })
+        }
+        let url = try #require(URL(string: "veil-file://open?path=%E2%80%A6%2Ffile.swift"))
+        #expect(MarkdownFileLinks.parseURL(url) == nil)
+        let path = "/Library/Application Support/Example/notes.json"
+        let ref = try #require(MarkdownFileLinks.parseCandidate(path + ":95-112"))
+        #expect(ref.path == path && ref.lines == 95...112)
+        #expect(MarkdownFileLinks.parseCandidate("LoginInteraction.swift:95-112")?.lines == 95...112)
+        #expect(MarkdownFileLinks.parseCandidate("~/My Files/notes.md")?.path == "~/My Files/notes.md")
+        let encoded = try #require(MarkdownFileLinks.url(for: ref))
+        #expect(MarkdownFileLinks.parseURL(encoded) == ref)
     }
 
     @Test func roundTripsInternalURLAndResolvesDiffBeforeDisk() throws {
@@ -192,7 +212,7 @@ import VeilProtocol
         let source = #"看 <ref_file file="/tmp/My File.swift" /> 和 <ref_file file="docs/文件.md"/>"#
         for value in [MarkdownFileLinks.renderReferences(AttributedString(source)),
                       InlineText.attributed(source, size: 14, enableFileLinks: true)] {
-            #expect(String(value.characters) == "看  My File.swift  和  文件.md ")
+            #expect(String(value.characters) == "看  /tmp/My File.swift  和  docs/文件.md ")
             #expect(value.runs.compactMap { $0.link.flatMap(MarkdownFileLinks.parseURL)?.path } == ["/tmp/My File.swift", "docs/文件.md"])
         }
     }

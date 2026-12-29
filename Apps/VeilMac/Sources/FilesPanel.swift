@@ -300,6 +300,12 @@ struct FilesPanel: View {
         }
     }
 
+    private func displayPath(_ path: String) -> String {
+        let root = workspace.isEmpty ? thread.workspacePath : workspace
+        guard !path.hasPrefix("/"), !root.isEmpty else { return path }
+        return (root as NSString).appendingPathComponent(path)
+    }
+
     private func editorPane(path: String) -> some View {
         let name = (path as NSString).lastPathComponent
         let parent = (path as NSString).deletingLastPathComponent
@@ -322,7 +328,7 @@ struct FilesPanel: View {
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(VeilTheme.primaryText)
                             .lineLimit(1).truncationMode(.middle)
-                            .help(Text(verbatim: path))
+                            .help(Text(verbatim: displayPath(path)))
                         if isDirty {
                             Circle()
                                 .fill(VeilTheme.accent)
@@ -414,7 +420,7 @@ struct FilesPanel: View {
                         }
                     }
                     Button("inspector.files.copy_path") {
-                        copyToPasteboard(path)
+                        copyToPasteboard(displayPath(path))
                     }
                 } label: {
                     InspectorGlyph(.more)
@@ -491,7 +497,11 @@ struct FilesPanel: View {
                 Label("inspector.files.unavailable.title", systemImage: "doc.text")
             } description: {
                 Text(verbatim: ErrorText.describe(fileFailure))
+                Text(verbatim: displayPath(path))
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
             } actions: {
+                Button("inspector.files.copy_path") { copyToPasteboard(displayPath(path)) }
                 Button("inspector.files.reload") {
                     Task { await loadFile(path: path, startEditing: isEditing) }
                 }

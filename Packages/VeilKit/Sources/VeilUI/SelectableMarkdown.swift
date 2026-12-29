@@ -408,7 +408,8 @@ struct SelectableMarkdown: NSViewRepresentable {
                         result.append(prefix)
                     }
                 } else if let ref = MarkdownFileLinks.parseURL(link) {
-                    attributes[.toolTip] = ref.path
+                    let tip = ref.path + "\n" + VeilLabels.string("markdown.copy_path_hint")
+                    attributes[.toolTip] = tip
                     if previousLink != link {
                         let icon = NSTextAttachment()
                         // Reserve the gap inside the attachment so copied paths contain no extra spaces.
@@ -419,7 +420,7 @@ struct SelectableMarkdown: NSViewRepresentable {
                         let capHeight = (attributes[.font] as? NSFont ?? font).capHeight
                         icon.bounds = CGRect(origin: CGPoint(x: 0, y: round((capHeight - side) / 2) + 1), size: canvas)
                         let prefix = NSMutableAttributedString(attachment: icon)
-                        prefix.addAttributes([.link: link, .toolTip: ref.path, .paragraphStyle: paragraph],
+                        prefix.addAttributes([.link: link, .toolTip: tip, .paragraphStyle: paragraph],
                                              range: NSRange(location: 0, length: prefix.length))
                         result.append(prefix)
                     }
@@ -612,9 +613,10 @@ final class MarkdownTextView: NSTextView {
     }
 
     func activateLink(_ url: URL, modifiers: NSEvent.ModifierFlags, pasteboard: NSPasteboard = .general) {
-        if url.isWebLink, modifiers.contains(.option) {
+        let destination = url.isWebLink ? url.absoluteString : MarkdownFileLinks.parseURL(url)?.path
+        if modifiers.contains(.option), let destination {
             pasteboard.clearContents()
-            pasteboard.setString(url.absoluteString, forType: .string)
+            pasteboard.setString(destination, forType: .string)
         } else {
             openLink?(url)
         }
