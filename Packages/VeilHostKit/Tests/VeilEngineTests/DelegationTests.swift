@@ -33,6 +33,30 @@ import VeilProtocol
         return (id, turn)
     }
 
+    @Test func reloadDelegationsAcrossUpgrade() throws {
+        var h = Harness()
+        let (parent, source) = try start(&h)
+        let (first, _) = try child(&h, parent, source, limit: 60)
+        let (second, _) = try child(&h, parent, source, dependencies: [first])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EngineStore(path: directory.appendingPathComponent("host.sqlite").path)
+        try store.pool.write { db in
+            try EngineStore.project(.thread(h.thread(first)), into: db)
+            try EngineStore.project(.thread(h.thread(second)), into: db)
+            // 0.2.39 persisted delegation limits but had no dependency list.
+            try db.execute(sql: """
+                UPDATE thread SET data = CAST(json_remove(CAST(data AS TEXT), '$.delegation.dependencies') AS BLOB)
+                WHERE id = ?
+                """, arguments: [first.rawValue])
+        }
+
+        let state = try store.load(config: h.state.config, bootID: "upgrade").state
+        #expect(state.threads[first]?.delegation == h.thread(first).delegation)
+        #expect(state.threads[second]?.delegation == h.thread(second).delegation)
+    }
+
     @Test func permissionsApprovalsSlotsAndSingleReturn() throws {
         var h = Harness()
         let (parent, lead) = try start(&h)

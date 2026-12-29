@@ -25,6 +25,10 @@ swiftc -swift-version 6 -parse-as-library -I "$products" \
   -o "$app/MacOS/Check"
 unset VEIL_SOCKET
 for run in 1 2; do
-  if [[ $run == 2 ]]; then cp "$source/Resources/veil-host-build" "$app/Resources/"; fi
+  if [[ $run == 2 ]]; then
+    cp "$source/Resources/veil-host-build" "$app/Resources/"
+    # The first launch created the schema. Reopen it with a 0.2.39 thread.
+    sqlite3 -bail "$work/home/Library/Application Support/Veil/host.sqlite" < Scripts/HostLaunchCheck/legacy-delegation.sql
+  fi
   CFFIXED_USER_HOME="$work/home" HOME="$work/home" "$app/MacOS/Check" "$work/home" "$version"
 done

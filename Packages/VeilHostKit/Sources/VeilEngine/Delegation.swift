@@ -81,6 +81,27 @@ public struct Delegation: Codable, Equatable, Sendable {
         self.maxTokens = maxTokens
     }
 
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        parent = try values.decode(ThreadID.self, forKey: .parent)
+        source = try values.decode(TurnID.self, forKey: .source)
+        role = try values.decode(RoleAssignment.self, forKey: .role)
+        maxSeconds = try values.decodeIfPresent(Int.self, forKey: .maxSeconds)
+        maxTokens = try values.decodeIfPresent(UInt64.self, forKey: .maxTokens)
+        excludesCacheReads = try values.decode(Bool.self, forKey: .excludesCacheReads)
+        requestWait = try values.decodeIfPresent(RequestWait.self, forKey: .requestWait)
+        // Delegations persisted before 0.2.40 had no dependency edges.
+        dependencies = try values.decodeIfPresent([ThreadID].self, forKey: .dependencies) ?? []
+        returned = try values.decode(Bool.self, forKey: .returned)
+        cancelled = try values.decode(Bool.self, forKey: .cancelled)
+        managed = try values.decodeIfPresent(Bool.self, forKey: .managed)
+        limitRequest = try values.decodeIfPresent(RequestID.self, forKey: .limitRequest)
+        limitReason = try values.decodeIfPresent(String.self, forKey: .limitReason)
+        returnTo = try values.decodeIfPresent(RoleAssignment.self, forKey: .returnTo)
+        question = try values.decodeIfPresent(Bool.self, forKey: .question)
+        answerLater = try values.decodeIfPresent(Bool.self, forKey: .answerLater)
+    }
+
     /// MA-53. Each configured cap overrides its default independently, even
     /// when the number happens to equal the built-in value.
     public static func teamTask(parent: ThreadID, source: TurnID, role: RoleAssignment,
