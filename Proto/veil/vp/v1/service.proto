@@ -65,6 +65,14 @@ service Host {
   rpc MobileWatch(veil.vp.v1.MobileWatch) returns (stream MobileFrame);
   // @op mobile.action mutating
   rpc MobileAction(veil.vp.v1.MobileAction) returns (Empty);
+  // @op thread.progress
+  rpc ThreadProgressGet(DecisionScope) returns (ThreadProgress);
+  // @op thread.policy.put mutating
+  rpc ThreadPolicyPut(veil.vp.v1.ThreadPolicyPut) returns (Empty);
+  // @op decision.get
+  rpc DecisionGet(DecisionScope) returns (DecisionState);
+  // @op decision.put mutating
+  rpc DecisionPut(DecisionUpdate) returns (DecisionState);
   // @op orchestrator.get
   rpc OrchestratorGet(OrchestratorScope) returns (OrchestratorState);
   // @op orchestrator.put mutating

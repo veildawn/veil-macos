@@ -39,7 +39,7 @@ extension HostToolDispatcher {
             role.isolated = worktree
         }
         let now = Date()
-        // The project's delegation limits apply to members as they do to roles.
+        // Team tasks retain the project's per-task limits.
         let config = OrchestrationStore(store: store, resolver: RoleResolver(instances: instances, now: now))
         let profile = try config.read(thread: id).effective
         var job = Delegation.teamTask(parent: id, source: turn.id, role: role,

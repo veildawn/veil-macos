@@ -167,6 +167,9 @@ public struct NoticeRowView: View {
             return VeilLabels.string("notice.pipeline.stage")
         case "pipeline.missing_report":
             return VeilLabels.string("notice.pipeline.missing_report")
+        case "orchestration.stalled": return VeilLabels.string("notice.orchestration.stalled")
+        case "orchestration.repeatedFailure": return VeilLabels.string("notice.orchestration.repeatedFailure")
+        case "orchestration.continue": return VeilLabels.string("notice.orchestration.continue")
         case "role.returned":
             return VeilLabels.string("notice.role.returned \(notice.args["role"] ?? "")")
         case "role.delivery_failed":

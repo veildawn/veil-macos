@@ -72,6 +72,7 @@ final class HostContext: Sendable {
     let power: HostPower
     let executionWindows: ExecutionWindowCoordinator
     let waitManager: WaitManager
+    let decisions: ThreadDecisions
     let secretService: OneShotSecretService
     let scheduledTasks: ScheduledTaskService
     let team: TeamService
@@ -129,8 +130,10 @@ final class HostContext: Sendable {
          workBoard: WorkBoard, shareInbox: ShareInbox, executionWindows: ExecutionWindowCoordinator,
          waitManager: WaitManager, secretService: OneShotSecretService, scheduledTasks: ScheduledTaskService, team: TeamService,
          eventRules: EventRuleWatcher, keepAwake: KeepAwakeController, mobiles: MobileDevices,
+         decisions: ThreadDecisions,
          providerVerificationFetch: UsageHTTPFetch? = nil,
          mobileLinkExecutable: URL? = nil, mobileLinkVault: (any SecretVault)? = nil, mobileRelayURL: String? = nil) {
+        self.decisions = decisions
         self.library = library
         self.providerVerificationFetch = providerVerificationFetch
         self.observer = observer
@@ -409,6 +412,7 @@ public final class VeilHost: Sendable {
         /// Injected in tests to avoid touching Keychain or system power assertions.
         public var secretVault: (any SecretVault)? = nil
         public var skillGitHubVault: (any SecretVault)? = nil
+        var makeDecisions: @Sendable (EngineStore) -> ThreadDecisions = { ThreadDecisions(store: $0) }
         var providerVerificationFetch: UsageHTTPFetch?
         public var apiKeyVault: (any SecretVault)? = nil
         public var inboundMCPSecretVault: (any SecretVault)? = nil
@@ -697,8 +701,11 @@ public final class VeilHost: Sendable {
         let mcpPortBox = OSAllocatedUnfairLock<UInt16>(initialState: 0)
         let executable = HostExecutable.currentExecutablePath().map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
         let simulatorBridge = configuration.simulatorBridgeExecutable ?? (executable?.lastPathComponent == "veild" ? executable?.path : nil)
-        let mobiles = MobileDevices(simulatorBridge: simulatorBridge) {
-            MobileTools(environment: environment.current, observer: ledger)
+        let mobiles = MobileDevices(simulatorBridge: simulatorBridge) { MobileTools(environment: environment.current, observer: ledger) }
+        let pump = EventPump { batch in
+            do { try await processor.submit(.agentEvents(batch)) } catch {
+                Logger(subsystem: "com.veildawn.veil.veild", category: "host").error("agent events rejected: \(String(describing: error), privacy: .public)")
+            }
         }
         var hostTools = HostToolDispatcher(
             processor: processor, store: store, workBoard: workBoard, shareInbox: shareInbox,
@@ -714,6 +721,7 @@ public final class VeilHost: Sendable {
             mcpPort: { mcpPortBox.withLock { $0 } },
             observer: ledger, mobiles: mobiles
         )
+        hostTools.eventPump = pump
         hostTools.team = team
         hostTools.reviewWorkspace = { WorkspaceService(git: GitClient(environment: environment.current)) }
         hostTools.answerWait = configuration.memberAnswerWait
@@ -746,7 +754,7 @@ public final class VeilHost: Sendable {
                                   workBoard: workBoard, shareInbox: shareInbox, executionWindows: executionWindows,
                                   waitManager: waitManager, secretService: secretService, scheduledTasks: scheduledTasks, team: team,
                                   eventRules: eventRules,
-                                  keepAwake: keepAwake, mobiles: mobiles,
+                                  keepAwake: keepAwake, mobiles: mobiles, decisions: configuration.makeDecisions(store),
                                   providerVerificationFetch: configuration.providerVerificationFetch,
                                   mobileLinkExecutable: configuration.mobileLinkExecutable
                                       ?? (executable?.lastPathComponent == "veild"
@@ -757,11 +765,6 @@ public final class VeilHost: Sendable {
             try await context.fireTrigger(req, commandID: CommandID.make().rawValue, origin: .local)
         }
         await context.webhook.startIfEnabled()
-        let pump = EventPump { batch in
-            do { try await processor.submit(.agentEvents(batch)) } catch {
-                Logger(subsystem: "com.veildawn.veil.veild", category: "host").error("agent events rejected: \(String(describing: error), privacy: .public)")
-            }
-        }
         let traces = configuration.traceProtocol ? data.path(DataDirectory.traces) : nil
         if let traces { try fileManager.createDirectory(atPath: traces, withIntermediateDirectories: true) }
         let sessions = SessionManager(drivers: drivers, pump: pump, library: library,
@@ -814,6 +817,7 @@ public final class VeilHost: Sendable {
         worker.start(executor: HostEffectExecutor(sessions: sessions, workspace: { context.workspace() },
                                                   handoffs: HandoffReader(store: store, dataDirectory: data, memberNames: memberNames),
                                                   threadRefs: ThreadRefReader(store: store, memberNames: memberNames), promptSummary: promptSummary,
+                                                  decisionAdvice: { await context.decisionAdvice($0) },
                                                   // A team member's identity and handbook are read when its turn starts (MA-50).
                                                   briefing: MemberBriefing(
                                                       brief: { effect in try await context.team.brief(for: effect) },

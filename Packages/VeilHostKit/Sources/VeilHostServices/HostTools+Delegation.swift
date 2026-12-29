@@ -18,6 +18,8 @@ extension HostToolCatalog {
             fields["member"] = ["type": "string"]
         } else {
             target = "Specify a role or an instance_id with an optional model."
+            fields["depends_on"] = ["type": "array", "items": ["type": "string"], "maxItems": 32,
+                                    "description": "Earlier sibling thread IDs from this turn. Start only after all succeed. Their results are included as references."]
             fields["role"] = ["type": "string"]
             fields["instance_id"] = ["type": "string"]
             fields["model"] = ["type": "string"]
@@ -53,6 +55,7 @@ extension HostToolDispatcher {
                 var row: [String: JSON] = [
                     "thread_id": JSON(child.id.rawValue), "task_id": child.taskID.map { JSON($0.rawValue) } ?? .null,
                     "role": JSON(child.delegation?.role.id ?? ""),
+                    "depends_on": .array((child.delegation?.dependencies ?? []).map { JSON($0.rawValue) }),
                     "status": JSON(child.status.rawValue), "instance_id": JSON(child.selection.instance.rawValue),
                     "model": JSON(child.selection.model ?? ""), "fallback": JSON(child.delegation?.role.fallback ?? false),
                     "checkpoint": JSON(child.lastCheckpoint ?? ""), "files": JSON(child.changeStats.files),
@@ -125,13 +128,18 @@ extension HostToolDispatcher {
                   try await confirmDelegation(id, reason: "role.unavailable", role: role.id, target: candidate) else { throw failure }
             assignment = candidate
         }
-        let job = Delegation(parent: id, source: turn.id, role: assignment,
-                             maxSeconds: profile.hasMaxSeconds ? Int(profile.maxSeconds) : 1800,
-                             maxTokens: profile.hasMaxTokens ? profile.maxTokens : 200_000)
+        var job = Delegation(parent: id, source: turn.id, role: assignment)
+        if let value = args["depends_on"] {
+            guard case let .array(values) = value, values.count <= 32 else { return errorResult("invalid_dependency") }
+            for item in values {
+                guard let raw = item.string, let dependency = ThreadID(validating: raw) else { return errorResult("invalid_dependency") }
+                job.dependencies.append(dependency)
+            }
+        }
         var spec = NewThread(projectID: parent.projectID, title: String(task.prefix(80)),
                              workspaceMode: assignment.isolated ? .worktree : .main,
                              selection: assignment.selection, runtimeMode: assignment.ceiling,
-                             initialMessage: MessageInput(text: task))
+                             initialMessage: MessageInput(text: task, threadRefs: job.dependencies))
         spec.delegation = job
         let depth = profile.hasMaxDepth ? Int(profile.maxDepth) : 2
         let fanout = profile.hasMaxFanout ? Int(profile.maxFanout) : 4

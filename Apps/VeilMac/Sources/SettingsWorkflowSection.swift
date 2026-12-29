@@ -5,6 +5,7 @@ import VeilUI
 /// Thread execution limits (MA-01), reply language (I18N-08), and local new-thread defaults.
 struct SettingsWorkflowSection: View {
     @Environment(HostStore.self) private var host
+    @State private var showDecision = false
     @State private var showOrchestration = false
     @Binding var settings: VPHostSettings?
     let hostConnected: Bool
@@ -151,6 +152,11 @@ struct SettingsWorkflowSection: View {
                         }
                         Divider().overlay(VeilTheme.separator)
                     }
+                    SettingsRow("decision.title") {
+                        Button("orchestration.configure") { showDecision = true }
+                            .sheet(isPresented: $showDecision) { ThreadDecisionSettings() }
+                    }
+                    Divider().overlay(VeilTheme.separator)
                     SettingsRow("orchestration.roles") {
                         Button("orchestration.configure") { showOrchestration = true }
                             .sheet(isPresented: $showOrchestration) { OrchestrationEditor() }

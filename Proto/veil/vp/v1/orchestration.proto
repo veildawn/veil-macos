@@ -108,3 +108,81 @@ message DelegationApplyRequest {
 message DelegationApplyResponse {
   string recovery_checkpoint = 1;
 }
+
+// Stored outside project profiles. Repository settings cannot opt into network calls.
+enum DecisionMode {
+  DECISION_MODE_INHERIT = 0;
+  DECISION_MODE_PRIMARY = 1;
+  DECISION_MODE_OBSERVE = 2;
+  DECISION_MODE_ASSIST = 3;
+  DECISION_MODE_LOCAL = 4;
+}
+message DecisionScope { string thread_id = 1; }
+message DecisionUpdate {
+  string thread_id = 1;
+  DecisionMode mode = 2;
+  // Host-wide only. Absent preserves the credential, empty removes it.
+  optional string api_key = 3;
+}
+message DecisionState {
+  DecisionMode mode = 1;
+  DecisionMode effective = 2;
+  bool configured = 3;
+  string last_action = 4;
+  optional double confidence = 5;
+  DecisionMode last_mode = 6;
+}
+
+// Local policy. Neither reading nor updating a goal requires an external model.
+message ThreadPolicy {
+  uint32 continuations = 1;
+  uint32 parallelism = 2;
+  // Usage is reported by ThreadProgress only.
+  reserved 3, 4;
+  reserved "tokens", "seconds";
+  string constraints = 5;
+  string acceptance = 6;
+  string required_check = 7;
+}
+message ThreadPolicyPut {
+  string thread_id = 1;
+  ThreadPolicy policy = 2;
+}
+message ThreadDecisionEvent {
+  string turn_id = 1;
+  uint32 ordinal = 2;
+  int64 time_ms = 3;
+  string action = 4;
+  string detail = 5;
+  string source = 6;
+  optional double confidence = 7;
+}
+message ThreadProgress {
+  ThreadPolicy policy = 1;
+  string objective = 2;
+  string phase = 3;
+  string evidence = 4;
+  repeated string steps = 5;
+  uint32 finished = 6;
+  uint64 tokens = 7;
+  uint32 seconds = 8;
+  uint32 continuations = 9;
+  repeated ThreadDecisionEvent history = 10;
+  repeated ThreadSummary children = 11;
+  string latest_request = 12;
+  bool missing_usage = 13;
+  repeated bool step_done = 14;
+  repeated string updates = 15;
+  bool check_passed = 16;
+  repeated OrchestrationNode nodes = 17;
+  repeated string remaining = 18;
+}
+message OrchestrationNode {
+  ThreadSummary thread = 1;
+  uint32 depth = 2;
+  repeated string depends_on = 3;
+  string waiting_reason = 4;
+  string source_turn_id = 5;
+  string turn_id = 6;
+  string checkpoint = 7;
+}

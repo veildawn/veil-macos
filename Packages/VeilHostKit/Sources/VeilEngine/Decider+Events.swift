@@ -39,6 +39,11 @@ extension DecisionContext {
             enqueue(.deliverDecision(sessionID: sessionID, requestID: request.id, nativeRequestID: request.nativeID, kind: request.kind, decision: decision),
                     lane: request.threadID)
         }
+        if [.cancel, .declineForSession, .decline].contains(decision.kind),
+           let root = state.orchestrationRoot(request.threadID), var row = state.threads[root], row.orchestration != nil {
+            row.orchestration?.stopped = true
+            put(row)
+        }
         resumeIfUnblocked(request.turnID)
         forwardDeclineFeedback(for: request, decision: decision)
     }
@@ -161,6 +166,10 @@ extension DecisionContext {
             item.updatedAt = now
             put(item)
             var error = newItem(thread: envelope.threadID, turn: turnID, kind: .error, status: .failed)
+            if var row = state.threads[envelope.threadID], row.orchestration?.evaluating == turnID {
+                row.orchestration?.stopped = true
+                put(row)
+            }
             error.error = DomainError(VPErrorCode.turnSteerUnconfirmed)
             put(error)
         case let .sessionReady(nativeSessionID):
@@ -239,6 +248,7 @@ extension DecisionContext {
             resumeIfUnblocked(request.turnID)
         case let .usageUpdated(usage):
             guard let turnID, var turn = state.turns[turnID], turn.usage != usage else { return }
+            accountUsage(turn, next: usage)
             turn.usage = usage
             put(turn)
             checkDelegationBudget(turn.threadID)
@@ -399,6 +409,10 @@ extension DecisionContext {
             subagentOps.append(.subagentContext(item: item.id, content: content, date: now))
         }
         if let text = agentItem.text { replaceText(&item, text) }
+        if item.kind == .fileChange, item.status == .completed, state.items[item.id]?.status != .completed {
+            invalidateWorkspaceEvidence(threadID, turn: turnID)
+        }
+        if item.plan != nil || item.command?.exitCode != nil { orchestrationItem(item) }
         put(item, bump: statusChanged || state.items[item.id] == nil)
         if item.kind == .fileChange, item.status != .inProgress, item.status != .declined,
            let changes = item.fileChanges, !changes.isEmpty {
@@ -634,7 +648,9 @@ extension DecisionContext {
 
     mutating func finish() -> Decision {
         returnDelegations()
+        while failBlockedDependents() { returnDelegations() }
         advancePipelines()
+        settleOrchestration()
         if scheduleAfterSettlement { schedule() }
         for project in radarProjects.sorted() { updateOverlaps(project) }
         var affected = bumped

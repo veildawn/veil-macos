@@ -1,6 +1,111 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "notice.orchestration.repeatedFailure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The same check failed in three consecutive turns. Automatic follow-ups paused. Send a message to continue."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じチェックが 3 ターン連続で失敗したため自動続行を一時停止しました。メッセージを送ると再開できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "같은 검사가 3턴 연속 실패해 자동 계속을 일시 중지했습니다. 계속하려면 메시지를 보내세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一检查连续三个回合失败，已暂停自动续跑。发送消息即可继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一檢查連續三個回合失敗，已暫停自動續跑。傳送訊息即可繼續。"
+          }
+        }
+      }
+    },
+    "notice.orchestration.stalled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No progress detected in the last two follow-ups. Automatic follow-ups paused. Send a message to continue."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動続行で 2 回連続して進展がないため一時停止しました。メッセージを送ると再開できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 계속 시 2회 연속 진전이 없어 일시 중지했습니다. 계속하려면 메시지를 보내세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连续两次续跑未见进展，已暂停自动续跑。发送消息即可继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連續兩次續跑未見進展，已暫停自動續跑。傳送訊息即可繼續。"
+          }
+        }
+      }
+    },
+    "notice.orchestration.continue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuing unfinished work automatically"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了の作業を自動続行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "남은 작업 자동 계속"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动续跑，继续处理未完成项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動續跑，繼續處理未完成項目"
+          }
+        }
+      }
+    },
     "tool.browser.act.stale" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7049,6 +7154,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啓"
+          }
+        }
+      }
+    },
+    "effort.persistent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persistent"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "持続"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지속"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "持续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "持續"
           }
         }
       }

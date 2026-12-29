@@ -66,6 +66,53 @@ public nonisolated enum VPRoleWorkspace: SwiftProtobuf.Enum, Swift.CaseIterable 
 
 }
 
+/// Stored outside project profiles. Repository settings cannot opt into network calls.
+public nonisolated enum VPDecisionMode: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case inherit // = 0
+  case primary // = 1
+  case observe // = 2
+  case assist // = 3
+  case local // = 4
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .inherit
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .inherit
+    case 1: self = .primary
+    case 2: self = .observe
+    case 3: self = .assist
+    case 4: self = .local
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .inherit: return 0
+    case .primary: return 1
+    case .observe: return 2
+    case .assist: return 3
+    case .local: return 4
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [VPDecisionMode] = [
+    .inherit,
+    .primary,
+    .observe,
+    .assist,
+    .local,
+  ]
+
+}
+
 public nonisolated struct VPRoleProfile: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -470,12 +517,301 @@ public nonisolated struct VPDelegationApplyResponse: Sendable {
   public init() {}
 }
 
+public nonisolated struct VPDecisionScope: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var threadID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct VPDecisionUpdate: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var threadID: String = String()
+
+  public var mode: VPDecisionMode = .inherit
+
+  /// Host-wide only. Absent preserves the credential, empty removes it.
+  public var apiKey: String {
+    get {_apiKey ?? String()}
+    set {_apiKey = newValue}
+  }
+  /// Returns true if `apiKey` has been explicitly set.
+  public var hasApiKey: Bool {self._apiKey != nil}
+  /// Clears the value of `apiKey`. Subsequent reads from it will return its default value.
+  public mutating func clearApiKey() {self._apiKey = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _apiKey: String? = nil
+}
+
+public nonisolated struct VPDecisionState: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var mode: VPDecisionMode = .inherit
+
+  public var effective: VPDecisionMode = .inherit
+
+  public var configured: Bool = false
+
+  public var lastAction: String = String()
+
+  public var confidence: Double {
+    get {_confidence ?? 0}
+    set {_confidence = newValue}
+  }
+  /// Returns true if `confidence` has been explicitly set.
+  public var hasConfidence: Bool {self._confidence != nil}
+  /// Clears the value of `confidence`. Subsequent reads from it will return its default value.
+  public mutating func clearConfidence() {self._confidence = nil}
+
+  public var lastMode: VPDecisionMode = .inherit
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _confidence: Double? = nil
+}
+
+/// Local policy. Neither reading nor updating a goal requires an external model.
+public nonisolated struct VPThreadPolicy: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var continuations: UInt32 = 0
+
+  public var parallelism: UInt32 = 0
+
+  public var constraints: String = String()
+
+  public var acceptance: String = String()
+
+  public var requiredCheck: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct VPThreadPolicyPut: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var threadID: String = String()
+
+  public var policy: VPThreadPolicy {
+    get {_policy ?? VPThreadPolicy()}
+    set {_policy = newValue}
+  }
+  /// Returns true if `policy` has been explicitly set.
+  public var hasPolicy: Bool {self._policy != nil}
+  /// Clears the value of `policy`. Subsequent reads from it will return its default value.
+  public mutating func clearPolicy() {self._policy = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _policy: VPThreadPolicy? = nil
+}
+
+public nonisolated struct VPThreadDecisionEvent: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var turnID: String = String()
+
+  public var ordinal: UInt32 = 0
+
+  public var timeMs: Int64 = 0
+
+  public var action: String = String()
+
+  public var detail: String = String()
+
+  public var source: String = String()
+
+  public var confidence: Double {
+    get {_confidence ?? 0}
+    set {_confidence = newValue}
+  }
+  /// Returns true if `confidence` has been explicitly set.
+  public var hasConfidence: Bool {self._confidence != nil}
+  /// Clears the value of `confidence`. Subsequent reads from it will return its default value.
+  public mutating func clearConfidence() {self._confidence = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _confidence: Double? = nil
+}
+
+public nonisolated struct VPThreadProgress: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var policy: VPThreadPolicy {
+    get {_storage._policy ?? VPThreadPolicy()}
+    set {_uniqueStorage()._policy = newValue}
+  }
+  /// Returns true if `policy` has been explicitly set.
+  public var hasPolicy: Bool {_storage._policy != nil}
+  /// Clears the value of `policy`. Subsequent reads from it will return its default value.
+  public mutating func clearPolicy() {_uniqueStorage()._policy = nil}
+
+  public var objective: String {
+    get {_storage._objective}
+    set {_uniqueStorage()._objective = newValue}
+  }
+
+  public var phase: String {
+    get {_storage._phase}
+    set {_uniqueStorage()._phase = newValue}
+  }
+
+  public var evidence: String {
+    get {_storage._evidence}
+    set {_uniqueStorage()._evidence = newValue}
+  }
+
+  public var steps: [String] {
+    get {_storage._steps}
+    set {_uniqueStorage()._steps = newValue}
+  }
+
+  public var finished: UInt32 {
+    get {_storage._finished}
+    set {_uniqueStorage()._finished = newValue}
+  }
+
+  public var tokens: UInt64 {
+    get {_storage._tokens}
+    set {_uniqueStorage()._tokens = newValue}
+  }
+
+  public var seconds: UInt32 {
+    get {_storage._seconds}
+    set {_uniqueStorage()._seconds = newValue}
+  }
+
+  public var continuations: UInt32 {
+    get {_storage._continuations}
+    set {_uniqueStorage()._continuations = newValue}
+  }
+
+  public var history: [VPThreadDecisionEvent] {
+    get {_storage._history}
+    set {_uniqueStorage()._history = newValue}
+  }
+
+  public var children: [VPThreadSummary] {
+    get {_storage._children}
+    set {_uniqueStorage()._children = newValue}
+  }
+
+  public var latestRequest: String {
+    get {_storage._latestRequest}
+    set {_uniqueStorage()._latestRequest = newValue}
+  }
+
+  public var missingUsage: Bool {
+    get {_storage._missingUsage}
+    set {_uniqueStorage()._missingUsage = newValue}
+  }
+
+  public var stepDone: [Bool] {
+    get {_storage._stepDone}
+    set {_uniqueStorage()._stepDone = newValue}
+  }
+
+  public var updates: [String] {
+    get {_storage._updates}
+    set {_uniqueStorage()._updates = newValue}
+  }
+
+  public var checkPassed: Bool {
+    get {_storage._checkPassed}
+    set {_uniqueStorage()._checkPassed = newValue}
+  }
+
+  public var nodes: [VPOrchestrationNode] {
+    get {_storage._nodes}
+    set {_uniqueStorage()._nodes = newValue}
+  }
+
+  public var remaining: [String] {
+    get {_storage._remaining}
+    set {_uniqueStorage()._remaining = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct VPOrchestrationNode: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var thread: VPThreadSummary {
+    get {_thread ?? VPThreadSummary()}
+    set {_thread = newValue}
+  }
+  /// Returns true if `thread` has been explicitly set.
+  public var hasThread: Bool {self._thread != nil}
+  /// Clears the value of `thread`. Subsequent reads from it will return its default value.
+  public mutating func clearThread() {self._thread = nil}
+
+  public var depth: UInt32 = 0
+
+  public var dependsOn: [String] = []
+
+  public var waitingReason: String = String()
+
+  public var sourceTurnID: String = String()
+
+  public var turnID: String = String()
+
+  public var checkpoint: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _thread: VPThreadSummary? = nil
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "veil.vp.v1"
 
 nonisolated extension VPRoleWorkspace: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ROLE_WORKSPACE_UNSPECIFIED\0\u{1}ROLE_WORKSPACE_READ_ONLY\0\u{1}ROLE_WORKSPACE_SHARED\0\u{1}ROLE_WORKSPACE_WORKTREE\0\u{1}ROLE_WORKSPACE_TOOL_FREE\0")
+}
+
+nonisolated extension VPDecisionMode: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DECISION_MODE_INHERIT\0\u{1}DECISION_MODE_PRIMARY\0\u{1}DECISION_MODE_OBSERVE\0\u{1}DECISION_MODE_ASSIST\0\u{1}DECISION_MODE_LOCAL\0")
 }
 
 nonisolated extension VPRoleProfile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -1241,6 +1577,545 @@ nonisolated extension VPDelegationApplyResponse: SwiftProtobuf.Message, SwiftPro
 
   public static func ==(lhs: VPDelegationApplyResponse, rhs: VPDelegationApplyResponse) -> Bool {
     if lhs.recoveryCheckpoint != rhs.recoveryCheckpoint {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPDecisionScope: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DecisionScope"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.threadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.threadID, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPDecisionScope, rhs: VPDecisionScope) -> Bool {
+    if lhs.threadID != rhs.threadID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPDecisionUpdate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DecisionUpdate"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}mode\0\u{3}api_key\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.mode) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._apiKey) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.threadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.threadID, fieldNumber: 1)
+    }
+    if self.mode != .inherit {
+      try visitor.visitSingularEnumField(value: self.mode, fieldNumber: 2)
+    }
+    try { if let v = self._apiKey {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPDecisionUpdate, rhs: VPDecisionUpdate) -> Bool {
+    if lhs.threadID != rhs.threadID {return false}
+    if lhs.mode != rhs.mode {return false}
+    if lhs._apiKey != rhs._apiKey {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPDecisionState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DecisionState"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}mode\0\u{1}effective\0\u{1}configured\0\u{3}last_action\0\u{1}confidence\0\u{3}last_mode\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.mode) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.effective) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.configured) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.lastAction) }()
+      case 5: try { try decoder.decodeSingularDoubleField(value: &self._confidence) }()
+      case 6: try { try decoder.decodeSingularEnumField(value: &self.lastMode) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.mode != .inherit {
+      try visitor.visitSingularEnumField(value: self.mode, fieldNumber: 1)
+    }
+    if self.effective != .inherit {
+      try visitor.visitSingularEnumField(value: self.effective, fieldNumber: 2)
+    }
+    if self.configured != false {
+      try visitor.visitSingularBoolField(value: self.configured, fieldNumber: 3)
+    }
+    if !self.lastAction.isEmpty {
+      try visitor.visitSingularStringField(value: self.lastAction, fieldNumber: 4)
+    }
+    try { if let v = self._confidence {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 5)
+    } }()
+    if self.lastMode != .inherit {
+      try visitor.visitSingularEnumField(value: self.lastMode, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPDecisionState, rhs: VPDecisionState) -> Bool {
+    if lhs.mode != rhs.mode {return false}
+    if lhs.effective != rhs.effective {return false}
+    if lhs.configured != rhs.configured {return false}
+    if lhs.lastAction != rhs.lastAction {return false}
+    if lhs._confidence != rhs._confidence {return false}
+    if lhs.lastMode != rhs.lastMode {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPThreadPolicy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ThreadPolicy"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}continuations\0\u{1}parallelism\0\u{2}\u{3}constraints\0\u{1}acceptance\0\u{3}required_check\0\u{b}tokens\0\u{b}seconds\0\u{c}\u{3}\u{1}\u{c}\u{4}\u{1}")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.continuations) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.parallelism) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.constraints) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.acceptance) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.requiredCheck) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.continuations != 0 {
+      try visitor.visitSingularUInt32Field(value: self.continuations, fieldNumber: 1)
+    }
+    if self.parallelism != 0 {
+      try visitor.visitSingularUInt32Field(value: self.parallelism, fieldNumber: 2)
+    }
+    if !self.constraints.isEmpty {
+      try visitor.visitSingularStringField(value: self.constraints, fieldNumber: 5)
+    }
+    if !self.acceptance.isEmpty {
+      try visitor.visitSingularStringField(value: self.acceptance, fieldNumber: 6)
+    }
+    if !self.requiredCheck.isEmpty {
+      try visitor.visitSingularStringField(value: self.requiredCheck, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPThreadPolicy, rhs: VPThreadPolicy) -> Bool {
+    if lhs.continuations != rhs.continuations {return false}
+    if lhs.parallelism != rhs.parallelism {return false}
+    if lhs.constraints != rhs.constraints {return false}
+    if lhs.acceptance != rhs.acceptance {return false}
+    if lhs.requiredCheck != rhs.requiredCheck {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPThreadPolicyPut: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ThreadPolicyPut"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}policy\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._policy) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.threadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.threadID, fieldNumber: 1)
+    }
+    try { if let v = self._policy {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPThreadPolicyPut, rhs: VPThreadPolicyPut) -> Bool {
+    if lhs.threadID != rhs.threadID {return false}
+    if lhs._policy != rhs._policy {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPThreadDecisionEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ThreadDecisionEvent"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}ordinal\0\u{3}time_ms\0\u{1}action\0\u{1}detail\0\u{1}source\0\u{1}confidence\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.turnID) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.ordinal) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.timeMs) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.action) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.detail) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.source) }()
+      case 7: try { try decoder.decodeSingularDoubleField(value: &self._confidence) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.turnID.isEmpty {
+      try visitor.visitSingularStringField(value: self.turnID, fieldNumber: 1)
+    }
+    if self.ordinal != 0 {
+      try visitor.visitSingularUInt32Field(value: self.ordinal, fieldNumber: 2)
+    }
+    if self.timeMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.timeMs, fieldNumber: 3)
+    }
+    if !self.action.isEmpty {
+      try visitor.visitSingularStringField(value: self.action, fieldNumber: 4)
+    }
+    if !self.detail.isEmpty {
+      try visitor.visitSingularStringField(value: self.detail, fieldNumber: 5)
+    }
+    if !self.source.isEmpty {
+      try visitor.visitSingularStringField(value: self.source, fieldNumber: 6)
+    }
+    try { if let v = self._confidence {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 7)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPThreadDecisionEvent, rhs: VPThreadDecisionEvent) -> Bool {
+    if lhs.turnID != rhs.turnID {return false}
+    if lhs.ordinal != rhs.ordinal {return false}
+    if lhs.timeMs != rhs.timeMs {return false}
+    if lhs.action != rhs.action {return false}
+    if lhs.detail != rhs.detail {return false}
+    if lhs.source != rhs.source {return false}
+    if lhs._confidence != rhs._confidence {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPThreadProgress: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ThreadProgress"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}objective\0\u{1}phase\0\u{1}evidence\0\u{1}steps\0\u{1}finished\0\u{1}tokens\0\u{1}seconds\0\u{1}continuations\0\u{1}history\0\u{1}children\0\u{3}latest_request\0\u{3}missing_usage\0\u{3}step_done\0\u{1}updates\0\u{3}check_passed\0\u{1}nodes\0\u{1}remaining\0")
+
+  fileprivate class _StorageClass {
+    var _policy: VPThreadPolicy? = nil
+    var _objective: String = String()
+    var _phase: String = String()
+    var _evidence: String = String()
+    var _steps: [String] = []
+    var _finished: UInt32 = 0
+    var _tokens: UInt64 = 0
+    var _seconds: UInt32 = 0
+    var _continuations: UInt32 = 0
+    var _history: [VPThreadDecisionEvent] = []
+    var _children: [VPThreadSummary] = []
+    var _latestRequest: String = String()
+    var _missingUsage: Bool = false
+    var _stepDone: [Bool] = []
+    var _updates: [String] = []
+    var _checkPassed: Bool = false
+    var _nodes: [VPOrchestrationNode] = []
+    var _remaining: [String] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _policy = source._policy
+      _objective = source._objective
+      _phase = source._phase
+      _evidence = source._evidence
+      _steps = source._steps
+      _finished = source._finished
+      _tokens = source._tokens
+      _seconds = source._seconds
+      _continuations = source._continuations
+      _history = source._history
+      _children = source._children
+      _latestRequest = source._latestRequest
+      _missingUsage = source._missingUsage
+      _stepDone = source._stepDone
+      _updates = source._updates
+      _checkPassed = source._checkPassed
+      _nodes = source._nodes
+      _remaining = source._remaining
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._policy) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._objective) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._phase) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._evidence) }()
+        case 5: try { try decoder.decodeRepeatedStringField(value: &_storage._steps) }()
+        case 6: try { try decoder.decodeSingularUInt32Field(value: &_storage._finished) }()
+        case 7: try { try decoder.decodeSingularUInt64Field(value: &_storage._tokens) }()
+        case 8: try { try decoder.decodeSingularUInt32Field(value: &_storage._seconds) }()
+        case 9: try { try decoder.decodeSingularUInt32Field(value: &_storage._continuations) }()
+        case 10: try { try decoder.decodeRepeatedMessageField(value: &_storage._history) }()
+        case 11: try { try decoder.decodeRepeatedMessageField(value: &_storage._children) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._latestRequest) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._missingUsage) }()
+        case 14: try { try decoder.decodeRepeatedBoolField(value: &_storage._stepDone) }()
+        case 15: try { try decoder.decodeRepeatedStringField(value: &_storage._updates) }()
+        case 16: try { try decoder.decodeSingularBoolField(value: &_storage._checkPassed) }()
+        case 17: try { try decoder.decodeRepeatedMessageField(value: &_storage._nodes) }()
+        case 18: try { try decoder.decodeRepeatedStringField(value: &_storage._remaining) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._policy {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      if !_storage._objective.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._objective, fieldNumber: 2)
+      }
+      if !_storage._phase.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._phase, fieldNumber: 3)
+      }
+      if !_storage._evidence.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._evidence, fieldNumber: 4)
+      }
+      if !_storage._steps.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._steps, fieldNumber: 5)
+      }
+      if _storage._finished != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._finished, fieldNumber: 6)
+      }
+      if _storage._tokens != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._tokens, fieldNumber: 7)
+      }
+      if _storage._seconds != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._seconds, fieldNumber: 8)
+      }
+      if _storage._continuations != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._continuations, fieldNumber: 9)
+      }
+      if !_storage._history.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._history, fieldNumber: 10)
+      }
+      if !_storage._children.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._children, fieldNumber: 11)
+      }
+      if !_storage._latestRequest.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._latestRequest, fieldNumber: 12)
+      }
+      if _storage._missingUsage != false {
+        try visitor.visitSingularBoolField(value: _storage._missingUsage, fieldNumber: 13)
+      }
+      if !_storage._stepDone.isEmpty {
+        try visitor.visitPackedBoolField(value: _storage._stepDone, fieldNumber: 14)
+      }
+      if !_storage._updates.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._updates, fieldNumber: 15)
+      }
+      if _storage._checkPassed != false {
+        try visitor.visitSingularBoolField(value: _storage._checkPassed, fieldNumber: 16)
+      }
+      if !_storage._nodes.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._nodes, fieldNumber: 17)
+      }
+      if !_storage._remaining.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._remaining, fieldNumber: 18)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPThreadProgress, rhs: VPThreadProgress) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._policy != rhs_storage._policy {return false}
+        if _storage._objective != rhs_storage._objective {return false}
+        if _storage._phase != rhs_storage._phase {return false}
+        if _storage._evidence != rhs_storage._evidence {return false}
+        if _storage._steps != rhs_storage._steps {return false}
+        if _storage._finished != rhs_storage._finished {return false}
+        if _storage._tokens != rhs_storage._tokens {return false}
+        if _storage._seconds != rhs_storage._seconds {return false}
+        if _storage._continuations != rhs_storage._continuations {return false}
+        if _storage._history != rhs_storage._history {return false}
+        if _storage._children != rhs_storage._children {return false}
+        if _storage._latestRequest != rhs_storage._latestRequest {return false}
+        if _storage._missingUsage != rhs_storage._missingUsage {return false}
+        if _storage._stepDone != rhs_storage._stepDone {return false}
+        if _storage._updates != rhs_storage._updates {return false}
+        if _storage._checkPassed != rhs_storage._checkPassed {return false}
+        if _storage._nodes != rhs_storage._nodes {return false}
+        if _storage._remaining != rhs_storage._remaining {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPOrchestrationNode: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".OrchestrationNode"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}thread\0\u{1}depth\0\u{3}depends_on\0\u{3}waiting_reason\0\u{3}source_turn_id\0\u{3}turn_id\0\u{1}checkpoint\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._thread) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.depth) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.dependsOn) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.waitingReason) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.sourceTurnID) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.turnID) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.checkpoint) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._thread {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if self.depth != 0 {
+      try visitor.visitSingularUInt32Field(value: self.depth, fieldNumber: 2)
+    }
+    if !self.dependsOn.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.dependsOn, fieldNumber: 3)
+    }
+    if !self.waitingReason.isEmpty {
+      try visitor.visitSingularStringField(value: self.waitingReason, fieldNumber: 4)
+    }
+    if !self.sourceTurnID.isEmpty {
+      try visitor.visitSingularStringField(value: self.sourceTurnID, fieldNumber: 5)
+    }
+    if !self.turnID.isEmpty {
+      try visitor.visitSingularStringField(value: self.turnID, fieldNumber: 6)
+    }
+    if !self.checkpoint.isEmpty {
+      try visitor.visitSingularStringField(value: self.checkpoint, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPOrchestrationNode, rhs: VPOrchestrationNode) -> Bool {
+    if lhs._thread != rhs._thread {return false}
+    if lhs.depth != rhs.depth {return false}
+    if lhs.dependsOn != rhs.dependsOn {return false}
+    if lhs.waitingReason != rhs.waitingReason {return false}
+    if lhs.sourceTurnID != rhs.sourceTurnID {return false}
+    if lhs.turnID != rhs.turnID {return false}
+    if lhs.checkpoint != rhs.checkpoint {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

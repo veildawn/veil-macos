@@ -21,6 +21,16 @@ Say a search page drops its filters when you reload. Ask **Codex** to fix the UR
 
 Choose **Direct** or **Orchestrated** when starting a thread. The mode stays fixed for that thread. The icon beside the title shows one person for Direct or a group for Orchestrated. Click the title to rename, pin, or archive the thread, or choose **Workspace** to see its directory and branch.
 
+**Thread orchestration** works with the primary agent alone. Click an orchestrated thread’s title and choose **Thread decisions** to inspect the goal, plan, delegated tasks, evidence and decision history. Under **Execution rules**, set constraints, acceptance criteria, auto follow-ups and concurrency. The primary agent and delegated tasks share concurrency slots. Tokens and active time are for reference only throughout an ordinary thread, including nested subtasks. Token counts depend on provider reports. The preset’s time and token limits apply only to team tasks and pipeline stages.
+
+Send “new goal: …” to replace the goal, “add: …” to append a requirement or “undo goal change” to restore the previous revision. Undoing a goal leaves files untouched. **Task tree** shows nested delegations, prerequisites, wait reasons and checkpoints. Select **Local rules** for state-based advice without a key.
+
+**Required check command** is optional. When set, verification requires the primary agent to run the exact command successfully after the last observed edit and report completion. Normal approvals apply. Without a command, the panel labels completion as agent-reported.
+
+**Auto follow-ups** default to zero. Raise this limit to allow another turn for unfinished steps or a failed check. Agents that support steering can receive one corrective hint per turn. Eligible plain text requests can retry once within the limit if the provider exits or loses its session before accepting the request. The agent reports evidence against the goal. Missing evidence leaves completion unconfirmed. If the same check fails in 3 consecutive turns or Veil detects no progress in 2 consecutive follow-ups, Veil pauses follow-ups and explains why in the conversation. Send a message to continue. A stop, a declined approval or a blocked report also prevents automatic retries.
+
+**Jev is optional.** Under **Settings → Threads & Concurrency → Orchestration → Orchestration decisions**, expand **Connect Jev (optional)** to store a TypeSafe API key in the host Keychain. Choose **Record suggestions only** or **Advise the primary agent**. Only the latter adds eligible suggestions to a turn. Override the default in **Thread decisions**. Both Jev modes send task categories, counts and status flags at primary turn start, including child returns and follow-ups. This request excludes raw messages, code and paths. Unavailable, late or uncertain results leave the decision to the primary agent. Direct threads, one-off role or model routes, steering messages and pipeline stages do not independently call Jev.
+
 Open **Overview** at the top right of a thread to see the selected model’s remaining quota and reset times. Shared account limits are labeled separately. Choose **Customize** to change the button label and show, hide, or reorder sections across all threads.
 
 ## Hand off work in the same thread

@@ -33,6 +33,7 @@ extension Delegation {
     }
 
     func reachedTimeLimit(start: Date, at date: Date) -> Bool {
+        guard let maxSeconds else { return false }
         let elapsed = (requestWait?.since ?? date).timeIntervalSince(start)
         return elapsed - (requestWait?.seconds ?? 0) >= Double(maxSeconds)
     }
@@ -42,6 +43,7 @@ extension Delegation {
     /// default. Preserve cache writes, output (including reasoning) and the
     /// original usage counters used in reports.
     func reachedTokenLimit(_ usage: Usage) -> Bool {
+        guard let maxTokens else { return false }
         let discount = excludesCacheReads && usage.cachedInputTokens <= usage.inputTokens
             ? usage.cachedInputTokens : 0
         let input = usage.inputTokens - discount
@@ -68,13 +70,14 @@ extension DecisionContext {
     /// An interrupt is asynchronous. Do not ask to continue until the CLI has
     /// confirmed the stop and the workspace checkpoint has settled.
     mutating func requestDelegationExtension(_ id: ThreadID, reason: String) {
-        guard var child = state.threads[id], var job = child.delegation, job.limitRequest == nil else { return }
+        guard var child = state.threads[id], var job = child.delegation, job.limitRequest == nil,
+              let seconds = job.maxSeconds, let tokens = job.maxTokens else { return }
         let presenter = presentingThread(for: id)
         let request = RequestRecord(
             id: mint.next(), threadID: id, presentThreadID: presenter, turnID: nil, itemID: nil,
             sessionID: nil, nativeID: "budget-" + id.rawValue, kind: .switchSuggestion, risk: .medium,
             status: .open, command: nil, cwd: nil, reason: reason,
-            paths: [job.role.member?.name ?? job.role.id, String(job.maxSeconds), String(job.maxTokens)], options: [], questions: [],
+            paths: [job.role.member?.name ?? job.role.id, String(seconds), String(tokens)], options: [], questions: [],
             sourceLabel: child.title, createdAt: now)
         job.limitRequest = request.id
         child.delegation = job

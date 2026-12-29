@@ -194,6 +194,7 @@ CREDENTIAL_ALLOW = {
 # 7. Network clients: only these files open outbound connections, each for a stated reason.
 NETWORK_RX = re.compile(r"\b(?:URLSession|URLRequest|NWConnection)\b")
 NETWORK_ALLOW = {
+    "Packages/VeilHostKit/Sources/VeilProviders/Jev.swift": "opt-in TypeSafe decisions from task categories and status flags, fixed HTTPS endpoint with redirects rejected",
     "Packages/VeilHostKit/Sources/VeilHostServices/GitHubSkills.swift": "skills.sh rankings and searches, public GitHub skill discovery and commit-pinned installs, no redirects",
     "Packages/VeilHostKit/Sources/VeilHostServices/BuiltinSkills.swift": "manual checks and downloads from the official Impeccable and Matt Pocock GitHub releases",
     "Packages/VeilKit/Sources/VeilClientRuntime/ReleaseNotes.swift": "reads public GitHub release notes for the installed Veil tag",

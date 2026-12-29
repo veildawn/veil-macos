@@ -47,12 +47,14 @@ public struct Delegation: Codable, Equatable, Sendable {
     public var parent: ThreadID
     public var source: TurnID
     public var role: RoleAssignment
-    public var maxSeconds: Int
-    public var maxTokens: UInt64
+    /// Ordinary thread work reports usage without a per-task cutoff.
+    public private(set) var maxSeconds: Int?
+    public private(set) var maxTokens: UInt64?
     /// Only the built-in team budget discounts reported cache reads.
     public private(set) var excludesCacheReads = false
     /// Absent for explicit wall-clock limits.
     var requestWait: RequestWait?
+    package var dependencies: [ThreadID] = []
     public var returned = false
     public var cancelled = false
     public var managed: Bool?
@@ -67,10 +69,14 @@ public struct Delegation: Codable, Equatable, Sendable {
     /// the answer then goes back to `returnTo` as a turn of its own.
     public var answerLater: Bool?
 
-    public init(parent: ThreadID, source: TurnID, role: RoleAssignment, maxSeconds: Int, maxTokens: UInt64) {
+    public init(parent: ThreadID, source: TurnID, role: RoleAssignment) {
         self.parent = parent
         self.source = source
         self.role = role
+    }
+
+    public init(parent: ThreadID, source: TurnID, role: RoleAssignment, maxSeconds: Int, maxTokens: UInt64) {
+        self.init(parent: parent, source: source, role: role)
         self.maxSeconds = maxSeconds
         self.maxTokens = maxTokens
     }
@@ -106,13 +112,30 @@ extension ThreadRecord {
 extension DecisionContext {
     func checkDelegation(_ job: Delegation, depth: Int, fanout: Int) throws {
         let parent = try thread(job.parent)
-        guard (1...8).contains(depth), (1...32).contains(fanout), job.maxSeconds > 0, job.maxTokens > 0,
+        guard (1...8).contains(depth), (1...32).contains(fanout),
               !job.returned, !job.cancelled, job.limitRequest == nil, job.limitReason == nil,
               let turn = state.turns[job.source], parent.allowsDelegation(from: turn),
               // A team chat or member task reports back to the member who delegated it.
               job.returnTo == ((parent.chat == nil && (parent.taskID == nil || turn.role?.member == nil)) || job.question == true ? nil : turn.role),
               let target = state.instances[job.role.selection.instance], target.state.isRunnable else {
             throw DomainError(VPErrorCode.threadCannotRun)
+        }
+        if !job.dependencies.isEmpty {
+            // Edges point only at already-created siblings in this dispatch. Cycles cannot be formed.
+            guard state.orchestrationRoot(parent.id) != nil, job.managed != true, job.role.member == nil,
+                  job.dependencies.count <= 32, Set(job.dependencies).count == job.dependencies.count,
+                  job.dependencies.allSatisfy({ id in
+                      guard let other = state.threads[id]?.delegation else { return false }
+                      return other.parent == parent.id && other.source == job.source && other.managed != true
+                  }) else { throw DomainError(VPErrorCode.invalidArgument, ["field": "depends_on"]) }
+        }
+        if let seconds = job.maxSeconds, let tokens = job.maxTokens {
+            guard seconds > 0, tokens > 0 else { throw DomainError(VPErrorCode.threadCannotRun) }
+        } else {
+            guard job.maxSeconds == nil, job.maxTokens == nil, job.managed != true, job.question != true,
+                  job.role.member == nil, turn.role?.member == nil, state.orchestrationRoot(parent.id) != nil else {
+                throw DomainError(VPErrorCode.threadCannotRun)
+            }
         }
         let parentCap = delegationCap(of: turn, in: parent)
         guard try job.role.allowedMode(on: target, parent: parentCap) == job.role.ceiling else {
@@ -158,7 +181,7 @@ extension DecisionContext {
         // interrupted parent. Leave messages queued by the user alone.
         for id in state.threads[parent]?.queuedTurnIDs ?? [] {
             guard let item = state.turns[id]?.inputItemIDs.first,
-                  ["role.returned", "member.answered", "task.delivered"].contains(state.items[item]?.notice?.code) else { continue }
+                  ["role.returned", "member.answered", "task.delivered", "orchestration.continue"].contains(state.items[item]?.notice?.code) else { continue }
             try? cancelQueuedTurn(parent, turnID: id, steer: false)
         }
         var pending = [parent]
@@ -266,7 +289,7 @@ extension DecisionContext {
     /// MA-53. A result that comes back while the member it reports to still
     /// waits for its turn joins the turn already queued for that member's
     /// results: one turn reads them all instead of one turn per task.
-    mutating func joinQueuedReturn(_ parentID: ThreadID, _ message: MessageInput) -> TurnID? {
+    private func queuedTeamReturn(_ parentID: ThreadID, _ message: MessageInput) -> TurnID? {
         guard let member = message.role?.member?.id, message.cause?.kind == .delegationReturn,
               let parent = state.threads[parentID], parent.chat != nil || parent.taskID != nil else { return nil }
         let returns: Set<String> = ["role.returned", "member.answered", "task.delivered"]
@@ -274,7 +297,27 @@ extension DecisionContext {
             guard let turn = state.turns[id], turn.status == .queued, turn.role?.member?.id == member,
                   turn.cause?.kind == .delegationReturn, !turn.compaction, !turn.inputItemIDs.isEmpty else { return false }
             return turn.inputItemIDs.allSatisfy { state.items[$0]?.notice.map { returns.contains($0.code) } == true }
-        }), var turn = state.turns[id] else { return nil }
+        }) else { return nil }
+        return id
+    }
+
+    private func queuedSiblingReturn(_ parentID: ThreadID, _ message: MessageInput) -> TurnID? {
+        guard message.role == nil, message.notice?.code == "role.returned",
+              state.orchestrationRoot(parentID) != nil, let parent = state.threads[parentID],
+              let child = message.threadRefs.first, let source = state.threads[child]?.delegation?.source,
+              let id = parent.queuedTurnIDs.last, let turn = state.turns[id], turn.status == .queued,
+              !turn.isRouted, !turn.compaction, turn.selection == parent.selection, !turn.inputItemIDs.isEmpty,
+              turn.inputItemIDs.allSatisfy({ key in
+                  guard let item = state.items[key], item.notice?.code == "role.returned",
+                        let ref = item.threadRefs?.first else { return false }
+                  return state.threads[ref]?.delegation?.source == source
+              }) else { return nil }
+        return id
+    }
+
+    mutating func joinQueuedReturn(_ parentID: ThreadID, _ message: MessageInput) -> TurnID? {
+        guard let id = queuedSiblingReturn(parentID, message) ?? queuedTeamReturn(parentID, message),
+              var turn = state.turns[id] else { return nil }
         var item = newItem(thread: parentID, turn: id, kind: .notice, status: .completed)
         item.notice = message.notice
         item.clientMessageID = message.clientMessageID

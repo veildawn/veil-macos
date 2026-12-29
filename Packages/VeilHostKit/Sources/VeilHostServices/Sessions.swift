@@ -9,7 +9,13 @@ import VeilSystem
 /// per tick (~30/s), so all threads' streaming text lands in one transaction
 /// per tick (§6.4).
 final class EventPump: Sendable {
-    private let buffer = OSAllocatedUnfairLock(initialState: [AgentEventEnvelope]())
+    private struct Pending {
+        var events: [AgentEventEnvelope] = []
+        var waiters: [CheckedContinuation<Void, Never>] = []
+        var stopped = false
+    }
+
+    private let buffer = OSAllocatedUnfairLock(initialState: Pending())
     private let wake: AsyncStream<Void>.Continuation
     private let task: Task<Void, Never>
 
@@ -18,29 +24,46 @@ final class EventPump: Sendable {
         self.wake = wake
         let buffer = buffer
         task = Task.detached {
-            for await _ in signals {
-                try? await Task.sleep(for: interval)
-                let batch = buffer.withLock { pending -> [AgentEventEnvelope] in
-                    defer { pending.removeAll(keepingCapacity: true) }
+            func drain() async {
+                let batch = buffer.withLock { pending in
+                    defer {
+                        pending.events.removeAll(keepingCapacity: true)
+                        pending.waiters.removeAll(keepingCapacity: true)
+                    }
                     return pending
                 }
-                if !batch.isEmpty { await submit(Self.merge(batch)) }
+                if !batch.events.isEmpty { await submit(Self.merge(batch.events)) }
+                for waiter in batch.waiters { waiter.resume() }
             }
-            let remainder = buffer.withLock { pending -> [AgentEventEnvelope] in
-                defer { pending.removeAll(keepingCapacity: false) }
-                return pending
+            for await _ in signals {
+                try? await Task.sleep(for: interval)
+                await drain()
             }
-            if !remainder.isEmpty { await submit(Self.merge(remainder)) }
+            await drain()
         }
     }
 
     func add(_ envelope: AgentEventEnvelope) {
-        buffer.withLock { $0.append(envelope) }
+        buffer.withLock { $0.events.append(envelope) }
         wake.yield()
+    }
+
+    /// MCP calls can arrive ahead of the batch containing turnStarted, plan
+    /// updates and checks. Keep those events ordered before a goal verdict.
+    func waitForPendingEvents() async {
+        await withCheckedContinuation { continuation in
+            let queued = buffer.withLock { pending in
+                guard !pending.stopped else { return false }
+                pending.waiters.append(continuation)
+                return true
+            }
+            if queued { wake.yield() } else { continuation.resume() }
+        }
     }
 
     /// Let the last submission finish before a replacement host opens the store.
     func stop() async {
+        buffer.withLock { $0.stopped = true }
         wake.finish()
         await task.value
     }

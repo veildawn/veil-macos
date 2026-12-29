@@ -76,6 +76,7 @@ public struct StartTurnEffect: Codable, Sendable, Equatable {
     /// Owning project ID (nil for scratch threads), used for per-project MCP/Skill overrides.
     public var readOnlyRole: Bool?
     public var stageReport: Bool?
+    package var decisionTrigger: ThreadDecision.Trigger?
     public var projectID: ProjectID? = nil
     /// The team member this turn belongs to (MA-50). The host reads the
     /// member's instructions and notes when it performs the effect.

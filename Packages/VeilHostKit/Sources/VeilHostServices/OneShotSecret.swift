@@ -43,6 +43,7 @@ public final class InMemorySecretVault: SecretVault, @unchecked Sendable {
 /// the marketing version, build number or a transient signing fingerprint.
 enum HostKeychain: String, CaseIterable {
     case oneShot = "oneshot-secrets"
+    case decisions = "thread-decisions"
     case provider = "provider-api-keys"
     case mcp
     case skillGitHub = "skill-github"

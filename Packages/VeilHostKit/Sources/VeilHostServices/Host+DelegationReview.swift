@@ -56,6 +56,7 @@ extension HostContext {
                 in: parentPath, base: base, reviewed: target,
                 recoveryRef: "refs/veil/checkpoints/\(parentID.rawValue)/before-apply-\(commandID)")
             try store.setSetting(Self.reviewKey(id), target)
+            _ = try await processor.submit(.delegationApplied(parentID), origin: .system)
             if let taskID = current.taskID {
                 _ = try? await processor.submit(.task(.recordIntegration(
                     taskID: taskID, integration: .applied, prURL: nil, prNumber: nil

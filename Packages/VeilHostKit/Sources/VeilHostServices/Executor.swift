@@ -37,10 +37,12 @@ struct HostEffectExecutor: EffectExecutor {
     let workspaceAccess: @Sendable (String) async -> WorkspaceAccess
     /// What a team member is told when its turn starts (MA-50).
     let briefing: MemberBriefing?
+    let decisionAdvice: @Sendable (StartTurnEffect) async -> String?
     private let log = Logger(subsystem: "com.veildawn.veil.veild", category: "effects")
 
     init(sessions: SessionManager, workspace: @escaping @Sendable () async -> WorkspaceService, handoffs: HandoffReader,
          threadRefs: ThreadRefReader? = nil, promptSummary: @escaping @Sendable (ItemID) -> String? = { _ in nil },
+         decisionAdvice: @escaping @Sendable (StartTurnEffect) async -> String? = { _ in nil },
          briefing: MemberBriefing? = nil,
          summarize: @escaping @Sendable (ThreadID, TurnID) async -> Command = { _, _ in .effectCompleted },
          generateTitle: @escaping @Sendable (ThreadID, TaskID?, String) async -> Command = { _, _, _ in .effectCompleted },
@@ -56,6 +58,7 @@ struct HostEffectExecutor: EffectExecutor {
         self.handoffs = handoffs
         self.threadRefs = threadRefs
         self.promptSummary = promptSummary
+        self.decisionAdvice = decisionAdvice
         self.briefing = briefing
         self.summarize = summarize
         self.generateTitle = generateTitle
@@ -134,6 +137,9 @@ struct HostEffectExecutor: EffectExecutor {
         var effect = effect
         if let failure = await workspaceAccess(effect.workspacePath).failure(path: effect.workspacePath) {
             return (.workspaceAccessFailed(threadID: effect.threadID, turnID: effect.turnID, error: failure), .skippedInactive)
+        }
+        if effect.decisionTrigger != nil, !effect.input.isEmpty, let advice = await decisionAdvice(effect) {
+            effect.input[0].text = advice + "\n\n" + effect.input[0].text
         }
         let briefed = await applyMemberBrief(&effect)
         if let failure = briefed.failure {

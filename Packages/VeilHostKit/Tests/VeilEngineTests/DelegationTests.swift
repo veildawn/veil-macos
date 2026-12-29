@@ -15,13 +15,19 @@ import VeilProtocol
     }
 
     private func child(_ h: inout Harness, _ parent: ThreadID, _ source: TurnID, isolated: Bool = false,
-                       readOnly: Bool = false, maxDepth: Int = 2, fanout: Int = 4, limit: Int = 600,
-                       mode: RuntimeMode = .supervised) throws -> (ThreadID, TurnID) {
-        let role = RoleAssignment(id: "code", selection: .init(instance: h.codex), ceiling: mode, readOnly: readOnly,
-                                  isolated: isolated, instructions: "Test", concurrent: 1, fallback: true)
+                       readOnly: Bool = false, maxDepth: Int = 2, fanout: Int = 4, limit: Int? = nil,
+                       mode: RuntimeMode = .supervised, dependencies: [ThreadID] = [],
+                       concurrency: Int = 1, instance: InstanceID? = nil) throws -> (ThreadID, TurnID) {
+        let role = RoleAssignment(id: "code", selection: .init(instance: instance ?? h.codex), ceiling: mode, readOnly: readOnly,
+                                  isolated: isolated, instructions: "Test", concurrent: concurrency, fallback: true)
         var spec = NewThread(projectID: h.thread(parent).projectID, title: "Worker", workspaceMode: isolated ? .worktree : .main,
                              selection: role.selection, runtimeMode: mode, initialMessage: .init(text: "Do it"))
-        spec.delegation = Delegation(parent: parent, source: source, role: role, maxSeconds: limit, maxTokens: 500)
+        if let limit {
+            spec.delegation = Delegation(parent: parent, source: source, role: role, maxSeconds: limit, maxTokens: 500)
+        } else {
+            spec.delegation = Delegation(parent: parent, source: source, role: role)
+        }
+        spec.delegation?.dependencies = dependencies
         guard case let .thread(id, turn?) = try h.run(.delegate(spec, maxDepth: maxDepth, maxFanout: fanout), origin: .agent(parent)).result
         else { throw CancellationError() }
         return (id, turn)
@@ -181,5 +187,88 @@ import VeilProtocol
         #expect((h.thread(id).activeTurnID != nil) == tokens)
         #expect(h.thread(id).delegation?.cancelled == !tokens)
         #expect(h.thread(id).delegation?.limitRequest == nil)
+    }
+}
+
+extension DelegationTests {
+    @Test func nestedWorkersReportUsageWithoutInterruptingOrAskingForAnExtension() throws {
+        var h = Harness()
+        let (root, lead) = try start(&h)
+        let (worker, first) = try child(&h, root, lead)
+        try h.agent(root, lead, .turnCompleted(.completed))
+        try h.agent(worker, first, .turnStarted(nativeTurnID: nil), .usageUpdated(.init(inputTokens: 250_000)))
+        let (leaf, second) = try child(&h, worker, first)
+        try h.agent(worker, first, .turnCompleted(.completed))
+        try h.agent(leaf, second, .turnStarted(nativeTurnID: nil), .usageUpdated(.init(inputTokens: 300_000)))
+        h.clock.addTimeInterval(90_000)
+        #expect(!h.state.delegationDue(at: h.clock))
+        try h.run(.checkDelegationBudgets, origin: .system)
+        #expect(h.turn(second).stopRequested != true)
+        #expect(h.thread(leaf).delegation?.limitReason == nil)
+        try h.agent(leaf, second, .turnCompleted(.completed))
+        let returned = try #require(h.thread(worker).activeTurnID)
+        try h.agent(worker, returned, .turnStarted(nativeTurnID: nil), .turnCompleted(.completed))
+        #expect(h.state.requests.isEmpty)
+        #expect(h.thread(root).activeTurnID != nil)
+        #expect(h.thread(root).orchestration?.tokens == 550_000)
+    }
+
+    @Test func parentAndWorkersShareSlotsAndReportCombinedUsage() throws {
+        var h = Harness()
+        let (parent, lead) = try start(&h)
+        var policy = OrchestrationPolicy()
+        policy.parallelism = 1
+        try h.run(.orchestrationPolicy(parent, policy))
+        let (id, job) = try child(&h, parent, lead)
+        #expect(h.turn(job).status == .queued)
+        try h.agent(parent, lead, .usageUpdated(.init(inputTokens: 50)), .turnCompleted(.completed))
+        #expect(h.turn(job).status == .starting)
+        #expect(h.thread(parent).orchestration?.activeSince == h.clock)
+        try h.agent(id, job, .turnStarted(nativeTurnID: nil), .usageUpdated(.init(inputTokens: 70)), .turnCompleted(.completed))
+        #expect(h.thread(parent).orchestration?.tokens == 120)
+        let returned = try #require(h.thread(parent).activeTurnID)
+        #expect(h.turn(returned).decisions?.first?.action == "child")
+    }
+}
+
+extension DelegationTests {
+    @Test(arguments: [true, false])
+    func prerequisitesAndQueuedResults(_ succeeds: Bool) throws {
+        var h = Harness()
+        let (parent, lead) = try start(&h)
+        #expect(throws: DomainError.self) { try child(&h, parent, lead, dependencies: [parent]) }
+        let (first, a) = try child(&h, parent, lead, concurrency: 4)
+        let (second, b) = try child(&h, parent, lead, dependencies: [first], concurrency: 4)
+        let (third, c) = try child(&h, parent, lead, dependencies: [second], concurrency: 4)
+        #expect(h.state.queueReason(second) == "dependency")
+        try h.agent(first, a, .turnStarted(nativeTurnID: nil),
+                    .turnCompleted(succeeds ? .completed : .failed(DomainError(VPErrorCode.providerProcessExited))))
+        if succeeds {
+            #expect(h.turn(b).status == .starting)
+            try h.agent(second, b, .turnStarted(nativeTurnID: nil), .turnCompleted(.completed))
+            #expect(h.turn(c).status == .starting)
+            try h.agent(third, c, .turnStarted(nativeTurnID: nil), .turnCompleted(.completed))
+        } else {
+            #expect(h.turn(b).status == .failed && h.turn(c).status == .failed)
+            #expect(h.turn(c).startedAt == nil && h.state.queueReason(third) == "dependencyFailed")
+        }
+        let queued = try #require(h.thread(parent).queuedTurnIDs.first)
+        #expect(h.thread(parent).queuedTurnIDs == [queued])
+        #expect(h.turn(queued).pendingInput.flatMap(\.threadRefs) == [first, second, third])
+    }
+
+    @Test func sharedWritersSerializeAndLoadBreaksTiesWithoutSwitchingAccounts() throws {
+        var h = Harness()
+        let (parent, lead) = try start(&h)
+        let (first, a) = try child(&h, parent, lead, concurrency: 4)
+        let (second, b) = try child(&h, parent, lead, concurrency: 4)
+        let (third, c) = try child(&h, parent, lead, concurrency: 4, instance: h.kiro)
+        #expect(h.state.queueReason(second) == "workspace")
+        #expect(h.state.queueReason(third) == "workspace")
+        try h.agent(first, a, .turnStarted(nativeTurnID: nil), .turnCompleted(.completed))
+        #expect(h.turn(c).status == .starting && h.turn(b).status == .queued)
+        #expect(h.turn(c).selection.instance == h.kiro)
+        try h.agent(third, c, .turnStarted(nativeTurnID: nil), .turnCompleted(.completed))
+        #expect(h.turn(b).status == .starting)
     }
 }

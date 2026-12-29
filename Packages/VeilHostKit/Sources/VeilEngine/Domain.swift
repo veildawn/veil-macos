@@ -421,6 +421,7 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     public var runtimeMode: RuntimeMode
     public var parentThreadID: ThreadID?
     public var delegation: Delegation?
+    var orchestrationState: StoredOrchestration?
     public var pipeline: PipelineRun?
     public var orchestrationPrompt: String?
     public var forkedFromThreadID: ThreadID? = nil
@@ -602,6 +603,7 @@ public struct TurnRecord: Codable, Sendable, Equatable {
     /// reported its stored one gone. A second loss fails the turn.
     public var restartedAfterLostSession: Bool? = nil
     /// Why a team chat turn started (MA-56).
+    package var decisions: [OrchestrationEvent]?
     public var cause: TurnCause? = nil
 }
 

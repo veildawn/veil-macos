@@ -158,25 +158,31 @@ public struct IdleProcessBudget: Sendable {
     }
 }
 
+/// Some cases carry a complete task and thread specification. Keep the envelope
+/// small even when task creation schedules nested work on a cooperative thread.
 public enum Command: Sendable {
     // Client intents.
     case addProject(rootPath: String, name: String, git: GitInfo, guardrails: GuardrailPolicy? = nil, defaults: ProjectDefaults? = nil)
     case updateProject(id: ProjectID, name: String?)
     case deleteProject(id: ProjectID)
-    case createThread(NewThread)
+    indirect case createThread(NewThread)
     indirect case syncHistory(HistoryMutation)
     case renameThread(threadID: ThreadID, title: String)
     /// Engineering tasks (doc 06 §6.1).
-    case task(TaskCommand)
+    indirect case task(TaskCommand)
     case titleReady(threadID: ThreadID, taskID: TaskID?, title: String)
     case resumeAfterRestart(ThreadID, TurnID, String)
     case summaryReady(ThreadID, TurnID, title: String?, summary: String?)
+    case delegationApplied(ThreadID)
     case integrationResult(ThreadID, step: String, conflicts: [String])
     case startPipeline(ThreadID, PipelineRun)
     case stageReport(ThreadID, SessionID, PipelineReport)
     case pipelineTerminal(ThreadID, ItemID, String)
     case pipelineVerified(ThreadID, ItemID, Int32?)
-    case delegate(NewThread, maxDepth: Int, maxFanout: Int)
+    indirect case delegate(NewThread, maxDepth: Int, maxFanout: Int)
+    case orchestrationPolicy(ThreadID, OrchestrationPolicy)
+    case goalReport(ThreadID, TurnID, SessionID, GoalReport)
+    case externalDecision(TurnID, String, Double?, String)
     case configureOrchestration(ThreadID, WorkMode, ModelSelection?, String?)
     /// Team chats (MA-50).
     case chat(ChatCommand)

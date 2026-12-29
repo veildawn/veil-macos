@@ -148,11 +148,20 @@ struct OrchestrationStore: Sendable {
                 available.append(role.id + (purpose.isEmpty ? "" : " (\(purpose))"))
             } catch let error as DomainError { output.issues[role.id] = error.code }
         }
+        let primaryID = record?.selection.instance.rawValue ?? profile.primary.instanceID
+        let instanceHint = primaryID.isEmpty ? "" : " Current instance_id: " + primaryID + "."
         output.prompt = """
-        Veil orchestration v1. Available roles: \(available.joined(separator: ", ")).
-        Use veil_delegate_task with role and task. Explore unfamiliar code before changing it.
-        Parallelize independent work. Handle small tasks yourself. Finish your turn while waiting;
-        results return automatically. Review and synthesize them. Never merge a child's changes without human approval.
+        Veil orchestration v1. Available roles: \(available.isEmpty ? "none" : available.joined(separator: ", ")).
+        Use veil_delegate_task with task and either a configured role or instance_id (optional model).
+        No named role is required.\(instanceHint)
+        Explore unfamiliar code before changing it.
+        Before concluding an ordinary turn, call veil_goal_report with evidence against the latest user goal.
+        Use met only when all criteria are satisfied. Use incomplete for safe remaining work and blocked
+        for a missing decision, a risky retry or unavailable evidence. Never treat a report as permission.
+        Resolve verification_gaps before claiming success, or report what remains blocked.
+        Use depends_on with earlier sibling thread IDs for prerequisites in the same turn.
+        Parallelize independent work when permitted. Handle small tasks yourself. Finish your turn while waiting.
+        Results return automatically. Review and synthesize them. Never merge a child's changes without human approval.
         \(profile.instructions)
         """
         return output

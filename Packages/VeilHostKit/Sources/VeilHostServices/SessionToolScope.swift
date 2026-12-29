@@ -10,6 +10,7 @@ struct SessionToolScope: Sendable, Equatable {
 
     let context: Context
     let canDelegate: Bool
+    private var goalReporting = false
 
     init(_ context: Context, canDelegate: Bool = false) {
         self.context = context
@@ -26,6 +27,7 @@ struct SessionToolScope: Sendable, Equatable {
             context = turn.role?.member == nil ? .ordinary : .memberTask
         }
         self.init(context, canDelegate: thread.allowsDelegation(from: turn))
+        goalReporting = thread.supportsOrchestration && !turn.isRouted && turn.role == nil && !turn.compaction
     }
 
     var isMember: Bool {
@@ -39,6 +41,7 @@ struct SessionToolScope: Sendable, Equatable {
         if context == .discovery { return tool }
         if context == .answer { return tool.name == "veil_thread_read" ? tool : nil }
         switch tool.name {
+        case "veil_goal_report": return goalReporting ? tool : nil
         case "veil_delegate_task":
             guard canDelegate else { return nil }
             switch context {

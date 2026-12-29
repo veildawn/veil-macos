@@ -50,6 +50,7 @@ extension DecisionContext {
             item.threadRefs = message.threadRefs.isEmpty ? nil : message.threadRefs
             replaceText(&item, message.text)
             put(item)
+            updateGoalInput(threadID, turn: activeID, text: message.text)
             wakeForSteer(threadID)
             if var space = state.browserSpaces[threadID], space.lifecycle == .ended {
                 reactivate(&space)
@@ -271,6 +272,7 @@ extension DecisionContext {
         // compaction turn ahead of them — drop leading compaction turns so
         // the real message starts without wasting a maintenance round.
         for threadID in state.threads.keys.sorted() {
+            discardStaleAutomation(threadID)
             guard var thread = state.threads[threadID],
                   !thread.queuedTurnIDs.isEmpty,
                   thread.activeTurnID == nil,
@@ -299,11 +301,12 @@ extension DecisionContext {
             .filter { $0.lifecycle != .archived && $0.lifecycle != .done && !$0.queuedTurnIDs.isEmpty && $0.activeTurnID == nil && $0.settlingTurnID == nil && $0.workspace.isReady }
             .compactMap { thread in state.turns[thread.queuedTurnIDs[0]].map { (thread.id, $0) } }
             .sorted { ($0.1.queuedAt, $0.1.id) < ($1.1.queuedAt, $1.1.id) }
-        for (threadID, turn) in candidates {
+        for (threadID, turn) in state.balancedQueue(candidates) {
             guard state.activeTurnCount < config.globalConcurrency else { break }
             if let projectID = state.threads[threadID]?.projectID, state.activeTurnCount(projectID: projectID) >= config.perProjectConcurrency { continue }
-            guard roleSlotAvailable(turn) else { continue }
+            guard state.workerWait(threadID) == nil, state.hasOrchestrationSlot(threadID), roleSlotAvailable(turn) else { continue }
             start(threadID, turn.id)
+            startOrchestrationClock(threadID, turn: turn.id)
         }
     }
 
@@ -461,6 +464,10 @@ extension DecisionContext {
                                            workspacePath: path, resumeNativeSessionID: session.nativeSessionID, input: input, handoff: handoff,
                                            systemInstructions: instructions, compaction: turn.compaction, projectID: thread.projectID)
         launch.readOnlyRole = turn.role?.readOnly
+        launch.decisionTrigger = decisionTrigger(thread, turn, input)
+        if let trigger = launch.decisionTrigger, let first = input.first {
+            beginOrchestration(threadID, turn: turnID, trigger: trigger, input: first)
+        }
         launch.member = turn.role?.member
         launch.stageReport = thread.delegation?.managed == true && thread.delegation?.returned == false
         enqueue(.startTurn(launch), lane: threadID)
@@ -484,6 +491,7 @@ extension DecisionContext {
         guard let target = state.turns[targetTurnID], target.threadID == threadID else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "target_turn_id"])
         }
+        thread.orchestration?.clearGoal()
         var affectedCount = 0
         let affectedTurns = state.turns.values
             .filter { $0.threadID == threadID && $0.ordinal >= target.ordinal }
@@ -650,7 +658,7 @@ extension DecisionContext {
         put(thread)
     }
 
-    mutating func cancelQueuedTurn(_ threadID: ThreadID, turnID: TurnID, steer: Bool) throws {
+    mutating func cancelQueuedTurn(_ threadID: ThreadID, turnID: TurnID, steer: Bool, reschedule: Bool = true) throws {
         var thread = try thread(threadID)
         guard var turn = state.turns[turnID], turn.threadID == threadID else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "turn_id"])
@@ -721,13 +729,14 @@ extension DecisionContext {
                 item.threadRefs = input.threadRefs.isEmpty ? nil : input.threadRefs
                 replaceText(&item, input.text)
                 put(item)
+                updateGoalInput(threadID, turn: target.activeID, text: input.text)
                 enqueue(.steerTurn(
                     sessionID: target.sessionID,
                     turnID: target.activeID,
                     input: TurnInput(itemID: item.id, text: input.text, attachments: input.attachments, threadRefs: input.threadRefs)
                 ), lane: threadID)
             }
-        } else {
+        } else if reschedule {
             schedule()
         }
     }
@@ -739,7 +748,7 @@ extension DecisionContext {
         guard var turn = state.turns[turnID], !turn.status.isTerminal, var thread = state.threads[turn.threadID] else { return }
         let wasStopping = turn.interruptRequested || turn.stopRequested == true
         let acknowledged = turn.status == .running || turn.status == .waitingRequest
-        if startFailed { turn.providerAccepted = false }
+        if startFailed && !acknowledged && turn.providerAccepted != true { turn.providerAccepted = false }
         let itemStatus: ItemStatus
         switch outcome {
         case .completed:
@@ -780,6 +789,7 @@ extension DecisionContext {
         if case .failed = outcome { wake(&thread) }
         if turn.status == .limited { wake(&thread) }
 
+        if wasStopping { thread.orchestration?.stopped = true }
         if thread.activeTurnID == turnID { thread.activeTurnID = nil }
         if turn.compaction, turn.status == .completed, thread.activeSessionID == turn.sessionID,
            state.instances[turn.selection.instance]?.capabilities.rollbackStopsAtCompaction == true {
@@ -945,6 +955,7 @@ extension DecisionContext {
         }
         if phase == .after, thread.settlingTurnID == turnID { thread.settlingTurnID = nil }
         put(thread)
+        if phase == .after, (turnStats?.files ?? 0) > 0 { invalidateWorkspaceEvidence(threadID, turn: turnID, checkpoint: true) }
         if thread.settlingTurnID == nil {
             settleInactiveThread(threadID)
         }

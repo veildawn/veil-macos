@@ -12,6 +12,19 @@ import VeilWorkspace
 extension HostContext {
     /// Routes for orchestration, pipelines, roles and delegation.
     static func registerOrchestration(_ routes: inout HostRouter.Builder) {
+        routes.on(.threadProgressGet) { host, request, call in
+            guard call.peer == .macApp else { throw DomainError(VPErrorCode.notAuthorized) }
+            return try await host.threadProgress(request.threadID)
+        }
+        routes.on(.threadPolicyPut) { host, request, call in try await host.setThreadPolicy(request, call: call) }
+        routes.on(.decisionGet) { host, request, call in
+            guard call.peer == .macApp else { throw DomainError(VPErrorCode.notAuthorized) }
+            return try await host.decisions.settings(request.threadID)
+        }
+        routes.on(.decisionPut) { host, request, call in
+            guard call.peer == .macApp else { throw DomainError(VPErrorCode.notAuthorized) }
+            return try await host.decisions.update(request)
+        }
         routes.on(.pipelineStart) { host, request, call in try await host.handlePipelineStart(request, call) }
         routes.on(.pipelineRead) { host, request, call in try await host.handlePipelineRead(request, call) }
         routes.on(.orchestratorGet) { host, request, call in try await host.handleOrchestratorGet(request, call) }

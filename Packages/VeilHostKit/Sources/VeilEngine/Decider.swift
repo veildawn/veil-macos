@@ -173,8 +173,12 @@ struct DecisionContext {
                     put(taskRecord)
                 }
             }
+        case let .delegationApplied(id):
+            guard case .system = envelope.origin else { throw DomainError(VPErrorCode.notAuthorized) }
+            integrationChanged(id)
         case let .integrationResult(id, step, conflicts):
             guard case .system = envelope.origin else { throw DomainError(VPErrorCode.notAuthorized) }
+            integrationChanged(id)
             let ok = step == "done"
             var item = newItem(thread: id, turn: nil, kind: .notice, status: ok ? .completed : .failed)
             item.notice = NoticeRecord(code: ok ? "integration.done" : "integration.stopped",
@@ -205,6 +209,12 @@ struct DecisionContext {
             if case let .thread(childID, turnID) = result {
                 createDelegatedSubtaskIfNeeded(childThreadID: childID, turnID: turnID, job: job, spec: spec)
             }
+        case let .orchestrationPolicy(id, policy):
+            try configurePolicy(id, policy)
+        case let .goalReport(id, turn, session, report):
+            try recordGoal(id, turn: turn, session: session, report: report)
+        case let .externalDecision(id, label, confidence, source):
+            try recordExternalDecision(id, label: label, confidence: confidence, source: source)
         case let .configureOrchestration(id, mode, primary, prompt):
             var record = try thread(id)
             try requireOrdinaryThread(record)
@@ -237,6 +247,7 @@ struct DecisionContext {
             finishTaskSend(taskSend, turnID: sent.turn, itemID: sent.item)
             result = .sent(turn: sent.turn, item: sent.item, queued: sent.queued)
         case let .interruptTurn(threadID):
+            stopOrchestration(threadID)
             cancelPipeline(threadID)
             cancelDelegation(threadID)
             stopChildren(of: threadID)

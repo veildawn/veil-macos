@@ -60,6 +60,12 @@ public enum HostToolCatalog {
                           "argument": ["type": "string"], "x": ["type": "integer"], "y": ["type": "integer"],
                           "end_x": ["type": "integer"], "end_y": ["type": "integer"], "duration_ms": ["type": "integer"]],
                          required: ["id", "frame_id", "action"]), readOnly: false),
+        Tool(name: "veil_goal_report",
+             description: "Report current progress against the user's goal. Include evidence and concrete remaining items for incomplete or blocked work.",
+             schema: obj(["verdict": ["type": "string", "enum": ["met", "incomplete", "blocked"]],
+                          "evidence": ["type": "string", "maxLength": 4096],
+                          "remaining": ["type": "array", "maxItems": 16, "items": ["type": "string", "maxLength": 512]]],
+                         required: ["verdict", "evidence"]), readOnly: false),
         Tool(name: "veil_stage_report",
              description: "Submit this pipeline stage's verdict, concise summary and actionable findings once. A changes verdict requires findings.",
              schema: obj(["verdict": ["type": "string", "enum": ["complete", "approve", "changes", "pass", "fail", "reproduced", "not_reproduced"]],
@@ -318,6 +324,7 @@ struct HostToolDispatcher: Sendable {
     let environment: @Sendable (ThreadID) async throws -> [String: String]
     let mcpPort: @Sendable () -> UInt16
     let observer: any ProcessObserver
+    var eventPump: EventPump? = nil
     var mobiles: MobileDevices? = nil
     /// The team (MA-50): a member's tasks, questions and notes go through it.
     var team: TeamService? = nil
@@ -330,6 +337,29 @@ struct HostToolDispatcher: Sendable {
             switch name {
             case _ where name.hasPrefix("veil_device_"):
                 return await mobileTool(name, arguments, thread, sessionID)
+            case "veil_goal_report":
+                guard let sessionID, let raw = arguments["verdict"]?.string,
+                      let verdict = GoalReport.Verdict(rawValue: raw), let evidence = arguments["evidence"]?.string,
+                      arguments["remaining"] == nil || arguments["remaining"]?.array != nil else { return errorResult("invalid_goal_report") }
+                let pending = arguments["remaining"]?.array ?? []
+                let remaining = pending.compactMap(\.string)
+                guard pending.count == remaining.count else { return errorResult("invalid_goal_report") }
+                let report = GoalReport(verdict: verdict, evidence: evidence, remaining: remaining)
+                guard let active = await processor.read({ $0.threads[thread]?.activeTurnID }) else {
+                    throw DomainError(VPErrorCode.notAuthorized)
+                }
+                await eventPump?.waitForPendingEvents()
+                _ = try await processor.submit(.goalReport(thread, active, sessionID, report), origin: .agent(thread))
+                let gaps = await processor.read { state -> [String] in
+                    guard let row = state.threads[thread], row.activeTurnID == active,
+                          let run = row.orchestration else { return ["turn_ended"] }
+                    var gaps = run.verificationGaps
+                    if state.threads.values.contains(where: { $0.parentThreadID == thread && $0.delegation?.returned == false }) {
+                        gaps.append("pending_children")
+                    }
+                    return gaps
+                }
+                return jsonResult(["ok": true, "verification_gaps": .array(gaps.map { JSON($0) })])
             case "veil_stage_report":
                 guard let sessionID, let fields = arguments.object,
                       Set(fields.keys).isSubset(of: ["verdict", "summary", "findings"]),

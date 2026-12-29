@@ -60,6 +60,11 @@ extension DecisionContext {
                                   inputItemIDs: [item.id], queuedAt: now, pendingInput: [input])
         thread.nextTurnOrdinal += 1
         thread.queuedTurnIDs.append(turnID)
+        // The goal revision was applied when the user steered the live turn.
+        // Re-deliver the message without applying a second append or undo.
+        if item.kind == .userMessage, original.role == nil, !original.isRouted {
+            thread.orchestration?.requeuedSteers.insert(item.id)
+        }
         put(thread)
         put(followUp)
         var notice = newItem(thread: thread.id, turn: nil, kind: .notice, status: .completed)

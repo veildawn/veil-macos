@@ -40,6 +40,7 @@ struct ThreadTitleMenu: View {
     @Binding var missingPath: String?
 
     @State private var presented = false
+    @State private var showDecision = false
     @State private var managing = false
 
     var body: some View {
@@ -52,6 +53,10 @@ struct ThreadTitleMenu: View {
         let summary = [name, plan.title, branch, plan.notice ?? "", path]
             .filter { !$0.isEmpty }.joined(separator: "\n")
         Menu {
+            if thread.workMode == .orchestrated && thread.parentThreadID.isEmpty && thread.pipelineTemplate.isEmpty && thread.chatKind == .unspecified {
+                Button("decision.thread") { showDecision = true }
+                Divider()
+            }
             ThreadActions(thread: thread, showWorkspace: { presented = true })
         } label: {
             HStack(spacing: 5) {
@@ -81,6 +86,7 @@ struct ThreadTitleMenu: View {
                 managing = true
             }
         }
+        .sheet(isPresented: $showDecision) { ThreadProgressView(id: thread.id) }
         .sheet(isPresented: $managing) {
             WorktreeManager(
                 projectID: thread.projectID,

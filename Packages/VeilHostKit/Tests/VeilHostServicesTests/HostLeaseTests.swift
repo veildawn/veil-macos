@@ -11,7 +11,7 @@ import VeilSystem
     @Test func debugKeychainServicesAreSeparateAndReleaseNamesStayCompatible() {
         let release = Set(HostKeychain.allCases.map { $0.service(for: .release) })
         let debug = Set(HostKeychain.allCases.map { $0.service(for: .debug) })
-        #expect(release == ["com.veildawn.veil.mcp", "com.veildawn.veil.oneshot-secrets",
+        #expect(release == ["com.veildawn.veil.mcp", "com.veildawn.veil.thread-decisions", "com.veildawn.veil.oneshot-secrets",
                             "com.veildawn.veil.provider-api-keys", "com.veildawn.veil.inbound-mcp",
                             "com.veildawn.veil.mobile-access", "com.veildawn.veil.skill-github"])
         #expect(debug.count == release.count)

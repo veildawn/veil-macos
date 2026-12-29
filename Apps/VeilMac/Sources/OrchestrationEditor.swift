@@ -211,7 +211,7 @@ struct OrchestrationEditor: View {
     }
 }
 
-private struct OrchestrationProfileEditor: View {
+struct OrchestrationProfileEditor: View {
     @Binding var profile: VPOrchestratorProfile
     let providers: [VPProviderInstance]
     let global: Bool
@@ -231,8 +231,14 @@ private struct OrchestrationProfileEditor: View {
             Stepper(value: $profile.maxFanout, in: 1...32) {
                 LabeledContent("orchestration.fanout", value: profile.maxFanout.formatted())
             }
+        }
+        Section {
             TextField("orchestration.seconds", value: $profile.maxSeconds, format: .number)
             TextField("orchestration.tokens", value: $profile.maxTokens, format: .number)
+        } header: {
+            Text("orchestration.teamPipelineLimits")
+        } footer: {
+            Text("orchestration.ordinaryUsage")
         }
         Section("orchestration.roles") {
             ForEach($profile.roles, id: \.id) { $role in
