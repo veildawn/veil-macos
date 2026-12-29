@@ -344,7 +344,8 @@ public enum VeilLabels {
         case VPErrorCode.providerProtocolError where !clamped(detail).isEmpty:
             return string("error.provider.protocol_error.detail \(clamped(detail))")
         case "provider.upstream_retrying":
-            let base = detail.isEmpty ? string("error.provider.upstream_retrying") : string("error.provider.upstream_retrying \(detail)")
+            let reason = retryDetail(detail)
+            let base = reason.isEmpty ? string("error.provider.upstream_retrying") : string("error.provider.upstream_retrying \(reason)")
             let attemptNum = Int(attempt) ?? 0
             let maxNum = Int(max) ?? 0
             if attemptNum > 0 && maxNum > 0 {
@@ -377,6 +378,7 @@ public enum VeilLabels {
         }
 
         guard !chosen.isEmpty else { return string("error.provider.turn_failed") }
+        if let label = requestFailureLabel(chosen) { return label }
         if fromReason {
             switch chosen.lowercased() {
             case "error", "unknown", "unknown_error", "opencode_error":
@@ -393,8 +395,6 @@ public enum VeilLabels {
                 return string("error.provider.turn_failed.max_turns")
             case "compact_failed":
                 return string("error.provider.turn_failed.compact_failed")
-            case "httpconnectionfailed":
-                return string("error.provider.turn_failed.connection_failed")
             default:
                 break
             }

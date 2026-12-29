@@ -333,18 +333,65 @@ import VeilProtocol
         #expect(VeilLabels.error(saved) == VeilLabels.string("error.provider.turn_failed.content_filter"))
     }
 
-    @Test func turnFailedIncludesDetailAndTranslatesKnownReasons() {
-        let withReason = VeilLabels.error(VPVeilError(
-            code: VPErrorCode.providerTurnFailed,
-            args: ["driver": "opencode", "reason": "Cannot connect to API: ECONNRESET"]
-        ))
-        #expect(withReason.contains("Cannot connect to API: ECONNRESET"))
+    @Test func workspaceRoutingFailureUsesLocalizedConnectionError() {
+        let message = "workspace routing discovery failed"
+        let expected = VeilLabels.string("error.provider.turn_failed.connection_failed")
+        for args in [
+            ["driver": "codex", "reason": "other", "message": message],
+            ["detail": " Workspace routing\n discovery failed. "],
+            ["reason": message]
+        ] {
+            #expect(VeilLabels.error(VPVeilError(code: VPErrorCode.providerTurnFailed, args: args)) == expected)
+        }
 
+        let diagnostic = "\(message): HTTP 403"
+        let error = VPVeilError(code: VPErrorCode.providerTurnFailed, args: ["message": diagnostic])
+        #expect(VeilLabels.error(error).contains(diagnostic))
+    }
+
+    @Test func agentsShareLocalizedRequestFailuresAndPreserveCodes() {
+        let disconnected = VeilLabels.string("error.provider.turn_failed.disconnected")
+        let connection = VeilLabels.string("error.provider.turn_failed.connection_failed")
+        let unavailable = VeilLabels.string("error.provider.turn_failed.unavailable")
+        let timeout = VeilLabels.string("error.provider.turn_failed.timeout")
+        let cases = [
+            ("opencode", "reason", "Cannot connect to API: ECONNRESET", "\(disconnected) (ECONNRESET)"),
+            ("opencode", "reason", "Cannot connect to API: ECONNRESET: The socket connection was closed unexpectedly.", "\(disconnected) (ECONNRESET)"),
+            ("opencode", "message", "Internal server error (500)", "\(unavailable) (HTTP 500)"),
+            ("opencode", "reason", "The model provider failed the request (HTTP 502).", "\(unavailable) (HTTP 502)"),
+            ("pi", "reason", "529 overloaded", "\(unavailable) (HTTP 529)"),
+            ("pi", "reason", "TypeError: fetch failed", connection),
+            ("claude", "reason", "API Error: Connection error.", connection),
+            ("claude", "reason", "API Error: Request timed out.", timeout),
+            ("kimi", "message", "All connection attempts failed", connection),
+            ("grok", "message", "request error: error sending request for url (https://api.example.com): client error (Connect): Broken pipe (os error 32)", disconnected),
+            ("kiro", "message", "Internal error — connect ETIMEDOUT", "\(timeout) (ETIMEDOUT)"),
+            ("zcode", "message", "getaddrinfo ENOTFOUND api.example.com", "\(VeilLabels.string("error.provider.turn_failed.dns_failed")) (ENOTFOUND)"),
+            ("dsh", "message", "HTTP 403 Forbidden", "\(VeilLabels.string("error.provider.turn_failed.forbidden")) (HTTP 403)"),
+            ("devin", "detail", "Invalid API key", VeilLabels.string("error.provider.turn_failed.authentication")),
+            ("codex", "message", "error sending request for url (https://api.example.com/v1)", connection)
+        ]
+        for (driver, field, raw, expected) in cases {
+            let error = VPVeilError(code: VPErrorCode.providerTurnFailed, args: ["driver": driver, field: raw])
+            #expect(VeilLabels.error(error) == expected, "\(driver) \(raw)")
+        }
+    }
+
+    @Test func requestErrorsKeepUnrecognizedDiagnostics() {
+        for raw in ["Tool failed: fetch failed", "HTTP 403: access denied by policy", "timeout in build script",
+                    "Error: config is not valid TOML", "Cannot connect to API: custom proxy rejected the request"] {
+            let error = VPVeilError(code: VPErrorCode.providerTurnFailed, args: ["message": raw])
+            #expect(VeilLabels.error(error).contains(raw))
+            #expect(VeilLabels.retryDetail(raw) == raw)
+        }
+    }
+
+    @Test func turnFailedIncludesDetailAndTranslatesKnownReasons() {
         let prefersMessage = VeilLabels.error(VPVeilError(
             code: VPErrorCode.providerTurnFailed,
             args: ["driver": "codex", "reason": "httpConnectionFailed", "message": "TLS handshake failed"]
         ))
-        #expect(prefersMessage.contains("TLS handshake failed"))
+        #expect(prefersMessage == VeilLabels.string("error.provider.turn_failed.tls_failed"))
         #expect(!prefersMessage.contains("httpConnectionFailed"))
 
         let base = VeilLabels.string("error.provider.turn_failed")
@@ -378,6 +425,7 @@ import VeilProtocol
         #expect(!zeroMax.contains("/0"))
         #expect(zeroMax.contains("2"))
         #expect(zeroMax.contains("ECONNRESET"))
+        #expect(zeroMax.contains(VeilLabels.string("error.provider.turn_failed.disconnected")))
 
         let noMax = VeilLabels.error(VPVeilError(
             code: "provider.upstream_retrying",
@@ -391,5 +439,8 @@ import VeilProtocol
             args: ["attempt": "2", "max": "3", "detail": "timeout"]
         ))
         #expect(bounded.contains("(2/3)"))
+        #expect(bounded.contains(VeilLabels.string("retry.timeout")))
+        #expect(VeilLabels.retryDetail("API Error: Connection error.") == VeilLabels.string("retry.connection_failed"))
+        #expect(VeilLabels.retryDetail("429 Too Many Requests") == "\(VeilLabels.string("error.provider.turn_failed.throttled")) (HTTP 429)")
     }
 }

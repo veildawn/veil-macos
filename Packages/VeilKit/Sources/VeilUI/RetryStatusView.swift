@@ -22,12 +22,7 @@ struct RetryStatusView: View {
     }
 
     private var detail: String {
-        let raw = (error.args["detail"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        switch raw.lowercased() {
-        case "request timed out", "timeout", "request timeout", "request_timeout":
-            return VeilLabels.string("retry.timeout")
-        default: return raw
-        }
+        VeilLabels.retryDetail(error.args["detail"] ?? "")
     }
 
     static var offlineLabel: some View {

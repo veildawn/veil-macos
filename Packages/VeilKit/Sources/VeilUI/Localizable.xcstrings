@@ -9333,31 +9333,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The agent's usage limit was reached."
+            "value" : "The agent has reached a request or usage limit."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントの利用上限に達しました。"
+            "value" : "エージェントのリクエスト数または使用量が上限に達しました。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "에이전트의 사용량 한도에 도달했습니다."
+            "value" : "에이전트의 요청 횟수 또는 사용량이 한도에 도달했습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体的用量额度已用完。"
+            "value" : "智能体已达到请求频率或用量上限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能體的用量額度已用完。"
+            "value" : "智能體已達到請求頻率或用量上限。"
           }
         }
       }
@@ -9432,6 +9432,41 @@
         }
       }
     },
+    "error.provider.turn_failed.authentication" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authentication failed. Check your sign-in or API key."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証に失敗しました。ログイン状態または API キーを確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인증에 실패했습니다. 로그인 상태 또는 API 키를 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份验证失败。请检查登录状态或 API 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分驗證失敗。請檢查登入狀態或 API 金鑰。"
+          }
+        }
+      }
+    },
     "error.provider.turn_failed.compact_failed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9473,31 +9508,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not connect to the model service."
+            "value" : "Could not connect to the model service. Check your network connection and try again."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "モデルサービスに接続できませんでした。"
+            "value" : "モデルサービスに接続できませんでした。ネットワーク接続を確認して、もう一度お試しください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "모델 서비스에 연결하지 못했습니다."
+            "value" : "모델 서비스에 연결하지 못했습니다. 네트워크 연결을 확인한 후 다시 시도하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法连接到模型服务。"
+            "value" : "无法连接到模型服务。请检查网络连接后重试。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法連接到模型服務。"
+            "value" : "無法連線到模型服務。請檢查網路連線後再試一次。"
           }
         }
       }
@@ -9568,6 +9603,111 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "智能體報告了一個錯誤：%@"
+          }
+        }
+      }
+    },
+    "error.provider.turn_failed.disconnected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection to the model service was interrupted."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルサービスとの接続が切れました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 서비스와의 연결이 끊겼습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与模型服务的连接已中断。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與模型服務的連線已中斷。"
+          }
+        }
+      }
+    },
+    "error.provider.turn_failed.dns_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not resolve the model service address. Check your network and DNS settings."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルサービスのアドレスを解決できませんでした。ネットワークと DNS の設定を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 서비스 주소를 확인할 수 없습니다. 네트워크 및 DNS 설정을 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法解析模型服务地址。请检查网络和 DNS 设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法解析模型服務位址。請檢查網路和 DNS 設定。"
+          }
+        }
+      }
+    },
+    "error.provider.turn_failed.forbidden" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model service denied access. Check your permissions."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルサービスへのアクセスが拒否されました。アクセス権を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 서비스에 대한 접근이 거부되었습니다. 접근 권한을 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型服务拒绝了请求。请检查访问权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型服務拒絕了請求。請檢查存取權限。"
           }
         }
       }
@@ -9708,6 +9848,146 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模型服務供應商的內容篩選器中斷了這次回覆。"
+          }
+        }
+      }
+    },
+    "error.provider.turn_failed.throttled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many requests. Try again later."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストが多すぎます。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求过于频繁，请稍后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請求過於頻繁，請稍後再試。"
+          }
+        }
+      }
+    },
+    "error.provider.turn_failed.timeout" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model request timed out. Try again later."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルへのリクエストがタイムアウトしました。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 요청 시간이 초과되었습니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型请求超时，请稍后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型請求逾時，請稍後再試。"
+          }
+        }
+      }
+    },
+    "error.provider.turn_failed.tls_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not establish a secure connection to the model service. Check your certificate and proxy settings."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルサービスへの安全な接続を確立できませんでした。証明書とプロキシの設定を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 서비스에 안전하게 연결할 수 없습니다. 인증서 및 프록시 설정을 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法与模型服务建立安全连接。请检查证书和代理设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法與模型服務建立安全連線。請檢查憑證和代理伺服器設定。"
+          }
+        }
+      }
+    },
+    "error.provider.turn_failed.unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model service is temporarily unavailable. Try again later."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在モデルサービスを利用できません。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일시적으로 모델 서비스를 사용할 수 없습니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型服务暂时不可用，请稍后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型服務暫時無法使用，請稍後再試。"
           }
         }
       }
@@ -23193,6 +23473,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中風險"
+          }
+        }
+      }
+    },
+    "retry.connection_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not connect to the model service"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルサービスに接続できませんでした"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 서비스 연결 실패"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到模型服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線到模型服務"
           }
         }
       }

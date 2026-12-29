@@ -59813,31 +59813,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The agent's usage limit was reached."
+            "value" : "The agent has reached a request or usage limit."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントの使用上限に達しました。"
+            "value" : "エージェントのリクエスト数または使用量が上限に達しました。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "에이전트의 사용량 한도에 도달했습니다."
+            "value" : "에이전트의 요청 횟수 또는 사용량이 한도에 도달했습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体的用量额度已用完。"
+            "value" : "智能体已达到请求频率或用量上限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能體的用量額度已用完。"
+            "value" : "智能體已達到請求頻率或用量上限。"
           }
         }
       }
@@ -113430,31 +113430,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usage limit reached"
+            "value" : "Request or usage limit reached"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "利用上限に達しました"
+            "value" : "リクエスト数または使用量が上限に達しました"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용량 한도에 도달했습니다"
+            "value" : "요청 횟수 또는 사용량 한도 도달"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "额度已用完"
+            "value" : "已达到请求频率或用量上限"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "額度已用完"
+            "value" : "已達到請求頻率或用量上限"
           }
         }
       }
