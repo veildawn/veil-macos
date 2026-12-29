@@ -70,6 +70,7 @@ struct PiCustomProviderSheet: View {
     @State private var preview: Task<Void, Never>?
     @State private var saving = false
     @State private var failure: String?
+    @State private var failureDetail: String?
     @State private var connectionChanged = false
     @State private var presetTag: String
     @State private var fetchGeneration = 0
@@ -213,7 +214,7 @@ struct PiCustomProviderSheet: View {
                 }
                 .onChange(of: skipCertificateVerification) { connectionDidChange() }
                 .onChange(of: key) {
-                    if publicCatalog { failedAPI = nil; failure = nil }
+                    if publicCatalog { failedAPI = nil; failure = nil; failureDetail = nil }
                     else { connectionDidChange() }
                 }
             Divider()
@@ -222,11 +223,20 @@ struct PiCustomProviderSheet: View {
             Text("providers.verify.automatic")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let failure {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let failedAPI { Text(VPCustomModelProvider.title(for: failedAPI)).bold() }
-                    Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let failedAPI { Text(VPCustomModelProvider.title(for: failedAPI)).bold() }
+                        Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.callout).foregroundStyle(VeilTheme.danger)
+                    if let failureDetail {
+                        Text(verbatim: failureDetail)
+                            .font(.caption)
+                            .foregroundStyle(VeilTheme.danger.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
                 }
-                .font(.callout).foregroundStyle(VeilTheme.danger)
             } else if connectionChanged {
                 Text("providers.custom.changed")
                     .font(.callout).foregroundStyle(.secondary)
@@ -569,6 +579,7 @@ struct PiCustomProviderSheet: View {
         preview = nil
         failedAPI = nil
         failure = nil
+        failureDetail = nil
         connectionChanged = false
         filter = ""
         adding = false
@@ -579,6 +590,7 @@ struct PiCustomProviderSheet: View {
     private func connectionDidChange() {
         failedAPI = nil
         failure = nil
+        failureDetail = nil
         connectionChanged = !catalog.ids.isEmpty
     }
 
@@ -586,6 +598,7 @@ struct PiCustomProviderSheet: View {
         guard !busy, canFetch || !manual.isEmpty else { return }
         failedAPI = nil
         failure = nil
+        failureDetail = nil
         fetchGeneration += 1
         let generation = fetchGeneration
         let request = VPProviderCatalogPreviewRequest.with {
@@ -623,6 +636,7 @@ struct PiCustomProviderSheet: View {
         saving = true
         failedAPI = nil
         failure = nil
+        failureDetail = nil
         var config = catalog.configuration(baseURL: effectiveBaseURL)
         config.apiBaseUrls = addresses
         config.displayName = trimmedName
@@ -642,6 +656,7 @@ struct PiCustomProviderSheet: View {
     }
 
     private func showError(_ error: Error) {
+        failureDetail = nil
         guard let error = error as? VPRemoteError else {
             failure = VeilLabels.error(VPVeilError(code: VPErrorCode.connectionClosed))
             return
@@ -649,7 +664,8 @@ struct PiCustomProviderSheet: View {
         failedAPI = error.error.args["api"]
         switch error.error.args["field"] ?? error.error.args["reason"] {
         case "anthropic_messages", "verification_failed", "verification_network", "verification_limit":
-            failure = AgentLibraryModel.message(error)
+            failure = AgentLibraryModel.verificationHeadline(error) ?? AgentLibraryModel.message(error)
+            failureDetail = AgentLibraryModel.verificationContext(error.error.args)
         case "incompatible_api": failure = String(localized: "providers.verify.incompatible")
         case "api": failure = String(localized: "providers.verify.failed")
         case "base_url": failure = String(localized: "providers.custom.badURL")

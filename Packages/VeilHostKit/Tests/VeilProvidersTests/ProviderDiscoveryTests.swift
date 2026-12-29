@@ -3,6 +3,7 @@ import os
 import Testing
 import VeilEngine
 import VeilProtocol
+import VeilSystem
 @testable import VeilProviders
 
 @Suite struct ProviderDiscoveryTests {
@@ -284,5 +285,188 @@ import VeilProtocol
                 try PiCustomProvider.explicitConfiguration(input, addresses: addresses, shared: true)
             }
         }
+    }
+
+    private func requestModel(_ request: URLRequest) throws -> String {
+        let body = try #require(request.httpBody)
+        return try #require(try JSONValue.parse(body)["model"]?.string)
+    }
+
+    @Test func verificationFallsBackPastRateLimitedModel() async throws {
+        let config = CustomModelProvider(baseURL: baseURL, api: "openai-completions",
+                                         manualModelIDs: ["group/deepseek-flash", "group/free-flash", "group/dev-steady"])
+        let candidate = try await PiCustomProvider.prepare(id: "veil-magpie", config: config, key: key, manualOnly: true)
+        let probed = OSAllocatedUnfairLock(initialState: [String]())
+        try await candidate.verifyConnection(key: key) { request in
+            let model = try self.requestModel(request)
+            probed.withLock { $0.append(model) }
+            if model == "group/deepseek-flash" {
+                return (429, Data(#"{"error":{"message":"Token Plan quota exceeded"}}"#.utf8))
+            }
+            return (200, Data(#"{"choices":[{"message":{"role":"assistant"},"finish_reason":"stop"}]}"#.utf8))
+        }
+        #expect(probed.withLock { $0 } == ["group/deepseek-flash", "group/free-flash"])
+    }
+
+    @Test func verificationRetriesModelErrorsAndFailsFastOnProtocolOrAuthErrors() async throws {
+        let config = CustomModelProvider(baseURL: baseURL, api: "openai-completions", manualModelIDs: ["m1", "m2"])
+        let candidate = try await PiCustomProvider.prepare(id: "veil-example", config: config, key: key, manualOnly: true)
+        let retryCases: [(Int, String)] = [
+            (400, #"{"error":{"message":"model unsupported"}}"#),
+            (404, #"{"error":{"message":"model not found"}}"#),
+            (503, #"{"error":{"message":"upstream overloaded"}}"#),
+            (200, #"{"error":{"message":"temporary model error"}}"#),
+        ]
+        for (status, body) in retryCases {
+            let probed = OSAllocatedUnfairLock(initialState: [String]())
+            try await candidate.verifyConnection(key: key) { request in
+                let model = try self.requestModel(request)
+                probed.withLock { $0.append(model) }
+                if model == "m1" { return (status, Data(body.utf8)) }
+                return (200, Data(#"{"choices":[{"message":{"role":"assistant"},"finish_reason":"stop"}]}"#.utf8))
+            }
+            #expect(probed.withLock { $0 } == ["m1", "m2"])
+        }
+
+        let failFastCases: [(Int, String, String)] = [
+            (401, #"{"error":{"message":"bad key"}}"#, "auth"),
+            (403, #"{"error":{"message":"forbidden"}}"#, "auth"),
+            (404, "<html>not found</html>", "verification_failed"),
+            (200, #"{"data":[]}"#, "verification_failed"),
+        ]
+        for (status, body, expectedReason) in failFastCases {
+            let probed = OSAllocatedUnfairLock(initialState: [String]())
+            do {
+                try await candidate.verifyConnection(key: key) { request in
+                    let model = try self.requestModel(request)
+                    probed.withLock { $0.append(model) }
+                    return (status, Data(body.utf8))
+                }
+                Issue.record("Expected failure for status \(status)")
+            } catch let error as DomainError {
+                #expect(error.args["reason"] == expectedReason)
+                #expect(probed.withLock { $0 } == ["m1"])
+            }
+        }
+
+        let networkProbed = OSAllocatedUnfairLock(initialState: [String]())
+        do {
+            try await candidate.verifyConnection(key: key) { request in
+                let model = try self.requestModel(request)
+                networkProbed.withLock { $0.append(model) }
+                throw URLError(.timedOut)
+            }
+            Issue.record("Expected network failure")
+        } catch let error as DomainError {
+            #expect(error.args["reason"] == "verification_network")
+            #expect(networkProbed.withLock { $0 } == ["m1"])
+        }
+    }
+
+    @Test func verificationCapsProbesAndPrefersRateLimitMetadata() async throws {
+        let many = (1...10).map { "m\($0)" }
+        let config = CustomModelProvider(baseURL: baseURL, api: "openai-completions", manualModelIDs: many)
+        let candidate = try await PiCustomProvider.prepare(id: "veil-example", config: config, key: key, manualOnly: true)
+        let probed = OSAllocatedUnfairLock(initialState: [String]())
+        do {
+            try await candidate.verifyConnection(key: key) { request in
+                let model = try self.requestModel(request)
+                probed.withLock { $0.append(model) }
+                return (429, Data(#"{"error":{"message":"Quota exhausted"}}"#.utf8))
+            }
+            Issue.record("Expected verification limit failure")
+        } catch let error as DomainError {
+            #expect(probed.withLock { $0 }.count == ModelProviderBinding.maxProbeModels)
+            #expect(error.args["reason"] == "verification_limit")
+            #expect(error.args["model"] == "m1")
+            #expect(error.args["attempted"] == "\(ModelProviderBinding.maxProbeModels)")
+            #expect(error.args["detail"] == "Quota exhausted")
+        }
+
+        let three = CustomModelProvider(baseURL: baseURL, api: "openai-completions", manualModelIDs: ["m1", "m2", "m3"])
+        let mixed = try await PiCustomProvider.prepare(id: "veil-example", config: three, key: key, manualOnly: true)
+        do {
+            try await mixed.verifyConnection(key: key) { request in
+                let model = try self.requestModel(request)
+                if model == "m2" { return (429, Data(#"{"error":{"message":"Rate limited"}}"#.utf8)) }
+                return (400, Data(#"{"error":{"message":"Bad request"}}"#.utf8))
+            }
+            Issue.record("Expected mixed failure")
+        } catch let error as DomainError {
+            #expect(error.args["reason"] == "verification_limit")
+            #expect(error.args["model"] == "m2")
+            #expect(error.args["attempted"] == "3")
+            #expect(error.args["detail"] == "Rate limited")
+        }
+    }
+
+    @Test func verificationErrorDetailRedactsSecretsAndTruncates() {
+        let secret = "local-secret-value"
+        let json = Data(#"{"error":{"message":"Rejected local-secret-value for user@example.com"}}"#.utf8)
+        let detail = ModelProviderBinding.verificationErrorDetail(json, key: secret)
+        #expect(detail != nil)
+        #expect(detail?.contains(secret) == false)
+        #expect(detail?.contains("user@example.com") == false)
+        #expect(detail?.contains("[redacted]") == true)
+
+        #expect(ModelProviderBinding.verificationErrorDetail(Data("<html>error</html>".utf8), key: secret) == nil)
+
+        let longMessage = String(repeating: "quota exceeded ", count: 20)
+        let longJSON = Data("{\"message\":\"\(longMessage)\"}".utf8)
+        let truncated = ModelProviderBinding.verificationErrorDetail(longJSON, key: secret)
+        #expect(truncated?.hasSuffix("…") == true)
+        #expect(truncated?.count == 181)
+    }
+
+    @Test func verificationSkipsIncompatibleModelsDuringFallback() async throws {
+        var config = CustomModelProvider(baseURL: baseURL, api: "openai-completions", manualModelIDs: ["only-msg", "chat-1", "chat-2"])
+        config.modelAPIs = [
+            "only-msg": ["anthropic-messages"],
+            "chat-1": ["openai-completions"],
+            "chat-2": ["openai-completions"],
+        ]
+        let candidate = try await PiCustomProvider.prepare(id: "veil-example", config: config, key: key, manualOnly: true)
+        let probed = OSAllocatedUnfairLock(initialState: [String]())
+        try await candidate.verifyConnection(key: key) { request in
+            let model = try self.requestModel(request)
+            probed.withLock { $0.append(model) }
+            if model == "chat-1" { return (429, Data(#"{"error":{"message":"busy"}}"#.utf8)) }
+            return (200, Data(#"{"choices":[{"message":{"role":"assistant"},"finish_reason":"stop"}]}"#.utf8))
+        }
+        #expect(probed.withLock { $0 } == ["chat-1", "chat-2"])
+    }
+
+    @Test func catalogHTTPPreservesBoundedNon200Bodies() async throws {
+        let server = try LoopbackHTTPServer { request in
+            if request.path == "/limited" {
+                return .text(429, #"{"error":{"message":"quota reached"}}"#, type: "application/json")
+            }
+            return .text(500, String(repeating: "x", count: 32_768), type: "text/plain")
+        }
+        defer { server.stop() }
+        let limitedURL = try #require(URL(string: "http://127.0.0.1:\(server.port)/limited"))
+        let (limitedStatus, limitedData) = try await ProviderCatalogHTTP.fetch(URLRequest(url: limitedURL), skipVerification: false)
+        #expect(limitedStatus == 429)
+        #expect(ModelProviderBinding.verificationErrorDetail(limitedData) == "quota reached")
+
+        let largeURL = try #require(URL(string: "http://127.0.0.1:\(server.port)/large"))
+        let (largeStatus, largeData) = try await ProviderCatalogHTTP.fetch(URLRequest(url: largeURL), skipVerification: false)
+        #expect(largeStatus == 500)
+        #expect(largeData.count == ProviderCatalogHTTP.maxErrorBytes)
+    }
+
+    @Test func nativeCatalogVerificationFallsBackPast429() async throws {
+        let base = "https://opencode.ai/inference/go/openai/v1"
+        var config = CustomModelProvider(baseURL: base, api: "openai-completions", manualModelIDs: ["m1", "m2"])
+        config.modelAPIs = ["m1": ["openai-completions"], "m2": ["openai-completions"]]
+        let candidate = try await PiCustomProvider.prepare(id: "veil-example", config: config, key: key, manualOnly: true)
+        let probed = OSAllocatedUnfairLock(initialState: [String]())
+        try await candidate.verifyNativeCatalog(key: key, models: ["m1", "m2"], driver: "opencode") { request in
+            let model = try self.requestModel(request)
+            probed.withLock { $0.append(model) }
+            if model == "m1" { return (429, Data(#"{"error":{"message":"quota"}}"#.utf8)) }
+            return (200, Data(#"{"choices":[{"message":{"role":"assistant"},"finish_reason":"stop"}]}"#.utf8))
+        }
+        #expect(probed.withLock { $0 } == ["m1", "m2"])
     }
 }

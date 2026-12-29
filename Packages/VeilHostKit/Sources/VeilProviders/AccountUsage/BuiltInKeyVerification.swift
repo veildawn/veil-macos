@@ -20,7 +20,7 @@ extension ModelProviderBinding {
             case "google": request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
             default: request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
             }
-            let data = try await verificationData(request, driver: driver, fetch: fetch)
+            let data = try await verificationData(request, driver: driver, key: key, fetch: fetch)
             guard let json = try? JSONValue.parse(data), json["error"] == nil || json["error"] == .null else {
                 throw unavailable("verification_failed", driver: driver)
             }
@@ -52,17 +52,24 @@ extension ModelProviderBinding {
         case "qwen-token-plan", "qwen-token-plan-individual": "qwen-token-plan-sgp"
         default: DriverRegistry.builtInDescriptors[driver]?.policy.verificationPlans[provider]
         }
-        let config: CustomModelProvider
+        let api: String
+        let baseURL: String
         if let plan, let endpoint = CodingPlanPreset.all.first(where: { $0.slug == plan }) {
-            config = .init(baseURL: endpoint.completions, api: "openai-completions", manualModelIDs: [upstream])
+            api = "openai-completions"
+            baseURL = endpoint.completions
         } else if provider == "ant-ling" {
-            config = .init(baseURL: "https://api.ant-ling.com/anthropic", api: VPCustomModelProvider.messagesAPI,
-                           manualModelIDs: [upstream])
+            api = VPCustomModelProvider.messagesAPI
+            baseURL = "https://api.ant-ling.com/anthropic"
         } else {
             guard let base = inferenceEndpoints[provider] else { throw unavailable("verification_failed", driver: driver) }
-            config = .init(baseURL: base, api: provider == "meta" ? "openai-responses" : "openai-completions",
-                           manualModelIDs: [upstream])
+            api = provider == "meta" ? "openai-responses" : "openai-completions"
+            baseURL = base
         }
+        let extra = available.compactMap { VPModelInfo.upstreamID($0.id, provider: provider) }.filter {
+            validModelID($0) && (api != VPCustomModelProvider.messagesAPI || ($0 != "default" && !$0.hasPrefix("-")))
+        }
+        let candidateIDs = Array(unique([upstream] + extra).prefix(Self.maxProbeModels))
+        let config = CustomModelProvider(baseURL: baseURL, api: api, manualModelIDs: candidateIDs)
         if provider == "opencode" || provider == "opencode-go" {
             var lookup = config
             lookup.manualModelIDs = []

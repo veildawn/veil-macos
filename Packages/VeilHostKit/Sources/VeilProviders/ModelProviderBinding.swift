@@ -239,20 +239,59 @@ public struct ModelProviderBinding: Codable, Sendable, Equatable {
         else { request.setValue(key, forHTTPHeaderField: "x-api-key") }
     }
 
+    private static let maxVerificationDetailCharacters = 180
+
+    private enum ProbeFailure: Error {
+        case fatal(DomainError)
+        case retryable(DomainError)
+        var error: DomainError {
+            switch self {
+            case .fatal(let error), .retryable(let error): error
+            }
+        }
+    }
+
+    private enum MessagesStreamResult {
+        case valid
+        case rateLimited(String?)
+        case incompatible(String?)
+    }
+
     /// A public catalog or a manually supplied model ID cannot authenticate a key.
     /// Send only a fixed prompt, never a conversation, to the exact inference route.
+    /// Try up to `maxProbeModels` compatible models on model-level or 429 failures.
     package func verifyConnection(key: String, driver: String? = nil, probeLocal: Bool = false, fetch: UsageHTTPFetch? = nil) async throws {
         guard !usesKey || !key.isEmpty else { throw Self.invalid("api_key") }
-        guard let model = probeModel(for: config.api) else { throw Self.invalid("api") }
         let messages = config.api == VPCustomModelProvider.messagesAPI
         let base = try Self.normalized(config.baseURL, messages: messages)
         guard usesKey || Self.loopback(base.host ?? "") else { throw Self.invalid("api_key") }
+        let models = probeModels(for: config.api)
+        guard !models.isEmpty else { throw Self.invalid("api") }
         if !usesKey && !probeLocal && config.api == "openai-completions" { return }
+        var retryableErrors: [DomainError] = []
+        for model in models {
+            try Task.checkCancellation()
+            do {
+                try await verifyModel(model, base: base, key: key, driver: driver, fetch: fetch)
+                return
+            } catch ProbeFailure.fatal(let error) {
+                throw error
+            } catch ProbeFailure.retryable(let error) {
+                retryableErrors.append(error)
+            }
+        }
+        var chosen = retryableErrors.first { $0.args["reason"] == "verification_limit" } ?? retryableErrors[0]
+        if retryableErrors.count > 1 { chosen.args["attempted"] = String(retryableErrors.count) }
+        throw chosen
+    }
+
+    private func verifyModel(_ model: String, base: URL, key: String, driver: String?, fetch: UsageHTTPFetch?) async throws {
+        let messages = config.api == VPCustomModelProvider.messagesAPI
         let path: String
         let body: JSONValue
         switch config.api {
         case VPCustomModelProvider.messagesAPI:
-            guard !config.skipCertificateVerification else { throw Self.invalid("api") }
+            guard !config.skipCertificateVerification else { throw ProbeFailure.fatal(Self.invalid("api")) }
             path = "messages"
             body = ["model": .string(model), "messages": [["role": "user", "content": "Hi"]],
                     "max_tokens": 1, "stream": true]
@@ -264,7 +303,7 @@ public struct ModelProviderBinding: Codable, Sendable, Equatable {
         case "openai-responses":
             path = "responses"
             body = ["model": .string(model), "input": "Hi", "max_output_tokens": 16, "store": false, "stream": false]
-        default: throw Self.invalid("api")
+        default: throw ProbeFailure.fatal(Self.invalid("api"))
         }
         var request = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 20)
         request.httpMethod = "POST"
@@ -276,15 +315,25 @@ public struct ModelProviderBinding: Codable, Sendable, Equatable {
             request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         }
         request.httpBody = try body.serialized()
-        let data = try await Self.verificationData(request, driver: driver, skipTLS: config.skipCertificateVerification, fetch: fetch)
-        let incompatible = Self.unavailable(messages ? "anthropic_messages" : "verification_failed", driver: driver)
+        let data = try await Self.verificationResponse(request, driver: driver, model: model, key: key,
+                                                       skipTLS: config.skipCertificateVerification, fetch: fetch)
         if messages {
-            guard Self.isMessagesStream(data) else { throw incompatible }
-            return
+            switch Self.inspectMessagesStream(data, key: key) {
+            case .valid: return
+            case .rateLimited(let detail):
+                throw ProbeFailure.retryable(Self.unavailable("verification_limit", driver: driver, model: model, detail: detail))
+            case .incompatible(let detail):
+                throw ProbeFailure.fatal(Self.unavailable("anthropic_messages", driver: driver, model: model, detail: detail))
+            }
         }
-        guard let json = try? JSONValue.parse(data), json["error"] == nil || json["error"] == .null else {
-            throw incompatible
+        guard let json = try? JSONValue.parse(data) else {
+            throw ProbeFailure.fatal(Self.unavailable("verification_failed", driver: driver, model: model))
         }
+        if json["error"] != nil && json["error"] != .null {
+            throw ProbeFailure.retryable(Self.unavailable("verification_failed", driver: driver, model: model,
+                                                          detail: Self.verificationErrorDetail(json, key: key)))
+        }
+        let incompatible = ProbeFailure.fatal(Self.unavailable("verification_failed", driver: driver, model: model))
         if config.api == "openai-completions" {
             guard let choice = json["choices"]?.array?.first, choice["message"]?["role"]?.string == "assistant",
                   ["stop", "length"].contains(choice["finish_reason"]?.string ?? "") else { throw incompatible }
@@ -296,40 +345,114 @@ public struct ModelProviderBinding: Codable, Sendable, Equatable {
         }
     }
 
-    static func verificationData(_ request: URLRequest, driver: String?, skipTLS: Bool = false,
-                                 fetch: UsageHTTPFetch?) async throws -> Data {
+    static func verificationData(_ request: URLRequest, driver: String?, model: String? = nil, key: String = "",
+                                 skipTLS: Bool = false, fetch: UsageHTTPFetch?) async throws -> Data {
+        do {
+            return try await verificationResponse(request, driver: driver, model: model, key: key, skipTLS: skipTLS, fetch: fetch)
+        } catch let failure as ProbeFailure {
+            throw failure.error
+        }
+    }
+
+    private static func verificationResponse(_ request: URLRequest, driver: String?, model: String?, key: String,
+                                             skipTLS: Bool = false, fetch: UsageHTTPFetch?) async throws -> Data {
         let response: (statusCode: Int, data: Data)
         do {
             if let fetch { response = try await fetch(request) }
             else { response = try await ProviderCatalogHTTP.fetch(request, skipVerification: skipTLS) }
-        } catch { throw unavailable("verification_network", driver: driver) }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw ProbeFailure.fatal(unavailable("verification_network", driver: driver, model: model))
+        }
         try Task.checkCancellation()
         switch response.statusCode {
-        case 401, 403: throw unavailable("auth", driver: driver)
-        case 429: throw unavailable("verification_limit", driver: driver)
-        case 200 where response.data.count <= ProviderCatalogHTTP.maxBytes: return response.data
-        default: throw unavailable("verification_failed", driver: driver)
+        case 401, 403:
+            throw ProbeFailure.fatal(unavailable("auth", driver: driver))
+        case 429:
+            throw ProbeFailure.retryable(unavailable("verification_limit", driver: driver, model: model,
+                                                     detail: Self.verificationErrorDetail(response.data, key: key)))
+        case 200 where response.data.count <= ProviderCatalogHTTP.maxBytes:
+            return response.data
+        case 400, 422, 500...599:
+            throw ProbeFailure.retryable(unavailable("verification_failed", driver: driver, model: model,
+                                                     detail: Self.verificationErrorDetail(response.data, key: key)))
+        case 404:
+            let detail = Self.verificationErrorDetail(response.data, key: key)
+            let error = unavailable("verification_failed", driver: driver, model: model, detail: detail)
+            throw detail != nil ? ProbeFailure.retryable(error) : ProbeFailure.fatal(error)
+        default:
+            throw ProbeFailure.fatal(unavailable("verification_failed", driver: driver, model: model,
+                                                 detail: Self.verificationErrorDetail(response.data, key: key)))
         }
     }
 
-    private static func isMessagesStream(_ data: Data) -> Bool {
+    static func verificationErrorDetail(_ data: Data, key: String = "") -> String? {
+        guard !data.isEmpty, let json = try? JSONValue.parse(data) else { return nil }
+        return verificationErrorDetail(json, key: key)
+    }
+
+    static func verificationErrorDetail(_ json: JSONValue, key: String = "") -> String? {
+        let candidates = [
+            json["error"]?["message"]?.string,
+            json["error"]?.string,
+            json["message"]?.string,
+            json["detail"]?["message"]?.string,
+            json["detail"]?.string,
+            json["msg"]?.string,
+        ]
+        guard let raw = candidates.compactMap({ $0 }).first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            return nil
+        }
+        let cleaned = String(String.UnicodeScalarView(raw.unicodeScalars.map { scalar in
+            (scalar == "\t" || scalar == "\r" || scalar == "\n") ? " " : scalar
+        }.filter { $0.value >= 0x20 && $0.value != 0x7F }))
+        let collapsed = cleaned.replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = ProcessDiagnostics.redact(collapsed)
+        if key.utf8.count >= 4 {
+            text = text.replacingOccurrences(of: key, with: "[redacted]")
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        guard text.count > maxVerificationDetailCharacters else { return text }
+        return String(text.prefix(maxVerificationDetailCharacters)) + "…"
+    }
+
+    private static func inspectMessagesStream(_ data: Data, key: String) -> MessagesStreamResult {
         var started = false
+        var sawDataLine = false
         for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) where line.hasPrefix("data:") {
-            guard let event = try? JSONValue.parse(Data(line.dropFirst(5).utf8)) else { return false }
+            sawDataLine = true
+            guard let event = try? JSONValue.parse(Data(line.dropFirst(5).utf8)) else { return .incompatible(nil) }
             switch event["type"]?.string {
             case "message_start":
                 started = event["message"]?["type"]?.string == "message" && event["message"]?["role"]?.string == "assistant"
-            case "message_stop": return started
-            case "error": return false
+            case "message_stop":
+                return started ? .valid : .incompatible(nil)
+            case "error":
+                let detail = Self.verificationErrorDetail(event, key: key)
+                if event["error"]?["type"]?.string == "rate_limit_error" {
+                    return .rateLimited(detail)
+                }
+                return .incompatible(detail)
             default: break
             }
         }
-        return false
+        if !sawDataLine, let json = try? JSONValue.parse(data), json["type"]?.string == "error" {
+            let detail = Self.verificationErrorDetail(json, key: key)
+            if json["error"]?["type"]?.string == "rate_limit_error" {
+                return .rateLimited(detail)
+            }
+            return .incompatible(detail)
+        }
+        return .incompatible(nil)
     }
 
-    static func unavailable(_ reason: String, driver: String?) -> DomainError {
+    static func unavailable(_ reason: String, driver: String?, model: String? = nil, detail: String? = nil) -> DomainError {
         var args = ["reason": reason]
         args["driver"] = driver
+        if let model, !model.isEmpty { args["model"] = model }
+        if let detail, !detail.isEmpty { args["detail"] = detail }
         return DomainError(VPErrorCode.providerModelUnavailable, args)
     }
 
@@ -375,15 +498,22 @@ public struct ModelProviderBinding: Codable, Sendable, Equatable {
 
 enum ProviderCatalogHTTP {
     static let maxBytes = 2 << 20
+    static let maxErrorBytes = 16 << 10
     static func fetch(_ request: URLRequest, skipVerification: Bool) async throws -> (Int, Data) {
         guard let url = request.url else { throw URLError(.badURL) }
         let session = skipVerification ? ProviderHTTPS.session(for: url, configuration: UsageHTTP.session.configuration) : UsageHTTP.session
         defer { if skipVerification { session.invalidateAndCancel() } }
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard http.statusCode == 200 else { return (http.statusCode, Data()) }
-        guard http.expectedContentLength <= maxBytes else { throw URLError(.dataLengthExceedsMaximum) }
         var data = Data()
+        if http.statusCode != 200 {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count >= maxErrorBytes { break }
+            }
+            return (http.statusCode, data)
+        }
+        guard http.expectedContentLength <= maxBytes else { throw URLError(.dataLengthExceedsMaximum) }
         for try await byte in bytes {
             guard data.count < maxBytes else { throw URLError(.dataLengthExceedsMaximum) }
             data.append(byte)

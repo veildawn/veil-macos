@@ -125,11 +125,18 @@ extension ModelProviderBinding {
         throw failure ?? invalid("api")
     }
 
-    /// Prefer an explicit match to a model with no metadata. Do not try
+    package static let maxProbeModels = 4
+
+    /// Prefer explicit matches to models with no metadata. Do not try
     /// incompatible IDs or multiply paid probes by the size of the catalog.
+    func probeModels(for api: String, limit: Int = Self.maxProbeModels) -> [String] {
+        let explicit = modelIDs.filter { config.apis(for: $0)?.contains(api) == true }
+        let unknown = modelIDs.filter { config.apis(for: $0) == nil }
+        return Array((explicit + unknown).prefix(limit))
+    }
+
     func probeModel(for api: String) -> String? {
-        modelIDs.first { config.apis(for: $0)?.contains(api) == true }
-            ?? modelIDs.first { config.apis(for: $0) == nil }
+        probeModels(for: api, limit: 1).first
     }
 
     private func verify(_ route: Route, key: String, driver: String?, fetch: UsageHTTPFetch?) async throws -> Route {
@@ -211,16 +218,29 @@ extension ModelProviderBinding {
     }
 
     /// A native CLI's default model may require a different protocol from
-    /// the first preset URL. Verify only one of the CLI's advertised models.
+    /// the first preset URL. Verify up to maxProbeModels advertised models.
     func verifyNativeCatalog(key: String, models: [String], driver: String, fetch: UsageHTTPFetch?) async throws {
         let routes = try config.candidates(shared: true, preferBearer: false)
-        for id in models {
-            guard let apis = config.apis(for: id), let route = routes.first(where: { apis.contains($0.api) }) else { continue }
+        let candidates = Array(Self.unique(models).compactMap { id -> (String, Route)? in
+            guard let apis = config.apis(for: id), let route = routes.first(where: { apis.contains($0.api) }) else { return nil }
+            return (id, route)
+        }.prefix(Self.maxProbeModels))
+        guard !candidates.isEmpty else { throw Self.incompatibleAPI }
+        var failures: [DomainError] = []
+        for (id, route) in candidates {
+            try Task.checkCancellation()
             let candidate = Self(id: self.id, config: config, modelIDs: [id], usesKey: usesKey)
-            _ = try await candidate.verify(route, key: key, driver: driver, fetch: fetch)
-            return
+            do {
+                _ = try await candidate.verify(route, key: key, driver: driver, fetch: fetch)
+                return
+            } catch let error as DomainError {
+                guard ["verification_limit", "verification_failed"].contains(error.args["reason"]) else { throw error }
+                failures.append(error)
+            }
         }
-        throw Self.incompatibleAPI
+        var chosen = failures.first { $0.args["reason"] == "verification_limit" } ?? failures[0]
+        if failures.count > 1 { chosen.args["attempted"] = String(failures.count) }
+        throw chosen
     }
 
     private static var incompatibleAPI: DomainError {
