@@ -20,7 +20,7 @@ extension HostContext {
         let (_, path) = try readyWorkspacePath(for: request.threadID)
         let entries: [WorkspaceFileEntry]
         do {
-            entries = try workspace().listDirectory(workspace: path, directory: request.directory)
+            entries = try workspace().listDirectory(workspace: path, directory: request.directory, allowExternal: request.allowExternal)
         } catch let error as WorkspaceFileError {
             throw mapFileError(error, path: request.directory)
         }
@@ -43,7 +43,7 @@ extension HostContext {
         let maxBytes: Int? = request.maxBytes == 0 ? nil : Int(request.maxBytes)
         let result: WorkspaceFileReadResult
         do {
-            result = try workspace().readFile(workspace: path, path: request.path, maxBytes: maxBytes)
+            result = try workspace().readFile(workspace: path, path: request.path, maxBytes: maxBytes, allowExternal: request.allowExternal)
         } catch let error as WorkspaceFileError {
             throw mapFileError(error, path: request.path)
         }

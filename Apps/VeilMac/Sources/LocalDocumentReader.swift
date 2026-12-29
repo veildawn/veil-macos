@@ -11,6 +11,7 @@ struct LocalDocumentReader: View {
     let kind: FileReaderKind
     let workspace: String
     let path: String
+    let hostPath: String
     @State private var url: URL?
     @State private var failed = false
     @State private var tables: [String] = []
@@ -41,7 +42,7 @@ struct LocalDocumentReader: View {
             } else { ProgressView() }
         }
         .task {
-            guard let target = MarkdownFileLinks.localFile(path: path, workspace: workspace) else {
+            guard let target = MarkdownFileLinks.localFile(path: path, workspace: workspace, hostPath: hostPath) else {
                 failed = true
                 return
             }

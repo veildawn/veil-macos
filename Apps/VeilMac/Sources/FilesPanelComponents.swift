@@ -5,6 +5,86 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+struct FileBrowserToolbar: View {
+    @Binding var query: String
+    let workspace: String
+    let browserRoot: String
+    let loadingList: Bool
+    let browse: (String) -> Void
+    let openFile: (String) -> Void
+    let refresh: () -> Void
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if browserRoot.isEmpty {
+                searchField
+            } else {
+                InspectorButton(icon: .back, help: "inspector.files.workspace") {
+                    browse("")
+                }
+                Text(verbatim: (browserRoot as NSString).lastPathComponent)
+                    .font(.system(size: 12.5))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(Text(verbatim: browserRoot))
+            }
+            InspectorButton(icon: .folder, help: "inspector.files.open") {
+                chooseFileOrFolder()
+            }
+            if loadingList { ProgressView().controlSize(.mini) }
+            InspectorButton(icon: .refresh, help: "inspector.files.refresh") {
+                refresh()
+            }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            InspectorGlyph(.search, size: 14)
+                .foregroundStyle(VeilTheme.secondaryText)
+            TextField("inspector.files.search", text: $query)
+                .onSubmit {
+                    if query.hasPrefix("/") || query.hasPrefix("~/") || query.hasPrefix("../") {
+                        openFile(query)
+                    }
+                }
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    InspectorGlyph(.close, size: 13)
+                        .foregroundStyle(VeilTheme.tertiaryText)
+                }
+                .buttonStyle(.plain)
+                .help(Text("inspector.files.search.clear"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(VeilTheme.primaryText.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func chooseFileOrFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        let directory = browserRoot.isEmpty ? workspace : browserRoot
+        if !directory.isEmpty {
+            let base = URL(fileURLWithPath: workspace, isDirectory: true)
+            panel.directoryURL = URL(fileURLWithPath: directory, isDirectory: true, relativeTo: base)
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if url.hasDirectoryPath {
+            browse(url.path)
+        } else {
+            openFile(url.path)
+        }
+    }
+}
+
 struct TreeEntryRow: View {
     let entry: VPFileEntry
     let depth: Int
@@ -51,7 +131,7 @@ struct TreeEntryRow: View {
         .buttonStyle(HoverHighlightStyle())
         .help(Text(verbatim: entry.path))
         .contextMenu {
-            if !entry.isDirectory, FileReaderKind(entry.path) != .media, !WorkspaceImageKind.isRasterImagePath(entry.path) {
+            if !entry.isDirectory, !entry.path.hasPrefix("/"), FileReaderKind(entry.path) != .media, !WorkspaceImageKind.isRasterImagePath(entry.path) {
                 Button("inspector.files.edit", action: onEdit)
             }
             Button("inspector.files.copy_path", action: onCopyPath)

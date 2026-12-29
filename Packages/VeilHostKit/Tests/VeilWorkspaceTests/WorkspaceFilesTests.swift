@@ -42,6 +42,44 @@ import Testing
         #expect(nested.first?.isDirectory == false)
     }
 
+    @Test func externalPreviewsFollowLinksWithoutGrantingWritesOrGitAccess() throws {
+        let (service, root, outside) = try makeWorkspace()
+        defer {
+            try? FileManager.default.removeItem(atPath: root)
+            try? FileManager.default.removeItem(atPath: outside)
+        }
+        let manager = FileManager.default
+        try manager.createSymbolicLink(atPath: "\(root)/linked", withDestinationPath: outside)
+        try manager.createDirectory(atPath: "\(outside)/.git", withIntermediateDirectories: true)
+        try manager.createSymbolicLink(atPath: "\(outside)/hidden", withDestinationPath: "\(outside)/.git")
+        let entries = try service.listDirectory(workspace: root, directory: "", allowExternal: true)
+        #expect(entries.contains { $0.path == "linked" && $0.isDirectory })
+        let linked = try service.listDirectory(workspace: root, directory: "linked", allowExternal: true)
+        #expect(linked.map(\.path) == ["linked/secret.txt"])
+        try manager.createSymbolicLink(atPath: "\(outside)/loop", withDestinationPath: outside)
+        let loop = try service.listDirectory(workspace: root, directory: "\(outside)/loop", allowExternal: true)
+        #expect(loop.first?.path == "\(outside)/loop/loop")
+        let absolute = try #require(PathTools.canonical("\(outside)/secret.txt"))
+        let sibling = "../" + (outside as NSString).lastPathComponent + "/secret.txt"
+        for path in [absolute, sibling, "escape.txt", "linked/secret.txt"] {
+            let preview = try service.readFile(workspace: root, path: path, allowExternal: true)
+            #expect(preview.path == absolute)
+            #expect(preview.content == "outside\n")
+            #expect(preview.readOnly)
+            #expect(throws: WorkspaceFileError.outsideWorkspace) {
+                try service.writeFile(workspace: root, path: path, content: "changed", expectedSHA256: nil)
+            }
+        }
+        for path in ["\(outside)/.git", "linked/hidden", "\(outside)/hidden"] {
+            #expect(throws: WorkspaceFileError.outsideWorkspace) {
+                try service.listDirectory(workspace: root, directory: path, allowExternal: true)
+            }
+        }
+        let local = try service.readFile(workspace: root, path: "alpha.txt", allowExternal: true)
+        #expect(!local.readOnly)
+        #expect(local.path == "alpha.txt")
+    }
+
     @Test func readFileHandlesTextBinaryOversizedAndSecurityGuards() throws {
         let (service, root, outside) = try makeWorkspace()
         defer {

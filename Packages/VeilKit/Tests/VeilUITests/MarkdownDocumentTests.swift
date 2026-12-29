@@ -106,7 +106,10 @@ import Testing
         #expect(try link("data:text/plain,example") == nil)
         #expect(try link("file://example.org/file.md") == nil)
         #expect(try link("//example.org/file.md") == nil)
-        #expect(try link("../../elsewhere.md") == nil)
+        #expect(try link("../../elsewhere.md") == .file(.init(path: "../elsewhere.md")))
+        #expect(MarkdownDocument.destination(URL(string: "sibling.md")!, from: "/notes/README.md") ==
+                .file(.init(path: "/notes/sibling.md")))
+        #expect(MarkdownDocument.imagePath("image.png", from: "/notes/README.md") == "/notes/image.png")
     }
 
     @Test func imageReferencesStayWithinWorkspace() {

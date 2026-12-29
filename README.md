@@ -85,7 +85,9 @@ For **Outcome unknown**, check the local base, remote branch, and PRs first. Onl
 
 Click a local image in a conversation to open it in a separate window. You can zoom, copy the image, or download the original. Right-click the image and choose **Quote in Conversation** to add it to the original conversation’s draft.
 
-Click a workspace file in a conversation, terminal or file list to open it in **Files**. Unsupported formats stay in the panel. Choose **More → Reveal in Finder** to locate the file. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff.
+Use the folder button in **Files** to open a file or browse a folder anywhere on your Mac. Files outside the workspace open read-only. Click the back arrow beside the folder path to return to the workspace.
+
+Click a local file in a conversation, terminal or file list to open it in **Files**. Unsupported formats stay in the panel. Choose **More → Reveal in Finder** to locate the file. A reference like `Route.swift:10` jumps to the line. Switch between preview and source for Markdown, CSV/TSV, JSON/JSONL, diagrams, math and static HTML. The panel also displays images, PDFs, system-supported media and Office documents, ZIP contents and read-only SQLite samples. Use **Changes** to review the diff.
 
 ![Veil in dark mode with the Codex conversation beside the changes to search.ts that preserve tags and page numbers.](./Docs/screenshots/changes-en.webp)
 

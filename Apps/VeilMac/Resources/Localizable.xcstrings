@@ -30288,31 +30288,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The workspace has no matching visible files."
+            "value" : "No visible files match in this folder."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ワークスペースに一致する表示可能なファイルがありません。"
+            "value" : "このフォルダに一致する表示可能なファイルがありません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "작업 공간에 일치하는 표시 가능한 파일이 없습니다."
+            "value" : "이 폴더에 일치하는 표시 가능한 파일이 없습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作区里没有匹配的可见文件。"
+            "value" : "此文件夹中没有匹配的可见文件。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作區里沒有匹配的可見文件。"
+            "value" : "此檔案夾中沒有符合的可見檔案。"
           }
         }
       }
@@ -30978,6 +30978,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更多"
+          }
+        }
+      }
+    },
+    "inspector.files.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open File or Folder…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルまたはフォルダを開く…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 또는 폴더 열기…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开文件或文件夹…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開檔案或檔案夾…"
           }
         }
       }
@@ -31818,6 +31853,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有未保存的更改"
+          }
+        }
+      }
+    },
+    "inspector.files.workspace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to Workspace"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースに戻る"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 공간으로 돌아가기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回工作區"
           }
         }
       }

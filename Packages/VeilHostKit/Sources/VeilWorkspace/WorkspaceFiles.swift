@@ -84,8 +84,8 @@ extension WorkspaceService {
     /// Ceiling for previewable raster images over VP (matches `Blobs.maxBytes`, safely under `FrameCodec.defaultMaxFrameBytes`).
     public static let imageReadMaxBytes = 6 * 1024 * 1024
 
-    public func listDirectory(workspace: String, directory: String) throws -> [WorkspaceFileEntry] {
-        let resolved = try resolveExistingPath(directory, in: workspace, allowRoot: true)
+    public func listDirectory(workspace: String, directory: String, allowExternal: Bool = false) throws -> [WorkspaceFileEntry] {
+        let resolved = try resolveExistingPath(directory, in: workspace, listing: true, allowExternal: allowExternal)
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: resolved.resolvedPath, isDirectory: &isDir), isDir.boolValue else {
             throw WorkspaceFileError.invalidPath
@@ -102,7 +102,7 @@ extension WorkspaceService {
         for name in entries where name.lowercased() != ".git" {
             let childFull = (resolved.resolvedPath as NSString).appendingPathComponent(name)
             guard let childCanonical = PathTools.canonical(childFull),
-                  isInsideWorkspace(childCanonical, root: resolved.canonicalRoot),
+                  allowExternal || isInsideWorkspace(childCanonical, root: resolved.canonicalRoot),
                   !containsGitComponent(relativePath(of: childCanonical, inside: resolved.canonicalRoot)) else {
                 continue
             }
@@ -117,10 +117,10 @@ extension WorkspaceService {
                 let attrs = try? FileManager.default.attributesOfItem(atPath: childCanonical)
                 size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
             }
-            let relPath = resolved.normalizedRelative.isEmpty ? name : "\(resolved.normalizedRelative)/\(name)"
+            let childPath = (resolved.clientPath as NSString).appendingPathComponent(name)
             items.append(WorkspaceFileEntry(
                 name: name,
-                path: relPath,
+                path: childPath,
                 isDirectory: childIsDir.boolValue,
                 sizeBytes: size
             ))
@@ -134,8 +134,8 @@ extension WorkspaceService {
         }
     }
 
-    public func readFile(workspace: String, path: String, maxBytes: Int? = nil) throws -> WorkspaceFileReadResult {
-        let resolved = try resolveExistingPath(path, in: workspace, allowRoot: false)
+    public func readFile(workspace: String, path: String, maxBytes: Int? = nil, allowExternal: Bool = false) throws -> WorkspaceFileReadResult {
+        let resolved = try resolveExistingPath(path, in: workspace, listing: false, allowExternal: allowExternal)
 
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: resolved.resolvedPath, isDirectory: &isDir) else {
@@ -156,9 +156,9 @@ extension WorkspaceService {
         }
         let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
         let modifiedAt = attrs[.modificationDate] as? Date
-        let readOnly = Darwin.access(resolved.resolvedPath, W_OK) != 0
+        let readOnly = resolved.clientPath.hasPrefix("/") || Darwin.access(resolved.resolvedPath, W_OK) != 0
 
-        let extensionMediaType = Self.imageMediaType(forPath: resolved.normalizedRelative)
+        let extensionMediaType = Self.imageMediaType(forPath: resolved.clientPath)
         var peekedRasterMediaType: String?
         if extensionMediaType == nil,
            size > UInt64(Self.defaultReadMaxBytes),
@@ -186,7 +186,7 @@ extension WorkspaceService {
 
         if size > UInt64(limit) {
             return WorkspaceFileReadResult(
-                path: resolved.normalizedRelative,
+                path: resolved.clientPath,
                 content: "",
                 data: Data(),
                 mediaType: peekedRasterMediaType ?? extensionMediaType ?? "",
@@ -209,7 +209,7 @@ extension WorkspaceService {
         let sha = Self.sha256Hex(data)
         if let magicMediaType = Self.rasterImageMediaType(forHeader: data) {
             return WorkspaceFileReadResult(
-                path: resolved.normalizedRelative,
+                path: resolved.clientPath,
                 content: "",
                 data: data,
                 mediaType: magicMediaType,
@@ -224,11 +224,11 @@ extension WorkspaceService {
 
         // Keep the read-only plist decoder on the authorized host-read path.
         // Other binary formats still do not send bytes to the Mac inspector.
-        let fileExtension = (resolved.normalizedRelative as NSString).pathExtension.lowercased()
+        let fileExtension = (resolved.clientPath as NSString).pathExtension.lowercased()
         if ["plist", "entitlements", "stringsdict"].contains(fileExtension),
            data.count <= Self.defaultReadMaxBytes, data.starts(with: "bplist00".utf8) {
             return WorkspaceFileReadResult(
-                path: resolved.normalizedRelative,
+                path: resolved.clientPath,
                 content: "",
                 data: data,
                 mediaType: "application/x-apple-binary-plist",
@@ -246,7 +246,7 @@ extension WorkspaceService {
         if hasNulByte {
             let media = (!isSVGExtension ? extensionMediaType : nil) ?? ""
             return WorkspaceFileReadResult(
-                path: resolved.normalizedRelative,
+                path: resolved.clientPath,
                 content: "",
                 data: media.hasPrefix("image/") ? data : Data(),
                 mediaType: media,
@@ -261,7 +261,7 @@ extension WorkspaceService {
         guard let text = String(data: data, encoding: .utf8) else {
             let media = (!isSVGExtension ? extensionMediaType : nil) ?? ""
             return WorkspaceFileReadResult(
-                path: resolved.normalizedRelative,
+                path: resolved.clientPath,
                 content: "",
                 data: media.hasPrefix("image/") ? data : Data(),
                 mediaType: media,
@@ -275,7 +275,7 @@ extension WorkspaceService {
         }
 
         return WorkspaceFileReadResult(
-            path: resolved.normalizedRelative,
+            path: resolved.clientPath,
             content: text,
             data: Data(),
             mediaType: isSVGExtension ? "image/svg+xml" : "",
@@ -394,7 +394,7 @@ extension WorkspaceService {
             let size = (attrs[.size] as? NSNumber)?.uint64Value ?? UInt64(data.count)
             let modifiedAt = attrs[.modificationDate] as? Date
             return WorkspaceFileWriteResult(
-                path: target.normalizedRelative,
+                path: target.clientPath,
                 sha256: Self.sha256Hex(data),
                 sizeBytes: size,
                 modifiedAt: modifiedAt
@@ -408,19 +408,30 @@ extension WorkspaceService {
 
     private struct ResolvedWorkspacePath {
         var canonicalRoot: String
-        var normalizedRelative: String
+        var clientPath: String
         var resolvedPath: String
     }
 
-    private func resolveExistingPath(_ rawPath: String, in workspace: String, allowRoot: Bool) throws -> ResolvedWorkspacePath {
+    private func resolveExistingPath(
+        _ rawPath: String, in workspace: String, listing: Bool, allowExternal: Bool
+    ) throws -> ResolvedWorkspacePath {
         guard let canonicalRoot = PathTools.canonical(workspace) else {
             throw WorkspaceFileError.notFound
         }
-        let normalized = try normalizeRelativePath(rawPath, allowEmpty: allowRoot)
-        if normalized.isEmpty {
-            return ResolvedWorkspacePath(canonicalRoot: canonicalRoot, normalizedRelative: "", resolvedPath: canonicalRoot)
+        let absolute = rawPath.hasPrefix("/") || rawPath.hasPrefix("~/")
+        let normalized: String
+        if allowExternal, absolute || rawPath.split(separator: "/").contains("..") {
+            guard !rawPath.contains("\0") else { throw WorkspaceFileError.invalidPath }
+            guard !containsGitComponent(rawPath) else { throw WorkspaceFileError.outsideWorkspace }
+            normalized = absolute ? (rawPath as NSString).expandingTildeInPath
+                : (canonicalRoot as NSString).appendingPathComponent(rawPath)
+        } else {
+            normalized = try normalizeRelativePath(rawPath, allowEmpty: listing)
         }
-        let candidate = (canonicalRoot as NSString).appendingPathComponent(normalized)
+        if normalized.isEmpty {
+            return ResolvedWorkspacePath(canonicalRoot: canonicalRoot, clientPath: "", resolvedPath: canonicalRoot)
+        }
+        let candidate = normalized.hasPrefix("/") ? normalized : (canonicalRoot as NSString).appendingPathComponent(normalized)
         var st = stat()
         guard lstat(candidate, &st) == 0 else {
             throw WorkspaceFileError.notFound
@@ -432,11 +443,16 @@ extension WorkspaceService {
             }
             throw WorkspaceFileError.notFound
         }
-        guard isInsideWorkspace(resolved, root: canonicalRoot),
+        let inside = isInsideWorkspace(resolved, root: canonicalRoot)
+        guard inside || allowExternal,
               !containsGitComponent(relativePath(of: resolved, inside: canonicalRoot)) else {
             throw WorkspaceFileError.outsideWorkspace
         }
-        return ResolvedWorkspacePath(canonicalRoot: canonicalRoot, normalizedRelative: normalized, resolvedPath: resolved)
+        // Keep directory aliases distinct even when a link points back to an ancestor.
+        // Bind read-only previews to the exact canonical file for local system readers.
+        let preview = !listing && (!inside || normalized.hasPrefix("/"))
+        let clientPath = preview ? resolved : normalized
+        return ResolvedWorkspacePath(canonicalRoot: canonicalRoot, clientPath: clientPath, resolvedPath: resolved)
     }
 
     private func resolveWritablePath(_ rawPath: String, in workspace: String) throws -> ResolvedWorkspacePath {
@@ -464,7 +480,7 @@ extension WorkspaceService {
             if FileManager.default.fileExists(atPath: resolved, isDirectory: &resolvedIsDir), resolvedIsDir.boolValue {
                 throw WorkspaceFileError.isDirectory
             }
-            return ResolvedWorkspacePath(canonicalRoot: canonicalRoot, normalizedRelative: normalized, resolvedPath: resolved)
+            return ResolvedWorkspacePath(canonicalRoot: canonicalRoot, clientPath: normalized, resolvedPath: resolved)
         }
 
         // File does not exist yet: verify parent directory exists and resolves inside root.
@@ -488,7 +504,7 @@ extension WorkspaceService {
             throw WorkspaceFileError.outsideWorkspace
         }
         let targetResolved = (parentResolved as NSString).appendingPathComponent(fileName)
-        return ResolvedWorkspacePath(canonicalRoot: canonicalRoot, normalizedRelative: normalized, resolvedPath: targetResolved)
+        return ResolvedWorkspacePath(canonicalRoot: canonicalRoot, clientPath: normalized, resolvedPath: targetResolved)
     }
 
     private func normalizeRelativePath(_ raw: String, allowEmpty: Bool) throws -> String {

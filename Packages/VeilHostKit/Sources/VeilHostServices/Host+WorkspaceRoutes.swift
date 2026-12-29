@@ -34,10 +34,12 @@ extension HostContext {
     }
 
     func handleFileList(_ request: VPFileListRequest, _ call: CallContext) async throws -> VPFileListResponse {
+        if request.allowExternal, call.peer != .macApp { throw DomainError(VPErrorCode.notAuthorized) }
         return try await fileList(request)
     }
 
     func handleFileRead(_ request: VPFileReadRequest, _ call: CallContext) async throws -> VPFileReadResponse {
+        if request.allowExternal, call.peer != .macApp { throw DomainError(VPErrorCode.notAuthorized) }
         return try await fileRead(request)
     }
 

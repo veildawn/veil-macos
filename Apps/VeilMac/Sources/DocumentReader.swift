@@ -75,6 +75,7 @@ struct DocumentReader: View {
         let result: VPFileReadResponse? = try? await host.request(.fileRead, VPFileReadRequest.with {
             $0.threadID = threadID
             $0.path = path
+            $0.allowExternal = self.path.hasPrefix("/")
             $0.maxBytes = 8 * 1024 * 1024
         })
         guard !Task.isCancelled, let result, !result.tooLarge, result.isBinary,

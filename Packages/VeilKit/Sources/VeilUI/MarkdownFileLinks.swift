@@ -137,7 +137,7 @@ public enum MarkdownFileLinks {
         let segments = raw.dropFirst(raw.hasPrefix("/") ? 1 : 0).split(separator: "/", omittingEmptySubsequences: false)
         guard !segments.isEmpty else { return nil }
         for segment in segments {
-            guard !segment.isEmpty, segment != ".", segment != ".." else { return nil }
+            guard !segment.isEmpty, segment != ".", segment != ".." || raw.hasPrefix("../") else { return nil }
         }
 
         let containsSlash = raw.dropFirst(raw.hasPrefix("/") ? 1 : 0).contains("/")
@@ -183,9 +183,7 @@ public enum MarkdownFileLinks {
         return MarkdownFileReference(path: rawPath, line: line, endLine: end)
     }
 
-    /// Convert a link to the host's workspace-relative spelling. Leave
-    /// outside paths absolute: file.read rejects them with a localized error,
-    /// rather than opening them externally or searching for a look-alike.
+    /// Keep workspace paths relative for editing and outside links absolute for preview.
     public static func inspectorPath(_ path: String, workspaceRoot: String?) -> String {
         let expanded = path.hasPrefix("~/") ? NSHomeDirectory() + String(path.dropFirst()) : path
         guard expanded.hasPrefix("/"), let root = ActivityPathFormatter.normalizedRoot(workspaceRoot) else {
@@ -202,9 +200,20 @@ public enum MarkdownFileLinks {
 
     /// Only for explicit local actions after a successful host read. Recheck
     /// the real file at click time in case a symlink changed since selection.
-    public static func localFile(path: String, workspace: String) -> URL? {
-        guard workspace.hasPrefix("/"), !path.isEmpty, !path.hasPrefix("/"), !path.hasPrefix("~"),
-              !path.contains("\0"), !path.split(separator: "/").contains(where: {
+    public static func localFile(path: String, workspace: String, hostPath: String? = nil) -> URL? {
+        guard workspace.hasPrefix("/"), !path.isEmpty, !path.contains("\0") else { return nil }
+        if let hostPath, hostPath.hasPrefix("/") {
+            let candidate = path.hasPrefix("/") ? path : (workspace as NSString).appendingPathComponent(path)
+            guard let resolved = realpath(candidate, nil) else { return nil }
+            defer { free(resolved) }
+            guard String(cString: resolved) == hostPath,
+                  !hostPath.split(separator: "/").contains(where: { $0.lowercased() == ".git" }) else { return nil }
+            let target = URL(fileURLWithPath: hostPath, isDirectory: false)
+            guard (try? target.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+            return target
+        }
+        guard !path.hasPrefix("/"), !path.hasPrefix("~"),
+              !path.split(separator: "/").contains(where: {
                   $0 == ".." || $0 == "." || $0.lowercased() == ".git"
               }) else { return nil }
         let root = URL(fileURLWithPath: workspace, isDirectory: true).resolvingSymlinksInPath()
@@ -270,7 +279,7 @@ public enum MarkdownFileLinks {
         if let ref = parseURL(url) { return ref }
         guard url.scheme == nil || url.isFileURL, url.host == nil || url.host == "" else { return nil }
         var path = url.path(percentEncoded: false)
-        guard !path.isEmpty, !path.split(separator: "/").contains("..") else { return nil }
+        guard !path.isEmpty else { return nil }
         if path.hasPrefix("./") { path.removeFirst(2) }
         if let fragment = url.fragment, let parsed = stripLineSuffix(githubLineRegex, from: path + "#" + fragment) {
             return MarkdownFileReference(path: parsed.path, line: parsed.line, endLine: parsed.endLine)

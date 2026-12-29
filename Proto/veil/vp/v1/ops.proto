@@ -559,16 +559,17 @@ message FileFindResponse {
   string workspace = 2;
 }
 
-// file.list (WS-11): immediate entries in one workspace directory.
+// file.list (WS-11): immediate entries in one directory.
 message FileListRequest {
   string thread_id = 1;
-  // Empty means workspace root; otherwise a workspace-relative directory path.
+  // Empty means workspace root. The Mac file browser can also request absolute paths.
   string directory = 2;
+  bool allow_external = 3;
 }
 
 message FileEntry {
   string name = 1;
-  // Workspace-relative path.
+  // Relative to the workspace or absolute for an absolute directory.
   string path = 2;
   bool is_directory = 3;
   uint64 size_bytes = 4;
@@ -583,13 +584,16 @@ message FileListResponse {
 // file.read (WS-11): bounded UTF-8 text or image read for lightweight inspection & editing.
 message FileReadRequest {
   string thread_id = 1;
-  // Workspace-relative file path.
+  // Workspace-relative or, with allow_external, absolute.
   string path = 2;
   // Optional upper bound in bytes; host clamps to a safe ceiling.
   uint32 max_bytes = 3;
+  // Only the Mac file browser can opt into read-only external previews.
+  bool allow_external = 4;
 }
 
 message FileReadResponse {
+  // External previews return the canonical absolute path for local system readers.
   string path = 1;
   // Empty when is_binary or too_large is true.
   string content = 2;

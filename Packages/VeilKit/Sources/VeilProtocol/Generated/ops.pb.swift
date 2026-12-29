@@ -2177,7 +2177,7 @@ public nonisolated struct VPFileFindResponse: Sendable {
   public init() {}
 }
 
-/// file.list (WS-11): immediate entries in one workspace directory.
+/// file.list (WS-11): immediate entries in one directory.
 public nonisolated struct VPFileListRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2185,8 +2185,10 @@ public nonisolated struct VPFileListRequest: Sendable {
 
   public var threadID: String = String()
 
-  /// Empty means workspace root; otherwise a workspace-relative directory path.
+  /// Empty means workspace root. The Mac file browser can also request absolute paths.
   public var directory: String = String()
+
+  public var allowExternal: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2200,7 +2202,7 @@ public nonisolated struct VPFileEntry: Sendable {
 
   public var name: String = String()
 
-  /// Workspace-relative path.
+  /// Relative to the workspace or absolute for an absolute directory.
   public var path: String = String()
 
   public var isDirectory: Bool = false
@@ -2236,11 +2238,14 @@ public nonisolated struct VPFileReadRequest: Sendable {
 
   public var threadID: String = String()
 
-  /// Workspace-relative file path.
+  /// Workspace-relative or, with allow_external, absolute.
   public var path: String = String()
 
   /// Optional upper bound in bytes; host clamps to a safe ceiling.
   public var maxBytes: UInt32 = 0
+
+  /// Only the Mac file browser can opt into read-only external previews.
+  public var allowExternal: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2252,6 +2257,7 @@ public nonisolated struct VPFileReadResponse: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// External previews return the canonical absolute path for local system readers.
   public var path: String = String()
 
   /// Empty when is_binary or too_large is true.
@@ -7731,7 +7737,7 @@ nonisolated extension VPFileFindResponse: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension VPFileListRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileListRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}directory\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}directory\0\u{3}allow_external\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7741,6 +7747,7 @@ nonisolated extension VPFileListRequest: SwiftProtobuf.Message, SwiftProtobuf._M
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.directory) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.allowExternal) }()
       default: break
       }
     }
@@ -7753,12 +7760,16 @@ nonisolated extension VPFileListRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if !self.directory.isEmpty {
       try visitor.visitSingularStringField(value: self.directory, fieldNumber: 2)
     }
+    if self.allowExternal != false {
+      try visitor.visitSingularBoolField(value: self.allowExternal, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPFileListRequest, rhs: VPFileListRequest) -> Bool {
     if lhs.threadID != rhs.threadID {return false}
     if lhs.directory != rhs.directory {return false}
+    if lhs.allowExternal != rhs.allowExternal {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7851,7 +7862,7 @@ nonisolated extension VPFileListResponse: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension VPFileReadRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileReadRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}path\0\u{3}max_bytes\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}path\0\u{3}max_bytes\0\u{3}allow_external\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7862,6 +7873,7 @@ nonisolated extension VPFileReadRequest: SwiftProtobuf.Message, SwiftProtobuf._M
       case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.path) }()
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self.maxBytes) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.allowExternal) }()
       default: break
       }
     }
@@ -7877,6 +7889,9 @@ nonisolated extension VPFileReadRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if self.maxBytes != 0 {
       try visitor.visitSingularUInt32Field(value: self.maxBytes, fieldNumber: 3)
     }
+    if self.allowExternal != false {
+      try visitor.visitSingularBoolField(value: self.allowExternal, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -7884,6 +7899,7 @@ nonisolated extension VPFileReadRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.threadID != rhs.threadID {return false}
     if lhs.path != rhs.path {return false}
     if lhs.maxBytes != rhs.maxBytes {return false}
+    if lhs.allowExternal != rhs.allowExternal {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

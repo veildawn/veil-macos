@@ -2,6 +2,8 @@ import Foundation
 import Testing
 import VeilClientRuntime
 import VeilProtocol
+import VeilTransport
+import VeilWorkspace
 @testable import VeilHostServices
 
 @Suite(.serialized) struct FileBrowseEditEndToEndTests {
@@ -104,7 +106,48 @@ import VeilProtocol
             #expect(error.code == VPErrorCode.workspaceFileConflict)
         }
 
-        // Escaping workspace fails with workspace.file_outside_root.
+        let external = "\(fixture.directory)/Documents"
+        try FileManager.default.createDirectory(atPath: external, withIntermediateDirectories: true)
+        let note = "\(external)/Note.md"
+        try "notes".write(toFile: note, atomically: true, encoding: .utf8)
+        let mac = VPClient(transport: try UnixSocketConnector.connect(path: fixture.socket))
+        defer { mac.close() }
+        _ = try await mac.handshake(kind: .macApp, appVersion: "test")
+        let listRequest = VPFileListRequest.with {
+            $0.threadID = created.threadID
+            $0.directory = external
+            $0.allowExternal = true
+        }
+        let documents: VPFileListResponse = try await mac.call(.fileList, listRequest)
+        let entry = try #require(documents.entries.first)
+        #expect(entry.name == "Note.md")
+        let readRequest = VPFileReadRequest.with {
+            $0.threadID = created.threadID
+            $0.path = entry.path
+            $0.allowExternal = true
+        }
+        let preview: VPFileReadResponse = try await mac.call(.fileRead, readRequest)
+        #expect(preview.content == "notes")
+        #expect(preview.readOnly)
+        #expect(preview.path == PathTools.canonical(note))
+        do {
+            let _: VPFileWriteResponse = try await mac.call(.fileWrite, VPFileWriteRequest.with {
+                $0.threadID = created.threadID
+                $0.path = entry.path
+                $0.content = "changed"
+            })
+            Issue.record("external write succeeded")
+        } catch let error as VPRemoteError {
+            #expect(error.code == VPErrorCode.workspaceFileOutsideRoot)
+        }
+        do {
+            let _: VPFileReadResponse = try await client.call(.fileRead, readRequest)
+            Issue.record("CLI opted into external previews")
+        } catch let error as VPRemoteError {
+            #expect(error.code == VPErrorCode.notAuthorized)
+        }
+
+        // Requests without the browser opt-in remain workspace-only.
         do {
             let _: VPFileReadResponse = try await client.call(.fileRead, VPFileReadRequest.with {
                 $0.threadID = created.threadID

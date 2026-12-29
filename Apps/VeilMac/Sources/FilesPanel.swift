@@ -26,6 +26,7 @@ struct FilesPanel: View {
 
     @State private var query = ""
     @State private var workspace = ""
+    @State private var browserRoot = ""
     @State private var entriesByDir: [String: [VPFileEntry]] = [:]
     @State private var expandedDirs: Set<String> = []
     @State private var loadingDirs: Set<String> = []
@@ -98,7 +99,7 @@ struct FilesPanel: View {
     }
 
     private var loadKey: String {
-        "\(thread.id)|\(query)|\(refreshes)|\(host.connection == .connected)"
+        "\(thread.id)|\(browserRoot)|\(query)|\(refreshes)|\(host.connection == .connected)"
     }
 
     private var flattenedTree: [FlatTreeRow] {
@@ -112,7 +113,7 @@ struct FilesPanel: View {
                 }
             }
         }
-        append(dir: "", depth: 0)
+        append(dir: browserRoot, depth: 0)
         return rows
     }
 
@@ -157,7 +158,7 @@ struct FilesPanel: View {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 guard isActive, !workspace.isEmpty, !isEditing, !isDirty, !savingFile, !loadingFile,
                       let file = openedFile, file.modifiedAtMs > 0, selectedPath == path else { continue }
-                let url = URL(fileURLWithPath: workspace).appendingPathComponent(path)
+                let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(fileURLWithPath: workspace).appendingPathComponent(path)
                 let modified = await Task.detached(priority: .utility) {
                     try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
                 }.value
@@ -208,32 +209,10 @@ struct FilesPanel: View {
 
     private var browserPane: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
-                HStack(spacing: 6) {
-                    InspectorGlyph(.search, size: 14)
-                        .foregroundStyle(VeilTheme.secondaryText)
-                    TextField("inspector.files.search", text: $query)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
-                    if !query.isEmpty {
-                        Button {
-                            query = ""
-                        } label: {
-                            InspectorGlyph(.close, size: 13)
-                                .foregroundStyle(VeilTheme.tertiaryText)
-                        }
-                        .buttonStyle(.plain)
-                        .help(Text("inspector.files.search.clear"))
-                    }
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 28)
-                .background(VeilTheme.primaryText.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-                if loadingList { ProgressView().controlSize(.mini) }
-                InspectorButton(icon: .refresh, help: "inspector.files.refresh") {
-                    refreshes += 1
-                }
-            }
+            FileBrowserToolbar(
+                query: $query, workspace: workspace, browserRoot: browserRoot, loadingList: loadingList,
+                browse: browse, openFile: { requestOpenFile($0) }, refresh: { refreshes += 1 }
+            )
             .filePaneHeader()
             browserBody
         }
@@ -326,7 +305,8 @@ struct FilesPanel: View {
         let parent = (path as NSString).deletingLastPathComponent
         let directory = parent == "." ? "" : parent
         // No local action until file.read has accepted this exact selection.
-        let canReveal = openedFile?.path == path && !workspace.isEmpty && fileFailure == nil
+        let external = openedFile?.path.hasPrefix("/") == true
+        let canReveal = (openedFile?.path == path || external) && !workspace.isEmpty && fileFailure == nil
 
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -396,12 +376,12 @@ struct FilesPanel: View {
                 if canReveal, let file = openedFile,
                    !file.isBinary || file.isImageFile || file.isBinaryPropertyList || FileReaderKind(path)?.hasSource == false {
                     InspectorButton(icon: .preview, help: "inspector.files.quick_look") {
-                        quickLookURL = MarkdownFileLinks.localFile(path: path, workspace: workspace)
+                        quickLookURL = MarkdownFileLinks.localFile(path: path, workspace: workspace, hostPath: file.path)
                     }
                 }
 
                 Menu {
-                    if let showChanges, thread.workspacePath != "", thread.isGit(project: host.shell.projects[thread.projectID]) {
+                    if !external, let showChanges, thread.workspacePath != "", thread.isGit(project: host.shell.projects[thread.projectID]) {
                         Button("inspector.changes") { showChanges(path) }
                         Divider()
                     }
@@ -426,7 +406,7 @@ struct FilesPanel: View {
                     }
                     if canReveal {
                         Button("inspector.files.reveal") {
-                            guard let file = MarkdownFileLinks.localFile(path: path, workspace: workspace) else {
+                            guard let file = MarkdownFileLinks.localFile(path: path, workspace: workspace, hostPath: openedFile?.path) else {
                                 requestReloadFile(path)
                                 return
                             }
@@ -524,12 +504,12 @@ struct FilesPanel: View {
                     .id(revision)
             } else if let kind = FileReaderKind(path), kind.hasSource, !openedFile.tooLarge,
                !openedFile.isBinary, svgDisplayMode == .preview {
-                DocumentReader(threadID: thread.id, kind: kind, source: draftContent, path: path) { ref in
+                DocumentReader(threadID: thread.id, kind: kind, source: draftContent, path: openedFile.path) { ref in
                     requestOpenFile(ref.path, line: ref.lines)
                 }
                 .id(revision)
             } else if let kind = FileReaderKind(path), !kind.hasSource, !workspace.isEmpty {
-                LocalDocumentReader(kind: kind, workspace: workspace, path: path)
+                LocalDocumentReader(kind: kind, workspace: workspace, path: path, hostPath: openedFile.path)
                     .id(revision)
             } else if openedFile.tooLarge {
                 let formatted = ByteCountFormatter.string(fromByteCount: Int64(openedFile.sizeBytes), countStyle: .file)
@@ -618,6 +598,7 @@ struct FilesPanel: View {
 
     private func applyInitialQuery() {
         guard !initialQuery.isEmpty else { return }
+        if !browserRoot.isEmpty { browse("") }
         if query != initialQuery {
             query = initialQuery
         }
@@ -762,6 +743,16 @@ struct FilesPanel: View {
         }
     }
 
+    private func browse(_ directory: String) {
+        query = ""
+        let root = workspace.isEmpty ? thread.workspacePath : workspace
+        browserRoot = directory == root ? "" : MarkdownFileLinks.inspectorPath(directory, workspaceRoot: root)
+        entriesByDir = [:]
+        expandedDirs = []
+        listFailure = nil
+        refreshes += 1
+    }
+
     private func toggleDirectory(_ path: String) {
         if expandedDirs.contains(path) {
             expandedDirs.remove(path)
@@ -799,7 +790,8 @@ struct FilesPanel: View {
             return
         }
 
-        await loadDirectory("")
+        await loadDirectory(browserRoot)
+        guard !Task.isCancelled, listFailure == nil else { return }
         let dirsToReload = expandedDirs.sorted { $0.count < $1.count }
         for dir in dirsToReload where !Task.isCancelled {
             await loadDirectory(dir)
@@ -807,28 +799,30 @@ struct FilesPanel: View {
     }
 
     private func loadDirectory(_ directory: String) async {
+        let root = browserRoot
         loadingDirs.insert(directory)
         defer { loadingDirs.remove(directory) }
         do {
             let response: VPFileListResponse = try await host.request(.fileList, VPFileListRequest.with {
                 $0.threadID = thread.id
                 $0.directory = directory
+                $0.allowExternal = true
             })
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, browserRoot == root else { return }
             entriesByDir[directory] = response.entries
             if !response.workspace.isEmpty {
                 workspace = response.workspace
             }
-            listFailure = nil
+            if directory == root { listFailure = nil }
         } catch let error as VPRemoteError {
-            guard !Task.isCancelled else { return }
-            if directory.isEmpty {
+            guard !Task.isCancelled, browserRoot == root else { return }
+            if directory == root {
                 listFailure = error.error
                 entriesByDir = [:]
             }
         } catch {
-            guard !Task.isCancelled else { return }
-            if directory.isEmpty {
+            guard !Task.isCancelled, browserRoot == root else { return }
+            if directory == root {
                 listFailure = VPVeilError(code: VPErrorCode.connectionClosed)
                 entriesByDir = [:]
             }
@@ -860,6 +854,7 @@ struct FilesPanel: View {
             let response: VPFileReadResponse = try await host.request(.fileRead, VPFileReadRequest.with {
                 $0.threadID = thread.id
                 $0.path = path
+                $0.allowExternal = true
             })
             guard !Task.isCancelled, selectedPath == path else { return }
             revision = UUID()
@@ -879,6 +874,11 @@ struct FilesPanel: View {
             }
         } catch let error as VPRemoteError {
             guard !Task.isCancelled, selectedPath == path else { return }
+            if error.code == VPErrorCode.workspaceFileIsDirectory {
+                clearSelection()
+                browse(path)
+                return
+            }
             openedFile = nil
             decodedImage = nil
             draftContent = ""

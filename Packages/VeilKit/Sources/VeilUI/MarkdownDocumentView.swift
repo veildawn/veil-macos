@@ -8,22 +8,26 @@ extension MarkdownDocument {
         case web(URL)
     }
 
-    /// Resolve relative references against the *document's* directory using
-    /// repository-relative paths. The host still checks the real filesystem.
-    static func relativePath(_ path: String, from document: String) -> String? {
+    /// Clicked links can leave the workspace. Automatic image loads stay rooted.
+    static func relativePath(_ path: String, from document: String, allowParent: Bool = false) -> String? {
         guard !path.isEmpty, !path.hasPrefix("/"), !path.hasPrefix("~"),
               !path.contains("\\"), !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
         var components = Array(document.split(separator: "/").dropLast())
         for part in path.split(separator: "/") {
             if part == ".." {
-                guard !components.isEmpty else { return nil }
-                components.removeLast()
+                if components.isEmpty || components.last == ".." {
+                    guard allowParent, !document.hasPrefix("/") else { return nil }
+                    components.append(part)
+                } else {
+                    components.removeLast()
+                }
             } else if part != "." {
                 guard part.lowercased() != ".git" else { return nil }
                 components.append(part)
             }
         }
-        return components.isEmpty ? nil : components.joined(separator: "/")
+        guard !components.isEmpty else { return nil }
+        return (document.hasPrefix("/") ? "/" : "") + components.joined(separator: "/")
     }
 
     static func imagePath(_ raw: String, from document: String) -> String? {
@@ -41,9 +45,9 @@ extension MarkdownDocument {
         if let reference = MarkdownFileLinks.parseURL(url) {
             let path: String
             if reference.path.hasPrefix("/") || reference.path.hasPrefix("~/") {
-                path = reference.path // Host reports the usual permission error if outside.
+                path = reference.path
             } else {
-                guard let relative = relativePath(reference.path, from: document) else { return nil }
+                guard let relative = relativePath(reference.path, from: document, allowParent: true) else { return nil }
                 path = relative
             }
             return .file(.init(path: path, line: reference.line, endLine: reference.endLine))
@@ -56,7 +60,7 @@ extension MarkdownDocument {
 
         var normalized = components
         if !raw.hasPrefix("/"), !raw.hasPrefix("~/") {
-            guard let relative = relativePath(raw, from: document) else { return nil }
+            guard let relative = relativePath(raw, from: document, allowParent: true) else { return nil }
             normalized.path = relative
         }
         let ref = normalized.url.flatMap(MarkdownFileLinks.localReference)

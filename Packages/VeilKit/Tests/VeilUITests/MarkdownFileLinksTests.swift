@@ -18,7 +18,7 @@ import VeilProtocol
         #expect(MarkdownFileLinks.parseCandidate("https://example.com/a.swift") == nil)
         #expect(MarkdownFileLinks.parseCandidate("item.status") == nil)
         #expect(MarkdownFileLinks.parseCandidate("VeilTheme.accent") == nil)
-        #expect(MarkdownFileLinks.parseCandidate("../secret.swift") == nil)
+        #expect(MarkdownFileLinks.parseCandidate("../Example.swift:7") == .init(path: "../Example.swift", line: 7))
         #expect(MarkdownFileLinks.parseCandidate("--flag=foo.json") == nil)
         #expect(MarkdownFileLinks.parseCandidate("foo bar.swift") == nil)
         #expect(MarkdownFileLinks.parseCandidate("v1.2.3") == nil)
@@ -305,10 +305,17 @@ extension MarkdownFileLinksTests {
         let link = workspace.appendingPathComponent("link")
         try manager.createSymbolicLink(at: link, withDestinationURL: document)
         #expect(MarkdownFileLinks.localFile(path: "link", workspace: workspace.path) == document.resolvingSymlinksInPath())
+        let canonical = try #require(realpath(outside.path, nil))
+        defer { free(canonical) }
+        let hostPath = String(cString: canonical)
+        #expect(MarkdownFileLinks.localFile(path: outside.path, workspace: workspace.path, hostPath: hostPath)?.path == hostPath)
+        #expect(MarkdownFileLinks.localFile(path: "../elsewhere", workspace: workspace.path, hostPath: hostPath)?.path == hostPath)
         for target in [outside, secret] {
             try manager.removeItem(at: link)
             try manager.createSymbolicLink(at: link, withDestinationURL: target)
             #expect(MarkdownFileLinks.localFile(path: "link", workspace: workspace.path) == nil)
+            let approved = MarkdownFileLinks.localFile(path: "link", workspace: workspace.path, hostPath: hostPath)
+            #expect((approved != nil) == (target == outside))
         }
         for path in ["", "missing", "../elsewhere", ".git/test", outside.path, "~/test", "bad\0text"] {
             #expect(MarkdownFileLinks.localFile(path: path, workspace: workspace.path) == nil)
