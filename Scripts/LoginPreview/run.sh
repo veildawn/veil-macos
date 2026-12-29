@@ -15,5 +15,5 @@ mkdir -p "$preview/MacOS" "$preview/Resources"
 cp -R "$products/Veil.app/Contents/Resources/"*.lproj "$products/Veil_VeilUI.bundle" "$preview/Resources/"
 printf '%s' '{"CFBundleIdentifier":"local.veil.login-preview","CFBundleName":"Login Preview","CFBundleExecutable":"Preview","CFBundlePackageType":"APPL"}' | plutil -convert xml1 -o "$preview/Info.plist" -
 mac="$products/Veil.app/Contents/MacOS"
-swiftc -swift-version 6 -I "$products" -F "$products/Veil.app/Contents/Frameworks" -Xlinker -rpath -Xlinker "$products/Veil.app/Contents/Frameworks" Scripts/LoginPreview/main.swift Packages/VeilHostKit/Sources/VeilHostServices/{DevinLoginMenu,LoginInteraction}.swift "$mac/Veil.debug.dylib" -Xlinker -rpath -Xlinker "$mac" -o "$preview/MacOS/Preview"
+swiftc -swift-version 6 -I "$products" -F "$PWD/.build/update-tools" -Xlinker -rpath -Xlinker "$products/Veil.app/Contents/Frameworks" Scripts/LoginPreview/main.swift Packages/VeilHostKit/Sources/VeilHostServices/{SynchronizedLoginMenu,LoginInteraction}.swift "$mac/Veil.debug.dylib" -Xlinker -rpath -Xlinker "$mac" -o "$preview/MacOS/Preview"
 exec /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)(deny process-fork)' "$preview/MacOS/Preview" "$@" -AppleLanguages '(zh-Hans)'

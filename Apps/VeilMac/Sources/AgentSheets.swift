@@ -41,6 +41,7 @@ struct SetupOutputSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             SetupProgress(provider: provider, setup: setup)
             HStack {
+                LoginCancelButton(setup: setup)
                 Spacer()
                 let closeKey: LocalizedStringKey = setup.isRunning ? (setup.setupStage == nil ? "agents.close" : "update.background") : "agents.done"
                 if setup.isRunning {
@@ -73,7 +74,11 @@ struct SetupBatchProgress: View {
             ScrollView {
                 VStack(spacing: 16) {
                     ForEach(providers, id: \.id) { provider in
-                        SetupProgress(provider: provider, setup: host.setupStore(for: provider.id))
+                        let setup = host.setupStore(for: provider.id)
+                        VStack(alignment: .leading, spacing: 12) {
+                            SetupProgress(provider: provider, setup: setup)
+                            LoginCancelButton(setup: setup)
+                        }
                         Divider()
                     }
                 }.padding(4)
@@ -84,6 +89,20 @@ struct SetupBatchProgress: View {
             }
             Button(updating ? "update.background" : "agents.close") { dismiss() }.keyboardShortcut(.cancelAction)
         }.padding(20).frame(width: 660, height: 500)
+    }
+}
+
+private struct LoginCancelButton: View {
+    @Environment(HostStore.self) private var host
+    let setup: SetupStore
+
+    var body: some View {
+        if setup.loginProgress?.active == true {
+            Button("setup.action.cancel", role: .destructive) {
+                Task { await host.cancelSetup(instance: setup.instanceID) }
+            }
+            .disabled(setup.startingSetup || setup.cancelling || host.connection != .connected)
+        }
     }
 }
 
@@ -98,7 +117,8 @@ private struct SetupProgress: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let login = setup.loginProgress {
-                AgentSheetHeader(provider: provider, subtitle: VeilLabels.driver(provider.driver))
+                let driver = VeilLabels.driver(provider.driver)
+                AgentSheetHeader(provider: provider, subtitle: VeilLabels.instance(provider) == driver ? nil : driver)
                 LoginTaskDetails(provider: provider, setup: setup, phase: login)
             } else if let stage = setup.setupStage {
                 AgentSheetHeader(provider: provider, subtitle: setup.startingSetup || setup.startFailed ? nil : setup.flow?.command)

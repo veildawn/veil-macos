@@ -117,6 +117,7 @@ func fixture(_ driver: String, _ phase: LoginProgress, selected: Bool) -> VPLogi
 
     var presentation: VPLoginChallenge {
         if driver == "devin", phase == .choice || phase == .secret { return parser.challenge }
+        if driver == "grok", phase == .choice || phase == .browser { return parser.challenge }
         var result = fixture(driver, phase, selected: cliRow == 0)
         if !target.isEmpty && !result.authorizationURL.isEmpty {
             let hosts = ["openai":"auth.openai.com", "openai-codex":"auth.openai.com", "anthropic":"claude.ai",
@@ -132,10 +133,18 @@ func fixture(_ driver: String, _ phase: LoginProgress, selected: Bool) -> VPLogi
     // response to a complete or incremental repaint, as in the production UI.
     func redraw(_ indices: [Int], header: Bool = false) {
         let rows = indices.map { index in
-            (index == cliRow ? "❭ " : "  ") + "\(index + 1) " + DevinLoginMenu.methods[index]
+            (index == cliRow ? "❭ " : "  ") + "\(index + 1) " + SynchronizedLoginMenu.methods[index]
         }.joined(separator: "\r\n")
         let text = (header ? "How would you like to log in?\r\n" : "") + rows
         parser.feed(Data("\u{1b}[?2026h\(text)\u{1b}[?2026l".utf8), driver: driver, acceptsInput: true)
+    }
+
+    func redrawGrok() {
+        let rows = LoginDestination.grokMethods.enumerated().map { index, title in
+            (index == cliRow ? "▶ " : "  ") + title
+        }
+        let menu = ["Choose a sign-in method"] + rows + ["", "Select ↑/↓ | Continue Enter | Cancel Esc", ""]
+        parser.feed(Data(menu.joined(separator: "\r\n").utf8), driver: driver, acceptsInput: true)
     }
 
     func ambiguous() {
@@ -150,13 +159,24 @@ func fixture(_ driver: String, _ phase: LoginProgress, selected: Bool) -> VPLogi
         opened = false
         cliRow = 0
         parser = LoginInteraction()
-        phase = driver == "devin" ? .choice : .browser
+        phase = driver == "devin" || driver == "grok" ? .choice : .browser
+        if driver == "grok" { redrawGrok() }
         if driver == "devin" { redraw([0, 1, 2], header: true) }
     }
 
     func respond(_ value: String) {
         generation += 1
-        if value == "\u{1b}[A" || value == "\u{1b}[B" {
+        if driver == "grok", phase == .choice {
+            parser.answered(Data(value.utf8))
+            if value == "\r" {
+                let url = "https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3Dfixture"
+                parser.feed(Data("\(url)\r\n".utf8), driver: driver, acceptsInput: true)
+                phase = .browser
+            } else {
+                cliRow = value == "\u{1b}[B" ? 1 : 0
+                redrawGrok()
+            }
+        } else if value == "\u{1b}[A" || value == "\u{1b}[B" {
             let old = cliRow
             cliRow = (old + (value.hasSuffix("B") ? 1 : 2)) % 3
             parser.answered(Data(value.utf8))
@@ -190,7 +210,7 @@ struct DemoView: View {
                 }
             }
             .onChange(of: demo.driver) { demo.start() }
-            .onChange(of: demo.phase) { if demo.phase == .choice && demo.driver == "devin" { demo.start() } }
+            .onChange(of: demo.phase) { if demo.phase == .choice && ["devin", "grok"].contains(demo.driver) { demo.start() } }
             Divider()
             if !demo.targets.isEmpty {
                 Picker("模拟目标", selection: $demo.target) {
@@ -259,6 +279,15 @@ if CommandLine.arguments.contains("--check") {
             try bitmap.representation(using: .png, properties: [:])!.write(to: directory.appendingPathComponent(driver + ".png"))
         }
         try capture(driver)
+        if driver == "grok" {
+            precondition(demo.presentation.selection == LoginDestination.grokMethods[0])
+            demo.respond("\u{1b}[B")
+            precondition(demo.presentation.selection == LoginDestination.grokMethods[1])
+            try capture("grok-second")
+            demo.respond("\r")
+            precondition(demo.presentation.kind == .browser)
+            try capture("grok-browser")
+        }
         if let provider = demo.provider {
             let store = SetupStore(instanceID: provider.id)
             store.beginSetup(provider, action: .login, target: demo.target)
@@ -308,7 +337,7 @@ if CommandLine.arguments.contains("--check") {
             charactersIgnoringModifiers: symbol, isARepeat: false, keyCode: UInt16(code))!
         window.sendEvent(event)
         RunLoop.main.run(until: Date().addingTimeInterval(0.12))
-        guard demo.presentation.selection == DevinLoginMenu.methods[expected], demo.phase == .choice else {
+        guard demo.presentation.selection == SynchronizedLoginMenu.methods[expected], demo.phase == .choice else {
             print("Keyboard mismatch", expected, demo.presentation.selection); exit(1)
         }
     }

@@ -83,7 +83,8 @@ struct LoginPanel: View {
     }
 
     private var confirmedChoice: Bool {
-        challenge.choices.contains(challenge.selection)
+        if interaction == .grokMenu && challenge.choices != LoginDestination.grokMethods { return false }
+        return challenge.choices.contains(challenge.selection)
     }
 
     private var placeholder: LocalizedStringKey {
@@ -110,8 +111,11 @@ struct LoginPanel: View {
         case .disconnected: return "login.reconnect"
         case .cancelling: return "login.stopping"
         case .choice:
+            if interaction == .grokMenu { return confirmedChoice ? "login.grokAccount" : "login.grokUnavailable" }
             if interaction == .synchronizedMenu { return confirmedChoice ? "login.devinMethod" : "login.unsynced" }
             return "login.chooseHelp"
+        case .browser where interaction == .grokMenu && challenge.authorizationURL.hasPrefix("https://cursor.com/"):
+            return "login.grokBrowser"
         case .secret where challenge.selection == "token": return "login.token"
         case .secret where challenge.selection == "domain": return "login.domain"
         case .confirm: return "login.confirmHelp"
@@ -159,7 +163,9 @@ struct LoginPanel: View {
                     }
                 }
                 if canInput {
-                    if phase == .choice && interaction == .synchronizedMenu {
+                    if phase == .choice && interaction == .grokMenu {
+                        if confirmedChoice { grokMenu }
+                    } else if phase == .choice && interaction == .synchronizedMenu {
                         methodMenu
                     } else if phase == .choice || manual {
                         if !challenge.selection.isEmpty {
@@ -190,7 +196,7 @@ struct LoginPanel: View {
                         }
                         Text("login.private").font(.callout).foregroundStyle(.secondary)
                     }
-                    if interaction != .synchronizedMenu && !pasteBack && ![.choice, .enter, .confirm, .submitted].contains(phase) {
+                    if !interaction.requiresConfirmedChoice && !pasteBack && ![.choice, .enter, .confirm, .submitted].contains(phase) {
                         Toggle("login.manual", isOn: $manual).toggleStyle(.checkbox)
                     }
                 }
@@ -201,6 +207,25 @@ struct LoginPanel: View {
         .onChange(of: manual) { if !manual { response = "" } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in reveal = false }
         .onDisappear { response = ""; reveal = false }
+    }
+
+    private var grokMenu: some View {
+        HStack {
+            Picker("login.choice", selection: Binding(get: { challenge.selection }, set: { method in
+                guard method != challenge.selection, challenge.choices.contains(method) else { return }
+                dispatch(method == challenge.choices.first ? "\u{1b}[A" : "\u{1b}[B")
+            })) {
+                Text("login.grokBuildAccount").tag(LoginDestination.grokMethods[0])
+                Text("login.grokPersonalAccount").tag(LoginDestination.grokMethods[1])
+            }
+            .pickerStyle(.radioGroup)
+            .horizontalRadioGroupLayout()
+            .labelsHidden()
+            Spacer()
+            Button("browser.continue") { dispatch("\r") }
+                .buttonStyle(.borderedProminent)
+        }
+        .disabled(sent)
     }
 
     private var methodMenu: some View {
@@ -250,7 +275,7 @@ struct LoginPanel: View {
     }
 
     private func dispatch(_ value: String) {
-        guard !sent, phase != .choice || interaction != .synchronizedMenu || confirmedChoice else { return }
+        guard !sent, phase != .choice || !interaction.requiresConfirmedChoice || confirmedChoice else { return }
         sent = true
         send(value)
     }
@@ -294,12 +319,7 @@ struct LoginTaskDetails: View {
                 }
             }
             .id(prompt)
-            if phase.active {
-                Button("setup.action.cancel", role: .destructive) {
-                    Task { await host.cancelSetup(instance: provider.id) }
-                }
-                .disabled(setup.startingSetup || setup.cancelling || host.connection != .connected)
-            } else if phase != .verified {
+            if !phase.active && phase != .verified {
                 if phase == .failed && setup.flow?.error.code == VPErrorCode.setupStepFailed {
                     Text("login.cliFailed").foregroundStyle(.secondary)
                 }

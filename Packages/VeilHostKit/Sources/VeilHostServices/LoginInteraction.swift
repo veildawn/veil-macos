@@ -29,7 +29,8 @@ struct LoginInteraction {
         // The next chunk may contain both terminal echo and an application
         // redraw. Do not retain it or offer links from it after secret input.
         if submittedSecret { return }
-        let synchronizedMenu = LoginDestination.interaction(for: driver) == .synchronizedMenu
+        let interaction = LoginDestination.interaction(for: driver)
+        let synchronizedMenu = interaction == .synchronizedMenu
         if synchronizedMenu, acceptsInput, methodMenu.feed(bytes, challenge: &challenge) {
             buffer.removeAll()
             return
@@ -45,6 +46,11 @@ struct LoginInteraction {
         if let url = Self.authorizationURL(in: text, driver: driver) { challenge.authorizationURL = url }
         if let code = Self.deviceCode(in: text) { challenge.deviceCode = code }
         if acceptsInput {
+            if interaction == .grokMenu, challenge.authorizationURL.isEmpty, challenge.deviceCode.isEmpty,
+               let header = lines.lastIndex(of: "Choose a sign-in method") {
+                challenge = Self.grokMenu(lines.suffix(from: header + 1))
+                return
+            }
             if synchronizedMenu, let field = SynchronizedLoginMenu.secretField(last) {
                 challenge.kind = .secret
                 challenge.selection = field
@@ -65,7 +71,7 @@ struct LoginInteraction {
             let menu = ["❯", "➜", "▶", "↑↓", "arrow keys", "select a", "choose a"].contains(where: tail.contains)
             if (methodChoice || menu) && challenge.authorizationURL.isEmpty && challenge.deviceCode.isEmpty {
                 challenge.kind = .choice
-                if synchronizedMenu { challenge.selection = ""; return }
+                if interaction.requiresConfirmedChoice { challenge = .with { $0.kind = .choice }; return }
                 let active = lines.last { line in ["❯", "➜", "▶", ">"].contains { line.hasPrefix($0) } }
                 challenge.selection = Self.option(active?.lowercased() ?? "")
                 return
@@ -78,7 +84,28 @@ struct LoginInteraction {
         if !challenge.authorizationURL.isEmpty || !challenge.deviceCode.isEmpty ||
             last.contains("browser") || last.contains("waiting for authorization") {
             challenge.kind = .browser
+            challenge.choices = []
+            challenge.selection = ""
         }
+    }
+
+    // Grok 2 repaints the entire menu. Both names share a prefix, so wait for
+    // the footer and match both rows exactly before allowing confirmation.
+    private static func grokMenu(_ rows: ArraySlice<String>) -> VPLoginChallenge {
+        var result = VPLoginChallenge.with { $0.kind = .choice }
+        let methods = LoginDestination.grokMethods
+        let lines = rows.filter { !$0.isEmpty }
+        guard lines.count == methods.count + 1, lines.last == "Select ↑/↓ | Continue Enter | Cancel Esc" else { return result }
+        for selected in methods.indices {
+            var expected = methods
+            expected[selected] = "▶ " + methods[selected]
+            if lines.dropLast().elementsEqual(expected) {
+                result.choices = methods
+                result.selection = methods[selected]
+                break
+            }
+        }
+        return result
     }
 
     // Fixed labels only. Never use a menu row as a channel for arbitrary output.

@@ -155,7 +155,7 @@ actor SetupFlows {
         if flow.state.stepAction == .login {
             guard !promptID.isEmpty, let login = flow.login,
                   Self.validLoginInput(data, kind: login.challenge.kind) else { return }
-            if LoginDestination.interaction(for: flow.state.driver) == .synchronizedMenu, login.challenge.kind == .choice,
+            if LoginDestination.interaction(for: flow.state.driver).requiresConfirmedChoice, login.challenge.kind == .choice,
                !login.challenge.choices.contains(login.challenge.selection), data != Data([27]) { return }
             if data.count > 1 && data.first != 27 { flow.process?.suppressEcho() }
             flows[id]?.login?.answered(data)

@@ -4,6 +4,54 @@ import VeilProtocol
 @testable import VeilHostServices
 
 struct LoginInteractionTests {
+    // Grok 2.0.31 repaints both rows after every move.
+    private func grokMenu(second: Bool) -> Data {
+        let rows = ["Sign in with Grok Build", "Sign in with Grok"].enumerated().map { index, name in
+            index == (second ? 1 : 0) ? "▶ \u{1b}[1m\(name)\u{1b}[0m" : "  " + name
+        }
+        let header = "\u{1b}[J\u{1b}[38;5;8mChoose a sign-in method\u{1b}[39m"
+        let footer = "\u{1b}[38;5;8mSelect ↑/↓ | Continue Enter | Cancel Esc\u{1b}[39m"
+        return Data(([header] + rows + ["", footer, ""]).joined(separator: "\r\n").utf8)
+    }
+
+    @Test(arguments: [1, 7, 512])
+    func grokSignInMethods(_ chunk: Int) {
+        var login = LoginInteraction()
+        func feed(_ data: Data) {
+            for start in stride(from: 0, to: data.count, by: chunk) {
+                login.feed(data[start..<min(data.count, start + chunk)], driver: "grok", acceptsInput: true)
+            }
+        }
+        feed(grokMenu(second: false))
+        #expect(login.challenge.kind == .choice)
+        #expect(login.challenge.choices == ["Sign in with Grok Build", "Sign in with Grok"])
+        #expect(login.challenge.selection == "Sign in with Grok Build")
+        for second in [true, false, true] {
+            login.answered(Data((second ? "\u{1b}[B" : "\u{1b}[A").utf8))
+            #expect(login.challenge.selection.isEmpty)
+            feed(Data("\u{1b}[5F".utf8) + grokMenu(second: second))
+            #expect(login.challenge.selection == (second ? "Sign in with Grok" : "Sign in with Grok Build"))
+        }
+        login.answered(Data("\r".utf8))
+        #expect(login.challenge.kind == .submitted && login.challenge.choices.isEmpty)
+        feed(Data("✓ Sign in with Grok\r\nOpen this URL in a browser to sign in:\r\nhttps://accounts.x.ai/oauth2/authorize\r\n".utf8))
+        #expect(login.challenge.kind == .browser && !login.challenge.authorizationURL.isEmpty)
+    }
+
+    @Test func grokUnknownOrPartialMenuDoesNotOfferBlindConfirmation() {
+        var login = LoginInteraction()
+        let menu = "Choose a sign-in method\n▶ Sign in with Grok Build\n  Sign in with Grok\n"
+        let footer = "Select ↑/↓ | Continue Enter | Cancel Esc\n"
+        for text in [menu, menu + "  SYNTHETIC_SECRET\n" + footer,
+                     menu.replacingOccurrences(of: "  Sign", with: "▶ Sign") + footer] {
+            login.feed(Data(text.utf8), driver: "grok", acceptsInput: true)
+            #expect(login.challenge.selection.isEmpty && login.challenge.choices.isEmpty)
+            #expect(!String(describing: login.challenge).contains("SYNTHETIC_SECRET"))
+        }
+        login.feed(Data((menu + footer).utf8), driver: "grok", acceptsInput: true)
+        #expect(login.challenge.selection == "Sign in with Grok Build")
+    }
+
     @Test func grokBuildUnifiedLoginUsesOnlyTheCursorSignInRoute() {
         let base = "https://cursor.com/api/auth/login?redirect_uri="
         let destination = "%2FloginDeepControl%3Fchallenge%3Dsample%26uuid%3Dfixture%26mode%3Dlogin"

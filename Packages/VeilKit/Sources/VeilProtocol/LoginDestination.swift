@@ -4,8 +4,12 @@ import Foundation
 /// destinations even if a vendor prints one as a clickable URL.
 public enum LoginDestination {
     public enum Interaction: Sendable {
-        case browser, pasteCode, optionalPaste, synchronizedMenu, deviceFragment
+        case browser, pasteCode, optionalPaste, synchronizedMenu, grokMenu, deviceFragment
+
+        public var requiresConfirmedChoice: Bool { self == .synchronizedMenu || self == .grokMenu }
     }
+
+    public static let grokMethods = ["Sign in with Grok Build", "Sign in with Grok"]
 
     /// A CLI may advertise documentation and fallback URLs on a wider
     /// set of domains. Only explicit authorization endpoints can auto-open.
@@ -46,7 +50,7 @@ public enum LoginDestination {
         "trae": Policy(domains: ["trae.cn"]),
         "devin": Policy(.synchronizedMenu, domains: ["devin.ai", "cognition.ai", "devinenterprise.com", "windsurf.com"],
             automatic: ["app.devin.ai": ["/cli/auth", "/oauth/authorize"]]),
-        "grok": Policy(domains: ["x.ai", "grok.com"],
+        "grok": Policy(.grokMenu, domains: ["x.ai", "grok.com"],
             automatic: ["accounts.x.ai": ["/oauth2/authorize", "/oauth/authorize"], "cursor.com": ["/api/auth/login"]],
             redirectedLogin: ("cursor.com", "/api/auth/login", "/loginDeepControl")),
         "kimi": Policy(domains: ["kimi.com", "kimi.ai", "moonshot.cn"],
