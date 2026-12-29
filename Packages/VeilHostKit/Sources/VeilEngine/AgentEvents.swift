@@ -23,8 +23,8 @@ public enum AgentEvent: Sendable, Equatable {
     case usageUpdated(Usage)
     /// Native session occupancy (THR-14). Nil invalidates it at a reset boundary.
     case contextUpdated(ContextUsage?)
-    /// The agent compacted its own context in the middle of a turn. A `/compact`
-    /// turn already owns its timeline row, so the engine ignores these there.
+    /// Native compaction boundary. A `/compact` turn reuses its existing
+    /// timeline row and an ordinary turn gets a row for each compaction.
     case compaction(CompactionUpdate)
     /// The agent's own model list, as it published it (ACP `session/new`,
     /// Codex `model/list`); it replaces the instance's catalog.

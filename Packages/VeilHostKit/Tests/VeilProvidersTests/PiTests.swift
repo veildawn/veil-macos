@@ -242,6 +242,28 @@ private final class FakePiRPCServer: Sendable {
         return session
     }
 
+    @Test func compactionEndEstimateSurvivesAReplyWithoutACount() async throws {
+        let server = FakePiRPCServer()
+        defer { server.finish() }
+        let session = try await openTestSession(server: server)
+        try await session.compact()
+        let command = await server.nextCommand()
+        session.handle(["type": "message_update", "usage": ["totalTokens": 180_001]])
+        session.handle(["type": "message_end", "message": ["role": "assistant", "usage": ["input": 180_000, "output": 500]]])
+        session.handle(["type": "compaction_end", "result": ["tokensBefore": 180_000, "estimatedTokensAfter": 11_000]])
+        server.respond(to: command, data: ["summary": "done"])
+        var readings: [ContextUsage?] = []
+        var billed: Usage?
+        for await event in session.events {
+            if case let .usageUpdated(usage) = event.event { billed = usage }
+            if case let .contextUpdated(usage) = event.event { readings.append(usage) }
+            if case .turnCompleted = event.event { break }
+        }
+        #expect(billed == .init(inputTokens: 180_000, outputTokens: 500))
+        #expect(readings == [.init(usedTokens: 11_000, windowTokens: 272_000)])
+        await session.close()
+    }
+
     @Test func rollbackForksBeforeOriginalPromptOnActiveBranchAndReturnsResumeID() async throws {
         let server = FakePiRPCServer()
         let session = try await openTestSession(server: server)

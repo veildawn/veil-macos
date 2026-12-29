@@ -539,6 +539,7 @@ final class CodexSession: ProviderSession {
         var skillsByName: [String: CodexSkillEntry] = [:]
         var children = CodexChildren()
         var usageTracker = CodexTurnUsageTracker()
+        var compaction: (turn: String?, estimate: ContextUsage?)?
         var retryID: String?
         var cachedErrorMessage: String?
         var closed = false
@@ -793,8 +794,18 @@ final class CodexSession: ProviderSession {
                 return
             }
             if params["item"]?["type"]?.string == "contextCompaction" {
-                emit(.compaction(CompactionUpdate(completed ? .completed : .started)), turn: turn)
-                if completed { emit(.contextUpdated(nil), turn: turn) }
+                let after = state.withLock { state -> ContextUsage? in
+                    let id = turn ?? state.currentTurn
+                    if !completed {
+                        state.compaction = (id, nil)
+                        return nil
+                    }
+                    guard let pending = state.compaction, pending.turn == id else { return nil }
+                    state.compaction = nil
+                    return pending.estimate
+                }
+                emit(.compaction(.init(completed ? .completed : .started, afterTokens: after?.usedTokens)), turn: turn)
+                if completed { emit(.contextUpdated(after), turn: turn) }
                 return
             }
             if let value = params["item"], value["type"]?.string == "reasoning", let id = value["id"]?.string {
@@ -844,12 +855,25 @@ final class CodexSession: ProviderSession {
             }
         case "thread/tokenUsage/updated":
             let tokens = params["tokenUsage"]
-            if let context = ContextUsage.request(tokens?["last"], window: tokens?["modelContextWindow"]) {
-                emit(.contextUpdated(context), turn: turn)
+            let (context, usage) = state.withLock { state -> (ContextUsage?, Usage?) in
+                let usage = state.usageTracker.ingest(tokens, turnID: turn)
+                guard let last = tokens?["last"],
+                      let context = ContextUsage.request(last, window: tokens?["modelContextWindow"]) else {
+                    return (nil, usage)
+                }
+                if let pending = state.compaction, pending.turn == (turn ?? state.currentTurn) {
+                    // Codex replays the last request, bills the summary, then
+                    // reports the rebuilt history as a total with no input/output.
+                    // Only the final estimate describes the compacted session.
+                    let estimate = last["totalTokens"]?.tokenCount != nil
+                        && (last["inputTokens"]?.int ?? 0) == 0 && (last["outputTokens"]?.int ?? 0) == 0
+                    state.compaction?.estimate = estimate ? context : nil
+                    return (nil, usage)
+                }
+                return (context, usage)
             }
-            if let usage = state.withLock({ $0.usageTracker.ingest(tokens, turnID: turn) }) {
-                emit(.usageUpdated(usage), turn: turn)
-            }
+            if let context { emit(.contextUpdated(context), turn: turn) }
+            if let usage { emit(.usageUpdated(usage), turn: turn) }
         case "error":
             let rawAdditional = params["error"]?["additionalDetails"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
             let message = (rawAdditional?.isEmpty == false ? rawAdditional : nil) ?? params["error"]?["message"]?.string
@@ -874,6 +898,7 @@ final class CodexSession: ProviderSession {
                     state.completedTurns.insert(turn)
                     _ = state.usageTracker.endTurn(turn)
                 }
+                if state.compaction?.turn == (turn ?? state.currentTurn) { state.compaction = nil }
                 if state.currentTurn == turn { state.currentTurn = nil }
                 state.filePaths = [:]
                 state.text = [:]

@@ -200,6 +200,26 @@ private func compactingInstance() -> InstanceRecord {
         }
     }
 
+    @Test func duplicateCompactionCannotQueueBehindItself() throws {
+        var h = Harness()
+        h.state.instances[h.codex]?.capabilities.compaction = true
+        let project = try h.addProject(git: false)
+        let (thread, created) = try h.createThread(project: project)
+        let first = try #require(created)
+        try h.agent(thread, first, .sessionReady(nativeSessionID: "main"), .turnStarted(nativeTurnID: "first"))
+        let command = Command.sendMessage(threadID: thread, message: .init(text: "/compact"), delivery: .queue, route: nil)
+        try h.run(command)
+        let compact = try #require(h.thread(thread).queuedTurnIDs.first)
+        #expect(throws: DomainError(VPErrorCode.threadBusy)) { try h.run(command) }
+        try h.agent(thread, first, .turnCompleted(.completed))
+        #expect(h.thread(thread).activeTurnID == compact)
+        #expect(throws: DomainError(VPErrorCode.threadBusy)) { try h.run(command) }
+        #expect(h.thread(thread).queuedTurnIDs.isEmpty)
+        try h.agent(thread, compact, .turnCompleted(.interrupted))
+        try h.run(command)
+        #expect(h.thread(thread).activeTurnID != nil)
+    }
+
     @Test func queuedMessageSkipsPendingCompaction() async throws {
         let processor = try CommandProcessor(store: temporaryStore(), config: config, bootID: "b", effects: nil)
         try await processor.submit(.upsertInstances([compactingInstance()]))

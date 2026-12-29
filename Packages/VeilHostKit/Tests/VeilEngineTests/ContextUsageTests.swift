@@ -65,6 +65,32 @@ import Testing
         #expect(h.thread(thread).context?.usage == original)
     }
 
+    @Test func explicitCompactionCountsReplaceInterimReadingsOnTheExistingNotice() throws {
+        var (h, thread, _) = try setUp()
+        let compact = try send("/compact", to: thread, in: &h)
+        try h.agent(thread, compact, .turnStarted(nativeTurnID: "compact"),
+                    .contextUpdated(.init(usedTokens: 980, windowTokens: 1000)),
+                    .compaction(.init(.completed, beforeTokens: 825, afterTokens: 200)),
+                    .contextUpdated(.init(usedTokens: 200)), .turnCompleted(.completed))
+        let markers = h.state.items.values.filter { $0.turnID == compact && $0.notice?.code == "compaction" }
+        #expect(markers.count == 1)
+        #expect(markers.first?.notice?.args == ["before": "825", "after": "200", "window": "1000"])
+        #expect(h.thread(thread).context?.usage == recent)
+    }
+
+    @Test func aResetWithoutAPostCompactionReadingLeavesNoInterimCount() throws {
+        var (h, thread, _) = try setUp()
+        let compact = try send("/compact", to: thread, in: &h)
+        try h.agent(thread, compact, .turnStarted(nativeTurnID: "compact"),
+                    .contextUpdated(.init(usedTokens: 980)), .contextUpdated(nil), .turnCompleted(.completed))
+        let marker = try #require(h.state.items.values.first { $0.turnID == compact && $0.notice?.code == "compaction" })
+        #expect(marker.notice?.args["before"] == "800")
+        #expect(marker.notice?.args["after"] == nil)
+        #expect(h.thread(thread).context == nil)
+        try h.agent(thread, compact, .contextUpdated(recent))
+        #expect(h.state.items[marker.id]?.notice?.args["after"] == "200")
+    }
+
     @Test func delayedUpdatesCannotUndoAResetAfterARoutedTurn() throws {
         var (h, thread, first) = try setUp()
         let route = try send("One-off", to: thread, in: &h, route: ModelSelection(instance: h.kiro))

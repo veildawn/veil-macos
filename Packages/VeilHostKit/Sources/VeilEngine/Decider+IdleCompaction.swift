@@ -67,6 +67,10 @@ extension DecisionContext {
                   thread.settlingTurnID == nil,
                   thread.queuedTurnIDs.isEmpty,
                   let lastTurnID = thread.lastTurnID,
+                  // A maintenance turn can finish above the threshold or fail
+                  // with its original reading. Neither warrants another pass.
+                  let lastTurn = state.turns[lastTurnID], !lastTurn.compaction,
+                  lastTurn.sessionID == thread.activeSessionID, lastTurn.ordinal == thread.context?.turnOrdinal,
                   thread.lastIdleCompactionTurnID != lastTurnID,
                   !state.requests.values.contains(where: { $0.threadID == threadID && $0.status == .open }),
                   let instance = state.instances[thread.selection.instance] else {

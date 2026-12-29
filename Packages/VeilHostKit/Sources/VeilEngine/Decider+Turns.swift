@@ -85,6 +85,14 @@ extension DecisionContext {
             // The session must also be the one this turn would run on: after an
             // agent switch or model-bound change, a different session starts empty.
             let binding = Self.binding(selection, on: instance)
+            // Rapid repeats would queue another summary of the same history.
+            // A real message in between makes a subsequent /compact distinct.
+            if let pendingID = thread.queuedTurnIDs.last ?? thread.activeTurnID,
+               let pending = state.turns[pendingID], pending.compaction,
+               pending.role == role, pending.selection.instance == instance.id,
+               Self.binding(pending.selection, on: instance) == binding {
+                throw DomainError(VPErrorCode.threadBusy)
+            }
             let hasContent = state.sessions.values.contains { session in
                 Self.matches(session, thread: thread.id, instance: instance, binding: binding)
                     && (role?.member.map { Self.owns(session, $0) } ?? true)
@@ -777,23 +785,12 @@ extension DecisionContext {
            state.instances[turn.selection.instance]?.capabilities.rollbackStopsAtCompaction == true {
             thread.rollbackBlockedThrough = turn.ordinal
         }
-        // An ACP agent can report the new size during /compact or afterwards.
-        // A successful command alone tells us nothing about the new token count.
+        // Only a fresh reading or a native compaction result can supply the
+        // new size. Discard the old one while waiting for a late report.
         if turn.compaction, turn.status == .completed, let id = turn.sessionID,
-           var session = state.sessions[id], let context = session.context {
-            if context.turnOrdinal == turn.ordinal,
-               var marker = state.items.values.first(where: { $0.turnID == turnID && $0.kind == .notice && $0.notice?.code == "compaction" }) {
-                var args = marker.notice?.args ?? [:]
-                if let before = turn.compactionBeforeTokens, args["before"] == nil { args["before"] = String(before) }
-                args["after"] = String(context.usage.usedTokens)
-                if let window = context.usage.windowTokens ?? turn.compactionWindowTokens { args["window"] = String(window) }
-                marker.notice = NoticeRecord(code: "compaction", args: args)
-                marker.updatedAt = now
-                put(marker)
-            } else if context.turnOrdinal < turn.ordinal {
-                session.context = nil
-                put(session)
-            }
+           var session = state.sessions[id], let context = session.context, context.turnOrdinal < turn.ordinal {
+            session.context = nil
+            put(session)
         }
         // Scheduling a turn (startedAt) or opening a session does not mean
         // the provider accepted its input. Never consume a failed handoff.

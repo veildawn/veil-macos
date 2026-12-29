@@ -166,5 +166,46 @@ struct IdleCompactionTests {
         try harness.run(.evaluateIdleCompactions(idleThreshold: 300), origin: .system)
         let compactTurns = harness.state.turns.values.filter { $0.threadID == autoThread && $0.compaction }
         #expect(compactTurns.count == 1)
+
+        // The provider may still report a full window, or even a larger one.
+        // Neither the maintenance turn nor its measurement is new conversation.
+        let compact = try #require(compactTurns.first)
+        let high = ContextUsage(usedTokens: 175_000, windowTokens: 200_000)
+        try harness.agent(autoThread, compact.id, .turnStarted(nativeTurnID: "compact"),
+                          .contextUpdated(high), .turnCompleted(.completed))
+        harness.clock.addTimeInterval(600)
+        try harness.run(.evaluateIdleCompactions(idleThreshold: 300), origin: .system)
+        #expect(harness.thread(autoThread).context?.usage == high)
+        #expect(harness.thread(autoThread).activeTurnID == nil)
+        #expect(harness.state.turns.values.count { $0.threadID == autoThread && $0.compaction } == 1)
+
+        try harness.run(.sendMessage(threadID: autoThread, message: .init(text: "Continue"), delivery: .queue, route: nil))
+        let next = try #require(harness.thread(autoThread).activeTurnID)
+        try harness.agent(autoThread, next, .turnStarted(nativeTurnID: "next"),
+                          .contextUpdated(high), .turnCompleted(.completed))
+        harness.clock.addTimeInterval(600)
+        try harness.run(.evaluateIdleCompactions(idleThreshold: 300), origin: .system)
+        let nextCompact = try #require(harness.thread(autoThread).activeTurnID)
+        #expect(harness.turn(nextCompact).compaction)
+    }
+
+    @Test func noIdlePromptAfterNativeCompactionOrAnUnchangedReading() throws {
+        var h = Harness()
+        h.state.instances[h.codex]?.capabilities.compaction = true
+        let project = try h.addProject(git: false)
+        let (thread, first) = try h.createThread(project: project)
+        let turn = try #require(first)
+        try h.agent(thread, turn, .sessionReady(nativeSessionID: "main"), .turnStarted(nativeTurnID: "one"),
+                    .contextUpdated(.init(usedTokens: 190_000, windowTokens: 200_000)),
+                    .compaction(.init(.completed, afterTokens: 160_000)), .turnCompleted(.completed))
+        #expect(h.thread(thread).context?.usage == .init(usedTokens: 160_000, windowTokens: 200_000))
+        try h.run(.evaluateIdleCompactions(idleThreshold: 0), origin: .system)
+        #expect(!h.state.items.values.contains { $0.notice?.code == "thread.idle_compaction_suggested" })
+
+        try h.run(.sendMessage(threadID: thread, message: .init(text: "Continue"), delivery: .queue, route: nil))
+        let next = try #require(h.thread(thread).activeTurnID)
+        try h.agent(thread, next, .turnCompleted(.interrupted))
+        try h.run(.evaluateIdleCompactions(idleThreshold: 0), origin: .system)
+        #expect(!h.state.items.values.contains { $0.notice?.code == "thread.idle_compaction_suggested" })
     }
 }

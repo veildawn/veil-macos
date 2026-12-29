@@ -243,50 +243,52 @@ extension DecisionContext {
             put(turn)
             checkDelegationBudget(turn.threadID)
         case let .compaction(update):
-            if update.phase == .completed, let turnID, let turn = state.turns[turnID],
-               turn.sessionID == session.id, state.instances[session.instanceID]?.capabilities.rollbackStopsAtCompaction == true,
-               var thread = state.threads[session.threadID], thread.activeSessionID == session.id {
-                thread.rollbackBlockedThrough = max(thread.rollbackBlockedThrough ?? 0, turn.ordinal)
+            guard let turnID, let turn = state.turns[turnID], turn.sessionID == session.id else { return }
+            if update.phase == .completed, var thread = state.threads[session.threadID], thread.activeSessionID == session.id {
+                if thread.lastTurnID == turnID { thread.lastIdleCompactionTurnID = turnID }
+                if state.instances[session.instanceID]?.capabilities.rollbackStopsAtCompaction == true {
+                    thread.rollbackBlockedThrough = max(thread.rollbackBlockedThrough ?? 0, turn.ordinal)
+                }
                 put(thread, bump: false)
             }
-            // Automatic compaction inside an ordinary turn gets the same
-            // timeline row a `/compact` turn creates for itself.
-            guard let turnID, let turn = state.turns[turnID], !turn.compaction else { return }
-            let running = state.items.values
-                .filter { $0.turnID == turnID && $0.kind == .notice && $0.notice?.code == "compaction" && $0.status == .inProgress }
-                .max { $0.ordinal < $1.ordinal }
+            let existing = compactionMarker(for: turn)
             // Some agents compact right after the reply. Record the settled
             // result, but never open a row that nothing would close.
-            if update.phase == .started, running != nil || turn.status.isTerminal { return }
-            var marker = running ?? newItem(thread: envelope.threadID, turn: turnID, kind: .notice, status: .inProgress)
+            if update.phase == .started, turn.status.isTerminal || (existing != nil && update.beforeTokens == nil) { return }
+            if turn.compaction, existing == nil { return }
+            var marker = existing ?? newItem(thread: envelope.threadID, turn: turnID, kind: .notice, status: .inProgress)
             var args = marker.notice?.args ?? ["auto": "1"]
-            if args["before"] == nil, let before = update.beforeTokens ?? session.context?.usage.usedTokens {
+            // Prefer the provider's measurement at the boundary. A summary
+            // request in the meantime may have changed the live reading.
+            if let before = update.beforeTokens {
                 args["before"] = String(before)
+            } else if args["before"] == nil {
+                let before = turn.compaction ? turn.compactionBeforeTokens : session.context?.usage.usedTokens
+                args["before"] = before.map(String.init)
             }
-            if args["window"] == nil, let window = session.context?.usage.windowTokens { args["window"] = String(window) }
-            if let after = update.afterTokens { args["after"] = String(after) }
+            let window = session.context?.usage.windowTokens ?? turn.compactionWindowTokens
+            if args["window"] == nil { args["window"] = window.map(String.init) }
+            if update.phase == .completed {
+                args["after"] = update.afterTokens.map(String.init)
+                let usage = update.afterTokens.map { ContextUsage(usedTokens: $0, windowTokens: window) }
+                updateContext(usage, for: turn, in: session)
+            }
             marker.notice = NoticeRecord(code: "compaction", args: args)
-            switch update.phase {
-            case .started: marker.status = .inProgress
-            case .completed: marker.status = .completed
-            case .failed: marker.status = .failed
+            if !turn.compaction {
+                switch update.phase {
+                case .started: marker.status = .inProgress
+                case .completed: marker.status = .completed
+                case .failed: marker.status = .failed
+                }
             }
             marker.updatedAt = now
             put(marker)
         case let .contextUpdated(usage):
-            // Kimi can report after turn completion. Accept that final reading,
-            // but never let a delayed event overwrite a newer turn's context.
-            guard session.status != .closed, let turnID, let turn = state.turns[turnID], turn.sessionID == session.id,
-                  turn.ordinal >= session.lastSyncedTurnOrdinal, turn.ordinal >= (session.context?.turnOrdinal ?? 0) else { return }
-            if let thread = state.threads[session.threadID], let latestID = thread.activeTurnID ?? thread.lastTurnID,
-               let latest = state.turns[latestID], latest.sessionID == session.id, latest.ordinal > turn.ordinal { return }
-            let model = state.instances[session.instanceID].flatMap { Self.model(turn.selection, on: $0)?.id } ?? turn.selection.model
-            let next = usage.map { SessionContext(usage: $0, reportedAt: now, turnOrdinal: turn.ordinal, modelID: model) }
-            if turn.compaction, let afterTokens = usage?.usedTokens,
-               var marker = state.items.values.first(where: { $0.turnID == turnID && $0.kind == .notice && $0.notice?.code == "compaction" }) {
+            guard let turnID, let turn = state.turns[turnID], turn.sessionID == session.id,
+                  updateContext(usage, for: turn, in: session) else { return }
+            if turn.compaction, var marker = compactionMarker(for: turn) {
                 var args = marker.notice?.args ?? [:]
-                if let before = turn.compactionBeforeTokens, args["before"] == nil { args["before"] = String(before) }
-                args["after"] = String(afterTokens)
+                args["after"] = usage.map { String($0.usedTokens) }
                 if let window = usage?.windowTokens ?? turn.compactionWindowTokens { args["window"] = String(window) }
                 if marker.notice?.args != args {
                     marker.notice = NoticeRecord(code: "compaction", args: args)
@@ -294,9 +296,6 @@ extension DecisionContext {
                     put(marker)
                 }
             }
-            guard session.context != next else { return }
-            session.context = next
-            put(session)
         case let .turnCompleted(outcome):
             guard let turnID else { return }
             complete(turnID, outcome, quotaChecks: envelope.quotaChecks)
@@ -317,6 +316,38 @@ extension DecisionContext {
                 resolvedBrowserRequest(request, RequestDecision(kind: .cancel))
             }
         }
+    }
+
+    /// A manual turn owns one row, including for measurements arriving after
+    /// it settles. An ordinary turn can contain several automatic compactions.
+    private func compactionMarker(for turn: TurnRecord) -> ItemRecord? {
+        state.items.values.lazy.filter {
+            $0.turnID == turn.id && $0.kind == .notice && $0.notice?.code == "compaction"
+                && (turn.compaction || $0.status == .inProgress)
+        }.max { $0.ordinal < $1.ordinal }
+    }
+
+    /// A native compaction result and a separate (possibly delayed) context
+    /// reading must obey the same ordering rules.
+    @discardableResult
+    private mutating func updateContext(_ usage: ContextUsage?, for turn: TurnRecord, in session: SessionRecord) -> Bool {
+        guard session.status != .closed, turn.ordinal >= session.lastSyncedTurnOrdinal,
+              turn.ordinal >= (session.context?.turnOrdinal ?? 0) else { return false }
+        if let thread = state.threads[session.threadID], let latestID = thread.activeTurnID ?? thread.lastTurnID,
+           let latest = state.turns[latestID], latest.sessionID == session.id, latest.ordinal > turn.ordinal { return false }
+        let model = state.instances[session.instanceID].flatMap { Self.model(turn.selection, on: $0)?.id } ?? turn.selection.model
+        var next = usage.map { SessionContext(usage: $0, reportedAt: now, turnOrdinal: turn.ordinal, modelID: model) }
+        // Some adapters echo the same post-compaction size without a window.
+        if let previous = session.context, previous.turnOrdinal == turn.ordinal,
+           previous.usage.usedTokens == usage?.usedTokens, usage?.windowTokens == nil {
+            next?.usage.windowTokens = previous.usage.windowTokens
+        }
+        if session.context != next {
+            var session = session
+            session.context = next
+            put(session)
+        }
+        return true
     }
 
     mutating func upsert(_ agentItem: AgentItem, thread threadID: ThreadID, turn turnID: TurnID) {

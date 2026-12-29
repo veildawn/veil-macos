@@ -571,6 +571,9 @@ final class RecordedClaudeServer: Sendable {
                     sentPrompts.withLock { $0.append(text) }
                     let uuid = msg["uuid"]?.string ?? ""
                     send(["type": "command_lifecycle", "state": "started", "command_uuid": .string(uuid)])
+                    send(["type": "stream_event", "event": ["type": "message_start", "message": [
+                        "id": "summary", "usage": ["input_tokens": 91_000, "output_tokens": 1],
+                    ]]])
                     send(["type": "system", "subtype": "compact_boundary", "compact_metadata": ["pre_tokens": 90_000, "post_tokens": 12_500]])
                     send(["type": "result", "subtype": "success", "is_error": false])
                 }
@@ -600,7 +603,8 @@ final class RecordedClaudeServer: Sendable {
 
         #expect(ClaudeDriver.capabilities.compaction)
         #expect(sentPrompts.withLock { $0 } == ["/compact"])
-        #expect(events.contains(.contextUpdated(ContextUsage(usedTokens: 12_500))))
+        let readings = events.compactMap { if case let .contextUpdated(context) = $0 { context } else { nil } }
+        #expect(readings == [ContextUsage(usedTokens: 12_500)])
         #expect(events.last == .turnCompleted(.completed))
     }
 

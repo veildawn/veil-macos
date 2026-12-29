@@ -221,6 +221,57 @@ final class RecordedCodexServer: Sendable {
         #expect(completed.first?.text == nil)
     }
 
+    @Test func compactionReportsTheRebuiltContextInsteadOfTheSummaryRequest() async {
+        let rpc = JSONRPCConnection(input: AsyncStream { $0.finish() }, writer: { _ in false })
+        let instance = InstanceID.make()
+        let server = CodexAppServer(rpc: rpc, process: nil, instanceID: instance, observer: nil)
+        let session = CodexSession(server: server, nativeThreadID: "thread", instanceID: instance,
+                                   workspacePath: "/work", defaultModel: nil)
+        func usage(_ last: JSONValue, total: JSONValue) {
+            session.handle(notification: "thread/tokenUsage/updated", params: [
+                "turnId": "turn", "tokenUsage": ["total": total, "last": last, "modelContextWindow": 228_000],
+            ])
+        }
+        let first: JSONValue = ["totalTokens": 105_200, "inputTokens": 105_000, "outputTokens": 200]
+        let summary: JSONValue = ["totalTokens": 107_200, "inputTokens": 107_000, "outputTokens": 200]
+        let total: JSONValue = ["totalTokens": 212_400, "inputTokens": 212_000, "outputTokens": 400]
+        let estimate: JSONValue = ["totalTokens": 26_597, "inputTokens": 0, "outputTokens": 0]
+        let compact: JSONValue = ["turnId": "turn", "item": ["id": "cmp", "type": "contextCompaction"]]
+        session.handle(notification: "turn/started", params: ["turnId": "turn"])
+        usage(first, total: first)
+        // Codex 0.180 replays the previous reading and bills the summary, then
+        // sends the new estimate *before* the contextCompaction item finishes.
+        session.handle(notification: "item/started", params: compact)
+        usage(first, total: first)
+        usage(summary, total: total)
+        usage(estimate, total: total)
+        // A billing-only update has no newer context measurement.
+        session.handle(notification: "thread/tokenUsage/updated", params: [
+            "turnId": "turn", "tokenUsage": ["total": total],
+        ])
+        session.handle(notification: "item/completed", params: compact)
+        // A second compaction replays the previous estimate. Without a new
+        // estimate after the summary, the post-compaction size is unknown.
+        let second: JSONValue = ["turnId": "turn", "item": ["id": "cmp2", "type": "contextCompaction"]]
+        session.handle(notification: "item/started", params: second)
+        usage(estimate, total: total)
+        usage(["inputTokens": 27_000, "outputTokens": 200], total: ["inputTokens": 239_000, "outputTokens": 600])
+        session.handle(notification: "item/completed", params: second)
+        session.handle(notification: "turn/completed", params: ["turnId": "turn", "turn": ["status": "completed"]])
+
+        var events: [AgentEvent] = []
+        for await event in session.events {
+            events.append(event.event)
+            if case .turnCompleted = event.event { break }
+        }
+        let readings = events.filter { if case .contextUpdated = $0 { true } else { false } }
+        #expect(readings == [.contextUpdated(.init(usedTokens: 105_200, windowTokens: 228_000)),
+                             .contextUpdated(.init(usedTokens: 26_597, windowTokens: 228_000)),
+                             .contextUpdated(nil)])
+        #expect(events.contains(.compaction(.init(.completed, afterTokens: 26_597))))
+        #expect(events.contains(.usageUpdated(.init(inputTokens: 239_000, outputTokens: 600))))
+    }
+
     @Test func compactStartsNativeCompactionAndResetsContext() async throws {
         let (toClient, output) = AsyncStream<Data>.makeStream()
         let (inbox, inboxContinuation) = AsyncStream<JSONValue>.makeStream()
@@ -241,6 +292,10 @@ final class RecordedCodexServer: Sendable {
                     send(["id": id, "result": [:]])
                     send(["method": "turn/started", "params": ["threadId": "thr_native", "turnId": "turn_compact"]])
                     send(["method": "item/started", "params": ["threadId": "thr_native", "turnId": "turn_compact", "item": ["id": "cmp_1", "type": "contextCompaction"]]])
+                    send(["method": "thread/tokenUsage/updated", "params": [
+                        "threadId": "thr_native", "turnId": "turn_compact",
+                        "tokenUsage": ["last": ["inputTokens": 180_000, "outputTokens": 500], "modelContextWindow": 200_000],
+                    ]])
                     send(["method": "item/completed", "params": ["threadId": "thr_native", "turnId": "turn_compact", "item": ["id": "cmp_1", "type": "contextCompaction"]]])
                     send(["method": "thread/tokenUsage/updated", "params": [
                         "threadId": "thr_native", "turnId": "turn_compact",
@@ -278,6 +333,7 @@ final class RecordedCodexServer: Sendable {
 
         #expect(CodexDriver.capabilities.compaction)
         #expect(events.contains(.turnStarted(nativeTurnID: "turn_compact")))
+        #expect(!events.contains(.contextUpdated(ContextUsage(usedTokens: 180_500, windowTokens: 200_000))))
         #expect(events.contains(.contextUpdated(nil)))
         #expect(events.contains(.contextUpdated(ContextUsage(usedTokens: 450, windowTokens: 200_000))))
         #expect(events.last == .turnCompleted(.completed))

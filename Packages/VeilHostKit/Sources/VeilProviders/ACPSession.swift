@@ -29,6 +29,7 @@ final class ACPSession: ProviderSession {
         var sessionID = ""
         var turn: String?
         var lastCompletedTurn: String?
+        var compactionTurn: String?
         var turnCount = 0
         var runtimeMode = RuntimeMode.supervised
         var pending: [String: Pending] = [:]
@@ -343,7 +344,7 @@ final class ACPSession: ProviderSession {
         guard state.withLock(\.turn) == nil else { throw ProviderFailure(VPErrorCode.threadBusy) }
         let method = profile.extensions.compactMethod?(features.metadata)
         if method != nil || profile.commandBridge {
-            return await runTurn { [self] _, queued in
+            return await runTurn(compaction: true) { [self] _, queued in
                 try await nativeCompaction(method: method, onQueued: queued)
             }
         }
@@ -359,7 +360,7 @@ final class ACPSession: ProviderSession {
             throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind])
         }
         let params: JSONValue = ["sessionId": sessionID, "prompt": [["type": "text", "text": "/compact"]]]
-        await runPrompt(params)
+        await runPrompt(params, compaction: true)
     }
 
     private func nativeCompaction(method: String?, onQueued: @escaping @Sendable () -> Void) async throws -> TurnOutcome {
@@ -387,8 +388,8 @@ final class ACPSession: ProviderSession {
         return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
     }
 
-    private func runPrompt(_ params: JSONValue) async {
-        await runTurn { [self] native, queued in
+    private func runPrompt(_ params: JSONValue, compaction: Bool = false) async {
+        await runTurn(compaction: compaction) { [self] native, queued in
             let result = try await requestPrompt(params, turn: native, onQueued: queued)
             return promptOutcome(result, turn: native)
         }
@@ -396,11 +397,13 @@ final class ACPSession: ProviderSession {
 
     /// Announce the turn, wait for the write so cancellation cannot overtake
     /// it, and settle only after receiving the agent's result.
-    private func runTurn(_ operation: @escaping @Sendable (String, @escaping @Sendable () -> Void) async throws -> TurnOutcome) async {
+    private func runTurn(compaction: Bool = false,
+                         _ operation: @escaping @Sendable (String, @escaping @Sendable () -> Void) async throws -> TurnOutcome) async {
         let native = state.withLock { state -> String in
             state.followUps = []
             state.turnCount += 1
             state.turn = "turn-\(state.turnCount)"
+            state.compactionTurn = compaction ? state.turn : nil
             state.turnActive = false
             state.interruptRequested = false
             state.ignoredTools = []
@@ -808,6 +811,9 @@ final class ACPSession: ProviderSession {
                 emit(.usageUpdated(usage), turn: accountingTurn)
             }
         case "response_completed" where profile.responseCompletedUsage:
+            // The summary response includes the old history. Keep accepting
+            // usage_update above, even when it arrives after the command reply.
+            if let accountingTurn, state.withLock(\.compactionTurn) == accountingTurn { return }
             let window = state.withLock { state -> JSONValue? in
                 let model = ACPMapping.configOption(state.configOptions, category: "model")?["currentValue"]?.string
                     ?? state.legacyModels?["currentModelId"]?.string

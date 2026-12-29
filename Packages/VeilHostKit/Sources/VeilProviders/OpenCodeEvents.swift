@@ -294,7 +294,7 @@ extension OpenCodeSession {
                 if ownership == .owned {
                     let changed = Self.accumulateStep(part, into: &turn)
                     let window = state.contextWindows[turn.modelSlug]
-                    let context = changed ? OpenCodeMapping.contextUsage(from: part, window: window) : nil
+                    let context = changed ? turn.lastStepFinish.flatMap { OpenCodeMapping.contextUsage(from: $0, window: window) } : nil
                     let usage = turn.usage
                     state.activeTurn = turn
                     return changed ? .usage(turnID: turn.nativeTurnID, usage: usage, context: context) : .none
@@ -802,7 +802,9 @@ extension OpenCodeSession {
         turn.usage.cachedInputTokens += step.cachedInputTokens
         turn.usage.outputTokens += step.outputTokens
         turn.usage.reasoningTokens += step.reasoningTokens
-        turn.lastStepFinish = part
+        // /summarize bills a model step over the old history. Replaying its
+        // size in finalizeTurn would undo the successful context reset.
+        if !turn.isCompaction { turn.lastStepFinish = part }
         return true
     }
 

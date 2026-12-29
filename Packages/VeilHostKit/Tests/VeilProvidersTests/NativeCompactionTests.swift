@@ -48,6 +48,48 @@ import VeilProtocol
         }
     }
 
+    @Test func grokCompactionTakesOccupancyOnlyFromSessionUsage() async throws {
+        let server = ScriptedACPServer(answers: ["initialize": ["protocolVersion": 1], "session/new": ["sessionId": "s"]])
+        defer { server.finish() }
+        let session = try await open(.grok, server)
+        server.update(["sessionUpdate": "available_commands_update", "availableCommands": [["name": "/compact"]]], session: "s")
+        try await session.compact()
+        let command = try #require(server.requests.withLock { $0.last { $0["method"] == "session/prompt" } })
+        server.update(["sessionUpdate": "response_completed", "usage": ["input_tokens": 91_000, "output_tokens": 500]], session: "s")
+        server.update(["sessionUpdate": "usage_update", "used": 8300, "size": 128_000], session: "s")
+        server.reply(to: command, result: ["stopReason": "end_turn"])
+        var readings: [ContextUsage] = []
+        for await event in session.events {
+            if case let .contextUpdated(usage?) = event.event { readings.append(usage) }
+            if case .turnCompleted = event.event { break }
+        }
+        #expect(readings == [.init(usedTokens: 8300, windowTokens: 128_000)])
+        await session.close()
+    }
+
+    @Test func openCodeSummaryStepIsBilledWithoutRestoringTheOldContext() async {
+        let client = OpenCodeClient(baseURL: URL(string: "http://127.0.0.1")!, password: nil, directory: "/example", trace: nil)
+        let session = OpenCodeSession(client: client, server: nil, workspace: "/example", request: request)
+        session.state.withLock {
+            $0.nativeSessionID = "s"
+            $0.activeTurn = .init(nativeTurnID: "compact", modelSlug: "opencode/coder", isCompaction: true,
+                                  turnStartedEmitted: true, promptMessageIDs: ["prompt"])
+        }
+        session.handleEvent(["type": "message.updated", "properties": ["sessionID": "s", "info": [
+            "id": "summary", "role": "assistant", "parentID": "prompt",
+        ]]])
+        session.handleEvent(["type": "message.part.updated", "properties": ["sessionID": "s", "part": [
+            "id": "step", "messageID": "summary", "type": "step-finish", "tokens": ["input": 110_000, "output": 500],
+        ]]])
+        session.emit(.contextUpdated(nil), turn: "compact")
+        session.finalizeTurn(expectedID: "compact", outcome: .completed)
+        await session.close()
+        var events: [AgentEvent] = []
+        for await event in session.events { events.append(event.event) }
+        #expect(events.contains(.usageUpdated(.init(inputTokens: 110_000, outputTokens: 500))))
+        #expect(!events.contains { if case .contextUpdated(.some) = $0 { true } else { false } })
+    }
+
     @Test func grokCompactionErrorDoesNotBecomeAnOrdinaryReply() {
         let error = JSONRPCConnection.RemoteError(code: -32603, message: "Internal error",
                                                   data: ["kind": "compact_failed", "message": "The request failed"])

@@ -2,6 +2,13 @@ import Foundation
 import VeilEngine
 import VeilProtocol
 
+private extension PiSession.State {
+    func messageContext(_ usage: JSONValue?) -> ContextUsage? {
+        guard !compacting, !compactingTurn else { return nil }
+        return PiMapping.contextUsage(usage, window: currentModel.flatMap { contextWindows[$0] })
+    }
+}
+
 extension PiSession {
     func handle(_ frame: JSONValue) {
         guard let type = frame["type"]?.string else { return }
@@ -191,10 +198,8 @@ extension PiSession {
     }
 
     private func handleMessageUpdate(_ event: JSONValue?, frameUsage: JSONValue?) {
-        let (turn, window) = state.withLock { state in (state.turn, state.currentModel.flatMap { state.contextWindows[$0] }) }
-        if let liveContext = PiMapping.contextUsage(frameUsage, window: window) {
-            emit(.contextUpdated(liveContext), turn: turn)
-        }
+        let (turn, context) = state.withLock { ($0.turn, $0.messageContext(frameUsage)) }
+        if let context { emit(.contextUpdated(context), turn: turn) }
         guard let event, let kind = event["type"]?.string else { return }
         let index = event["contentIndex"]?.int ?? 0
         switch kind {
@@ -264,7 +269,7 @@ extension PiSession {
         let stopReason = message["stopReason"]?.string
         let status: ItemStatus = stopReason == "aborted" ? .interrupted : .completed
         let msgUsage = PiMapping.usage(message["usage"])
-        let (turn, textBlocks, thinkingBlocks, window, totalUsage) = state.withLock { state -> (String?, [Int64: (id: String, emitted: Bool)], [Int64: (id: String, emitted: Bool)], UInt64?, Usage?) in
+        let (turn, textBlocks, thinkingBlocks, context, totalUsage) = state.withLock { state -> (String?, [Int64: (id: String, emitted: Bool)], [Int64: (id: String, emitted: Bool)], ContextUsage?, Usage?) in
             defer {
                 state.openTextBlocks = [:]
                 state.openThinkingBlocks = [:]
@@ -277,8 +282,7 @@ extension PiSession {
                 state.contextWindows[modelID] = msgWindow
             }
             let cumulative = msgUsage.map { state.turnUsage.add($0) }
-            let window = state.currentModel.flatMap { state.contextWindows[$0] }
-            return (state.turn, state.openTextBlocks, state.openThinkingBlocks, window, cumulative)
+            return (state.turn, state.openTextBlocks, state.openThinkingBlocks, state.messageContext(message["usage"]), cumulative)
         }
         let contents = message["content"]?.array ?? []
         for (idx, block) in thinkingBlocks.sorted(by: { $0.key < $1.key }) where block.emitted {
@@ -292,9 +296,7 @@ extension PiSession {
         if let totalUsage {
             emit(.usageUpdated(totalUsage), turn: turn)
         }
-        if let context = PiMapping.contextUsage(message["usage"], window: window) {
-            emit(.contextUpdated(context), turn: turn)
-        }
+        if let context { emit(.contextUpdated(context), turn: turn) }
     }
 
     private func handleToolStart(_ frame: JSONValue) {

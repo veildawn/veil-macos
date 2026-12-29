@@ -682,6 +682,7 @@ final class PiSession: ProviderSession {
             state.turnStartedEmitted = true
             state.compacting = true
             state.compactingTurn = true
+            state.turnUsage = TurnUsageAccumulator()
             state.interrupted = false
             state.turnError = nil
             return id
@@ -695,10 +696,13 @@ final class PiSession: ProviderSession {
             let outcome: TurnOutcome
             do {
                 let reply = try await connection.command("compact", fields: fields, timeout: .seconds(600))
-                let window = state.withLock { state in state.currentModel.flatMap { state.contextWindows[$0] } }
+                let (window, compacting) = state.withLock { state in
+                    (state.currentModel.flatMap { state.contextWindows[$0] }, state.compacting)
+                }
                 if let after = reply["estimatedTokensAfter"]?.tokenCount, after > 0 {
                     emit(.contextUpdated(ContextUsage(usedTokens: after, windowTokens: window.flatMap { $0 > 0 ? $0 : nil })), turn: nativeTurn)
-                } else {
+                } else if compacting {
+                    // compaction_end may already have supplied a better estimate.
                     emit(.contextUpdated(nil), turn: nativeTurn)
                 }
                 outcome = .completed

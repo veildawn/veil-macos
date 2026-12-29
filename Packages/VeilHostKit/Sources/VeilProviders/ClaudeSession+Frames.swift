@@ -279,6 +279,9 @@ extension ClaudeSession {
 
     private func publishContextIfChanged(_ context: ContextUsage, turn: String) {
         let changed = state.withLock { state in
+            // Summary generation reads the old history. compact_boundary
+            // reports the size of the history that replaces it.
+            guard !state.isCompacting else { return false }
             let prev = state.lastContext?.usage
             if let prev, prev.usedTokens == context.usedTokens && (prev.windowTokens != nil || context.windowTokens == nil) {
                 return false
