@@ -7,12 +7,14 @@ import VeilWorkspace
 /// Domain records ⇄ VP DTOs. Only codes, enums and user/agent-authored text
 /// cross the wire; nothing here is localized (§19.1).
 enum VPMap {
-    static func freeAccess(_ model: ModelInfo) -> VPModelInfo.FreeAccess {
-        switch model.freeAccess {
+    static func applyPricing(_ model: ModelInfo, to info: inout VPModelInfo) {
+        info.freeAccess = switch model.freeAccess {
         case .free: .free
         case .limited: .limited
         case nil: .unspecified
         }
+        if let rate = model.creditMultiplier { info.creditMultiplier = rate }
+        info.offPeakDiscount = model.offPeakDiscount == true
     }
 
     private static func settings(_ model: CustomModelSettings) -> VPCustomModelSettings {
@@ -785,7 +787,7 @@ enum VPMap {
                 .with {
                     $0.id = model.id
                     $0.displayName = model.displayName ?? ""
-                    $0.freeAccess = freeAccess(model)
+                    applyPricing(model, to: &$0)
                     $0.reportsLoad = model.reportsLoad == true
                     $0.isDefault = model.isDefault
                     $0.efforts = model.efforts

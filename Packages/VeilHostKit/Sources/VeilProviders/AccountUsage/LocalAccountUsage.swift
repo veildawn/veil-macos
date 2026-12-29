@@ -227,73 +227,27 @@ enum IsolatedStorage {
 
 enum GrokAccountUsage {
     static let command = ACPUsageCommand(arguments: ["--no-auto-update", "usage", "--json"], map: UsageMapping.grok)
-    private static let billingURL = URL(string: "https://cli-chat-proxy.grok.com/v1/billing?format=credits")!
 
-    static func fetch(_ context: ProbeContext, cliFallback: ACPUsageCommand? = command,
-                      httpFetch: UsageHTTPFetch = UsageHTTP.live) async throws -> AccountInfo? {
-        let homeURL = try IsolatedStorage.verifiedHome(in: context.environment)
+    static func fetch(_ context: ProbeContext) async throws -> AccountInfo? {
+        let home = try IsolatedStorage.verifiedHome(in: context.environment)
         let isolated = context.environment["VEIL_AGENT_INSTANCE"] != nil
-        let authURL = try resolveAuthURL(environment: context.environment, homeURL: homeURL, isolated: isolated)
+        let authURL = try resolveAuthURL(environment: context.environment, homeURL: home, isolated: isolated)
+        try IsolatedStorage.verifyAncestors(authURL, inside: home, isolated: isolated)
+        let data = try IsolatedStorage.readRegularFile(authURL)
 
-        func loadLogin() throws -> Login? {
-            try IsolatedStorage.verifyAncestors(authURL, inside: homeURL, isolated: isolated)
-            return try readLogin(at: authURL, context: context)
+        // The unified CLI owns authentication and usage. An old xAI login
+        // may still be in the file, but only the active session labels the account.
+        guard var account = try await ACPDriver.runUsageCommand(command, context: context, diagnose: { message in
+            message.localizedCaseInsensitiveContains("not signed in") ? ProviderFailure(VPErrorCode.providerNotLoggedIn) : nil
+        }) else { return nil }
+        if context.environment["XAI_API_KEY", default: ""].isEmpty, let data,
+           let session = (try? JSONValue.parse(data))?["cursor::session"] {
+            AccountIdentity.apply(to: &account, email: session["email"]?.string,
+                                  username: session["first_name"]?.string ?? session["name"]?.string,
+                                  id: session["user_id"]?.string ?? session["principal_id"]?.string)
         }
-
-        func nativeUsage(_ login: Login?) async throws -> AccountInfo? {
-            guard let cliFallback else { throw ProviderFailure(VPErrorCode.providerNotLoggedIn) }
-            guard var account = try await ACPDriver.runUsageCommand(cliFallback, context: context) else { return nil }
-            if let metadata = login?.metadata {
-                AccountIdentity.apply(to: &account, email: metadata.email, username: metadata.username, id: metadata.userID)
-            }
-            return account
-        }
-
-        var login = try loadLogin()
-        var refreshPath = context.executablePath
-        if let path = refreshPath, isExpiringSoon(login?.expiresAt) {
-            try await refreshViaCLI(executable: path, environment: context.environment)
-            login = try loadLogin()
-            refreshPath = nil
-        }
-        guard let key = login?.billingKey else { return try await nativeUsage(login) }
-        let version = context.installedVersion ?? ACPProfile.grok.minimumVersion
-        var response = try await requestBilling(key: key, userID: login?.metadata.userID, version: version, httpFetch: httpFetch)
-        if response.statusCode == 401, let path = refreshPath {
-            try await refreshViaCLI(executable: path, environment: context.environment)
-            login = try loadLogin()
-            guard let updated = login?.billingKey else { return try await nativeUsage(login) }
-            if updated != key {
-                response = try await requestBilling(key: updated, userID: login?.metadata.userID, version: version, httpFetch: httpFetch)
-            }
-        }
-        if response.statusCode == 401 {
-            throw ProviderFailure(VPErrorCode.providerNotLoggedIn)
-        }
-        guard response.statusCode == 200 else {
-            throw UsageMapping.Failure.unavailable
-        }
-        return try UsageMapping.grokBilling(JSONValue.parse(response.data), metadata: login?.metadata)
+        return account
     }
-
-    private struct Login {
-        var metadata: UsageMapping.GrokMetadata
-        // Only an xAI sign-in can be used with the 1.x billing proxy.
-        var billingKey: String?
-        var expiresAt: Date?
-    }
-
-    private static let jwtTierTable = [
-        "free",
-        "supergrok",
-        "x_basic",
-        "x_premium",
-        "x_premium_plus",
-        "supergrok_heavy",
-        "supergrok_lite",
-        "supergrok_plus",
-        "zdr_team",
-    ]
 
     private static func resolveAuthURL(environment: [String: String], homeURL: URL, isolated: Bool) throws -> URL {
         if let authPath = environment["GROK_AUTH_PATH"], !authPath.isEmpty {
@@ -304,73 +258,6 @@ enum GrokAccountUsage {
             return dir.appendingPathComponent("auth.json")
         }
         return homeURL.appendingPathComponent(".grok/auth.json")
-    }
-
-    private static func readLogin(at url: URL, context: ProbeContext) throws -> Login? {
-        // An explicit API key takes precedence over a previous browser login.
-        guard let data = try IsolatedStorage.readRegularFile(url), !data.isEmpty,
-              context.environment["XAI_API_KEY", default: ""].isEmpty,
-              let root = try? JSONValue.parse(data), let entries = root.object else {
-            return nil
-        }
-        func metadata(_ entry: JSONValue) -> UsageMapping.GrokMetadata {
-            .init(email: entry["email"]?.string,
-                  username: entry["first_name"]?.string ?? entry["name"]?.string,
-                  userID: entry["user_id"]?.string ?? entry["principal_id"]?.string)
-        }
-
-        // Grok 2.x owns its unified login and can report plan usage via the
-        // CLI. Both login records can survive a channel switch.
-        let session = entries["cursor::session"]
-        let unified = context.installedVersion?.components.first.map { $0 >= 2 } ?? (session != nil)
-        if unified { return session.map { Login(metadata: metadata($0)) } }
-
-        let candidates = entries.filter { name, entry in
-            guard name != "cursor::session", entry["key"]?.string?.isEmpty == false,
-                  entry["auth_mode"] == nil || entry["auth_mode"]?.string == "oidc" else { return false }
-            if let issuer = entry["oidc_issuer"]?.string { return issuer == "https://auth.x.ai" }
-            return name.hasPrefix("https://auth.x.ai::")
-        }
-        guard candidates.count == 1, let entry = candidates.first?.value,
-              let key = entry["key"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else { return nil }
-        var identity = metadata(entry)
-        let claims = JWTClaims.decodePayload(from: key)
-        if identity.userID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
-            identity.userID = claims?["sub"]?.string
-        }
-        if let tier = claims?["tier"]?.int, tier >= 0, tier < jwtTierTable.count {
-            identity.tierPlan = jwtTierTable[Int(tier)]
-        }
-        let expiresAt = UsageMapping.date(entry["expires_at"]) ?? UsageMapping.epoch(claims?["exp"])
-        return Login(metadata: identity, billingKey: key, expiresAt: expiresAt)
-    }
-
-    private static func isExpiringSoon(_ expiresAt: Date?) -> Bool {
-        guard let expiresAt else { return false }
-        return expiresAt <= Date().addingTimeInterval(60)
-    }
-
-    private static func refreshViaCLI(executable: String, environment: [String: String]) async throws {
-        let output = try await CommandRunner.run(executable, ["--no-auto-update", "models"],
-                                                 environment: environment, timeout: .seconds(15), maxOutputBytes: 256 << 10)
-        if output.stdout.localizedCaseInsensitiveContains("not authenticated") ||
-            output.stderr.localizedCaseInsensitiveContains("not authenticated") {
-            throw ProviderFailure(VPErrorCode.providerNotLoggedIn)
-        }
-        guard output.succeeded else { throw UsageMapping.Failure.unavailable }
-    }
-
-    private static func requestBilling(key: String, userID: String?, version: SemanticVersion,
-                                       httpFetch: UsageHTTPFetch) async throws -> (statusCode: Int, data: Data) {
-        var request = URLRequest(url: billingURL)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        request.setValue("xai-grok-cli", forHTTPHeaderField: "X-XAI-Token-Auth")
-        request.setValue(userID, forHTTPHeaderField: "x-userid")
-        request.setValue(version.description, forHTTPHeaderField: "x-grok-client-version")
-        request.setValue("cli", forHTTPHeaderField: "x-grok-client-mode")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        return try await httpFetch(request)
     }
 }
 

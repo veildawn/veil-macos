@@ -486,6 +486,10 @@ private struct CompletionRow: View {
                     .foregroundStyle(VeilTheme.primaryText.opacity(contrast == .increased ? 0.8 : selected ? 0.68 : 0.55))
                     .truncationMode(truncation)
             }
+            if let rate = model?.model.flatMap(VeilLabels.creditMultiplier) {
+                Spacer(minLength: 0)
+                ModelCreditRate(text: rate)
+            }
         }
         .lineLimit(1)
         .foregroundStyle(VeilTheme.primaryText.opacity(selected || contrast == .increased ? 1 : 0.76))

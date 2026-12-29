@@ -258,113 +258,20 @@ import VeilProtocol
         #expect(throws: UsageMapping.Failure.self) { try UsageMapping.grok(["status": "ok", "period": "weekly"]) }
     }
 
-    @Test func grokBillingMapsUnifiedWeeklyPeriodAndAdditionalCap() throws {
-        let live: JSONValue = [
-            "config": [
-                "currentPeriod": [
-                    "type": "USAGE_PERIOD_TYPE_WEEKLY",
-                    "start": "2026-12-05T07:10:24.447+00:00",
-                    "end": "2026-12-12T07:10:24.447+00:00",
-                ],
-                "creditUsagePercent": .double(70.0),
-                "isUnifiedBillingUser": true,
-                "productUsage": [["product": "GrokChat", "usagePercent": 40], ["product": "GrokBuild", "usagePercent": 30]],
-                "prepaidBalance": ["val": 0],
-                "additionalUsageLimit": [
-                    "state": "STATE_ACTIVE",
-                    "spent": ["val": 25],
-                    "limit": ["val": 100],
-                    "resetsAt": "2027-01-01T00:00:00+00:00",
-                ],
-                "subscriptionTier": "SuperGrok",
-            ],
-        ]
-        let account = try #require(try UsageMapping.grokBilling(live))
-        #expect(account.plan == "SuperGrok")
-        #expect(account.credits == nil)
-        #expect(account.usage.count == 2)
-        #expect(account.usage[0].usedPercent == 70)
-        #expect(account.usage[0].scope == nil)
-        #expect(account.usage[0].windowMinutes == 10080)
-        #expect(account.usage[0].resetsAt != nil)
-        #expect(account.usage[1].usedPercent == 25)
-        #expect(account.usage[1].kind == .spending)
-        #expect(throws: UsageMapping.Failure.self) { try UsageMapping.grokBilling(["status": "error"]) }
-    }
-
-    @Test func grokBillingRecognizesOmittedZeroAfterResetWithoutInventingQuota() throws {
-        let period: JSONValue = ["type": "USAGE_PERIOD_TYPE_WEEKLY", "end": "2027-01-08T00:00:00Z"]
-        let account = try #require(try UsageMapping.grokBilling(["config": ["currentPeriod": period]]))
-        let window = try #require(account.usage.first)
-        #expect(window.usedPercent == 0)
-        #expect(window.windowMinutes == 10080)
-        #expect(window.resetsAt == UsageMapping.date(period["end"]))
-        #expect(account.quotaForModel(driver: "grok", model: nil).remaining(at: .distantPast) == 100)
-
-        for config: JSONValue in [[:], ["currentPeriod": [:]], ["currentPeriod": period, "creditUsagePercent": -1],
-                                  ["currentPeriod": period, "creditUsagePercent": "unknown"]] {
-            #expect(throws: UsageMapping.Failure.self) { try UsageMapping.grokBilling(["config": config]) }
-        }
-    }
-
-    @Test func grokXPremiumReadsSharedWeeklyQuotaWithNoBillingTier() async throws {
-        let home = try makeTempRoot()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let authURL = home.appendingPathComponent("auth.json")
-        let claims = base64URL(try JSONValue.object(["tier": 3, "sub": "premium-user"]).serialized())
-        let auth: JSONValue = ["https://auth.x.ai::cli": [
-            "auth_mode": "oidc", "oidc_issuer": "https://auth.x.ai", "key": .string("header.\(claims).sig"),
-        ]]
-        try auth.serialized().write(to: authURL)
-        let id = InstanceID.make()
-        let context = ProbeContext(instanceID: id, environment: [
-            "HOME": home.path, "GROK_AUTH_PATH": authURL.path, "VEIL_AGENT_INSTANCE": id.rawValue,
-        ])
-        let period: JSONValue = ["type": "USAGE_PERIOD_TYPE_WEEKLY", "end": "2027-01-08T00:00:00Z"]
-        let account = try #require(try await GrokAccountUsage.fetch(context) { request in
-            #expect(request.value(forHTTPHeaderField: "x-userid") == "premium-user")
-            let body: JSONValue = ["subscription_tier": " ", "config": [
-                "currentPeriod": period, "creditUsagePercent": .double(26.25),
-                "productUsage": [["product": "GrokBuild", "usagePercent": 5], ["product": "GrokChat", "usagePercent": .double(21.25)]],
-            ]]
-            return (200, try body.serialized())
-        })
-        #expect(account.plan == "x_premium")
-        #expect(account.usage.first?.usedPercent == 26.25)
-        #expect(account.usage.first?.windowMinutes == 10080)
-        let reset = try #require(UsageMapping.date(period["end"]))
-        #expect(account.usage.first?.resetsAt == reset)
-        let quota = account.quotaForModel(driver: "grok", model: ModelInfo(id: "grok-4.7"))
-        #expect(quota.remaining(at: reset.addingTimeInterval(-1)) == 73.75)
-        #expect(quota.remaining(at: reset) == nil)
-    }
-
-    @Test func grokKeepsXPremiumDistinctFromPlusAndUnifiedPremium() throws {
+    @Test func grokUnifiedPlanAndWeeklyQuota() throws {
         for (name, plan) in [("XPremium", "x_premium"), ("XPremiumPlus", "x_premium_plus"), ("Premium", "Premium")] {
-            let account = try #require(try UsageMapping.grokBilling([
-                "subscriptionTier": .string(name), "config": ["creditUsagePercent": 12],
+            let account = try #require(try UsageMapping.grok([
+                "status": "ok", "plan": .string(name), "period": "weekly", "usedPercent": .double(26.25),
+                "resetsAt": "2027-01-08T00:00:00Z", "payAsYouGo": ["mode": "unlimited", "usedCents": 0],
             ]))
             #expect(account.plan == plan)
+            #expect(account.usage.map(\.usedPercent) == [26.25])
+            #expect(account.usage.first?.windowMinutes == 10080)
+            let reset = try #require(account.usage.first?.resetsAt)
+            let quota = account.quotaForModel(driver: "grok", model: ModelInfo(id: "grok-4.7"))
+            #expect(quota.remaining(at: reset.addingTimeInterval(-1)) == 73.75)
+            #expect(quota.remaining(at: reset) == nil)
         }
-        let cli = try #require(try UsageMapping.grok([
-            "status": "ok", "plan": "Premium", "period": "weekly", "usedPercent": .double(26.11),
-            "resetsAt": "2027-01-08T00:00:00Z", "payAsYouGo": ["mode": "unlimited", "usedCents": 0],
-        ]))
-        #expect(cli.plan == "Premium")
-        #expect(cli.usage.map(\.usedPercent) == [26.11])
-        #expect(cli.usage.first?.windowMinutes == 10080)
-    }
-
-    @Test func grokBillingReadsLegacyMonthlyCentsSeparatelyFromSpending() throws {
-        let account = try #require(try UsageMapping.grokBilling(["config": [
-            "billingPeriodEnd": "2027-01-01T00:00:00Z",
-            "used": ["val": "250"], "monthlyLimit": ["val": 1000],
-            "onDemandUsed": [:], "onDemandCap": ["val": "500"],
-        ]]))
-        #expect(account.usage.map(\.kind) == [.monthly, .spending])
-        #expect(account.usage.map(\.usedPercent) == [25, 0])
-        #expect(account.usage.first?.resetsAt != nil)
-        #expect(account.quotaForModel(driver: "grok", model: nil).usage.map(\.usedPercent) == [25])
     }
 
     private func grokContext(home: URL, script: String) throws -> ProbeContext {
@@ -391,13 +298,9 @@ import VeilProtocol
                                   "email": "unified@example.com"]
         let old: JSONValue = ["key": "old", "auth_mode": "oidc", "email": "old@example.com",
                               "expires_at": "2020-01-01T00:00:00Z"]
-        let nativeOnly: UsageHTTPFetch = { _ in
-            Issue.record("Only the active xAI browser login can use the billing proxy")
-            return (401, Data())
-        }
         for auth: JSONValue in [["cursor::session": session], ["cursor::session": session, "https://auth.x.ai::old": old]] {
             try auth.serialized().write(to: authURL)
-            let account = try #require(try await GrokAccountUsage.fetch(context, httpFetch: nativeOnly))
+            let account = try #require(try await GrokAccountUsage.fetch(context))
             #expect(account.accountName == "unified@example.com")
             #expect(account.plan == "Pro")
             #expect(account.usage.first?.usedPercent == 26.11)
@@ -406,119 +309,33 @@ import VeilProtocol
         }
 
         // A cached legacy login must not override the installed CLI's active account.
-        context.installedVersion = .init("2.0.25")
         try JSONValue.object(["https://auth.x.ai::old": old]).serialized().write(to: authURL)
-        let account = try #require(try await GrokAccountUsage.fetch(context, httpFetch: nativeOnly))
+        let account = try #require(try await GrokAccountUsage.fetch(context))
         #expect(account.plan == "Pro")
         #expect(account.accountName == nil)
 
-        context.installedVersion = .init("1.0.116")
+        try JSONValue.object(["cursor::session": session]).serialized().write(to: authURL)
         context.environment["XAI_API_KEY"] = "test-key"
-        let byKey = try #require(try await GrokAccountUsage.fetch(context, httpFetch: nativeOnly))
+        let byKey = try #require(try await GrokAccountUsage.fetch(context))
         #expect(byKey.accountName == nil)
         try FileManager.default.removeItem(at: authURL)
         try FileManager.default.createSymbolicLink(at: authURL, withDestinationURL: home.appendingPathComponent("grok"))
         let unsafe = context
         await #expect(throws: ProviderFailure(VPErrorCode.isolationFailed)) {
-            try await GrokAccountUsage.fetch(unsafe, httpFetch: nativeOnly)
+            try await GrokAccountUsage.fetch(unsafe)
         }
     }
 
-    @Test func grokLegacyLoginRefreshesOnceAndUsesTheUpdatedAccount() async throws {
+    @Test func grokUsageRecognizesSignedOutCLI() async throws {
         let home = try makeTempRoot()
         defer { try? FileManager.default.removeItem(at: home) }
-        let authURL = home.appendingPathComponent("auth.json")
-        var context = try grokContext(home: home, script: """
+        let context = try grokContext(home: home, script: """
         #!/bin/sh
-        [ "$*" = "--no-auto-update models" ] && [ ! -e "$HOME/refreshed" ] || exit 2
-        : > "$HOME/refreshed"
-        echo '{"https://auth.x.ai::cli":{"key":"new","user_id":"new-user","email":"new@example.com"}}' > "$GROK_AUTH_PATH"
+        echo 'Error: Not signed in. To authenticate without a browser, run:' >&2
+        exit 1
         """)
-        context.installedVersion = .init("1.0.120")
-        for expired in [false, true] {
-            let auth: JSONValue = [
-                "cursor::session": ["key": "inactive"],
-                "https://auth.x.ai::cli": ["key": "old", "user_id": "old-user",
-                                           "expires_at": expired ? "2020-01-01T00:00:00Z" : .null],
-            ]
-            try auth.serialized().write(to: authURL)
-            let requests = OSAllocatedUnfairLock(initialState: [String]())
-            let account = try #require(try await GrokAccountUsage.fetch(context) { request in
-                #expect(request.value(forHTTPHeaderField: "x-grok-client-version") == "1.0.120")
-                let user = request.value(forHTTPHeaderField: "x-userid") ?? ""
-                requests.withLock { $0.append(user) }
-                if user == "old-user" { return (401, Data()) }
-                #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer new")
-                return (200, try JSONValue.object(["config": ["creditUsagePercent": 1]]).serialized())
-            })
-            #expect(requests.withLock { $0 } == (expired ? ["new-user"] : ["old-user", "new-user"]))
-            #expect(account.accountName == "new@example.com")
-            #expect(account.usage.first?.usedPercent == 1)
-            try FileManager.default.removeItem(at: home.appendingPathComponent("refreshed"))
-        }
-    }
-
-    @Test func grokLocalUsageReadsOIDCAuthAndFallsBackWhenMissing() async throws {
-        let root = try makeTempRoot()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let id = InstanceID.make()
-        let home = root.appendingPathComponent("agents/\(id.rawValue)/home", isDirectory: true)
-        let grokDir = home.appendingPathComponent(".grok", isDirectory: true)
-        try FileManager.default.createDirectory(at: grokDir, withIntermediateDirectories: true)
-        let authURL = grokDir.appendingPathComponent("auth.json")
-        let future = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
-        let jwtPayload = base64URL(try JSONValue.object(["sub": "u-123", "tier": 1]).serialized())
-        let jwtToken = "eyJhbGciOiJSUzI1NiJ9.\(jwtPayload).sig"
-        let auth: JSONValue = [
-            "https://auth.x.ai::user-secret": [
-                "key": .string(jwtToken),
-                "auth_mode": "oidc",
-                "email": "tester@example.com",
-                "first_name": "Test User",
-                "user_id": "u-123",
-                "expires_at": .string(future),
-            ],
-        ]
-        try auth.serialized().write(to: authURL)
-
-        let context = ProbeContext(
-            instanceID: id,
-            environment: [
-                "HOME": home.path,
-                "GROK_HOME": grokDir.path,
-                "GROK_AUTH_PATH": authURL.path,
-                "VEIL_AGENT_INSTANCE": id.rawValue,
-            ]
-        )
-        let account = try #require(try await GrokAccountUsage.fetch(context) { request in
-            #expect(request.url?.absoluteString == "https://cli-chat-proxy.grok.com/v1/billing?format=credits")
-            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(jwtToken)")
-            #expect(request.value(forHTTPHeaderField: "X-XAI-Token-Auth") == "xai-grok-cli")
-            #expect(request.value(forHTTPHeaderField: "x-userid") == "u-123")
-            #expect(request.value(forHTTPHeaderField: "x-grok-client-version") == ACPProfile.grok.minimumVersion.description)
-            let body: JSONValue = ["config": ["creditUsagePercent": 15, "currentPeriod": ["type": "USAGE_PERIOD_TYPE_DAILY"]]]
-            return (200, try body.serialized())
-        })
-        #expect(account.plan == "supergrok")
-        #expect(account.accountName == "tester@example.com")
-        #expect(account.accountNameKind == .email)
-        #expect(account.layout == .burnPace)
-        #expect(account.accent == .amber)
-        #expect(account.usage.first?.usedPercent == 15)
-        #expect(account.usage.first?.windowMinutes == 1440)
-
-        await #expect(throws: UsageMapping.Failure.self) {
-            try await GrokAccountUsage.fetch(context) { _ in (403, Data()) }
-        }
         await #expect(throws: ProviderFailure(VPErrorCode.providerNotLoggedIn)) {
-            try await GrokAccountUsage.fetch(context) { _ in (401, Data()) }
-        }
-        try FileManager.default.removeItem(at: authURL)
-        await #expect(throws: ProviderFailure.self) {
-            _ = try await GrokAccountUsage.fetch(context, cliFallback: nil) { _ in
-                Issue.record("Should not query billing without OIDC auth")
-                return (500, Data())
-            }
+            try await ACPDriver(.grok).accountUsage(context)
         }
     }
 

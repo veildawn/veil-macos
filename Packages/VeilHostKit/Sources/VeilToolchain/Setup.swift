@@ -37,7 +37,8 @@ public struct SetupPlan: Codable, Sendable, Equatable {
 }
 
 public enum SetupPlanner {
-    public static func plan(entry: ManifestEntry, need: SetupNeed, executablePath: String?, fileManager: FileManager = .default) -> SetupPlan? {
+    public static func plan(entry: ManifestEntry, need: SetupNeed, executablePath: String?, installedVersion: String? = nil,
+                            fileManager: FileManager = .default) -> SetupPlan? {
         switch need {
         case .notInstalled:
             return installation(entry, login: entry.loginCommand.flatMap { command(.login, $0, acceptsTerminalInput: entry.loginAcceptsTerminalInput) })
@@ -45,7 +46,7 @@ public enum SetupPlanner {
             guard let login = entry.loginCommand.flatMap({ command(.login, $0, acceptsTerminalInput: entry.loginAcceptsTerminalInput) }) else { return nil }
             return SetupPlan(action: .login, steps: [login], domains: [], documentID: entry.documentID, manual: false)
         case .outdated:
-            switch updateResolution(entry: entry, executablePath: executablePath, fileManager: fileManager) {
+            switch updateResolution(entry: entry, executablePath: executablePath, installedVersion: installedVersion, fileManager: fileManager) {
             case let .automatic(step, domains):
                 return SetupPlan(action: .update, steps: [step], domains: domains, documentID: entry.documentID, manual: false)
             case let .manual(text):
@@ -57,9 +58,13 @@ public enum SetupPlanner {
         }
     }
 
+    private static func installer(_ entry: ManifestEntry, action: SetupAction) -> SetupStep {
+        SetupStep(action: action, display: entry.installCommand, executable: "/bin/sh",
+                  arguments: ["-c", entry.installCommand], viaShell: true, acceptsTerminalInput: true)
+    }
+
     private static func installation(_ entry: ManifestEntry, login: SetupStep?) -> SetupPlan {
-        let install = SetupStep(action: .install, display: entry.installCommand, executable: "/bin/sh",
-                                arguments: ["-c", entry.installCommand], viaShell: true, acceptsTerminalInput: true)
+        let install = installer(entry, action: .install)
         return SetupPlan(action: .install, steps: [install] + (login.map { [$0] } ?? []), domains: entry.installDomains,
                          documentID: entry.documentID, manual: false)
     }
@@ -91,10 +96,16 @@ public enum SetupPlanner {
         case manual(command: String)
     }
 
-    public static func updateResolution(entry: ManifestEntry, executablePath: String?, fileManager: FileManager = .default) -> UpdateResolution {
+    public static func updateResolution(entry: ManifestEntry, executablePath: String?, installedVersion: String? = nil,
+                                        fileManager: FileManager = .default) -> UpdateResolution {
         guard let executablePath else { return .manual(command: entry.updateCommand) }
         switch InstallOwnership.detect(executable: executablePath, fileManager: fileManager) {
         case .standalone:
+            // The older updater cannot switch channels without a host login.
+            // Veil keeps logins inside the instance, so use the new installer.
+            if entry.usesRetiredChannel(installedVersion) {
+                return .automatic(step: installer(entry, action: .update), domains: entry.installDomains)
+            }
             if let step = command(.update, entry.updateCommand, acceptsTerminalInput: true) { return .automatic(step: step, domains: entry.updateDomains) }
         case .homebrew:
             if let brew = entry.homebrewUpdateCommand, let step = command(.update, brew, acceptsTerminalInput: true) {

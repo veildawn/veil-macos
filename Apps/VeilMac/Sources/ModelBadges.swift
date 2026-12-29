@@ -43,12 +43,30 @@ final class ModelLoadStore {
 }
 
 extension VPModelInfo {
+    var discountLabel: String? {
+        offPeakDiscount ? String(localized: "agents.models.off_peak_discount") : nil
+    }
+
     var freeLabel: String? {
         switch freeAccess {
         case .free: String(localized: "agents.models.free")
         case .limited: String(localized: "agents.models.limited_free")
         default: nil
         }
+    }
+}
+
+struct ModelCreditRate: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 11.5, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .accessibilityLabel(Text("agents.models.credit_multiplier \(text)"))
+            .help(Text("agents.models.credit_multiplier \(text)"))
     }
 }
 
@@ -59,6 +77,9 @@ struct ModelBadges: View {
 
     var body: some View {
         if let text = model.freeLabel {
+            pill(text, tint: VeilTheme.added)
+        }
+        if let text = model.discountLabel {
             pill(text, tint: VeilTheme.added)
         }
         if let text = host.modelLoads.label(model, in: instance) {
@@ -90,7 +111,7 @@ struct ModelPickerName: View {
             .foregroundStyle(.primary)
             .lineLimit(1)
             .truncationMode(model?.providerID.isEmpty == false ? .middle : .tail)
-        if let model, model.freeLabel != nil || host.modelLoads.label(model, in: instance) != nil {
+        if let model, model.freeLabel != nil || model.offPeakDiscount || host.modelLoads.label(model, in: instance) != nil {
             let badges = ModelBadges(model: model, instance: instance)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 5) { title; badges }.fixedSize()

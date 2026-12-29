@@ -73,7 +73,7 @@ actor SetupFlows {
 
     private func planned(_ entry: ManifestEntry, record: InstanceRecord, target: String, forUpdate: Bool) throws -> SetupPlan? {
         if forUpdate, target.isEmpty, record.state == .notLoggedIn, record.availableVersion != nil {
-            return SetupPlanner.plan(entry: entry, need: .outdated, executablePath: record.executablePath)
+            return SetupPlanner.plan(entry: entry, need: .outdated, executablePath: record.executablePath, installedVersion: record.version)
         }
         if !target.isEmpty {
             guard record.capabilities.accountLoginTargets[target] != nil,
@@ -84,7 +84,7 @@ actor SetupFlows {
             }
             return plan
         }
-        return SetupPlanner.plan(entry: entry, need: Self.need(record.state), executablePath: record.executablePath)
+        return SetupPlanner.plan(entry: entry, need: Self.need(record.state), executablePath: record.executablePath, installedVersion: record.version)
     }
 
     func plan(_ id: InstanceID, loginTarget: String = "", forUpdate: Bool = false) async throws -> SetupPlan? {

@@ -330,7 +330,39 @@ extension InstallOwnership {
         FileManager.default.createFile(atPath: "\(modules)/grok.js", contents: Data())
         let plan = try #require(SetupPlanner.plan(entry: grok, need: .outdated, executablePath: "\(modules)/grok.js"))
         #expect(plan.manual)
-        #expect(plan.commands == ["grok update"])
+        #expect(plan.commands == ["grok update --channel unified"])
+    }
+
+    @Test func grokBuildInstallsAndUpdatesTheUnifiedChannel() throws {
+        let entry = try #require(ProviderManifest.entry(for: "grok"))
+        #expect(entry.minimumVersion == "2.0.0")
+        #expect(entry.recommendedVersion == "2.0.31")
+        #expect(ReleaseSource.sources["grok"]?.endpoint == "https://x.ai/cli/unified/latest")
+        #expect(ReleaseSource.sources["grok"]?.format == .text)
+        let installer = "curl -fsSL https://x.ai/cli/unified/install.sh | bash"
+        let install = try #require(SetupPlanner.plan(entry: entry, need: .notInstalled, executablePath: nil))
+        #expect(install.commands == [installer, "grok --no-auto-update login"])
+        #expect(install.domains == ["x.ai", "storage.googleapis.com"])
+
+        let path = NSHomeDirectory() + "/grok-" + UUID().uuidString
+        let migration = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: path, installedVersion: "1.0.122"))
+        #expect(!migration.manual && migration.action == .update)
+        #expect(migration.commands == [installer])
+        #expect(migration.steps.first?.action == .update)
+        #expect(migration.steps.first?.arguments == ["-c", installer])
+        #expect(migration.steps.first?.viaShell == true)
+        #expect(migration.domains == install.domains)
+
+        let update = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: path, installedVersion: "2.0.5"))
+        #expect(update.commands == ["grok update --channel unified"])
+        #expect(update.steps.first?.viaShell == false)
+        for binary in ["/opt/homebrew/bin/grok", "/usr/local/Caskroom/grok-build/1.0.122/grok-macos-x86_64"] {
+            let brew = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: binary, installedVersion: "1.0.122"))
+            #expect(!brew.manual && brew.commands == ["brew upgrade --cask grok-build"])
+        }
+        let pinned = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: "/test/.asdf/installs/grok/bin/grok",
+                                                  installedVersion: "1.0.122"))
+        #expect(pinned.manual && pinned.commands == [entry.updateCommand])
     }
 
     @Test func piManifestAndNpmUpdatePlan() throws {

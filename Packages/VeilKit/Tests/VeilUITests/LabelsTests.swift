@@ -4,6 +4,17 @@ import VeilProtocol
 @testable import VeilUI
 
 @Suite struct LabelsTests {
+    @Test func modelRatesKeepZeroSeparateFromUnknownAndPreserveSmallPrices() {
+        var model = VPModelInfo()
+        #expect(VeilLabels.creditMultiplier(model) == nil)
+        for (value, expected) in [(0.0, "0.00x"), (0.1, "0.10x"), (1.56, "1.56x"), (0.002, "0.002x")] {
+            model.creditMultiplier = value
+            #expect(VeilLabels.creditMultiplier(model) == expected)
+        }
+        model.creditMultiplier = -1
+        #expect(VeilLabels.creditMultiplier(model) == nil)
+    }
+
     @Test func usageShowsTheCurrentMembershipWithoutInternalAccountCodes() {
         var instance = VPProviderInstance.with {
             $0.account.kind = "chatgpt"
@@ -173,6 +184,23 @@ import VeilProtocol
         #expect(VeilLabels.creditBalance(credits) == VeilLabels.string("usage.credit.none"))
         credits.available = true
         #expect(VeilLabels.creditBalance(credits) == VeilLabels.string("usage.credit.available"))
+    }
+
+    @Test func creditPoolsAndMembershipHaveDisplayLabels() {
+        let account = VPAccountInfo.with { $0.kind = "workbuddy"; $0.plan = "flagship" }
+        #expect(VeilLabels.account(account).contains("WorkBuddy"))
+        #expect(VeilLabels.account(account).contains(VeilLabels.string("account.plan.flagship")))
+        for code in ["plan_credits", "bonus_credits"] {
+            let window = VPUsageWindow.with { $0.details = [.with { $0.label = code }] }
+            #expect(VeilLabels.usagePeriod(window) == VeilLabels.string("usage.period.credits"))
+            #expect(VeilLabels.creditPool(code) != code)
+            #expect(!VeilLabels.creditPool(code).hasPrefix("usage."))
+        }
+        #expect(VeilLabels.creditPool("Other") == "Other")
+        let left = VeilLabels.creditBalance(.with { $0.amount = "1234.56" })
+        let right = VeilLabels.creditBalance(.with { $0.amount = "4000" })
+        #expect(VeilLabels.creditAmount("1234.56 / 4000") == "\(left) / \(right)")
+        #expect(VeilLabels.creditAmount("5 ACU") == "5 ACU")
     }
 
     @Test func quotaLabelsIncludeScopeAndCalendarPeriods() {

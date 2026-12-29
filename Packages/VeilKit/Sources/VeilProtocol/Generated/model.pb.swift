@@ -3194,50 +3194,114 @@ public nonisolated struct VPServiceTier: Sendable {
   public init() {}
 }
 
-public nonisolated struct VPModelInfo: Sendable {
+public nonisolated struct VPModelInfo: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var id: String = String()
+  public var id: String {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
 
   /// Agent-published display name.
-  public var displayName: String = String()
+  public var displayName: String {
+    get {_storage._displayName}
+    set {_uniqueStorage()._displayName = newValue}
+  }
 
-  public var isDefault: Bool = false
+  public var isDefault: Bool {
+    get {_storage._isDefault}
+    set {_uniqueStorage()._isDefault = newValue}
+  }
 
-  public var efforts: [String] = []
+  public var efforts: [String] {
+    get {_storage._efforts}
+    set {_uniqueStorage()._efforts = newValue}
+  }
 
-  public var defaultEffort: String = String()
+  public var defaultEffort: String {
+    get {_storage._defaultEffort}
+    set {_uniqueStorage()._defaultEffort = newValue}
+  }
 
   /// The agent leaves it out of its default list; pickers show it on request.
-  public var hidden: Bool = false
+  public var hidden: Bool {
+    get {_storage._hidden}
+    set {_uniqueStorage()._hidden = newValue}
+  }
 
-  public var serviceTiers: [VPServiceTier] = []
+  public var serviceTiers: [VPServiceTier] {
+    get {_storage._serviceTiers}
+    set {_uniqueStorage()._serviceTiers = newValue}
+  }
 
   /// Empty means the standard tier.
-  public var defaultServiceTier: String = String()
+  public var defaultServiceTier: String {
+    get {_storage._defaultServiceTier}
+    set {_uniqueStorage()._defaultServiceTier = newValue}
+  }
 
   /// Optional upstream provider within this agent, distinct from the Veil
   /// instance. Filter by this id, but always send the full opaque model id.
-  public var providerID: String = String()
+  public var providerID: String {
+    get {_storage._providerID}
+    set {_uniqueStorage()._providerID = newValue}
+  }
 
-  public var providerName: String = String()
+  public var providerName: String {
+    get {_storage._providerName}
+    set {_uniqueStorage()._providerName = newValue}
+  }
 
   /// An official headless CLI route. Availability depends on a separate vendor
   /// login. Each such model owns a resumable session without interactive approvals.
-  public var promptLoginTarget: String = String()
+  public var promptLoginTarget: String {
+    get {_storage._promptLoginTarget}
+    set {_uniqueStorage()._promptLoginTarget = newValue}
+  }
 
-  public var sessionBinding: VPSessionBinding = .unspecified
+  public var sessionBinding: VPSessionBinding {
+    get {_storage._sessionBinding}
+    set {_uniqueStorage()._sessionBinding = newValue}
+  }
 
-  public var nonInteractiveApprovals: Bool = false
+  public var nonInteractiveApprovals: Bool {
+    get {_storage._nonInteractiveApprovals}
+    set {_uniqueStorage()._nonInteractiveApprovals = newValue}
+  }
 
-  public var excludesExternalMcp: Bool = false
+  public var excludesExternalMcp: Bool {
+    get {_storage._excludesExternalMcp}
+    set {_uniqueStorage()._excludesExternalMcp = newValue}
+  }
 
-  public var freeAccess: VPModelInfo.FreeAccess = .unspecified
+  public var freeAccess: VPModelInfo.FreeAccess {
+    get {_storage._freeAccess}
+    set {_uniqueStorage()._freeAccess = newValue}
+  }
 
   /// Live load is requested separately and never stored with the catalog.
-  public var reportsLoad: Bool = false
+  public var reportsLoad: Bool {
+    get {_storage._reportsLoad}
+    set {_uniqueStorage()._reportsLoad = newValue}
+  }
+
+  /// The advertised credit multiplier. Zero is a real rate, absent means unknown.
+  public var creditMultiplier: Double {
+    get {_storage._creditMultiplier ?? 0}
+    set {_uniqueStorage()._creditMultiplier = newValue}
+  }
+  /// Returns true if `creditMultiplier` has been explicitly set.
+  public var hasCreditMultiplier: Bool {_storage._creditMultiplier != nil}
+  /// Clears the value of `creditMultiplier`. Subsequent reads from it will return its default value.
+  public mutating func clearCreditMultiplier() {_uniqueStorage()._creditMultiplier = nil}
+
+  /// The vendor advertises off-peak pricing. This does not change the listed rate.
+  public var offPeakDiscount: Bool {
+    get {_storage._offPeakDiscount}
+    set {_uniqueStorage()._offPeakDiscount = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3281,6 +3345,8 @@ public nonisolated struct VPModelInfo: Sendable {
   }
 
   public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 /// Per-instance user defaults saved on the host (OPS-01, PRV-08).
@@ -6946,104 +7012,188 @@ nonisolated extension VPServiceTier: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension VPModelInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ModelInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}is_default\0\u{1}efforts\0\u{3}default_effort\0\u{1}hidden\0\u{3}service_tiers\0\u{3}default_service_tier\0\u{3}provider_id\0\u{3}provider_name\0\u{3}prompt_login_target\0\u{3}session_binding\0\u{3}non_interactive_approvals\0\u{3}excludes_external_mcp\0\u{3}free_access\0\u{3}reports_load\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}is_default\0\u{1}efforts\0\u{3}default_effort\0\u{1}hidden\0\u{3}service_tiers\0\u{3}default_service_tier\0\u{3}provider_id\0\u{3}provider_name\0\u{3}prompt_login_target\0\u{3}session_binding\0\u{3}non_interactive_approvals\0\u{3}excludes_external_mcp\0\u{3}free_access\0\u{3}reports_load\0\u{3}credit_multiplier\0\u{3}off_peak_discount\0")
+
+  fileprivate class _StorageClass {
+    var _id: String = String()
+    var _displayName: String = String()
+    var _isDefault: Bool = false
+    var _efforts: [String] = []
+    var _defaultEffort: String = String()
+    var _hidden: Bool = false
+    var _serviceTiers: [VPServiceTier] = []
+    var _defaultServiceTier: String = String()
+    var _providerID: String = String()
+    var _providerName: String = String()
+    var _promptLoginTarget: String = String()
+    var _sessionBinding: VPSessionBinding = .unspecified
+    var _nonInteractiveApprovals: Bool = false
+    var _excludesExternalMcp: Bool = false
+    var _freeAccess: VPModelInfo.FreeAccess = .unspecified
+    var _reportsLoad: Bool = false
+    var _creditMultiplier: Double? = nil
+    var _offPeakDiscount: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _displayName = source._displayName
+      _isDefault = source._isDefault
+      _efforts = source._efforts
+      _defaultEffort = source._defaultEffort
+      _hidden = source._hidden
+      _serviceTiers = source._serviceTiers
+      _defaultServiceTier = source._defaultServiceTier
+      _providerID = source._providerID
+      _providerName = source._providerName
+      _promptLoginTarget = source._promptLoginTarget
+      _sessionBinding = source._sessionBinding
+      _nonInteractiveApprovals = source._nonInteractiveApprovals
+      _excludesExternalMcp = source._excludesExternalMcp
+      _freeAccess = source._freeAccess
+      _reportsLoad = source._reportsLoad
+      _creditMultiplier = source._creditMultiplier
+      _offPeakDiscount = source._offPeakDiscount
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.displayName) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.isDefault) }()
-      case 4: try { try decoder.decodeRepeatedStringField(value: &self.efforts) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.defaultEffort) }()
-      case 6: try { try decoder.decodeSingularBoolField(value: &self.hidden) }()
-      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.serviceTiers) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.defaultServiceTier) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.providerID) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.providerName) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self.promptLoginTarget) }()
-      case 12: try { try decoder.decodeSingularEnumField(value: &self.sessionBinding) }()
-      case 13: try { try decoder.decodeSingularBoolField(value: &self.nonInteractiveApprovals) }()
-      case 14: try { try decoder.decodeSingularBoolField(value: &self.excludesExternalMcp) }()
-      case 15: try { try decoder.decodeSingularEnumField(value: &self.freeAccess) }()
-      case 16: try { try decoder.decodeSingularBoolField(value: &self.reportsLoad) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._displayName) }()
+        case 3: try { try decoder.decodeSingularBoolField(value: &_storage._isDefault) }()
+        case 4: try { try decoder.decodeRepeatedStringField(value: &_storage._efforts) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._defaultEffort) }()
+        case 6: try { try decoder.decodeSingularBoolField(value: &_storage._hidden) }()
+        case 7: try { try decoder.decodeRepeatedMessageField(value: &_storage._serviceTiers) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._defaultServiceTier) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._providerID) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._providerName) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._promptLoginTarget) }()
+        case 12: try { try decoder.decodeSingularEnumField(value: &_storage._sessionBinding) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._nonInteractiveApprovals) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._excludesExternalMcp) }()
+        case 15: try { try decoder.decodeSingularEnumField(value: &_storage._freeAccess) }()
+        case 16: try { try decoder.decodeSingularBoolField(value: &_storage._reportsLoad) }()
+        case 17: try { try decoder.decodeSingularDoubleField(value: &_storage._creditMultiplier) }()
+        case 18: try { try decoder.decodeSingularBoolField(value: &_storage._offPeakDiscount) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.id.isEmpty {
-      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
-    }
-    if !self.displayName.isEmpty {
-      try visitor.visitSingularStringField(value: self.displayName, fieldNumber: 2)
-    }
-    if self.isDefault != false {
-      try visitor.visitSingularBoolField(value: self.isDefault, fieldNumber: 3)
-    }
-    if !self.efforts.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.efforts, fieldNumber: 4)
-    }
-    if !self.defaultEffort.isEmpty {
-      try visitor.visitSingularStringField(value: self.defaultEffort, fieldNumber: 5)
-    }
-    if self.hidden != false {
-      try visitor.visitSingularBoolField(value: self.hidden, fieldNumber: 6)
-    }
-    if !self.serviceTiers.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.serviceTiers, fieldNumber: 7)
-    }
-    if !self.defaultServiceTier.isEmpty {
-      try visitor.visitSingularStringField(value: self.defaultServiceTier, fieldNumber: 8)
-    }
-    if !self.providerID.isEmpty {
-      try visitor.visitSingularStringField(value: self.providerID, fieldNumber: 9)
-    }
-    if !self.providerName.isEmpty {
-      try visitor.visitSingularStringField(value: self.providerName, fieldNumber: 10)
-    }
-    if !self.promptLoginTarget.isEmpty {
-      try visitor.visitSingularStringField(value: self.promptLoginTarget, fieldNumber: 11)
-    }
-    if self.sessionBinding != .unspecified {
-      try visitor.visitSingularEnumField(value: self.sessionBinding, fieldNumber: 12)
-    }
-    if self.nonInteractiveApprovals != false {
-      try visitor.visitSingularBoolField(value: self.nonInteractiveApprovals, fieldNumber: 13)
-    }
-    if self.excludesExternalMcp != false {
-      try visitor.visitSingularBoolField(value: self.excludesExternalMcp, fieldNumber: 14)
-    }
-    if self.freeAccess != .unspecified {
-      try visitor.visitSingularEnumField(value: self.freeAccess, fieldNumber: 15)
-    }
-    if self.reportsLoad != false {
-      try visitor.visitSingularBoolField(value: self.reportsLoad, fieldNumber: 16)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._id.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
+      }
+      if !_storage._displayName.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._displayName, fieldNumber: 2)
+      }
+      if _storage._isDefault != false {
+        try visitor.visitSingularBoolField(value: _storage._isDefault, fieldNumber: 3)
+      }
+      if !_storage._efforts.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._efforts, fieldNumber: 4)
+      }
+      if !_storage._defaultEffort.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._defaultEffort, fieldNumber: 5)
+      }
+      if _storage._hidden != false {
+        try visitor.visitSingularBoolField(value: _storage._hidden, fieldNumber: 6)
+      }
+      if !_storage._serviceTiers.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._serviceTiers, fieldNumber: 7)
+      }
+      if !_storage._defaultServiceTier.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._defaultServiceTier, fieldNumber: 8)
+      }
+      if !_storage._providerID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._providerID, fieldNumber: 9)
+      }
+      if !_storage._providerName.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._providerName, fieldNumber: 10)
+      }
+      if !_storage._promptLoginTarget.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._promptLoginTarget, fieldNumber: 11)
+      }
+      if _storage._sessionBinding != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._sessionBinding, fieldNumber: 12)
+      }
+      if _storage._nonInteractiveApprovals != false {
+        try visitor.visitSingularBoolField(value: _storage._nonInteractiveApprovals, fieldNumber: 13)
+      }
+      if _storage._excludesExternalMcp != false {
+        try visitor.visitSingularBoolField(value: _storage._excludesExternalMcp, fieldNumber: 14)
+      }
+      if _storage._freeAccess != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._freeAccess, fieldNumber: 15)
+      }
+      if _storage._reportsLoad != false {
+        try visitor.visitSingularBoolField(value: _storage._reportsLoad, fieldNumber: 16)
+      }
+      try { if let v = _storage._creditMultiplier {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 17)
+      } }()
+      if _storage._offPeakDiscount != false {
+        try visitor.visitSingularBoolField(value: _storage._offPeakDiscount, fieldNumber: 18)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPModelInfo, rhs: VPModelInfo) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs.displayName != rhs.displayName {return false}
-    if lhs.isDefault != rhs.isDefault {return false}
-    if lhs.efforts != rhs.efforts {return false}
-    if lhs.defaultEffort != rhs.defaultEffort {return false}
-    if lhs.hidden != rhs.hidden {return false}
-    if lhs.serviceTiers != rhs.serviceTiers {return false}
-    if lhs.defaultServiceTier != rhs.defaultServiceTier {return false}
-    if lhs.providerID != rhs.providerID {return false}
-    if lhs.providerName != rhs.providerName {return false}
-    if lhs.promptLoginTarget != rhs.promptLoginTarget {return false}
-    if lhs.sessionBinding != rhs.sessionBinding {return false}
-    if lhs.nonInteractiveApprovals != rhs.nonInteractiveApprovals {return false}
-    if lhs.excludesExternalMcp != rhs.excludesExternalMcp {return false}
-    if lhs.freeAccess != rhs.freeAccess {return false}
-    if lhs.reportsLoad != rhs.reportsLoad {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._displayName != rhs_storage._displayName {return false}
+        if _storage._isDefault != rhs_storage._isDefault {return false}
+        if _storage._efforts != rhs_storage._efforts {return false}
+        if _storage._defaultEffort != rhs_storage._defaultEffort {return false}
+        if _storage._hidden != rhs_storage._hidden {return false}
+        if _storage._serviceTiers != rhs_storage._serviceTiers {return false}
+        if _storage._defaultServiceTier != rhs_storage._defaultServiceTier {return false}
+        if _storage._providerID != rhs_storage._providerID {return false}
+        if _storage._providerName != rhs_storage._providerName {return false}
+        if _storage._promptLoginTarget != rhs_storage._promptLoginTarget {return false}
+        if _storage._sessionBinding != rhs_storage._sessionBinding {return false}
+        if _storage._nonInteractiveApprovals != rhs_storage._nonInteractiveApprovals {return false}
+        if _storage._excludesExternalMcp != rhs_storage._excludesExternalMcp {return false}
+        if _storage._freeAccess != rhs_storage._freeAccess {return false}
+        if _storage._reportsLoad != rhs_storage._reportsLoad {return false}
+        if _storage._creditMultiplier != rhs_storage._creditMultiplier {return false}
+        if _storage._offPeakDiscount != rhs_storage._offPeakDiscount {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

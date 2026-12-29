@@ -330,7 +330,7 @@ enum UsageMapping {
 
 extension InstanceRecord {
     package func canCheckQuota(for model: ModelInfo?) -> Bool {
-        capabilities.accountUsage && DriverRegistry.builtInDescriptors[driver]?.policy.quota.applies(to: model) != false
+        model?.freeAccess == nil && capabilities.accountUsage && DriverRegistry.builtInDescriptors[driver]?.policy.quota.applies(to: model) != false
     }
 }
 
@@ -339,6 +339,11 @@ extension AccountInfo {
     /// and unrelated model pools cannot substitute for subscription quota.
     package func quotaForModel(driver: String, model: ModelInfo?) -> AccountInfo {
         var result = self
+        // A spent paid balance says nothing about the model's free allowance.
+        if model?.freeAccess != nil {
+            result.usage = []
+            return result
+        }
         let policy = DriverRegistry.builtInDescriptors[driver]?.policy.quota ?? .init()
         if let accountKind = policy.accountKind, kind == accountKind, !policy.applies(to: model) {
             result.usage = []

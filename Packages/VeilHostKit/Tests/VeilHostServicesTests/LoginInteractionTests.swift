@@ -4,6 +4,26 @@ import VeilProtocol
 @testable import VeilHostServices
 
 struct LoginInteractionTests {
+    @Test func grokBuildUnifiedLoginUsesOnlyTheCursorSignInRoute() {
+        let base = "https://cursor.com/api/auth/login?redirect_uri="
+        let destination = "%2FloginDeepControl%3Fchallenge%3Dsample%26uuid%3Dfixture%26mode%3Dlogin"
+        let link = base + destination + "&force_authkit=true"
+        var login = LoginInteraction()
+        login.feed(Data("Open this URL in a browser to sign in:\r\n\r\n  \(base)".utf8), driver: "grok", acceptsInput: true)
+        #expect(login.challenge.authorizationURL.isEmpty)
+        login.feed(Data("\(destination)&force_authkit=true\r\n\r\nWaiting for the sign-in to finish...\r\n".utf8),
+                   driver: "grok", acceptsInput: true)
+        #expect(login.challenge.kind == .browser)
+        #expect(login.challenge.authorizationURL == link)
+        #expect(LoginDestination.automaticURL(link, driver: "grok")?.absoluteString == link)
+        for invalid in [base + "https%3A%2F%2Fexample.org%2FloginDeepControl", base + "%2F%2Fexample.org%2FloginDeepControl",
+                        base + "%2Fcallback", base + destination + "%26code%3Dprivate", link + "&redirect_uri=%2Fother",
+                        link.replacingOccurrences(of: "cursor.com", with: "other.cursor.com"),
+                        link.replacingOccurrences(of: "/api/auth/login", with: "/other")] {
+            #expect(LoginDestination.url(invalid, driver: "grok") == nil)
+        }
+    }
+
     @Test(arguments: ["claude", "antigravity", "pi", "opencode", "zcode"])
     func splitPromptAndEcho(_ driver: String) {
         var parser = LoginInteraction()

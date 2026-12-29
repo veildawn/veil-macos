@@ -46,6 +46,22 @@ private actor UsageDriver: ProviderDriver {
 }
 
 @Suite struct ProviderUsageTests {
+    @Test func modelPricingPreservesMissingAndZeroRatesOnTheWire() throws {
+        var flash = ModelInfo(id: "flash")
+        flash.creditMultiplier = 0
+        flash.freeAccess = .limited
+        var paid = ModelInfo(id: "paid")
+        paid.creditMultiplier = 0.11
+        paid.offPeakDiscount = true
+        let models = try [ModelInfo(id: "auto"), flash, paid].map { model in
+            let info = VPModelInfo.with { VPMap.applyPricing(model, to: &$0) }
+            return try VPModelInfo(serializedBytes: info.serializedData())
+        }
+        #expect(!models[0].hasCreditMultiplier)
+        #expect(models[1].hasCreditMultiplier && models[1].creditMultiplier == 0 && models[1].freeAccess == .limited)
+        #expect(models[2].creditMultiplier == 0.11 && models[2].offPeakDiscount)
+    }
+
     @Test func queryUsesOnlyTheNamedIsolatedInstanceAndLeavesTheCatalogAlone() async throws {
         let fixture = Fixture(), driver = UsageDriver()
         let host = try await fixture.start(others: [driver])

@@ -517,7 +517,7 @@ struct MobileRemoteGateway: Sendable {
                 .with {
                     $0.id = model.id
                     $0.displayName = model.displayName ?? ""
-                    $0.freeAccess = VPMap.freeAccess(model)
+                    VPMap.applyPricing(model, to: &$0)
                     $0.isDefault = model.isDefault
                     $0.providerID = model.providerID ?? ""
                     $0.providerName = VPMap.resolvedModelProviderName(model, options: providerOptions)

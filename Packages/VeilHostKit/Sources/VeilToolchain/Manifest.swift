@@ -74,6 +74,11 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
            let command = versionedLogins?[major]?[target] { return command }
         return literal
     }
+
+    /// Grok Build 1.x has a separate installer and update feed from the unified CLI.
+    func usesRetiredChannel(_ version: String?) -> Bool {
+        driver == "grok" && version.flatMap(SemanticVersion.init)?.components.first == 1
+    }
 }
 
 public enum ProviderManifest {
@@ -123,9 +128,10 @@ public enum ProviderManifest {
                       updateCommand: AgentSetupRecipe.percentUpdate.rawValue, updateDomains: ["prod.download.cli.kiro.dev"],
                       homebrewUpdateCommand: "brew upgrade --cask kiro-cli", loginCommand: "kiro-cli login", documentID: "agents.kiro"),
         ManifestEntry(driver: "grok", executable: "grok", defaultDirectories: ["~/.grok/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
-                      minimumVersion: "1.0.116",
-                      recommendedVersion: "1.0.116", knownBadVersions: [], installCommand: "curl -fsSL https://x.ai/cli/install.sh | bash",
-                      installDomains: ["x.ai"], updateCommand: "grok update", updateDomains: ["x.ai"], homebrewUpdateCommand: "brew upgrade --cask grok-build", loginCommand: "grok --no-auto-update login",
+                      minimumVersion: "2.0.0", recommendedVersion: "2.0.31", knownBadVersions: [],
+                      installCommand: "curl -fsSL https://x.ai/cli/unified/install.sh | bash", installDomains: ["x.ai", "storage.googleapis.com"],
+                      updateCommand: "grok update --channel unified", updateDomains: ["x.ai", "storage.googleapis.com"],
+                      homebrewUpdateCommand: "brew upgrade --cask grok-build", loginCommand: "grok --no-auto-update login",
                       documentID: "agents.grok", versionArguments: ["--no-auto-update", "--version"], configureArguments: ["--no-auto-update"]),
         /// ZCode ships its CLI inside the desktop app bundle; there is no bare
         /// `zcode` on PATH (the driver resolves ZCode.app itself). The Homebrew
@@ -263,7 +269,7 @@ public enum InstallOwnership: Equatable, Sendable {
         // Check node_modules before Homebrew: `brew install node` puts global
         // npm packages under /opt/homebrew/lib/node_modules/...
         if let packageRoot { return .packageManager(root: packageRoot) }
-        for prefix in ["/opt/homebrew/", "/usr/local/Cellar/", "/usr/local/Homebrew/"] where path.hasPrefix(prefix) {
+        for prefix in ["/opt/homebrew/", "/usr/local/Cellar/", "/usr/local/Caskroom/", "/usr/local/Homebrew/"] where path.hasPrefix(prefix) {
             return .homebrew(prefix: prefix)
         }
         guard !path.contains(".app/"), !path.hasSuffix(".app") else { return .unknown }
@@ -308,7 +314,7 @@ public struct ReleaseSource: Hashable, Sendable {
         "zcode": ReleaseSource(
             endpoint: "https://zcode.z.ai/api/v1/releases/electron/manifest?platform=\(macPlatform)&channel=1",
             format: .appBundleYAML(bundleID: "dev.zcode.app", fallbackCask: "https://formulae.brew.sh/api/cask/zcode.json")),
-        "grok": ReleaseSource(endpoint: "https://x.ai/cli/stable", format: .text),
+        "grok": ReleaseSource(endpoint: "https://x.ai/cli/unified/latest", format: .text),
         "dsh": ReleaseSource(endpoint: "https://registry.npmjs.org/@deepseek-ai/dsh/latest", format: .json),
         "kimi": ReleaseSource(endpoint: "https://cdn.kimi.com/kimi-code/latest", format: .text),
     ]

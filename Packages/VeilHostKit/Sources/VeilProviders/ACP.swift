@@ -237,8 +237,9 @@ public struct ACPProfile: Sendable {
                                                                   homePathVariables: ["KIRO_HOME": ".kiro"],
                                                                   cachePathVariables: ["KIRO_RUNTIME_DIR": "kiro-runtime"]),
                                         apiKeySupport: .environmentVariable("KIRO_API_KEY"))
-    /// `grok agent stdio` without background self-updates; approvals stay with Veil.
-    public static let grok = ACPProfile(cli: .init("grok"), arguments: ["--no-auto-update", "agent", "stdio"],
+    private static let grokCLI = DriverCLI("grok")
+    /// The unified Grok Build CLI runs in a separate home per instance.
+    public static let grok = ACPProfile(cli: grokCLI, arguments: ["--no-auto-update", "agent", "stdio"],
                                         steering: .text(method: "_x.ai/interject", field: "text", requiresAck: false), extensions: .grok,
                                         loginCheck: ACPLoginCheck(["--no-auto-update", "models"], unauthenticatedOutput: "not authenticated"),
                                         sessionModes: [:], approvesEverything: [.fullAccess], resume: true, imageInput: true, usageReporting: true, compaction: true,
@@ -246,7 +247,7 @@ public struct ACPProfile: Sendable {
                                         usageFetcher: { try await GrokAccountUsage.fetch($0) },
                                         modelMetadataUpdate: "_x.ai/models/update", subagentFormat: .grok,
                                         responseCompletedUsage: true,
-                                        isolation: AgentIsolation("1.0.92", ".grok/skills",
+                                        isolation: AgentIsolation(grokCLI.minimumVersion.description, ".grok/skills",
                                                                   homeDirectories: [".grok"],
                                                                   homePathVariables: ["GROK_HOME": ".grok",
                                                                                       "GROK_AUTH_PATH": ".grok/auth.json"],

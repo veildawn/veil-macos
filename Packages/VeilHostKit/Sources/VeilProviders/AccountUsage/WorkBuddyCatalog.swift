@@ -4,10 +4,15 @@ import VeilEngine
 /// The selector is the authority on eligibility, ordering and names. The CLI
 /// stores pricing lines and load support separately from its ACP response.
 enum WorkBuddyCatalog {
-    static func isZeroPrice(_ credits: JSONValue?) -> Bool {
-        if credits?.int == 0 { return true }
-        guard let text = credits?.string?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
-        return text.wholeMatch(of: /[xX×]?0+(?:\.0+)?[xX×]?(?: credits?)?/) != nil
+    /// ACP has used both "x0.29 credits" and "0.29x". Reject descriptions,
+    /// ranges and prices with currency units instead of extracting a number.
+    static func creditMultiplier(_ credits: JSONValue?) -> Double? {
+        if let number = UsageMapping.number(credits) { return number }
+        guard let text = credits?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let match = text.wholeMatch(of: /([xX×])?([0-9]+(?:\.[0-9]+)?)([xX×])?(?: credits?)?/),
+              match.1 == nil || match.3 == nil,
+              let value = Double(match.2), value.isFinite else { return nil }
+        return value
     }
 
     static func snapshot(environment: [String: String]) -> ACPExtensions.CatalogSnapshot {
@@ -23,19 +28,22 @@ enum WorkBuddyCatalog {
             // switches and cloud_product_config_cache_v2, respectively.
             let features = read("4348632e75ae0692960c04ccaf0a17df", home: home)
             var result = normalize(models, features: features)
-            guard standardEndpoint, region == nil || region == "internal",
-                  features?["productFeatures"]?["ModelBusyStatus"] == true,
+            guard standardEndpoint, let features,
                   let entries = read("21caf7919e993ca71d2c4f280574d575", home: home)?.array,
                   let product = entries.max(by: { ($0["storedAt"]?.int ?? 0) < ($1["storedAt"]?.int ?? 0) })?["data"],
-                  product["productFeatures"]?["ModelBusyStatus"] == true,
-                  region == "internal" || product["links"]?["helpLink"]?.string.flatMap({ URL(string: $0)?.host }) == "copilot.tencent.com",
                   let agent = product["agents"]?.array?.first(where: { $0["name"] == "cli" }),
                   let ids = agent["models"]?.array?.compactMap(\.string) else { return result }
+            let offPeak = offPeakModels(product["modelPromotions"], at: .now)
+            let mainland = region == "internal" || (region == nil &&
+                product["links"]?["helpLink"]?.string.flatMap { URL(string: $0)?.host } == "copilot.tencent.com")
+            let reportsLoad = mainland && features["productFeatures"]?["ModelBusyStatus"] == true &&
+                product["productFeatures"]?["ModelBusyStatus"] == true
             // Never send a workspace model, a custom provider, or the contents
             // of the CLI's general model registry to the public load endpoint.
             let published = Set(ids)
             for i in result.indices where published.contains(result[i].id) && !result[i].id.hasPrefix("custom-") {
-                result[i].reportsLoad = true
+                if reportsLoad { result[i].reportsLoad = true }
+                if offPeak.contains(result[i].id) { result[i].offPeakDiscount = true }
             }
             return result
         }
@@ -57,7 +65,10 @@ enum WorkBuddyCatalog {
             guard let free = line["freeId"]?.string, let paid = line["paidId"]?.string, free != paid,
                   let index = result.firstIndex(where: { $0.id == free && !$0.id.hasPrefix("custom-") }) else { continue }
             if let name = line["displayName"]?.string, !name.isEmpty { result[index].displayName = name }
-            if features?["productFeatures"]?["ModelFreeQuota"] == true { result[index].freeAccess = .limited }
+            if features?["productFeatures"]?["ModelFreeQuota"] == true {
+                result[index].freeAccess = .limited
+                result[index].creditMultiplier = 0
+            }
             if let other = result.firstIndex(where: { $0.id == paid && !$0.id.hasPrefix("custom-") }) {
                 if result[other].isDefault { result[index].isDefault = true }
                 result.remove(at: other)
@@ -77,6 +88,44 @@ enum WorkBuddyCatalog {
             }
         }
         return result
+    }
+
+    /// The badge advertises a pricing window, not a discount on every turn.
+    /// The selector continues to quote the regular multiplier during the campaign.
+    static func offPeakModels(_ promotions: JSONValue?, at now: Date) -> Set<String> {
+        var ids = Set<String>()
+        for row in promotions?.array ?? [] {
+            guard row["enabled"] == true, row["kind"] == "discount",
+                  let badge = row["badge"], badge["label"] == "错峰使用" || badge["label"] == "错峰优惠",
+                  row["matchers"]?.array?.isEmpty != false,
+                  let models = row["modelIds"]?.array else { continue }
+            if let schedule = row["schedule"], !active(schedule, at: now) { continue }
+            ids.formUnion(models.compactMap(\.string))
+        }
+        return ids
+    }
+
+    private static func active(_ schedule: JSONValue, at now: Date) -> Bool {
+        if let from = schedule["validFrom"] {
+            guard let start = UsageMapping.date(from), now >= start else { return false }
+        }
+        if let until = schedule["validUntil"] {
+            guard let end = UsageMapping.date(until), now < end else { return false }
+        }
+        guard let daily = schedule["daily"] else { return true }
+        guard let zone = schedule["timezone"]?.string.flatMap(TimeZone.init(identifier:)) else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let current = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        func minute(_ value: JSONValue?) -> Int? {
+            guard let time = value?.string?.wholeMatch(of: /([0-9]{1,2}):([0-9]{2})/),
+                  let hour = Int(time.1), hour < 24, let minute = Int(time.2), minute < 60 else { return nil }
+            return hour * 60 + minute
+        }
+        return daily.array?.contains { window in
+            guard let start = minute(window["start"]), let end = minute(window["end"]) else { return false }
+            return start <= end ? (start...end).contains(current) : current >= start || current <= end
+        } == true
     }
 
     static func load(_ ids: [String], fetch: UsageHTTPFetch = UsageHTTP.live) async -> [String: String] {

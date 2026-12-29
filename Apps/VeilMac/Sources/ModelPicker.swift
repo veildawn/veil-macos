@@ -61,8 +61,17 @@ struct ModelPickerButton: View {
 /// Creation keeps model options in a compact footer. Running threads
 /// keep a separate column for options and handoff details.
 struct ModelPickerPanel: View {
-    static func size(inThread: Bool) -> CGSize {
-        inThread ? CGSize(width: 712, height: 408) : CGSize(width: 512, height: 352)
+    /// Reserve the rate column across all tabs so switching agents never moves the panel.
+    struct Layout {
+        let inThread: Bool
+        let hasRates: Bool
+        let railWidth: CGFloat = 172
+        var modelsWidth: CGFloat { hasRates ? 384 : (inThread ? 300 : 340) }
+        var rowSpacing: CGFloat { hasRates ? 5 : 7 }
+        var size: CGSize {
+            let width = railWidth + modelsWidth
+            return inThread ? CGSize(width: width + 240, height: 408) : CGSize(width: width, height: 352)
+        }
     }
     static let minHeight: CGFloat = 280
 
@@ -70,8 +79,8 @@ struct ModelPickerPanel: View {
     @Environment(WindowModel.self) private var window
     let selection: VPModelSelection
     let mode: VPRuntimeMode
-    /// Choices apply to a running thread: another agent takes over with a handoff (MA-21).
-    let inThread: Bool
+    let layout: Layout
+    private var inThread: Bool { layout.inThread }
     let change: (VPModelSelection) -> Void
     let changeMode: (VPRuntimeMode) -> Void
     /// Selected team member ID and handler when opened from creation inputs (MAC-16).
@@ -148,8 +157,8 @@ struct ModelPickerPanel: View {
                 picker
             }
         }
-        .frame(width: Self.size(inThread: inThread).width)
-        .frame(minHeight: Self.minHeight, maxHeight: Self.size(inThread: inThread).height)
+        .frame(width: layout.size.width)
+        .frame(minHeight: Self.minHeight, maxHeight: layout.size.height)
         .onAppear(perform: prepare)
         .task(id: loadInstances) { await host.modelLoads.monitor(loadInstances, host: host) }
         .onChange(of: selection) {
@@ -173,8 +182,8 @@ struct ModelPickerPanel: View {
     private var picker: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                rail.frame(width: 172)
-                modelColumn.frame(width: inThread ? 300 : 340)
+                rail.frame(width: layout.railWidth)
+                modelColumn.frame(width: layout.modelsWidth)
                 if inThread {
                     Divider()
                     optionsColumn
@@ -457,8 +466,10 @@ struct ModelPickerPanel: View {
         let favorite = favorites.contains(row)
         let isHighlighted = highlighted == row.id
         let shortcut = index < Self.shortcutCount ? index + 1 : nil
+        let rate = row.model.flatMap(VeilLabels.creditMultiplier)
+        let reservesShortcut = shortcut != nil || rate != nil
         return Button { choose(row, close: false) } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: layout.rowSpacing) {
                 AgentLogo(row.provider.driver, size: 15).foregroundStyle(.primary)
                 ModelPickerName(name: row.model.map { providerVisible ? VeilLabels.compactModelName($0) : VeilLabels.modelWithProvider($0) }
                     ?? String(localized: "composer.model.default"), model: row.model, instance: row.provider.id)
@@ -469,10 +480,16 @@ struct ModelPickerPanel: View {
                 if selected {
                     Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 0)
+                if let rate { ModelCreditRate(text: rate) }
                 // Room for the star, which sits on top so it is its own button.
                 Color.clear.frame(width: StarButton.size, height: StarButton.size)
-                if let shortcut { Keycap(text: "⌘\(shortcut)") }
+                if let shortcut {
+                    Keycap(text: "⌘\(shortcut)")
+                } else if reservesShortcut {
+                    // Keep rates aligned below the first nine numbered rows.
+                    Color.clear.frame(width: Keycap.width, height: 1)
+                }
             }
             .padding(.leading, 10)
             .padding(.trailing, PickerRowStyle.trailing)
@@ -484,7 +501,7 @@ struct ModelPickerPanel: View {
         .overlay(alignment: .trailing) {
             if row.model != nil, isHighlighted || favorite {
                 StarButton(on: favorite) { toggleFavorite(row) }
-                    .padding(.trailing, PickerRowStyle.trailing + (shortcut == nil ? 0 : Keycap.width + 7))
+                    .padding(.trailing, PickerRowStyle.trailing + (reservesShortcut ? Keycap.width + layout.rowSpacing : 0))
             }
         }
         .onHover { if $0 { highlighted = row.id } }

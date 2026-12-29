@@ -31,7 +31,7 @@ import VeilToolchain
         #expect(caps.loginTargetKind == .region)
         #expect(caps.apiKeyEnvVar == "CODEBUDDY_API_KEY")
         #expect(caps.resume && caps.compaction && caps.modelSwitchInSession && caps.imageInput)
-        #expect(!caps.steer && !caps.rollback && !caps.accountUsage)
+        #expect(!caps.steer && !caps.rollback && caps.accountUsage)
         #expect(caps.permissionModes == Set(RuntimeMode.allCases))
         #expect(caps.modeSupport[.supervised]?.nativeID == "default")
         #expect(caps.modeSupport[.autoAcceptEdits]?.nativeID == "acceptEdits")
@@ -121,7 +121,7 @@ import VeilToolchain
             ["value": "flash-paid", "name": "Hy4.1 flash", "_meta": ["credits": "x0.03"]],
             ["value": "flash", "name": "Hy4.1 flash", "_meta": ["credits": "x0.03"]],
             ["value": "kimi-k3-2", "name": "Kimi-K3"],
-            ["value": "kimi-k3.2-flash", "name": "Kimi-K3.2-Flash"],
+            ["value": "kimi-k3.2-flash", "name": "Kimi-K3.2-Flash", "_meta": ["credits": "x0.10"]],
             ["value": "only-paid", "name": "Paid"],
             ["value": "hy3", "name": "Hy3", "_meta": ["credits": "x0.00 credits"]],
             ["value": "hy3-x", "name": "Hy3", "_meta": ["credits": "x0.05 credits"]],
@@ -132,14 +132,38 @@ import VeilToolchain
         #expect(result.map(\.displayName) == ["Auto", "Hy4.1 flash", "Kimi-K3", "Kimi-K3.2-Flash", "Paid", "Hy3", "Hy4.1 flash"])
         #expect(result.filter(\.isDefault).map(\.id) == ["flash"])
         #expect(result.compactMap(\.freeAccess) == [.limited, .free])
+        #expect(result.map(\.creditMultiplier) == [nil, 0, nil, 0.10, nil, 0, nil])
         #expect(result.last?.id == "custom-local:flash")
-        #expect(!WorkBuddyCatalog.isZeroPrice("x0.002 credits"))
-        #expect(!WorkBuddyCatalog.isZeroPrice("0.00x after discount"))
-        #expect(WorkBuddyCatalog.isZeroPrice("0.00x"))
-        #expect(WorkBuddyCatalog.isZeroPrice(0))
         let fallback = WorkBuddyCatalog.normalize(raw, features: nil)
         #expect(fallback.map(\.id) == result.map(\.id))
         #expect(fallback.first { $0.id == "flash" }?.freeAccess == nil)
+        #expect(fallback.first { $0.id == "flash" }?.creditMultiplier == 0.03)
+    }
+
+    @Test func modelRatesAcceptOnlyCompleteCreditValues() {
+        #expect(WorkBuddyCatalog.creditMultiplier("x0.002 credits") == 0.002)
+        #expect(WorkBuddyCatalog.creditMultiplier(" 0.29× ") == 0.29)
+        #expect(WorkBuddyCatalog.creditMultiplier("0.00x") == 0)
+        #expect(WorkBuddyCatalog.creditMultiplier(0) == 0)
+        #expect(WorkBuddyCatalog.creditMultiplier(.double(1.56)) == 1.56)
+        for value: JSONValue in ["0.00x after discount", "x-2", "x0.1x", "$5", "", .double(.infinity), -1, true, .null] {
+            #expect(WorkBuddyCatalog.creditMultiplier(value) == nil)
+        }
+    }
+
+    @Test func offPeakBadgesRespectTheAdvertisedScheduleAndModelList() throws {
+        let promotions: JSONValue = [
+            ["enabled": true, "kind": "discount", "badge": ["label": "错峰使用"], "modelIds": ["flash", "pro"],
+             "schedule": ["timezone": "Asia/Shanghai", "daily": [["start": "23:00", "end": "7:50"]],
+                          "validFrom": "2026-12-01T00:00:00+08:00", "validUntil": "2027-01-01T00:00:00+08:00"]],
+            ["enabled": false, "kind": "discount", "badge": ["label": "错峰优惠"], "modelIds": ["disabled"]],
+            ["enabled": true, "kind": "discount", "badge": ["label": "限时免费"], "modelIds": ["trial"]],
+        ]
+        let night = try Date("2026-12-20T23:15:00+08:00", strategy: .iso8601)
+        #expect(WorkBuddyCatalog.offPeakModels(promotions, at: night) == ["flash", "pro"])
+        #expect(WorkBuddyCatalog.offPeakModels(promotions, at: night.addingTimeInterval(7200)) == ["flash", "pro"])
+        #expect(WorkBuddyCatalog.offPeakModels(promotions, at: night.addingTimeInterval(43200)).isEmpty)
+        #expect(WorkBuddyCatalog.offPeakModels(promotions, at: night.addingTimeInterval(20 * 86400)).isEmpty)
     }
 
     @Test func loadDiscoveryOnlyUsesIsolatedMainlandCatalogModels() throws {
@@ -154,17 +178,27 @@ import VeilToolchain
             "productFeaturesConfig": ["ModelRateLimitCap": ["lines": [["freeId": "m", "paidId": "paid"]]]]]
         let product: JSONValue = [["storedAt": 1, "data": [
             "productFeatures": ["ModelBusyStatus": true], "links": ["helpLink": "https://copilot.tencent.com/docs/ide/"],
-            "agents": [["name": "cli", "models": ["m", "paid", "custom-local:x", "unlisted"]]],
+            "modelPromotions": [["enabled": true, "kind": "discount", "badge": ["label": "错峰使用"],
+                                 "modelIds": ["pro", "custom-local:x", "local", "unlisted"]]],
+            "agents": [["name": "cli", "models": ["m", "paid", "custom-local:x", "unlisted", "pro"]]],
         ]]]
         let features = storage.appendingPathComponent("entry_4348632e75ae0692960c04ccaf0a17df.info")
         try metadata.serialized().write(to: features)
         try product.serialized().write(to: storage.appendingPathComponent("entry_21caf7919e993ca71d2c4f280574d575.info"))
-        let models = ["m", "paid", "custom-local:x", "local"].map { ModelInfo(id: $0) }
+        var models = ["m", "paid", "custom-local:x", "local", "pro"].map { ModelInfo(id: $0) }
+        models[4].creditMultiplier = 0.51
         let resolve = WorkBuddyCatalog.snapshot(environment: environment)
         let result = resolve(models)
-        #expect(result.map(\.id) == ["m", "custom-local:x", "local"])
-        #expect(result.filter { $0.reportsLoad == true }.map(\.id) == ["m"])
+        #expect(result.map(\.id) == ["m", "custom-local:x", "local", "pro"])
+        #expect(result.filter { $0.reportsLoad == true }.map(\.id) == ["m", "pro"])
+        #expect(result.filter { $0.offPeakDiscount == true }.map(\.id) == ["pro"])
+        #expect(result.last?.creditMultiplier == 0.51)
         #expect(result.first?.freeAccess == .limited)
+        // The promotion comes from the catalog even if live load is disabled.
+        try JSONValue.object(["productFeatures": ["ModelBusyStatus": false]]).serialized().write(to: features)
+        let offline = resolve(models)
+        #expect(!offline.contains { $0.reportsLoad == true })
+        #expect(offline.filter { $0.offPeakDiscount == true }.map(\.id) == ["pro"])
         environment["CODEBUDDY_INTERNET_ENVIRONMENT"] = "external"
         #expect(!WorkBuddyCatalog.snapshot(environment: environment)(models).contains { $0.reportsLoad == true })
         environment["CODEBUDDY_INTERNET_ENVIRONMENT"] = "internal"

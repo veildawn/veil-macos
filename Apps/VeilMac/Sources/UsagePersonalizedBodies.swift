@@ -170,6 +170,26 @@ struct UsageResetCreditsStrip: View {
     }
 }
 
+/// These pools contribute to the same balance, so only the total gets a bar.
+struct UsageCreditPools: View {
+    let window: VPUsageWindow
+
+    var body: some View {
+        ForEach(Array(window.details.enumerated()), id: \.offset) { _, detail in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: VeilLabels.creditPool(detail.label))
+                Spacer(minLength: 4)
+                Text("usage.remaining \(VeilLabels.creditAmount(detail.value))")
+                    .monospacedDigit()
+                    .foregroundStyle(VeilTheme.primaryText)
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(VeilTheme.secondaryText)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 /// Use the host's layout for windows. Older hosts may send just a balance with a window layout.
 struct UsagePersonalizedBody: View {
     let account: VPAccountInfo
@@ -383,7 +403,7 @@ struct UsagePersonalizedBody: View {
             if account.hasCredits {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(account.usage.isEmpty ? "usage.balance" : "usage.vault.title")
+                        Text(account.usage.count <= 1 ? "usage.balance" : "usage.vault.title")
                             .font(.system(size: 11.5))
                             .foregroundStyle(VeilTheme.secondaryText)
                         Text(verbatim: VeilLabels.creditBalance(account.credits))
@@ -419,7 +439,7 @@ struct UsagePersonalizedBody: View {
                             .lineLimit(1)
                         Spacer(minLength: 6)
                         if !window.remainingAmount.isEmpty && !window.limitAmount.isEmpty {
-                            Text("usage.vault.amount_ratio \(window.remainingAmount) \(window.limitAmount)")
+                            Text("usage.vault.amount_ratio \(VeilLabels.creditAmount(window.remainingAmount)) \(VeilLabels.creditAmount(window.limitAmount))")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(VeilTheme.primaryText)
@@ -434,6 +454,12 @@ struct UsagePersonalizedBody: View {
                     capsuleBar(remaining: remaining, tint: window.isBonus ? tint.opacity(0.82) : tint, height: 6)
 
                     HStack(spacing: 8) {
+                        if !window.usedAmount.isEmpty {
+                            Text("usage.used \(VeilLabels.creditAmount(window.usedAmount))")
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(VeilTheme.secondaryText)
+                        }
                         Text("usage.remaining \(UsageMetrics.formatPercent(remaining))")
                             .font(.system(size: 11))
                             .monospacedDigit()
@@ -447,6 +473,7 @@ struct UsagePersonalizedBody: View {
                                 .foregroundStyle(date <= now ? VeilTheme.warning : VeilTheme.secondaryText)
                         }
                     }
+                    UsageCreditPools(window: window)
                 }
                 .padding(.vertical, 4)
             }

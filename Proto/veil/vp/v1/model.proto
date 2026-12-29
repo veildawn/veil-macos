@@ -840,6 +840,10 @@ message ModelInfo {
   FreeAccess free_access = 15;
   // Live load is requested separately and never stored with the catalog.
   bool reports_load = 16;
+  // The advertised credit multiplier. Zero is a real rate, absent means unknown.
+  optional double credit_multiplier = 17;
+  // The vendor advertises off-peak pricing. This does not change the listed rate.
+  bool off_peak_discount = 18;
 }
 
 // Per-instance user defaults saved on the host (OPS-01, PRV-08).

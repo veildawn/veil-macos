@@ -14,6 +14,7 @@ extension ACPProfile {
             cli: cli, arguments: ProviderManifest.workBuddyArguments,
             sessionModes: [.supervised: "default", .autoAcceptEdits: "acceptEdits", .auto: "auto", .fullAccess: "fullAccess"],
             approvesEverything: [], resume: true, imageInput: true, usageReporting: true, compaction: true,
+            usageFetcher: { try await WorkBuddyAccountUsage.fetch($0) },
             accountLoginTargets: login.routes.mapValues(\.site), loginTargetKind: .region,
             isolation: AgentIsolation(cli.minimumVersion.description, ".codebuddy/skills",
                                       skillImportDirectories: [".agents/skills"],
@@ -29,7 +30,8 @@ extension ACPProfile {
         profile.extensions.catalogSnapshot = WorkBuddyCatalog.snapshot
         profile.extensions.modelLoad = { await WorkBuddyCatalog.load($0) }
         profile.extensions.readModelMetadata = { entry, model in
-            if WorkBuddyCatalog.isZeroPrice(entry["_meta"]?["credits"]) { model.freeAccess = .free }
+            model.creditMultiplier = WorkBuddyCatalog.creditMultiplier(entry["_meta"]?["credits"])
+            if model.creditMultiplier == 0 { model.freeAccess = .free }
             guard let metadata = entry["_meta"], metadata["supportsReasoning"] == false || metadata["effortOptions"]?.array != nil else { return }
             model.effortOptionsKnown = true
             model.efforts = metadata["supportsReasoning"] == false ? [] : ACPMapping.values(metadata["effortOptions"])

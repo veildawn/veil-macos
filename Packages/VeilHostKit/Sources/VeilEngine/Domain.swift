@@ -741,6 +741,9 @@ public struct ItemRecord: Codable, Sendable, Equatable {
 public struct ModelInfo: Codable, Sendable, Equatable {
     public enum FreeAccess: String, Codable, Sendable { case free, limited }
     public var freeAccess: FreeAccess?
+    /// Published credit rate for this route. Nil means no fixed rate was supplied.
+    public var creditMultiplier: Double?
+    public var offPeakDiscount: Bool?
     /// A load query is available for this model. Load itself is transient.
     public var reportsLoad: Bool?
 

@@ -650,9 +650,10 @@ struct AgentAccountInspector: View {
 
     private func modelPickerLabel(_ model: VPModelInfo, includeProvider: Bool = true) -> String {
         var name = includeProvider ? VeilLabels.modelWithProvider(model) : VeilLabels.modelName(model)
-        for label in [model.freeLabel, host.modelLoads.label(model, in: provider.id)].compactMap({ $0 }) {
+        for label in [model.freeLabel, model.discountLabel, host.modelLoads.label(model, in: provider.id)].compactMap({ $0 }) {
             name += " [\(label)]"
         }
+        if let rate = VeilLabels.creditMultiplier(model) { name += " \(rate)" }
         if model.hidden { name += " [\(String(localized: "agents.models.hidden"))]" }
         return name
     }
@@ -870,6 +871,9 @@ struct AgentAccountInspector: View {
                 } else {
                     ForEach(Array(account.usage.enumerated()), id: \.offset) { _, window in
                         CompactQuotaBar(window: window)
+                        if account.layout == .creditVault {
+                            UsageCreditPools(window: window)
+                        }
                     }
                     if UsageMetrics.showsFreeModelQuotaHint(account: account) {
                         Text("agents.account.free_model_quota_hint")

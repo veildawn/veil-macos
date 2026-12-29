@@ -112,7 +112,11 @@ public enum ManifestVerifier {
         into base: [ManifestEntry] = ProviderManifest.builtIn
     ) -> [ManifestEntry] {
         let byDriver = Dictionary(verified.map { ($0.driver, $0) }, uniquingKeysWith: { _, latest in latest })
-        var merged = base.map { byDriver[$0.driver] ?? $0 }
+        var merged = base.map { entry in
+            // A signed manifest cached by an earlier Veil may still install an unsupported CLI.
+            guard let update = byDriver[entry.driver], !entry.usesRetiredChannel(update.minimumVersion) else { return entry }
+            return update
+        }
         let existingDrivers = Set(base.map(\.driver))
         for entry in verified where !existingDrivers.contains(entry.driver) {
             merged.append(entry)

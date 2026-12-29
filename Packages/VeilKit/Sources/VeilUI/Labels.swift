@@ -159,13 +159,36 @@ public enum VeilLabels {
 
     public static func creditBalance(_ credits: VPCreditBalance) -> String {
         if credits.unlimited { return string("usage.credit.unlimited") }
-        if !credits.amount.isEmpty, let value = Decimal(string: credits.amount, locale: Locale(identifier: "en_US_POSIX")) {
-            return value.formatted(.number.precision(.fractionLength(0...38)))
-        }
+        if let value = formattedCredit(credits.amount) { return value }
         return credits.available ? string("usage.credit.available") : string("usage.credit.none")
     }
 
+    private static func formattedCredit(_ raw: String) -> String? {
+        guard !raw.isEmpty, let value = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        return value.formatted(.number.precision(.fractionLength(0...38)))
+    }
+
+    /// A pool detail contains a remaining / total pair. Keep both amounts
+    /// in the same locale as the balance, leaving non-numeric units intact.
+    public static func creditAmount(_ raw: String) -> String {
+        raw.components(separatedBy: " / ").map { part in
+            guard part.wholeMatch(of: /-?[0-9]+(?:\.[0-9]+)?/) != nil else { return part }
+            return formattedCredit(part) ?? part
+        }.joined(separator: " / ")
+    }
+
+    public static func creditPool(_ label: String) -> String {
+        switch label {
+        case "plan_credits": string("usage.vault.plan_credits")
+        case "bonus_credits": string("usage.vault.bonus_credits")
+        default: label
+        }
+    }
+
     public static func usagePeriod(_ window: VPUsageWindow) -> String {
+        if window.details.contains(where: { $0.label == "plan_credits" || $0.label == "bonus_credits" }) {
+            return string("usage.period.credits")
+        }
         let label = switch window.kind {
         case .monthly: string("usage.period.month")
         case .spending: string("usage.period.spending")
@@ -425,6 +448,13 @@ public enum VeilLabels {
 
     /// The model's agent-published name, or its id.
     public static func model(_ model: VPModelInfo) -> String { model.displayName.isEmpty ? model.id : model.displayName }
+
+    public static func creditMultiplier(_ model: VPModelInfo) -> String? {
+        let rate = model.creditMultiplier
+        guard model.hasCreditMultiplier, rate.isFinite, rate >= 0 else { return nil }
+        // A small positive rate must never appear to be free.
+        return rate > 0 && rate < 0.01 ? "\(rate)x" : String(format: "%.2fx", rate)
+    }
 
     /// The model's name without the upstream provider that catalogs append
     /// (`GPT-6 · gateway`). Use where a model is already chosen, so the

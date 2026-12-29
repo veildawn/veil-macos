@@ -13,11 +13,26 @@ public enum LoginDestination {
         let interaction: Interaction
         let domains: [String]
         let automatic: [String: Set<String>]
+        let redirectedLogin: (host: String, path: String, destination: String)?
 
-        init(_ interaction: Interaction = .browser, domains: [String], automatic: [String: Set<String>] = [:]) {
+        init(_ interaction: Interaction = .browser, domains: [String], automatic: [String: Set<String>] = [:],
+             redirectedLogin: (host: String, path: String, destination: String)? = nil) {
             self.interaction = interaction
             self.domains = domains
             self.automatic = automatic
+            self.redirectedLogin = redirectedLogin
+        }
+
+        func permits(host: String, components: URLComponents) -> Bool {
+            if domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return true }
+            // The unified Grok CLI prints a Cursor login link with a nested,
+            // relative sign-in destination. Allow only that route on this host.
+            guard let route = redirectedLogin, host == route.host, components.percentEncodedPath == route.path,
+                  let redirects = components.queryItems?.filter({ $0.name.lowercased() == "redirect_uri" }),
+                  redirects.count == 1, let value = redirects.first?.value,
+                  let target = URLComponents(string: value), target.scheme == nil, target.host == nil,
+                  target.percentEncodedPath == route.destination, target.fragment == nil else { return false }
+            return !LoginDestination.containsCredentials(target)
         }
     }
 
@@ -32,7 +47,8 @@ public enum LoginDestination {
         "devin": Policy(.synchronizedMenu, domains: ["devin.ai", "cognition.ai", "devinenterprise.com", "windsurf.com"],
             automatic: ["app.devin.ai": ["/cli/auth", "/oauth/authorize"]]),
         "grok": Policy(domains: ["x.ai", "grok.com"],
-            automatic: ["accounts.x.ai": ["/oauth2/authorize", "/oauth/authorize"]]),
+            automatic: ["accounts.x.ai": ["/oauth2/authorize", "/oauth/authorize"], "cursor.com": ["/api/auth/login"]],
+            redirectedLogin: ("cursor.com", "/api/auth/login", "/loginDeepControl")),
         "kimi": Policy(domains: ["kimi.com", "kimi.ai", "moonshot.cn"],
             automatic: ["www.kimi.com": ["/code/authorize", "/code/login"], "www.kimi.ai": ["/code/authorize", "/code/login"]]),
         "kiro": Policy(.deviceFragment, domains: ["kiro.dev", "awsapps.com", "amazonaws.com", "signin.aws", "aws.amazon.com"],
@@ -54,18 +70,22 @@ public enum LoginDestination {
         return url
     }
 
+    private static func containsCredentials(_ components: URLComponents) -> Bool {
+        (components.queryItems ?? []).contains {
+            let name = $0.name.lowercased()
+            return name.hasSuffix("token") || ["code", "api_key", "authorization", "password", "secret"].contains(name)
+        }
+    }
+
     public static func url(_ value: String, driver: String) -> URL? {
         guard value.utf8.count <= 8192,
               let url = URL(string: value, encodingInvalidCharacters: false),
               url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
               let host = url.host()?.lowercased(),
-              policies[driver]?.domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) == true,
               !url.path.lowercased().contains("callback"),
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              !(components.queryItems ?? []).contains(where: {
-                  let name = $0.name.lowercased()
-                  return name.hasSuffix("token") || ["code", "api_key", "authorization", "password", "secret"].contains(name)
-              }) else { return nil }
+              policies[driver]?.permits(host: host, components: components) == true,
+              !containsCredentials(components) else { return nil }
         if let fragment = url.fragment, fragment.contains("=") {
             guard interaction(for: driver) == .deviceFragment, fragment.hasPrefix("/device?user_code="),
                   !fragment.contains("&") else { return nil }

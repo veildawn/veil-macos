@@ -476,6 +476,73 @@ private struct VersionedDriver: ProviderDriver {
 }
 
 @Suite(.serialized) struct UpdateFlowTests {
+    @Test func grokBuildRequiresUpgradeBeforeLoginAndReprobesTheSameInstance() async throws {
+        let fixture = SetupFixture()
+        let root = fixture.directory
+        let home = NSHomeDirectory() + "/.veil-test-grok-\(UUID())"
+        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let grok = home + "/grok"
+        let old = """
+        #!/bin/sh
+        [ "$*" = "--no-auto-update --version" ] || { touch "\(home)/unexpected"; exit 1; }
+        echo 'grok 1.0.122 (6601fc1d2a9d)'
+        """
+        let unified = """
+        #!/bin/sh
+        case "$*" in
+          "--no-auto-update --version") echo 'grok 2.0.31 (6601fc1d2a9d, public 1.0.122) [unified]' ;;
+          "--no-auto-update models") echo 'You are not authenticated.'; echo 'Default model: default' ;;
+          *) exit 2 ;;
+        esac
+        """
+        try old.write(toFile: grok, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: grok)
+        try unified.write(toFile: home + "/unified", atomically: true, encoding: .utf8)
+        var profile = ACPProfile.grok
+        profile.executable = grok
+        var entry = try #require(ProviderManifest.entry(for: profile.kind))
+        entry.installCommand = "/usr/bin/install -m 755 '\(home)/unified' '\(grok)'"
+        entry.updateCommand = "/usr/bin/false"
+        var config = VeilHost.Configuration(dataDirectory: "\(root)/data", socketPath: fixture.socket, worktreesRoot: "\(root)/w",
+                                            scratchRoot: "\(root)/s", drivers: [ACPDriver(profile)], resolveLoginShell: false,
+                                            appVersion: "test", probeOnStart: false)
+        config.apiKeyVault = InMemorySecretVault()
+        config.manifest = [entry]
+        let host = try await VeilHost.start(config)
+        defer {
+            Task {
+                await host.shutdown()
+                try? FileManager.default.removeItem(atPath: root)
+            }
+        }
+        try await host.probeProviders()
+        let client = try await fixture.client()
+        defer { client.close() }
+        let blocked = try #require((try await client.call(.providerList) as VPProviderListResponse).providers.first)
+        #expect(blocked.state == .versionTooLow)
+        #expect(blocked.error.code == VPErrorCode.providerVersionTooLow)
+        #expect(blocked.error.args["minimum"] == "2.0.0")
+        #expect(blocked.availableVersion == entry.recommendedVersion)
+        #expect(!FileManager.default.fileExists(atPath: home + "/unexpected"))
+        let plan: VPProviderSetupPlanResponse = try await client.call(.providerSetupPlan, VPProviderSetupPlanRequest.with {
+            $0.instanceID = blocked.id
+        })
+        #expect(plan.plan.action == .update && !plan.plan.manual)
+        #expect(plan.plan.commands == [entry.installCommand])
+        let _: VPEmpty = try await client.call(.providerSetupStart, VPProviderSetupStartRequest.with {
+            $0.instanceID = blocked.id
+            $0.action = .update
+        })
+        let (flow, _) = try await follow(client, blocked.id, until: { [.succeeded, .failed, .cancelled].contains($0.phase) })
+        #expect(flow.phase == .succeeded)
+        let upgraded = try #require((try await client.call(.providerList) as VPProviderListResponse).providers.first)
+        #expect(upgraded.id == blocked.id)
+        #expect(upgraded.version == "2.0.31")
+        #expect(upgraded.state == .notLoggedIn)
+        #expect(upgraded.models.isEmpty)
+    }
+
     /// A standalone fake CLI the manifest calls outdated (ONB-05): the plan is
     /// automatic, running it bumps the version, and the re-probe turns ready.
     @Test func updateRunsTheOwnedUpdaterAndRefreshes() async throws {

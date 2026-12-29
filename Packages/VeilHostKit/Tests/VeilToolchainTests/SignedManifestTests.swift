@@ -30,6 +30,19 @@ import Testing
         #expect(merged.count == ProviderManifest.builtIn.count)
     }
 
+    @Test func cachedGrokBuild1InstallerCannotReplaceTheUnifiedChannel() throws {
+        let entry = try #require(ProviderManifest.entry(for: "grok"))
+        var cached = entry
+        cached.minimumVersion = "1.0.116"
+        cached.installCommand = "curl -fsSL https://x.ai/cli/install.sh | bash"
+        cached.updateCommand = "grok update"
+        #expect(ManifestVerifier.merge(verified: [cached], into: [entry]) == [entry])
+
+        var current = entry
+        current.minimumVersion = "2.0.2"
+        #expect(ManifestVerifier.merge(verified: [current], into: [entry]) == [current])
+    }
+
     @Test func rejectsTamperedPayloadOrWrongKeyAndEnforcesSec07Domains() throws {
         let key = Curve25519.Signing.PrivateKey()
         let otherKey = Curve25519.Signing.PrivateKey()

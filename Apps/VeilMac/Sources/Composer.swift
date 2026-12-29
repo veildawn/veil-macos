@@ -332,10 +332,14 @@ struct ComposerCard<Accessory: View>: View {
             if let bounds {
                 let button = geometry[bounds]
                 let anchor = inThread ? button : CGRect(origin: .zero, size: geometry.size)
-                FloatingPanel(presentation: picker, size: ModelPickerPanel.size(inThread: inThread),
+                let hasRates = picker.isOpen && host.shell.providers.values.contains {
+                    $0.isReady && $0.models.contains(where: \.hasCreditMultiplier)
+                }
+                let layout = ModelPickerPanel.Layout(inThread: inThread, hasRates: hasRates)
+                FloatingPanel(presentation: picker, size: layout.size,
                               placement: inThread ? .centeredAbove(minHeight: ModelPickerPanel.minHeight)
                                                   : .outsideComposer(minHeight: ModelPickerPanel.minHeight)) {
-                    ModelPickerPanel(selection: selection, mode: mode, inThread: inThread, change: changeSelection, changeMode: changeMode,
+                    ModelPickerPanel(selection: selection, mode: mode, layout: layout, change: changeSelection, changeMode: changeMode,
                                      selectedMemberID: selectedMember?.id,
                                      chooseMember: assignMember,
                                      close: { picker.dismiss(returningFocus: $0) })

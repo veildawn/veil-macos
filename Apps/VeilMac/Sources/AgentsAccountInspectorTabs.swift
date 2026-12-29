@@ -99,6 +99,7 @@ extension AgentAccountInspector {
                 }
             }
             Spacer(minLength: 8)
+            if let rate = VeilLabels.creditMultiplier(model) { ModelCreditRate(text: rate) }
             if let option = provider.capabilities.modelProviders.first(where: { $0.id == model.providerID && $0.hasCustom }),
                let id = VPModelInfo.upstreamID(model.id, provider: option.id) {
                 let catalog = host.agentLibrary.catalog

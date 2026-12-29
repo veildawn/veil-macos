@@ -143,7 +143,9 @@ Codex 和 TRAE CLI 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时�
 
 Mac、已配对的手机和命令行默认使用「引导」，立即向当前智能体提交追加消息。回复生成期间切换智能体或模型，下一条消息会排队等当前回合结束。切换到其他智能体时，交接内容也会包含切换后生成的回复。在「设置 → 线程与并行 → 追加消息」中可切换为「排队」，等本回合结束后按顺序发送。队列中发给同一成员和模型的消息仍可改为引导。命令行可使用 `--steer` 单独指定引导。无法引导或智能体明确拒收时，消息会转入队列。若无法确认送达，请先检查对话再决定是否重发。
 
-如果智能体版本过旧，请先更新再开始会话。最低版本为 TRAE CLI 0.226.0、Kimi Code 2.10.1、Antigravity 1.5.31、Kiro 3.13.0、Grok Build 1.0.116、Devin 3000.17.20、OpenCode 2.6.6、WorkBuddy Code CLI 2.192.0 和 ZCode CLI 0.18.4。
+如果智能体版本过旧，请先更新再开始会话。最低版本为 TRAE CLI 0.226.0、Kimi Code 2.10.1、Antigravity 1.5.31、Kiro 3.13.0、Grok Build 2.0.0、Devin 3000.17.20、OpenCode 2.6.6、WorkBuddy Code CLI 2.192.0 和 ZCode CLI 0.18.4。
+
+Veil 不再支持 Grok Build 1.x。在「智能体 → Grok Build」中点「更新」，升级到[统一版 CLI](https://docs.grok.com/build/whats-new)。如果升级后显示未登录，请在原实例中重新登录。可选模型取决于该账号的权限。
 
 Kimi Code 使用独立的本地服务处理会话，通过 ACP 获取模型列表。DeepSeek 通过 ACP 进程中的临时插件接收引导。生成回复或执行工具时，具体读取时机由各智能体决定。
 
@@ -174,6 +176,8 @@ DeepSeek 需要 `dsh` 0.3.0-rc.4 或更高版本。Veil 可检测「应用程序
 Veil 通过 [TRAE CLI](https://docs.trae.cn/cli_get-started-with-trae-cli?lang=zh) 的原生 `app-server` 接口接入 TRAE。该接口目前处于实验阶段。在「智能体 → TRAE」中安装 CLI，选择个人或企业账号登录。每个实例都有独立的配置、凭据、技能和会话记录。历史导入从 `~/.trae/cli/sessions` 读取本机 TRAE CLI 会话。
 
 WorkBuddy Code 通过[官方独立 CLI 的 ACP 接口](https://wb.tencentbuddy.com/docs/cli/acp)接入。在「智能体 → WorkBuddy Code」中安装，或运行 `npm install -g @tencent-ai/codebuddy-code@latest`。为每个账号新建一个实例，选择中国站或国际站并在浏览器中授权。也可为实例设置中国站 API 密钥。Veil 不导入桌面版登录状态。每个实例有独立的配置、登录文件、会话记录和 `.codebuddy/skills` 目录。Veil 按实例和项目分发技能及 MCP 服务。同一工作区内的项目文件仍可由 CLI 读取，包括项目自带的技能和 `.codebuddy/models.json`。
+
+通过浏览器登录 WorkBuddy Code 后，可在「用量与余额」查看当前账号已用和剩余的积分。个人账号分别显示套餐积分和活动积分，企业账号显示个人额度。使用 API 密钥时不查询账号积分。
 
 在「设置 → 模型设置 → 添加自定义提供商」中选择提供商，填写一把 API 密钥并确认模型。预设提供商会自动检测可用协议。选择「自定义供应商」后，可分别填写 Chat Completions、Responses 和 Anthropic Messages 的接口地址，域名和路径可以不同。可填基础地址，也可填以 `/v1/chat/completions`、`/v1/responses` 或 `/v1/messages` 结尾的标准接口地址。至少填一个，留空的协议不会启用。所有已填地址都要用同一把密钥验证通过，才能保存。点「关联实例」后，各实例自动使用兼容的协议。也可以在智能体实例的「专属配置 → 模型提供商 → 关联提供商」中选择。编辑密钥、接口地址或模型设置会更新所有关联实例。解除关联只影响所选实例，删除共享提供商前需先解除全部关联。
 

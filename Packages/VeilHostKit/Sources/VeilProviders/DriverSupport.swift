@@ -36,7 +36,7 @@ extension ProviderDriver {
     }
 
     /// Standard CLI readiness prefix shared by CLI-backed drivers: locate binary,
-    /// run `--version`, enforce isolation, and check `minimumVersion`.
+    /// run `--version`, check `minimumVersion`, and enforce isolation.
     func probeStandardCLI(_ context: ProbeContext, capabilities: Capabilities,
                           environment: [String: String]? = nil) async -> StandardCLIProbe {
         let env = environment ?? context.environment
@@ -54,14 +54,16 @@ extension ProviderDriver {
             return .failed(ProbeResult(state: .error, executablePath: path, capabilities: capabilities,
                                        error: DomainError("provider.probe_failed", ["driver": kind, "step": "version"])))
         }
-        if let blocked = AgentIsolation.rejected(context, driver: kind, version: version, path: path, isolation: descriptor.isolation) {
-            return .failed(blocked)
-        }
+        // When both checks would fail, report the version needed to run the
+        // driver so setup offers the correct upgrade even before login.
         if let minimum = descriptor.minimumVersion, version < minimum {
             let setup = DomainError.Recovery.runSetup(instance: context.instanceID, driver: kind)
             return .failed(ProbeResult(state: .versionTooLow, version: version.description, executablePath: path, capabilities: capabilities,
                                        error: DomainError(VPErrorCode.providerVersionTooLow, ["driver": kind, "minimum": minimum.description],
                                                           recovery: [setup])))
+        }
+        if let blocked = AgentIsolation.rejected(context, driver: kind, version: version, path: path, isolation: descriptor.isolation) {
+            return .failed(blocked)
         }
         return .ready(VerifiedCLI(path: path, version: version))
     }
