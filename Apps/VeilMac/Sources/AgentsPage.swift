@@ -316,6 +316,15 @@ struct AgentsPage: View {
         let visible = filteredGroups
         // An empty filter has no detail view. Keep the previous engine and account for the return trip.
         guard !visible.isEmpty else { return }
+        #if DEBUG
+        if selectedDriver == nil,
+           let requested = UserDefaults.standard.string(forKey: "VeilAgent"),
+           visible.contains(where: { $0.driver == requested }) {
+            selectedDriver = requested
+            syncAccountSelection()
+            return
+        }
+        #endif
         if let selectedDriver, visible.contains(where: { $0.driver == selectedDriver }) {
             syncAccountSelection()
             return

@@ -163,9 +163,21 @@ public nonisolated struct VPAgentEnvironment: Sendable {
   /// Read-only import candidates relative to this isolated home, never active assignments.
   public var importableSkills: [VPWorkspaceSkill] = []
 
+  /// Absent on write preserves this instance's choice.
+  public var useProxy: Bool {
+    get {_useProxy ?? false}
+    set {_useProxy = newValue}
+  }
+  /// Returns true if `useProxy` has been explicitly set.
+  public var hasUseProxy: Bool {self._useProxy != nil}
+  /// Clears the value of `useProxy`. Subsequent reads from it will return its default value.
+  public mutating func clearUseProxy() {self._useProxy = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _useProxy: Bool? = nil
 }
 
 public nonisolated struct VPMcpCatalogField: Sendable {
@@ -257,6 +269,9 @@ public nonisolated struct VPAgentLibrary: Sendable {
   public var builtinPolicies: [VPBuiltinMcpPolicy] = []
 
   public var sharedProviders: [VPSharedModelProvider] = []
+
+  /// Shared proxy endpoint without credentials. Instances opt in individually.
+  public var proxyURL: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -475,6 +490,16 @@ public nonisolated struct VPLibraryRequest: @unchecked Sendable {
     get {_storage._expectedVersion}
     set {_uniqueStorage()._expectedVersion = newValue}
   }
+
+  /// AgentProxyPut only. Empty clears the endpoint and all opt-ins.
+  public var proxyURL: String {
+    get {_storage._proxyURL ?? String()}
+    set {_uniqueStorage()._proxyURL = newValue}
+  }
+  /// Returns true if `proxyURL` has been explicitly set.
+  public var hasProxyURL: Bool {_storage._proxyURL != nil}
+  /// Clears the value of `proxyURL`. Subsequent reads from it will return its default value.
+  public mutating func clearProxyURL() {_uniqueStorage()._proxyURL = nil}
 
   public var githubFolder: String {
     get {_storage._githubFolder}
@@ -874,7 +899,7 @@ nonisolated extension VPMcpServer: SwiftProtobuf.Message, SwiftProtobuf._Message
 
 nonisolated extension VPAgentEnvironment: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentEnvironment"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}git_config\0\u{3}ssh_agent\0\u{3}npm_config\0\u{1}isolated\0\u{1}skills\0\u{1}stdio\0\u{1}http\0\u{1}reason\0\u{1}home\0\u{3}importable_skills\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}git_config\0\u{3}ssh_agent\0\u{3}npm_config\0\u{1}isolated\0\u{1}skills\0\u{1}stdio\0\u{1}http\0\u{1}reason\0\u{1}home\0\u{3}importable_skills\0\u{3}use_proxy\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -893,12 +918,17 @@ nonisolated extension VPAgentEnvironment: SwiftProtobuf.Message, SwiftProtobuf._
       case 9: try { try decoder.decodeSingularStringField(value: &self.reason) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self.home) }()
       case 11: try { try decoder.decodeRepeatedMessageField(value: &self.importableSkills) }()
+      case 12: try { try decoder.decodeSingularBoolField(value: &self._useProxy) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.instanceID.isEmpty {
       try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 1)
     }
@@ -932,6 +962,9 @@ nonisolated extension VPAgentEnvironment: SwiftProtobuf.Message, SwiftProtobuf._
     if !self.importableSkills.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.importableSkills, fieldNumber: 11)
     }
+    try { if let v = self._useProxy {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 12)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -947,6 +980,7 @@ nonisolated extension VPAgentEnvironment: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.reason != rhs.reason {return false}
     if lhs.home != rhs.home {return false}
     if lhs.importableSkills != rhs.importableSkills {return false}
+    if lhs._useProxy != rhs._useProxy {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1104,7 +1138,7 @@ nonisolated extension VPBuiltinMcpPolicy: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentLibrary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}skills\0\u{1}servers\0\u{1}environments\0\u{3}builtin_mcp\0\u{3}mcp_catalog\0\u{3}builtin_policies\0\u{3}shared_providers\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}skills\0\u{1}servers\0\u{1}environments\0\u{3}builtin_mcp\0\u{3}mcp_catalog\0\u{3}builtin_policies\0\u{3}shared_providers\0\u{3}proxy_url\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1120,6 +1154,7 @@ nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._Mess
       case 6: try { try decoder.decodeRepeatedMessageField(value: &self.mcpCatalog) }()
       case 7: try { try decoder.decodeRepeatedMessageField(value: &self.builtinPolicies) }()
       case 8: try { try decoder.decodeRepeatedMessageField(value: &self.sharedProviders) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.proxyURL) }()
       default: break
       }
     }
@@ -1154,6 +1189,9 @@ nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if !self.sharedProviders.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.sharedProviders, fieldNumber: 8)
     }
+    if !self.proxyURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.proxyURL, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1166,6 +1204,7 @@ nonisolated extension VPAgentLibrary: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if lhs.mcpCatalog != rhs.mcpCatalog {return false}
     if lhs.builtinPolicies != rhs.builtinPolicies {return false}
     if lhs.sharedProviders != rhs.sharedProviders {return false}
+    if lhs.proxyURL != rhs.proxyURL {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1330,7 +1369,7 @@ nonisolated extension VPBuiltinMcpServer: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LibraryRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}id\0\u{3}import_path\0\u{1}skill\0\u{1}server\0\u{1}secrets\0\u{1}environment\0\u{3}refresh_from_source\0\u{3}builtin_policy\0\u{3}expected_version\0\u{3}github_url\0\u{3}github_folder\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{1}id\0\u{3}import_path\0\u{1}skill\0\u{1}server\0\u{1}secrets\0\u{1}environment\0\u{3}refresh_from_source\0\u{3}builtin_policy\0\u{3}expected_version\0\u{3}github_url\0\u{3}github_folder\0\u{3}proxy_url\0")
 
   fileprivate class _StorageClass {
     var _revision: UInt64 = 0
@@ -1343,6 +1382,7 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _refreshFromSource: Bool = false
     var _builtinPolicy: VPBuiltinMcpPolicy? = nil
     var _expectedVersion: String = String()
+    var _proxyURL: String? = nil
     var _githubFolder: String = String()
     var _githubURL: String = String()
 
@@ -1365,6 +1405,7 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
       _refreshFromSource = source._refreshFromSource
       _builtinPolicy = source._builtinPolicy
       _expectedVersion = source._expectedVersion
+      _proxyURL = source._proxyURL
       _githubFolder = source._githubFolder
       _githubURL = source._githubURL
     }
@@ -1397,6 +1438,7 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 10: try { try decoder.decodeSingularStringField(value: &_storage._expectedVersion) }()
         case 11: try { try decoder.decodeSingularStringField(value: &_storage._githubURL) }()
         case 12: try { try decoder.decodeSingularStringField(value: &_storage._githubFolder) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._proxyURL) }()
         default: break
         }
       }
@@ -1445,6 +1487,9 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
       if !_storage._githubFolder.isEmpty {
         try visitor.visitSingularStringField(value: _storage._githubFolder, fieldNumber: 12)
       }
+      try { if let v = _storage._proxyURL {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 13)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1464,6 +1509,7 @@ nonisolated extension VPLibraryRequest: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._refreshFromSource != rhs_storage._refreshFromSource {return false}
         if _storage._builtinPolicy != rhs_storage._builtinPolicy {return false}
         if _storage._expectedVersion != rhs_storage._expectedVersion {return false}
+        if _storage._proxyURL != rhs_storage._proxyURL {return false}
         if _storage._githubFolder != rhs_storage._githubFolder {return false}
         if _storage._githubURL != rhs_storage._githubURL {return false}
         return true

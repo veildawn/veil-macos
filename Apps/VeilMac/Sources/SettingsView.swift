@@ -44,6 +44,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case shortcuts
     case updates
     case models
+    case proxy
     case workflow
     case projects
     case browser
@@ -71,7 +72,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .appearance, .notifications, .shortcuts, .updates:
             .device
-        case .models, .workflow, .projects, .browser, .surfaces:
+        case .models, .proxy, .workflow, .projects, .browser, .surfaces:
             .work
         case .host, .phoneAccess, .audit, .diagnostics:
             .host
@@ -83,6 +84,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .appearance: "sun.max"
+        case .proxy: "network"
         case .models: "square.3.layers.3d"
         case .workflow: "arrow.triangle.branch"
         case .browser: "globe"
@@ -125,6 +127,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
              "menu.toggle_terminal", "menu.board", "menu.scheduled", "menu.toggle_split"]
         case .updates:
             ["settings.login_item", "settings.startup.route", "settings.startup.last", "release.check"]
+        case .proxy:
+            ["settings.proxy.address", "agents.proxy.enable"]
         case .models:
             ["providers.custom.add", "providers.models.open", "providers.custom.key", "models.shared.link"]
         case .workflow:
@@ -431,6 +435,8 @@ struct SettingsView: View {
                                 SettingsAppearanceSection()
                             case .models:
                                 EmptyView()
+                            case .proxy:
+                                SettingsProxySection()
                             case .workflow:
                                 SettingsWorkflowSection(
                                     settings: $hostSettings,

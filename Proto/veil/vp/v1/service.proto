@@ -292,6 +292,8 @@ service Host {
   rpc EnvironmentList(LibraryRequest) returns (AgentLibrary);
   // @op provider.environment.put mutating
   rpc EnvironmentPut(LibraryRequest) returns (AgentLibrary);
+  // @op provider.proxy.put mutating
+  rpc AgentProxyPut(LibraryRequest) returns (AgentLibrary);
   // @op skill.put mutating
   rpc SkillPut(LibraryRequest) returns (AgentLibrary);
   // @op skill.delete mutating

@@ -39,7 +39,7 @@ extension HostContext {
             }
             return try await host.library.test(request.id, mcp: host.mcp, observer: host.observer)
         }
-        for op: VPOp<VPLibraryRequest, VPAgentLibrary> in [.environmentPut, .skillPut, .skillDelete, .mcpPut, .mcpDelete, .mcpBuiltinPut] {
+        for op: VPOp<VPLibraryRequest, VPAgentLibrary> in [.environmentPut, .agentProxyPut, .skillPut, .skillDelete, .mcpPut, .mcpDelete, .mcpBuiltinPut] {
             routes.on(op) { host, request, call in try await host.handleLibraryChange(op.operation, request, call) }
         }
         routes.on(.threadDraftGet) { host, request, call in try await host.handleThreadDraftGet(request, call) }

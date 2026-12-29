@@ -11,6 +11,10 @@ struct MainView: View {
     private static let launchDraftStorageSceneKey = "launch.draft.storage_key"
 
     @Environment(HostStore.self) private var host
+    #if DEBUG
+    @Environment(SettingsNavigation.self) private var settingsNavigation
+    @Environment(\.openSettings) private var openSettings
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @SceneStorage(MainView.launchDraftStorageSceneKey) private var launchDraftStorageKey = ""
     @State private var window = WindowModel()
@@ -84,7 +88,7 @@ struct MainView: View {
                 // Development and screenshots: `-VeilOpenThread thr_…` opens a thread at launch,
                 // `-VeilSplitThread thr_…` adds a second thread beside it,
                 // `-VeilInspector review` opens the review panel, `-VeilRoute board|agents|usage|skills|mcp|chats|members` a page,
-                // `-VeilSnapshot prefix` saves PNGs, `-VeilSidebarProbe dir` records the thread list moving.
+                // `-VeilSettings <category>` opens Settings, `-VeilSnapshot prefix` saves PNGs, `-VeilSidebarProbe dir` records the thread list moving.
                 applyDebugLaunchDefaults()
                 #endif
             }
@@ -367,6 +371,13 @@ struct MainView: View {
         case "team", "chats": window.go(.chats(chatID: UserDefaults.standard.string(forKey: "VeilTeamChat")))
         case "onboarding": showOnboarding = true
         default: break
+        }
+        if let category = UserDefaults.standard.string(forKey: "VeilSettings").flatMap(SettingsCategory.init(rawValue:)) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                settingsNavigation.requestedCategory = category
+                openSettings()
+            }
         }
         DebugSnapshot.startIfRequested()
         DebugSidebarProbe.startIfRequested()

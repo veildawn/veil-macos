@@ -282,6 +282,9 @@ struct AgentAccountInspector: View {
             } else if provider.state == .notLoggedIn && !setup.isRunning {
                 notLoggedInBanner
             }
+            if let environment {
+                AgentProxyControl(row: environment)
+            }
             if provider.usesModelProviders || exclusiveProviderBound || canLinkProvider {
                 ModelProvidersPanel(provider: provider, onAddAccount: onAddAccount, onShowOutput: onShowOutput) { targetProvider, target, plan in
                     window.providerSetup = .login(targetProvider, target, plan)

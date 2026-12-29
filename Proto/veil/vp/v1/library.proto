@@ -47,6 +47,8 @@ message AgentEnvironment {
   string home = 10;
   // Read-only import candidates relative to this isolated home, never active assignments.
   repeated WorkspaceSkill importable_skills = 11;
+  // Absent on write preserves this instance's choice.
+  optional bool use_proxy = 12;
 }
 message McpCatalogField {
   string key = 1;
@@ -79,6 +81,8 @@ message AgentLibrary {
   repeated McpCatalogEntry mcp_catalog = 6;
   repeated BuiltinMcpPolicy builtin_policies = 7;
   repeated SharedModelProvider shared_providers = 8;
+  // Shared proxy endpoint without credentials. Instances opt in individually.
+  string proxy_url = 9;
 }
 
 message SharedModelProvider {
@@ -127,6 +131,7 @@ message LibraryRequest {
   bool refresh_from_source = 8;
   BuiltinMcpPolicy builtin_policy = 9;
   string expected_version = 10; // Refuse a different release after the user has reviewed an update.
+  optional string proxy_url = 13; // AgentProxyPut only. Empty clears the endpoint and all opt-ins.
   string github_folder = 12;
   string github_url = 11; // Discover packages with skill.update.check or install one with skill.put.
 }

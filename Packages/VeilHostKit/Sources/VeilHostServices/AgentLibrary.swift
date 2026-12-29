@@ -284,10 +284,10 @@ actor AgentLibrary {
                                             isolation: profile)
     }
 
-    func switchProfile(_ record: InstanceRecord, provider: String?) -> (Bool, Bool, Bool, Bool, CustomModelProvider?) {
+    func switchProfile(_ record: InstanceRecord, provider: String?) -> (Bool, Bool, Bool, Bool, Bool, CustomModelProvider?) {
         let env = settings(record)
         let providers = customProviders(for: record.id) + linkedProviders(record.id).map(\.provider)
-        return (env.isolated, env.gitConfig, env.sshAgent, env.npmConfig, providers.first { $0.id == provider }?.config)
+        return (env.isolated, env.gitConfig, env.sshAgent, env.npmConfig, env.useProxy, providers.first { $0.id == provider }?.config)
     }
 
     func settings(_ record: InstanceRecord) -> VPAgentEnvironment {
@@ -378,6 +378,13 @@ actor AgentLibrary {
         let row = settings(record)
         let profile = descriptor?.isolation
         var env = try environment.make(record, isolation: profile, grants: row)
+        if row.useProxy, !catalog.proxyURL.isEmpty {
+            for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+                env[key] = catalog.proxyURL
+            }
+            if !catalog.proxyURL.hasPrefix("socks5:") { env["NODE_USE_ENV_PROXY"] = "1" }
+            env = SessionManager.bypassingProxyForLoopback(env)
+        }
         if let required = descriptor?.exclusiveProviderAPI,
            let binding = preview?.entry ?? linkedProviders(record.id).first {
             guard try apiKeys.get(apiKeyEntryName(for: record.id))?.isEmpty != false else {
@@ -705,11 +712,26 @@ actor AgentLibrary {
         }
         var affected = ids
         switch op {
+        case .agentProxyPut:
+            guard r.hasProxyURL, let url = AgentProxy.normalized(r.proxyURL) else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "proxy_url"])
+            }
+            if url == lib.proxyURL { return list(records) }
+            lib.proxyURL = url
+            affected = Set(lib.environments.filter(\.useProxy).map(\.instanceID))
+            if url.isEmpty {
+                for index in lib.environments.indices { lib.environments[index].clearUseProxy() }
+            }
         case .environmentPut:
             let row = r.environment
             guard ids.contains(row.instanceID) else { throw DomainError(VPErrorCode.providerNotFound) }
+            let useProxy = row.hasUseProxy ? row.useProxy : lib.environments.contains { $0.instanceID == row.instanceID && $0.useProxy }
+            guard !useProxy || !lib.proxyURL.isEmpty else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "proxy_url"])
+            }
             lib.environments.removeAll { $0.instanceID == row.instanceID }
             lib.environments.append(.with {
+                if useProxy { $0.useProxy = true }
                 $0.instanceID = row.instanceID; $0.gitConfig = row.gitConfig; $0.sshAgent = row.sshAgent; $0.npmConfig = row.npmConfig
             })
             affected = [row.instanceID]
@@ -863,7 +885,7 @@ actor AgentLibrary {
                 }
                 return (skills, servers, builtins)
             }
-            if op == .environmentPut || effective(lib) != effective(catalog) ||
+            if op == .environmentPut || op == .agentProxyPut || effective(lib) != effective(catalog) ||
                 (newKey != nil && lib.servers.contains(where: { $0.id == r.id && applies($0) })) {
                 if op == .skillPut || op == .skillDelete {
                     if next.skillRevisions == nil { next.skillRevisions = [:] }

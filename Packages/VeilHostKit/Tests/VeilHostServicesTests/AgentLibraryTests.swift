@@ -229,6 +229,69 @@ struct AgentLibraryTests {
         }
     }
 
+    @Test func proxyIsOptInPerInstanceAndRefreshesOnlyAffectedSessions() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        var other = t.a
+        other.id = .make()
+        let records = [t.a, other]
+        let address = "http://127.0.0.1:7890"
+        let configured = try await t.library.change(.agentProxyPut, request: .with { $0.proxyURL = " \(address)/ " },
+                                                    records: records, command: "configure")
+        #expect(configured.proxyURL == address)
+        #expect(configured.environments.allSatisfy { !$0.useProxy })
+        #expect(try await t.library.launch(t.a).environment["HTTP_PROXY"] == nil)
+        let row = try #require(configured.environments.first { $0.instanceID == t.a.id.rawValue })
+        let enabled = try await t.library.change(.environmentPut, request: .with {
+            $0.revision = configured.revision
+            $0.environment = row
+            $0.environment.useProxy = true
+        }, records: records, command: "enable")
+        let reloaded = try AgentLibrary(store: t.store, environment: t.environment, drivers: t.drivers, secrets: t.secrets)
+        let launch = try await reloaded.launch(t.a)
+        #expect(launch.configuration.environmentRevision == enabled.revision)
+        for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+            #expect(launch.environment[key] == address)
+        }
+        #expect(launch.environment["NO_PROXY"] == "127.0.0.1,localhost,::1")
+        #expect(launch.environment["no_proxy"] == launch.environment["NO_PROXY"])
+        #expect(launch.environment["GIT_CONFIG_GLOBAL"] == "/git")
+        #expect(try await reloaded.launch(other).environment["HTTP_PROXY"] == nil)
+        let changed = try await reloaded.change(.agentProxyPut, request: .with {
+            $0.revision = enabled.revision
+            $0.proxyURL = "socks5://[::1]:1080"
+        }, records: records, command: "replace")
+        let next = try await reloaded.launch(t.a)
+        #expect(next.configuration.environmentRevision == changed.revision)
+        #expect(next.environment["ALL_PROXY"] == changed.proxyURL)
+        #expect(next.environment["NODE_USE_ENV_PROXY"] == nil)
+        #expect(await reloaded.revision(other.id) == 0)
+        let cleared = try await reloaded.change(.agentProxyPut, request: .with {
+            $0.revision = changed.revision
+            $0.proxyURL = ""
+        }, records: records, command: "clear")
+        #expect(cleared.proxyURL.isEmpty && cleared.environments.allSatisfy { !$0.useProxy })
+        #expect(try await reloaded.launch(t.a).environment["HTTPS_PROXY"] == nil)
+        #expect(await reloaded.revision(t.a.id) == cleared.revision)
+        #expect(await reloaded.revision(other.id) == 0)
+    }
+
+    @Test func proxyRejectsMissingAddressCredentialsAndInvalidOrigins() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let enable = VPLibraryRequest.with {
+            $0.environment.instanceID = t.a.id.rawValue
+            $0.environment.useProxy = true
+        }
+        await #expect(throws: DomainError.self) { try await t.change(.environmentPut, enable) }
+        for value in ["http://user:password@example.com:8080", "http://example.com:80/path", "http://:80",
+                      "http://example.com:0", "http://example.com:65536", "https://example.com", "ftp://example.com:80",
+                      "http://example.com:80?key=value", "http://example.com:80#fragment", "http://bad host:80"] {
+            await #expect(throws: DomainError.self) { try await t.change(.agentProxyPut, .with { $0.proxyURL = value }) }
+        }
+        #expect(await t.library.catalog.revision == 0)
+    }
+
     @Test func grantsDefaultOnAndOptOutSurvivesReload() async throws {
         let t = try TestLibrary()
         defer { t.clean() }
@@ -728,6 +791,11 @@ struct AgentLibraryTests {
         }
         let unchanged: VPAgentLibrary = try await client.call(.environmentList, VPLibraryRequest())
         #expect(unchanged.revision == saved.revision && unchanged.skills == saved.skills)
+        let proxy: VPAgentLibrary = try await client.call(.agentProxyPut, VPLibraryRequest.with {
+            $0.revision = saved.revision
+            $0.proxyURL = "https://proxy.example.com:8080"
+        })
+        #expect(proxy.proxyURL == "https://proxy.example.com:8080")
         client.close()
         await host.shutdown()
     }

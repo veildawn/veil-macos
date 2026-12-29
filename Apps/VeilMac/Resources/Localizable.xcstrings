@@ -73020,6 +73020,286 @@
         }
       }
     },
+    "agents.proxy.enable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use proxy"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロキシを使用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프록시 사용"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用代理"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用代理"
+          }
+        }
+      }
+    },
+    "settings.nav.proxy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロキシ設定"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프록시 설정"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理設定"
+          }
+        }
+      }
+    },
+    "settings.nav.proxy.desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only selected agent instances use this address. Changes take effect on the next turn."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したエージェントのインスタンスだけがこのアドレスを使用します。変更は次のターンから適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 에이전트 인스턴스만 이 주소를 사용합니다. 변경 사항은 다음 턴부터 적용됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有勾选「使用代理」的智能体实例会使用此地址。更改从下一回合生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有勾選「使用代理」的智能體實例會使用此位址。變更從下一回合生效。"
+          }
+        }
+      }
+    },
+    "settings.nav.proxy.keywords" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agent network HTTP HTTPS SOCKS5"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェント ネットワーク HTTP HTTPS SOCKS5"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 네트워크 HTTP HTTPS SOCKS5"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能体 网络 代理 Agent Proxy HTTP HTTPS SOCKS5"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能體 網路 代理 Agent Proxy HTTP HTTPS SOCKS5"
+          }
+        }
+      }
+    },
+    "settings.proxy.address" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy address"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロキシアドレス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프록시 주소"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理地址"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理位址"
+          }
+        }
+      }
+    },
+    "settings.proxy.format" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an HTTP, HTTPS or SOCKS5 address with a port. Omit credentials and paths."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP、HTTPS、SOCKS5 のアドレスとポートを入力してください。認証情報やパスは含めないでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "포트가 포함된 HTTP, HTTPS 또는 SOCKS5 주소를 입력하세요. 인증 정보와 경로는 제외하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填写 HTTP、HTTPS 或 SOCKS5 地址和端口，请勿包含账号、密码或路径。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填寫 HTTP、HTTPS 或 SOCKS5 位址及連接埠，請勿包含帳號、密碼或路徑。"
+          }
+        }
+      }
+    },
+    "settings.proxy.clear" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving an empty address turns off the proxy for all instances."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空欄で保存すると、すべてのインスタンスのプロキシが無効になります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주소를 비워 저장하면 모든 인스턴스에서 프록시가 꺼집니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存空地址会关闭所有实例的代理。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存空白位址會關閉所有實例的代理。"
+          }
+        }
+      }
+    },
+    "settings.proxy.guide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After saving, open Agents, select an instance and check Use proxy under Configuration. Support depends on the agent’s CLI."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存後、「エージェント」でインスタンスを選び、「設定」で「プロキシを使用」にチェックを入れます。対応状況は各 CLI によって異なります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장한 후 에이전트에서 인스턴스를 선택하고 구성에서 프록시 사용을 체크하세요. 지원 여부는 CLI에 따라 다릅니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存后，前往「智能体」，选择实例，在「专属配置」中勾选「使用代理」。代理支持取决于该智能体的 CLI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存後，前往「智能體」，選擇實例，在「專屬配置」中勾選「使用代理」。代理支援取決於該智能體的 CLI。"
+          }
+        }
+      }
+    },
     "settings.nav.models" : {
       "extractionState" : "manual",
       "localizations" : {

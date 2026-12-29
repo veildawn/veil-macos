@@ -153,6 +153,8 @@ Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries 
 
 Isolated agent instances without saved permissions can use your Mac’s Git and GitHub CLI configuration, SSH agent and npm configuration by default. Saved choices are preserved. Open **Isolation & Grants** for the instance to turn off individual permissions. Changes take effect on the next turn. Reopen any existing terminals.
 
+Under **Settings → Proxy settings**, save a proxy address such as `http://127.0.0.1:7890`. In **Agents**, select an instance and check **Configuration → Use proxy**. Veil passes the address to that instance’s CLI through proxy environment variables starting with the next turn. HTTP, HTTPS and SOCKS5 support depends on the CLI. Omit credentials. Saving a blank address turns off the proxy for all instances.
+
 Follow-up messages use **Steer** by default on Mac, paired phones and the CLI. If you switch agents or models while a reply is streaming, your next message waits for that turn to finish. When another agent takes over, the handoff includes the rest of the reply. In **Settings → Threads & Concurrency → Follow-up messages**, choose **Queue** to wait for the current turn to finish. A queued message for the same member and model can still be steered. The CLI accepts an explicit `--steer`. If steering is unavailable or rejected, the message is queued. If delivery is uncertain, check the conversation before resending.
 
 Update older installations before starting a conversation. Veil requires TRAE CLI 0.226.0, Kimi Code 2.10.1, Antigravity 1.5.31, Kiro 3.13.0, Grok Build 2.0.0, Devin 3000.17.20, OpenCode 2.6.6, WorkBuddy Code CLI 2.192.0 and ZCode CLI 0.18.4 or later.
