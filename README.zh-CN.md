@@ -121,11 +121,11 @@ Veil 启动时会在后台检查应用更新，运行期间每 6 小时检查一
 
 技能简介的译文随 Veil 发版更新。在线更新技能包后，尚无译文的新技能会显示原始简介。预览和执行使用上游提供的原始指令。
 
-可按项目批量导入 Codex、Claude Code、Pi、Devin 和 Antigravity 的本地对话，也可进入「全部会话」逐条预览、筛选和选择。按项目全选只包含已就绪智能体的新会话，已有会话可单独检查更新。Pi 从 `~/.pi/agent/sessions` 读取当前分支。
+可按项目批量导入 Codex、TRAE CLI、Claude Code、Pi、Devin 和 Antigravity 的本地对话，也可进入「全部会话」逐条预览、筛选和选择。按项目全选只包含已就绪智能体的新会话，已有会话可单独检查更新。Pi 从 `~/.pi/agent/sessions` 读取当前分支。
 
 导入时会保留可用的原始消息时间。点击工作时长可查看中间步骤。将指针移到消息列表左侧的刻度上可预览问答，点击可跳转。按 ⌘F 查找时会自动搜索更早的消息。
 
-Codex 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的用户图片、工具截图和 Antigravity 补丁恢复为本地附件。历史命令和工具调用显示为只读摘要。计划、问答和活动记录使用统一的只读视图。此前导入的纯文本 Codex 会话若仍关联原始记录、已导入部分未改写且未在本地续聊，同步时可原地补全。
+Codex 和 TRAE CLI 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的用户图片、工具截图和 Antigravity 补丁恢复为本地附件。历史命令和工具调用显示为只读摘要。计划、问答和活动记录使用统一的只读视图。此前导入的纯文本 Codex 会话若仍关联原始记录、已导入部分未改写且未在本地续聊，同步时可原地补全。
 
 导入 Antigravity 会话需要本地 JSONL 日志。导入内容包括只读的计划、问答、活动摘要、错误和本地产物链接。HTML 预览默认禁用脚本，受支持的本地可视化文件可手动开启隔离交互。若旧版纯文本导入显示「原会话已改写」，可选「保留两份」，在新会话中恢复完整记录。
 
@@ -136,20 +136,20 @@ Codex 支持 JSONL 和压缩的 JSONL（.jsonl.zst）。导入时会把可用的
 
 | 接入方式 | 智能体与可执行文件 |
 | --- | --- |
-| 原生协议 | Claude Code（`claude`）、Codex（`codex`）、ZCode（`zcode`）、Pi（`pi`） |
+| 原生协议 | Claude Code（`claude`）、Codex（`codex`）、TRAE（`traecli`）、ZCode（`zcode`）、Pi（`pi`） |
 | Agent Client Protocol | Antigravity（`agy`）、Kiro（`kiro-cli`）、Grok Build（`grok`）、Kimi Code（`kimi`）、Devin（`devin`）、DeepSeek（`dsh`）、OpenCode 2.x（`opencode`）、WorkBuddy Code（`codebuddy`） |
 
 未保存过权限设置的隔离实例默认可使用本机的 Git 和 GitHub CLI 配置、SSH Agent 及 npm 配置。已保存的选择保持不变。可在实例的「隔离与权限」中逐项关闭。更改从下一回合生效，已打开的终端需重新打开。
 
 Mac、已配对的手机和命令行默认使用「引导」，立即向当前智能体提交追加消息。回复生成期间切换智能体或模型，下一条消息会排队等当前回合结束。切换到其他智能体时，交接内容也会包含切换后生成的回复。在「设置 → 线程与并行 → 追加消息」中可切换为「排队」，等本回合结束后按顺序发送。队列中发给同一成员和模型的消息仍可改为引导。命令行可使用 `--steer` 单独指定引导。无法引导或智能体明确拒收时，消息会转入队列。若无法确认送达，请先检查对话再决定是否重发。
 
-如果智能体版本过旧，请先更新再开始会话。最低版本为 Kimi Code 2.10.1、Antigravity 1.5.31、Kiro 3.13.0、Grok Build 1.0.116、Devin 3000.17.20、OpenCode 2.6.6、WorkBuddy Code CLI 2.192.0 和 ZCode CLI 0.18.4。
+如果智能体版本过旧，请先更新再开始会话。最低版本为 TRAE CLI 0.226.0、Kimi Code 2.10.1、Antigravity 1.5.31、Kiro 3.13.0、Grok Build 1.0.116、Devin 3000.17.20、OpenCode 2.6.6、WorkBuddy Code CLI 2.192.0 和 ZCode CLI 0.18.4。
 
 Kimi Code 使用独立的本地服务处理会话，通过 ACP 获取模型列表。DeepSeek 通过 ACP 进程中的临时插件接收引导。生成回复或执行工具时，具体读取时机由各智能体决定。
 
 如果已完成 BigModel 或 Z.AI 授权，ZCode 仍显示未登录，可在「智能体 → ZCode」点「重新检测」。Veil 会在当前实例中核对可用模型。仅在 ZCode 交互式 CLI 中可用的账号模型使用独立会话，切换模型时会切换会话。
 
-同一实例内，启动配置一致的 Codex 和 ZCode 桌面服务会话可跨工作目录共享各自的进程。Antigravity 从 1.6.1 起，在支持关闭和恢复会话且无需独立中转进程时也可复用进程。启用外部 stdio MCP 时，Antigravity 只在相同工作目录内复用进程，确保工具从正确的目录启动。
+同一实例内，启动配置一致的 Codex、TRAE CLI 和 ZCode 桌面服务会话可跨工作目录共享各自的进程。Antigravity 从 1.6.1 起，在支持关闭和恢复会话且无需独立中转进程时也可复用进程。启用外部 stdio MCP 时，Antigravity 只在相同工作目录内复用进程，确保工具从正确的目录启动。
 
 Veil 会定期回收空闲且可恢复的会话，下次发消息时自动重新打开。使用独立智能体进程或 stdio MCP 的此类会话，默认每个实例最多保留 2 个，所有实例合计最多保留 6 个。这个上限按会话计算，一个会话可能启动多个工具进程。
 
@@ -159,11 +159,11 @@ Mac 应用会在内存紧张时释放隐藏的对话页面和渲染缓存。已�
 
 运行 `veil status` 可按实例查看在线会话数、进程数和内存占用。内存只统计 Veil 跟踪的智能体主进程，不含其子进程。`veil status --json` 会返回 `liveSessions`、`processes`，采样成功时还会返回 `footprintBytes`。
 
-可以将视频文件粘贴到输入框，直接发送或用于引导。请保留原文件直到智能体完成处理。Kimi 可向支持视频的模型发送视频。Codex 会收到原路径和每个视频最多 4 帧画面（每条消息共 8 帧），不含音频。其他智能体通过文件引用接收视频。Kiro、Grok 和 ZCode 在引导时也通过路径接收图片。智能体需要相应文件的读取权限。
+可以将视频文件粘贴到输入框，直接发送或用于引导。请保留原文件直到智能体完成处理。Kimi 可向支持视频的模型发送视频。Codex 和 TRAE 会收到原路径和每个视频最多 4 帧画面（每条消息共 8 帧），不含音频。其他智能体通过文件引用接收视频。Kiro、Grok 和 ZCode 在引导时也通过路径接收图片。智能体需要相应文件的读取权限。
 
 在已有消息的会话中输入 `/compact`，即可调用智能体的原生压缩功能，汇总较早的上下文。Veil 会保留可见的对话记录。Grok 和 Devin 需要在当前会话中提供该命令。
 
-Codex、Kimi Code 和 Pi（1.10.0 及以上）支持回滚。在回复下方点击「回退到此轮之前」，或右键点击原始消息，可撤销该轮及后续对话。Git 项目还可选择恢复文件。只有当前会话中能定位的回合才显示回滚操作。Kimi 无法回滚到上下文压缩之前。
+Codex、TRAE、Kimi Code 和 Pi（1.10.0 及以上）支持回滚。在回复下方点击「回退到此轮之前」，或右键点击原始消息，可撤销该轮及后续对话。Git 项目还可选择恢复文件。只有当前会话中能定位的回合才显示回滚操作。Kimi 无法回滚到上下文压缩之前。
 
 「从此处分叉」会新建线程。首次发送普通消息时，Veil 会把截至所选消息的上下文交给智能体。「重新生成」会先回滚，再用原模型回答。无法回滚时，「用其他模型再答」会保留原回复并追加新消息。如果智能体尚未接收请求就已失败，可以直接重试。
 
@@ -171,19 +171,21 @@ Veil 通过独立的 ACP 进程接入 OpenCode 2.x，支持切换模型和恢复
 
 DeepSeek 需要 `dsh` 0.3.0-rc.4 或更高版本。Veil 可检测「应用程序」中的桌面版或通过 `npm install -g @deepseek-ai/dsh@latest` 安装的 CLI。在「模型提供商」中添加 DeepSeek API 密钥或自定义提供商。每个实例使用独立的 `DSH_HOME` 和 ACP 配置，不导入桌面版的凭据和插件。
 
+Veil 通过 [TRAE CLI](https://docs.trae.cn/cli_get-started-with-trae-cli?lang=zh) 的原生 `app-server` 接口接入 TRAE。该接口目前处于实验阶段。在「智能体 → TRAE」中安装 CLI，选择个人或企业账号登录。每个实例都有独立的配置、凭据、技能和会话记录。历史导入从 `~/.trae/cli/sessions` 读取本机 TRAE CLI 会话。
+
 WorkBuddy Code 通过[官方独立 CLI 的 ACP 接口](https://wb.tencentbuddy.com/docs/cli/acp)接入。在「智能体 → WorkBuddy Code」中安装，或运行 `npm install -g @tencent-ai/codebuddy-code@latest`。为每个账号新建一个实例，选择中国站或国际站并在浏览器中授权。也可为实例设置中国站 API 密钥。Veil 不导入桌面版登录状态。每个实例有独立的配置、登录文件、会话记录和 `.codebuddy/skills` 目录。Veil 按实例和项目分发技能及 MCP 服务。同一工作区内的项目文件仍可由 CLI 读取，包括项目自带的技能和 `.codebuddy/models.json`。
 
 在「设置 → 模型设置 → 添加自定义提供商」中选择提供商，填写一把 API 密钥并确认模型。预设提供商会自动检测可用协议。选择「自定义供应商」后，可分别填写 Chat Completions、Responses 和 Anthropic Messages 的接口地址，域名和路径可以不同。可填基础地址，也可填以 `/v1/chat/completions`、`/v1/responses` 或 `/v1/messages` 结尾的标准接口地址。至少填一个，留空的协议不会启用。所有已填地址都要用同一把密钥验证通过，才能保存。点「关联实例」后，各实例自动使用兼容的协议。也可以在智能体实例的「专属配置 → 模型提供商 → 关联提供商」中选择。编辑密钥、接口地址或模型设置会更新所有关联实例。解除关联只影响所选实例，删除共享提供商前需先解除全部关联。
 
-Codex 和 Claude Code 的每个实例只能在首次原生登录前关联一个共享提供商。登录后即使退出也不能再关联。旧版创建的未使用实例（包括默认实例）也可关联。Veil 会检查保留的登录和会话记录，并重新检测实例是否有原生凭据。如果没有看到关联入口，可在「智能体」中重新检测该实例。
+Codex、TRAE 和 Claude Code 的每个实例只能在首次原生登录前关联一个共享提供商。登录后即使退出也不能再关联。旧版创建的未使用实例（包括默认实例）也可关联。Veil 会检查保留的登录和会话记录，并重新检测实例是否有原生凭据。如果没有看到关联入口，可在「智能体」中重新检测该实例。
 
-Codex 要求提供商支持 Responses，使用 HTTPS 时需保留证书验证。关联后可切换该提供商的多个模型。要改用原生登录、API 密钥或 Azure，请先解除关联。
+Codex 和 TRAE 要求提供商支持 Responses，使用 HTTPS 时需保留证书验证。关联后可切换该提供商的多个模型。改用原生登录前请先解除关联。Codex 解除关联后也可改用 API 密钥或 Azure。
 
 Claude Code 仅支持 **Anthropic Messages**。在「添加自定义提供商 → 编程订阅」中选择套餐和区域后填写专属密钥。普通 API 和订阅入口分开保存。若套餐不提供模型列表，可手动填写模型 ID。关联后可切换已选模型。改用原生登录、API 密钥、Bedrock 或 Vertex 前请先解除关联。
 
 对于 GLM Coding Plan 等有对应 [ZCode 公开模板](https://github.com/zai-org/ZCode/blob/main/config/provider/zcode-builtin.json)的预设，点「获取模型列表」或「重新获取」时，Veil 会从 ZCode 及其下载站读取该产品和地区默认启用的模型。无需安装 ZCode，也不会向它发送密钥。下载失败时保留原列表，可重试或手动添加模型 ID。自定义地址和没有对应模板的预设仍从提供商的 `/models` 获取列表。
 
-OpenCode Zen 和 Go 的模型按协议合并。模型旁的 Chat、Responses 和 Messages 分别表示 Chat Completions、OpenAI Responses 和 Anthropic Messages。一个模型可支持多个协议。Claude Code 只显示支持 Messages 的模型，Codex 只显示支持 Responses 的模型。仅支持其他协议的模型会标为「暂不支持」，默认不选。
+OpenCode Zen 和 Go 的模型按协议合并。模型旁的 Chat、Responses 和 Messages 分别表示 Chat Completions、OpenAI Responses 和 Anthropic Messages。一个模型可支持多个协议。Claude Code 只显示支持 Messages 的模型，Codex 和 TRAE 只显示支持 Responses 的模型。仅支持其他协议的模型会标为「暂不支持」，默认不选。
 
 如果列表没有提供协议信息，Veil 会沿用自动检测。可在添加或编辑连接时点模型旁的协议菜单，或在「参数设置」中手动指定协议。重新获取列表会保留手动选择，选「自动」可恢复自动匹配。已有连接可点「重新获取」并保存来更新协议信息。测试一个模型成功不保证其他模型的访问权限。
 

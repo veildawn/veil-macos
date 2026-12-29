@@ -270,6 +270,8 @@ private struct AgentAccountCard: View {
             Text(pendingUsageLabel)
                 .font(.system(size: 12))
                 .foregroundStyle(VeilTheme.secondaryText)
+        } else if account.hasCredits {
+            UsageBalanceLabel(account: account)
         } else if provider.state == .ready || provider.state == .updateAvailable || provider.state == .cannotAutoUpdate {
             Text(provider.capabilities.accountUsage ? "agents.account.no_quota_windows" : "agents.account.usage_not_reported")
                 .font(.system(size: 12))

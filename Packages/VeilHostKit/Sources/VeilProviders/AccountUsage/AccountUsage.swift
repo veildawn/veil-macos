@@ -237,6 +237,16 @@ enum UsageMapping {
         return AccountInfo(kind: "", usage: windows, layout: .poolMatrix, accent: .indigo)
     }
 
+    static func grokPlan(_ raw: String?) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        switch name.lowercased() {
+        case "unknown": return nil
+        case "xpremium": return "x_premium"
+        case "xpremiumplus": return "x_premium_plus"
+        default: return name
+        }
+    }
+
     static func grok(_ result: JSONValue) throws -> AccountInfo? {
         guard result["status"]?.string == "ok" else { throw Failure.unavailable }
         var windows: [AccountInfo.UsageWindow] = []
@@ -254,7 +264,8 @@ enum UsageMapping {
         if let pay = result["payAsYouGo"], let used = spend(used: pay["usedCents"], limit: pay["limitCents"]) {
             windows.append(.init(usedPercent: used, kind: .spending))
         }
-        return AccountInfo(kind: "", plan: result["plan"]?.string, usage: windows, layout: .burnPace, accent: .amber)
+        guard !windows.isEmpty else { throw Failure.unavailable }
+        return AccountInfo(kind: "", plan: grokPlan(result["plan"]?.string), usage: windows, layout: .burnPace, accent: .amber)
     }
 
     /// Claude get_usage returns 0–100 percentages, unlike streaming utilization.

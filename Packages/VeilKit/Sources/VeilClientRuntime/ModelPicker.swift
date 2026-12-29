@@ -145,6 +145,17 @@ public enum ModelPickerRows {
         }
     }
 
+    /// Only model plans belong in the picker. Account types can also use the
+    /// default accountPlan kind, but have no plan catalog or linked models.
+    public static func showsAccountPlans(for provider: VPProviderInstance) -> Bool {
+        let capabilities = provider.capabilities
+        guard capabilities.loginTargetKind == .accountPlan, !capabilities.accountLoginTargets.isEmpty else { return false }
+        // Before sign-in the catalog contains only examples, never selectable models.
+        return !capabilities.appAccountModelExamples.isEmpty || provider.models.contains {
+            !$0.hidden && !$0.promptLoginTarget.isEmpty && capabilities.accountLoginTargets[$0.promptLoginTarget] != nil
+        }
+    }
+
     /// Upstream providers advertised by one agent, with official providers
     /// first and remaining providers in catalog order. Their labels are
     /// user-defined and may collide. Never parse a model's title.

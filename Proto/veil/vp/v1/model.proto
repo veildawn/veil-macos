@@ -831,6 +831,15 @@ message ModelInfo {
   SessionBinding session_binding = 12;
   bool non_interactive_approvals = 13;
   bool excludes_external_mcp = 14;
+  // A free allowance can have a daily quota or an end date.
+  enum FreeAccess {
+    FREE_ACCESS_UNSPECIFIED = 0;
+    FREE_ACCESS_FREE = 1;
+    FREE_ACCESS_LIMITED = 2;
+  }
+  FreeAccess free_access = 15;
+  // Live load is requested separately and never stored with the catalog.
+  bool reports_load = 16;
 }
 
 // Per-instance user defaults saved on the host (OPS-01, PRV-08).

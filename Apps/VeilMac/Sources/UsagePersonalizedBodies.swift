@@ -34,44 +34,56 @@ enum UsageAccentPalette {
     }
 }
 
-/// Compact pill showing resolved account identity (`Email > Username > ID`) and optional workspace.
+/// Keep short memberships and names on one line, with room for a long email or workspace.
 struct UsageAccountIdentityRow: View {
-    let account: VPAccountInfo
+    let title: String
+    let account: VPAccountInfo?
 
     var body: some View {
-        let hasName = !account.accountName.isEmpty
-        let hasWorkspace = !account.workspaceName.isEmpty && account.workspaceName != account.accountName
-        if hasName || hasWorkspace {
-            HStack(spacing: 6) {
-                if hasName {
-                    HStack(spacing: 4) {
-                        Image(systemName: iconName(for: account.accountNameKind))
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                        let kindLabel = VeilLabels.accountNameKind(account.accountNameKind)
-                        if !kindLabel.isEmpty {
-                            Text(verbatim: "\(kindLabel):")
-                                .font(.system(size: 11))
-                                .foregroundStyle(VeilTheme.tertiaryText)
+        VStack(alignment: .leading, spacing: 3) {
+            if let account, !account.accountName.isEmpty {
+                if title.isEmpty {
+                    identity(account)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: title)
+                            Text(verbatim: "·").accessibilityHidden(true)
+                            identity(account)
                         }
-                        Text(verbatim: account.accountName)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(VeilTheme.primaryText)
-                            .lineLimit(1)
+                        .fixedSize()
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: title).lineLimit(2)
+                            identity(account)
+                        }
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(VeilTheme.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(VeilTheme.separator))
                 }
-                if hasWorkspace {
-                    Text("usage.workspace \(account.workspaceName)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeilTheme.secondaryText)
-                        .lineLimit(1)
-                }
+            } else if !title.isEmpty {
+                Text(verbatim: title).lineLimit(2)
+            }
+            if let account, !account.workspaceName.isEmpty, account.workspaceName != account.accountName {
+                Text("usage.workspace \(account.workspaceName)")
+                    .lineLimit(1)
+                    .help(Text(verbatim: account.workspaceName))
             }
         }
+        .font(.system(size: 12))
+        .foregroundStyle(VeilTheme.secondaryText)
+    }
+
+    private func identity(_ account: VPAccountInfo) -> some View {
+        let kind = VeilLabels.accountNameKind(account.accountNameKind)
+        let description = [kind, account.accountName].filter { !$0.isEmpty }.joined(separator: " ")
+        return HStack(spacing: 4) {
+            Image(systemName: iconName(for: account.accountNameKind))
+                .font(.system(size: 11))
+            Text(verbatim: account.accountName)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: description))
+        .help(Text(verbatim: description))
     }
 
     private func iconName(for kind: VPAccountInfo.AccountNameKind) -> String {
@@ -158,7 +170,7 @@ struct UsageResetCreditsStrip: View {
     }
 }
 
-/// Switches card body visualization solely by host-declared `VPAccountInfo.UsageLayout` (PRV-07).
+/// Use the host's layout for windows. Older hosts may send just a balance with a window layout.
 struct UsagePersonalizedBody: View {
     let account: VPAccountInfo
     let now: Date
@@ -176,6 +188,8 @@ struct UsagePersonalizedBody: View {
             }
 
             switch account.layout {
+            case _ where account.usage.isEmpty && account.hasCredits:
+                creditVaultBody
             case .poolMatrix:
                 poolMatrixBody
             case .cadenceArcs:
@@ -369,17 +383,21 @@ struct UsagePersonalizedBody: View {
             if account.hasCredits {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("usage.vault.title")
+                        Text(account.usage.isEmpty ? "usage.balance" : "usage.vault.title")
                             .font(.system(size: 11.5))
                             .foregroundStyle(VeilTheme.secondaryText)
                         Text(verbatim: VeilLabels.creditBalance(account.credits))
                             .font(.system(size: 22, weight: .bold))
                             .monospacedDigit()
-                            .foregroundStyle(accent)
+                            .foregroundStyle(UsageMetrics.isZeroBalance(account.credits) ? VeilTheme.danger : accent)
                     }
                     Spacer(minLength: 8)
                 }
                 .padding(.vertical, 4)
+                .accessibilityElement(children: .combine)
+            }
+            if account.hasResetCredits && account.resetCredits.availableCount > 0 {
+                UsageResetCreditsStrip(resetCredits: account.resetCredits, accent: accent)
             }
 
             ForEach(Array(account.usage.enumerated()), id: \.offset) { _, window in

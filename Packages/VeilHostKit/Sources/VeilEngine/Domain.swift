@@ -739,6 +739,11 @@ public struct ItemRecord: Codable, Sendable, Equatable {
 }
 
 public struct ModelInfo: Codable, Sendable, Equatable {
+    public enum FreeAccess: String, Codable, Sendable { case free, limited }
+    public var freeAccess: FreeAccess?
+    /// A load query is available for this model. Load itself is transient.
+    public var reportsLoad: Bool?
+
     /// A processing tier besides the standard one; name and description are agent-authored.
     public struct ServiceTier: Codable, Sendable, Equatable {
         public var id: String

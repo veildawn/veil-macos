@@ -32,10 +32,12 @@ private final class CustomCompactSession: ProviderSession, @unchecked Sendable {
 @Suite struct ProviderCompactDispatchTests {
     @Test func rollbackCapabilitiesCoverEveryBuiltInTransport() {
         let supported = DriverRegistry.builtInDrivers().filter { $0.declaredCapabilities.rollback }
-        #expect(Set(supported.map(\.kind)) == ["codex", "pi", "kimi"])
+        #expect(Set(supported.map(\.kind)) == ["codex", "trae", "pi", "kimi"])
         #expect(!ProviderRollback.hasBoundary(driver: "pi", nativeTurnID: "pi-turn-1"))
         #expect(!ProviderRollback.hasBoundary(driver: "kimi", nativeTurnID: "trn_legacy"))
         #expect(!ProviderRollback.hasBoundary(driver: "codex", nativeTurnID: nil))
+        #expect(!ProviderRollback.hasBoundary(driver: "trae", nativeTurnID: nil))
+        #expect(ProviderRollback.hasBoundary(driver: "trae", nativeTurnID: "turn-1"))
         #expect(ProviderRollback.hasBoundary(driver: "kimi", nativeTurnID: "kimi:t_example"))
         #expect(ACPProfile.kimi.capabilities.rollbackStopsAtCompaction == true)
         let stale = InstanceRecord(id: InstanceID("pin_test"), driver: "opencode", authMode: .vendorCLI,

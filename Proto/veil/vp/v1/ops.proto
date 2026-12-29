@@ -731,12 +731,16 @@ message ProviderManifestRefreshResponse {
 // provider.usage: read one instance's subscription without opening a turn.
 message ProviderUsageRequest {
   string instance_id = 1;
+  // Query model load for this instance without reading account usage.
+  bool model_load_only = 2;
 }
 
 message ProviderUsageResponse {
   // Empty for an account that does not publish limits.
   AccountInfo account = 1;
   int64 checked_at_ms = 2;
+  // Omitted for unknown or normal load.
+  map<string, string> model_load = 3;
 }
 
 // provider.refresh: re-run passive probing, or explicitly reload one catalog.

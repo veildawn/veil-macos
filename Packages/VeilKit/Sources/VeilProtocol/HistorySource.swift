@@ -3,6 +3,7 @@ public enum HistorySource: String, Sendable, CaseIterable, Codable {
     case codexSessions = "codex_sessions"
     case codexDesktop = "codex_desktop"
     case codexCLI = "codex_cli"
+    case traeCLI = "trae_cli"
     case claudeProjects = "claude_projects"
     case claudeDesktop = "claude_desktop"
     case claudeCLI = "claude_cli"

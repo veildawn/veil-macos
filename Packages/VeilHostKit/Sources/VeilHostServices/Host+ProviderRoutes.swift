@@ -126,6 +126,16 @@ extension HostContext {
     }
 
     func handleProviderUsage(_ request: VPProviderUsageRequest, _ call: CallContext) async throws -> VPProviderUsageResponse {
+        if request.modelLoadOnly {
+            let id: InstanceID = try Self.id(request.instanceID, "instance_id")
+            guard let record = await processor.read({ $0.instances[id] }), record.state.isRunnable,
+                  let reporter = drivers[record.driver] as? any ModelLoadReporting else { return .init() }
+            let levels = await reporter.modelLoad(for: record.models)
+            return .with {
+                $0.modelLoad = levels
+                $0.checkedAtMs = VPMap.millis(Date())
+            }
+        }
         // "<instanceID>#<modelProviderID>" addresses an instance provider.
         // An empty instance prefix addresses the shared library exclusively.
         if let separator = request.instanceID.firstIndex(of: "#") {

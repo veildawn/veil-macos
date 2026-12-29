@@ -8,6 +8,7 @@ import VeilTestSupport
 struct ThreadPageHostTests {
     @Observable final class Model {
         var selection: String? = "A"
+        var readingPage: String?
         var height: CGFloat = 1400
         var closed: Set<String> = []
         @ObservationIgnored var scrolls: [String: NSScrollView] = [:]
@@ -27,7 +28,12 @@ struct ThreadPageHostTests {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
-                        Color.clear.frame(height: id == "A" ? model.height : 80)
+                        if id == "A" {
+                            Color.clear.frame(height: 320)
+                            Color.clear.frame(height: model.height - 320).id("earlier")
+                        } else {
+                            Color.clear.frame(height: 80)
+                        }
                         Color.clear.frame(height: 120).id("bottom")
                     }
                     .veilTimelineScroller { model.scrolls[id] = $0 }
@@ -37,6 +43,9 @@ struct ThreadPageHostTests {
                             proxy.scrollTo("bottom", anchor: .bottom)
                         }
                     }
+                }
+                .onChange(of: model.readingPage) { _, page in
+                    if page == id { proxy.scrollTo("earlier", anchor: .top) }
                 }
                 .contentMargins(.bottom, 100, for: .scrollIndicators)
             }
@@ -48,6 +57,16 @@ struct ThreadPageHostTests {
             .onChange(of: active, initial: true) {
                 if active { model.active.insert(id) } else { model.active.remove(id) }
             }
+        }
+    }
+
+    private func readEarlierMessage(_ model: Model) async throws {
+        // Use the same proxy as the initial jump to the bottom. A direct clip
+        // view scroll can be overwritten by SwiftUI's pending layout pass.
+        try await waitUntil("initial bottom position") { model.metrics["A"]?.distanceFromBottom == 0 }
+        model.readingPage = "A"
+        try await waitUntil("earlier message") {
+            model.metrics["A"]?.visibleMinY == 320 && model.scrolls["A"]?.contentView.bounds.minY == 320
         }
     }
 
@@ -103,9 +122,7 @@ struct ThreadPageHostTests {
         try await waitUntil { model.metrics["A"]?.contentHeight == 1800 && model.metrics["A"]?.distanceFromBottom == 0 }
 
         // A reader who scrolls up must keep their place through the same switch.
-        original.contentView.scroll(to: NSPoint(x: 0, y: 320))
-        original.reflectScrolledClipView(original.contentView)
-        try await waitUntil { model.metrics["A"]?.visibleMinY == 320 }
+        try await readEarlierMessage(model)
         model.selection = "B"
         try await waitUntil { model.active == ["B"] }
         model.height += 100
@@ -113,6 +130,7 @@ struct ThreadPageHostTests {
         model.selection = "A"
         try await waitUntil { model.active == ["A"] }
         #expect(model.metrics["A"]?.visibleMinY == 320)
+        #expect(original.contentView.bounds.minY == 320)
     }
 
     @Test func repeatedSwitchesKeepOnlyTheSelectedScrollViewInteractive() async throws {
@@ -182,9 +200,7 @@ struct ThreadPageHostTests {
         model.selection = "A"
         try await waitUntil { model.scrolls["A"]?.bounds.width == 400 && model.active == ["A"] }
         let original = try #require(model.scrolls["A"])
-        original.contentView.scroll(to: NSPoint(x: 0, y: 320))
-        original.reflectScrolledClipView(original.contentView)
-        try await waitUntil { model.metrics["A"]?.visibleMinY == 320 }
+        try await readEarlierMessage(model)
 
         // The list and the selection can both disappear in a single update.
         model.selection = nil
@@ -196,6 +212,7 @@ struct ThreadPageHostTests {
         try await waitUntil { model.active == ["A"] && original.bounds.width == 600 }
         #expect(model.scrolls["A"] === original)
         #expect(model.metrics["A"]?.visibleMinY == 320)
+        #expect(original.contentView.bounds.minY == 320)
 
         model.selection = nil
         model.closed.insert("A")
@@ -256,9 +273,7 @@ struct ThreadPageHostTests {
         model.selection = "A"
         try await waitUntil { model.active == ["A"] && model.scrolls["A"] != nil }
         let scroll = try #require(model.scrolls["A"])
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: 320))
-        scroll.reflectScrolledClipView(scroll.contentView)
-        try await waitUntil { model.metrics["A"]?.visibleMinY == 320 }
+        try await readEarlierMessage(model)
         await ConversationMemory.releaseCaches()
         try await waitUntil { model.mounted == ["A"] }
         #expect(model.scrolls["A"] === scroll)

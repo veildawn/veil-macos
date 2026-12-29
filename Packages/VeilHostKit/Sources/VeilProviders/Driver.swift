@@ -270,6 +270,8 @@ public struct ProbeContext: Sendable {
     public var environment: [String: String]
     /// User-specified executable path, if any.
     public var executablePath: String?
+    /// The last successful version probe, when querying an existing instance.
+    package var installedVersion: SemanticVersion?
     public var processObserver: (any ProcessObserver)?
 
     public init(instanceID: InstanceID, environment: [String: String], executablePath: String? = nil,
@@ -525,7 +527,7 @@ public final class DriverRegistry: Sendable {
 
     /// Every real agent driver built into this host binary, in canonical order.
     public static func builtInDrivers() -> [any ProviderDriver] {
-        [CodexDriver(), ClaudeDriver(), ACPDriver(.antigravity), ACPDriver(.kiro),
+        [CodexDriver(), TraeDriver(), ClaudeDriver(), ACPDriver(.antigravity), ACPDriver(.kiro),
          ACPDriver(.grok), ACPDriver(.kimi), DSHDriver(), ACPDriver(.workbuddy),
          ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver()]
     }

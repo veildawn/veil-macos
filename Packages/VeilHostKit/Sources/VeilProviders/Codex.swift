@@ -30,21 +30,7 @@ public struct CodexDriver: ProviderDriver {
 
     public init() {}
 
-    public static var capabilities: Capabilities {
-        var capabilities = descriptor.capabilities(
-            nativeModes: [
-                .supervised: "approvalPolicy=untrusted; approvalsReviewer=user; sandbox=read-only",
-                .autoAcceptEdits: "approvalPolicy=on-request; approvalsReviewer=user; sandbox=workspace-write",
-                .auto: "approvalPolicy=on-request; approvalsReviewer=auto_review; sandbox=workspace-write",
-                .fullAccess: "approvalPolicy=granular; approvalsReviewer=user; sandbox=danger-full-access",
-            ],
-            resume: true, steer: true, imageInput: true, usageReporting: true, compaction: true,
-            accountUsage: true, nativeSubagents: true, modelSwitchInSession: true,
-            systemInstructions: true, rollback: true)
-        capabilities.supervisedReadOnly = true
-        capabilities.structuredSkillInput = true
-        return capabilities
-    }
+    public static var capabilities: Capabilities { AppServerAgent.codex.capabilities }
 
     public func probe(_ context: ProbeContext) async -> ProbeResult {
         let launch: CodexLaunch
@@ -59,29 +45,7 @@ public struct CodexDriver: ProviderDriver {
         case .failed(let result): return result
         }
         if let provider = launch.provider {
-            var caps = Self.capabilities
-            caps.accountUsage = false
-            caps.apiKeyEnvVar = nil
-            caps.cloudProviders = nil
-            caps.supportsCustomModelProviders = true
-            caps.modelProviders = [provider.option]
-            do {
-                let skills = try await Self.withProbeServer(executable: cli.path, environment: launch.environment,
-                    arguments: launch.arguments, instanceID: context.instanceID, observer: context.processObserver) { rpc in
-                    let account = try await rpc.request("account/read", ["refreshToken": false], timeout: .seconds(10))
-                    let config = try await rpc.request("config/read", ["includeLayers": false], timeout: .seconds(5))
-                    guard account["requiresOpenaiAuth"]?.bool == false, account["account"]?.isNull == true,
-                          config["config"]?["model_provider"]?.string == provider.id else {
-                        throw ProviderFailure(VPErrorCode.providerUnsupported)
-                    }
-                    return (try? await Self.fetchSkills(rpc, cwd: launch.environment["HOME"])) ?? []
-                }
-                return ProbeResult(state: .ready, version: cli.version.description, executablePath: cli.path, capabilities: caps,
-                                   models: launch.models, slashCommands: CodexMapping.slashCommands(skills))
-            } catch {
-                return ProbeResult(state: .error, version: cli.version.description, executablePath: cli.path, capabilities: caps,
-                                   error: DomainError(VPErrorCode.providerModelUnavailable, ["driver": kind]))
-            }
+            return await AppServerAgent.codex.probe(provider, launch: launch, cli: cli, context: context)
         }
         // `codex login status` is passive: it reads the local auth state only.
         let login = try? await CommandRunner.run(cli.path, ["login", "status"], environment: context.environment, timeout: .seconds(20))
@@ -91,7 +55,7 @@ public struct CodexDriver: ProviderDriver {
         if login?.exitCode != 0 && probeData.requiresOpenaiAuth != false && !hasAzureCloud && probeData.account == nil {
             var caps = Self.capabilities
             caps.supportsCustomModelProviders = login?.exitCode == 1 && probeData.requiresOpenaiAuth == true &&
-                IsolatedStorage.hasNoCodexCredentials(context.environment)
+                AppServerAgent.codex.hasNoCredentials(context.environment)
             return ProbeResult(state: .notLoggedIn, version: cli.version.description, executablePath: cli.path, capabilities: caps,
                                error: DomainError(VPErrorCode.providerNotLoggedIn, ["driver": kind],
                                                   recovery: [.runSetup(instance: context.instanceID, driver: kind)]))
@@ -110,7 +74,7 @@ public struct CodexDriver: ProviderDriver {
                            instanceID: InstanceID = InstanceID("probe"),
                            observer: (any ProcessObserver)? = nil) async -> (models: [ModelInfo], slashCommands: [SlashCommandInfo], account: AccountInfo?, requiresOpenaiAuth: Bool?) {
         do {
-            return try await withProbeServer(executable: executable, environment: environment,
+            return try await AppServerAgent.codex.withProbeServer(executable: executable, environment: environment,
                                              instanceID: instanceID, observer: observer) { rpc in
                 // Account data is optional for a general readiness probe, but checked first to avoid extra RPCs when logged out.
                 let account = try? await rpc.request("account/read", ["refreshToken": false], timeout: .seconds(10))
@@ -118,9 +82,9 @@ public struct CodexDriver: ProviderDriver {
                 if account != nil, account?["account"]?.isNull != false, requiresOpenAI != false {
                     return ([], [], nil, requiresOpenAI)
                 }
-                let models = try await fetchModels(rpc)
+                let models = try await AppServerAgent.codex.fetchModels(rpc)
                 let cwd = environment["VEIL_AGENT_INSTANCE"] == nil ? nil : environment["HOME"]
-                let skills = (try? await fetchSkills(rpc, cwd: cwd)) ?? []
+                let skills = (try? await AppServerAgent.fetchSkills(rpc, cwd: cwd)) ?? []
                 let isChatGPT = account?["account"]?["type"]?.string == "chatgpt"
                 var limits: JSONValue?
                 if isChatGPT {
@@ -137,7 +101,7 @@ public struct CodexDriver: ProviderDriver {
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
         if context.environment[ModelProviderBinding.catalogVariable] != nil { return nil }
         guard let path = context.executablePath else { throw ProviderFailure(VPErrorCode.providerNotInstalled) }
-        return try await Self.withProbeServer(executable: path, environment: context.environment,
+        return try await AppServerAgent.codex.withProbeServer(executable: path, environment: context.environment,
                                               instanceID: context.instanceID, observer: context.processObserver) { rpc in
             let read = try await rpc.request("account/read", ["refreshToken": false], timeout: .seconds(10))
             guard let type = read["account"]?["type"]?.string else {
@@ -157,62 +121,8 @@ public struct CodexDriver: ProviderDriver {
         }
     }
 
-    private static func withProbeServer<T>(executable: String, environment: [String: String],
-                                            arguments: [String] = ["app-server"],
-                                            instanceID: InstanceID, observer: (any ProcessObserver)?,
-                                            read: (JSONRPCConnection) async throws -> T) async throws -> T {
-        let directory = environment["VEIL_AGENT_INSTANCE"] == nil ? NSTemporaryDirectory() : environment["HOME"]
-        return try await withManagedProcess(
-            executable: executable,
-            arguments: arguments,
-            environment: environment,
-            directory: directory,
-            driver: "codex",
-            owner: instanceID.rawValue,
-            observer: observer,
-            grace: .milliseconds(500)
-        ) { process, _ in
-            let rpc = JSONRPCConnection(process: process)
-            _ = try await rpc.request("initialize", [
-                "clientInfo": ["name": "veil", "title": "Veil", "version": "0.1.0"],
-                "capabilities": ["experimentalApi": true],
-            ], timeout: .seconds(20))
-            rpc.notify("initialized")
-            return try await read(rpc)
-        }
-    }
-
-    /// The agent's own model catalog: `model/list`, paged, hidden models
-    /// included and flagged (0.147.0).
-    static func fetchModels(_ rpc: JSONRPCConnection) async throws -> [ModelInfo] {
-        var models: [ModelInfo] = []
-        var cursor: String?
-        for _ in 0..<20 {
-            var params: [String: JSONValue] = ["includeHidden": true]
-            if let cursor { params["cursor"] = .string(cursor) }
-            let result = try await rpc.request("model/list", .object(params), timeout: .seconds(20))
-            models += (result["data"]?.array ?? []).compactMap(CodexMapping.model)
-            guard let next = result["nextCursor"]?.string, !next.isEmpty, next != cursor else { break }
-            cursor = next
-        }
-        return models
-    }
-
-    static func fetchSkills(_ rpc: JSONRPCConnection, cwd: String?) async throws -> [CodexSkillEntry] {
-        var params: [String: JSONValue] = ["forceReload": true]
-        if let cwd, !cwd.isEmpty { params["cwds"] = .array([.string(cwd)]) }
-        let result = try await rpc.request("skills/list", .object(params), timeout: .seconds(10))
-        return CodexMapping.skills(result)
-    }
-
     public func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
-        let server = try await pool.server(for: request)
-        do {
-            return try await server.openThread(request)
-        } catch {
-            await pool.releaseIfEmpty(server)
-            throw error
-        }
+        try await pool.openSession(request)
     }
 
     public func closeInstance(_ instanceID: InstanceID) async {
@@ -223,15 +133,16 @@ public struct CodexDriver: ProviderDriver {
 /// Keep overrides local to this process. Only the name of the key goes on argv.
 struct CodexLaunch {
     var environment: [String: String]
-    var arguments = ["app-server"]
+    var arguments: [String]
     let provider: ModelProviderBinding?
 
-    init(_ env: [String: String]) throws {
+    init(_ env: [String: String], agent: AppServerAgent = .codex) throws {
+        arguments = agent.arguments
         environment = env
         let providers = try ModelProviderBinding.take(from: &environment)
         provider = providers.first
         guard let provider else { return }
-        guard providers.count == 1, IsolatedStorage.hasNoCodexCredentials(env),
+        guard providers.count == 1, agent.hasNoCredentials(env),
               provider.config.api == "openai-responses", !provider.config.skipCertificateVerification,
               let first = provider.modelIDs.first,
               !provider.usesKey || environment[provider.variable]?.isEmpty == false else {
@@ -266,15 +177,28 @@ actor CodexServerPool {
     /// old one (ONB-06). The old server lives on until its sessions end.
     private let pool = AppServerPool<CodexAppServer>()
 
-    func releaseIfEmpty(_ server: CodexAppServer) async {
-        await pool.releaseIfEmpty(server)
+    private let agent: AppServerAgent
+
+    init(agent: AppServerAgent = .codex) {
+        self.agent = agent
+    }
+
+    func openSession(_ request: SessionRequest) async throws -> any ProviderSession {
+        let server = try await server(for: request)
+        do {
+            return try await server.openThread(request)
+        } catch {
+            await pool.releaseIfEmpty(server)
+            throw error
+        }
     }
 
     func server(for request: SessionRequest) async throws -> CodexAppServer {
-        guard let path = CodexDriver.descriptor.locateExecutable(override: request.executablePath, environment: request.environment)
-        else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": "codex"]) }
+        guard let path = agent.descriptor.locateExecutable(override: request.executablePath, environment: request.environment)
+        else { throw ProviderFailure(VPErrorCode.providerNotInstalled, ["driver": agent.rawValue]) }
         let settings = AppServerLaunch(request)
-        let launch = try CodexLaunch(settings.environment)
+        let agent = self.agent
+        let launch = try CodexLaunch(settings.environment, agent: agent)
         return try await pool.server(instance: request.instanceID,
                                      stamp: AppServerPool<CodexAppServer>.fileStamp(of: path),
                                      revision: request.environmentRevision,
@@ -283,14 +207,14 @@ actor CodexServerPool {
             do {
                 process = try ChildProcess(executable: path, arguments: launch.arguments, environment: launch.environment, directory: settings.directory)
             } catch {
-                throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "codex", "reason": "spawn"])
+                throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": agent.rawValue, "reason": "spawn"])
             }
-            request.processObserver?.started(process.stamp, kind: "codex", owner: request.instanceID.rawValue)
+            request.processObserver?.started(process.stamp, kind: agent.rawValue, owner: request.instanceID.rawValue)
             // One trace per app-server connection: it carries every thread of the instance.
-            let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: "codex", owner: request.instanceID.rawValue)
+            let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: agent.rawValue, owner: request.instanceID.rawValue)
             let server = CodexAppServer(rpc: JSONRPCConnection(process: process, trace: trace), process: process, instanceID: request.instanceID,
-                                        observer: request.processObserver)
-            try await server.initialize(customModels: launch.models)
+                                        observer: request.processObserver, agent: agent)
+            try await server.initialize(customModels: launch.models, expectedHome: launch.environment["TRAE_HOME"])
             return server
         }
     }
@@ -313,10 +237,11 @@ final class CodexAppServer: PooledServer, Sendable {
     private let rateLimitsSnapshot = OSAllocatedUnfairLock(initialState: JSONValue?.none)
     private let stderrTail = StderrTailBuffer()
     private let exitReporter: ProcessExitReporter?
-    private let log = Logger(subsystem: "com.veildawn.veil.veild", category: "codex")
+    let agent: AppServerAgent
 
     init(rpc: JSONRPCConnection, process: ChildProcess?, instanceID: InstanceID, observer: (any ProcessObserver)?,
-         exitReporter: ProcessExitReporter? = nil) {
+         exitReporter: ProcessExitReporter? = nil, agent: AppServerAgent = .codex) {
+        self.agent = agent
         self.rpc = rpc
         self.process = process
         self.instanceID = instanceID
@@ -330,7 +255,7 @@ final class CodexAppServer: PooledServer, Sendable {
             self.exitReporter?.report()
             await stderrTail.settle()
             let error = ProcessDiagnostics.attach(stderrTail, to: DomainError(
-                VPErrorCode.providerProcessExited, ["driver": "codex", "status": status.map(String.init) ?? "closed"]))
+                VPErrorCode.providerProcessExited, ["driver": agent.rawValue, "status": status.map(String.init) ?? "closed"]))
             for session in lifecycle.drainSessions() { session.exited(error) }
         }
     }
@@ -344,18 +269,20 @@ final class CodexAppServer: PooledServer, Sendable {
 
     /// `readingCatalog`: also read the agent's model list for this
     /// connection's sessions to publish. Recordings made before that pass false.
-    func initialize(readingCatalog: Bool = true, customModels: [ModelInfo] = []) async throws {
+    func initialize(readingCatalog: Bool = true, customModels: [ModelInfo] = [], expectedHome: String? = nil) async throws {
         do {
             // A turn can switch to Full Access on this pooled connection.
             // Codex gates its granular approval policy at initialize time.
-            _ = try await rpc.request("initialize", [
+            let handshake = try await rpc.request("initialize", [
                 "clientInfo": ["name": "veil", "title": "Veil", "version": "0.1.0"],
                 "capabilities": ["experimentalApi": true, "optOutNotificationMethods": ["turn/diff/updated"]],
             ], timeout: .seconds(30))
+            try agent.validateHome(handshake, expected: expectedHome)
             rpc.notify("initialized")
         } catch {
             await process?.terminate(grace: .milliseconds(200))
-            throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": "codex", "step": "initialize"])
+            if let failure = error as? ProviderFailure { throw failure }
+            throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": agent.rawValue, "step": "initialize"])
         }
         self.readingCatalog.withLock { $0 = readingCatalog }
         guard readingCatalog else { return }
@@ -364,7 +291,15 @@ final class CodexAppServer: PooledServer, Sendable {
             catalog.withLock { $0 = customModels }
             return
         }
-        if let models = try? await CodexDriver.fetchModels(rpc), !models.isEmpty { catalog.withLock { $0 = models } }
+        if let models = try? await agent.fetchModels(rpc), !models.isEmpty { catalog.withLock { $0 = models } }
+    }
+
+    func providerID(for model: String?) -> String? {
+        catalog.withLock { models in
+            if agent == .codex { return models.first?.providerID }
+            if let model { return models.first { $0.id == model }?.providerID }
+            return models.first(where: \.isDefault)?.providerID
+        }
     }
 
     func openThread(_ request: SessionRequest) async throws -> CodexSession {
@@ -375,7 +310,7 @@ final class CodexAppServer: PooledServer, Sendable {
                 "sandbox": .string(policy.sandbox),
             ]
             if let model = request.selection.model { params["model"] = .string(model) }
-            if let providerID = catalog.withLock({ $0.first?.providerID }) {
+            if let providerID = providerID(for: request.selection.model) {
                 params["modelProvider"] = .string(providerID)
             }
             if let instructions = request.systemInstructions { params["developerInstructions"] = .string(instructions) }
@@ -403,23 +338,27 @@ final class CodexAppServer: PooledServer, Sendable {
                 // the engine may open a fresh thread for this turn.
                 if request.resumeNativeSessionID != nil,
                    ProviderFailureClassifier.classify(message: error.message, data: error.data, attemptedResume: true) == .sessionNotFound {
-                    throw ProviderFailure(VPErrorCode.providerSessionLost, ["driver": "codex", "message": error.message])
+                    throw ProviderFailure(VPErrorCode.providerSessionLost, ["driver": agent.rawValue, "message": error.message])
                 }
-                throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": "codex", "step": "thread", "message": error.message])
+                if agent == .trae, TraeMapping.needsLogin(error) {
+                    throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": agent.rawValue])
+                }
+                throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": agent.rawValue, "step": "thread", "message": error.message])
             }
             guard let threadID = result["thread"]?["id"]?.string else {
-                throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": "codex", "step": "thread"])
+                throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": agent.rawValue, "step": "thread"])
             }
             let skills = readingCatalog.withLock { $0 }
-                ? ((try? await CodexDriver.fetchSkills(rpc, cwd: request.workspacePath)) ?? [])
+                ? ((try? await AppServerAgent.fetchSkills(rpc, cwd: request.workspacePath)) ?? [])
                 : []
             guard !isClosed else {
-                throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "codex"])
+                throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": agent.rawValue])
             }
             let session = CodexSession(server: self, nativeThreadID: threadID, instanceID: request.instanceID,
                                        workspacePath: request.workspacePath, defaultModel: result["model"]?.string,
                                        runtimeMode: request.runtimeMode,
-                                       catalog: catalog.withLock { $0 }, skills: skills)
+                                       catalog: catalog.withLock { $0 }, skills: skills,
+                                       resumedUsage: agent == .trae ? result["tokenUsage"] : nil)
             try lifecycle.insert(session, for: threadID)
             return session
         }
@@ -443,7 +382,7 @@ final class CodexAppServer: PooledServer, Sendable {
             let skills: [CodexSkillEntry]
             if let cached = byWorkspace[cwd] {
                 skills = cached
-            } else if let fetched = try? await CodexDriver.fetchSkills(rpc, cwd: cwd) {
+            } else if let fetched = try? await AppServerAgent.fetchSkills(rpc, cwd: cwd) {
                 byWorkspace[cwd] = fetched
                 skills = fetched
             } else {
@@ -459,7 +398,7 @@ final class CodexAppServer: PooledServer, Sendable {
 
     private func absorbRateLimits(_ params: JSONValue) {
         guard let update = params["rateLimits"], update.object != nil else { return }
-        if let limitID = update["limitId"]?.string, limitID != "codex" { return }
+        if let limitID = update["limitId"]?.string, limitID != (agent == .trae ? "default" : "codex") { return }
         rateLimitsSnapshot.withLock { current in
             var merged = current?.object ?? [:]
             for (k, v) in update.object ?? [:] where !v.isNull {
@@ -514,7 +453,7 @@ final class CodexAppServer: PooledServer, Sendable {
 }
 
 final class CodexSession: ProviderSession {
-    let capabilities = CodexDriver.capabilities
+    var capabilities: Capabilities { server.agent.capabilities }
     let events: AsyncStream<SessionEvent>
     let nativeThreadID: String
     let workspacePath: String
@@ -549,7 +488,7 @@ final class CodexSession: ProviderSession {
 
     init(server: CodexAppServer, nativeThreadID: String, instanceID: InstanceID, workspacePath: String,
          defaultModel: String?, runtimeMode: RuntimeMode = .supervised,
-         catalog: [ModelInfo] = [], skills: [CodexSkillEntry] = []) {
+         catalog: [ModelInfo] = [], skills: [CodexSkillEntry] = [], resumedUsage: JSONValue? = nil) {
         self.server = server
         self.nativeThreadID = nativeThreadID
         self.instanceID = instanceID
@@ -560,6 +499,9 @@ final class CodexSession: ProviderSession {
         state.withLock {
             $0.runtimeMode = runtimeMode
             $0.skillsByName = mappedSkills
+            $0.children.driver = server.agent.rawValue
+            // TRAE replays the previous totals at the start of a resumed turn.
+            _ = $0.usageTracker.ingest(resumedUsage, turnID: nil)
         }
         continuation.yield(SessionEvent(.sessionReady(nativeSessionID: nativeThreadID)))
         if !catalog.isEmpty { continuation.yield(SessionEvent(.modelsPublished(catalog))) }
@@ -570,7 +512,7 @@ final class CodexSession: ProviderSession {
     func reloadSkills() async throws {
         // A skills/changed notification can arrive after the next turn's input
         // has already been mapped. Await the forced reload before accepting it.
-        updateSkills(try await CodexDriver.fetchSkills(server.rpc, cwd: workspacePath))
+        updateSkills(try await AppServerAgent.fetchSkills(server.rpc, cwd: workspacePath))
     }
 
     func updateSkills(_ skills: [CodexSkillEntry]) {
@@ -605,15 +547,23 @@ final class CodexSession: ProviderSession {
             "approvalsReviewer": .string(policy.reviewer), "sandboxPolicy": policy.sandboxPolicy, "summary": "auto",
         ]
         params.merge(CodexMapping.selectionParams(turn.selection)) { $1 }
+        if server.agent == .trae, let model = turn.selection.model, let provider = server.providerID(for: model) {
+            params["modelProvider"] = .string(provider)
+        }
         // The user's own message, not a handoff block in front of it.
-        if let first = turn.input.first(where: { $0.handoffFrom == nil }) { params["clientUserMessageId"] = .string(first.itemID.rawValue) }
+        if let first = turn.input.first(where: { $0.handoffFrom == nil }) {
+            params[server.agent == .trae ? "userMessageId" : "clientUserMessageId"] = .string(first.itemID.rawValue)
+        }
         let result: JSONValue
         do {
             result = try await server.rpc.request("turn/start", .object(params), preservingNulls: true, orderedReply: true)
         } catch let error as JSONRPCConnection.RemoteError {
-            throw ProviderFailure(VPErrorCode.turnStartFailed, ["driver": "codex", "message": error.message])
+            if server.agent == .trae, TraeMapping.needsLogin(error) {
+                throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": server.agent.rawValue])
+            }
+            throw ProviderFailure(VPErrorCode.turnStartFailed, ["driver": server.agent.rawValue, "message": error.message])
         } catch {
-            throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "codex"])
+            throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": server.agent.rawValue])
         }
         let nativeTurn = result["turn"]?["id"]?.string
         let model = turn.selection.model ?? defaultModel
@@ -639,8 +589,9 @@ final class CodexSession: ProviderSession {
         guard let turn else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
         let blocks = await CodexMapping.mediaInput([input], skills: skills)
         guard state.withLock({ $0.currentTurn == turn }) else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
-        _ = try await server.rpc.request("turn/steer", ["threadId": .string(nativeThreadID), "expectedTurnId": .string(turn),
-                                                        "input": blocks, "clientUserMessageId": .string(input.itemID.rawValue)])
+        var params: [String: JSONValue] = ["threadId": .string(nativeThreadID), "expectedTurnId": .string(turn), "input": blocks]
+        if server.agent == .codex { params["clientUserMessageId"] = .string(input.itemID.rawValue) }
+        _ = try await server.rpc.request("turn/steer", .object(params))
     }
 
     func interrupt() async throws {
@@ -685,15 +636,15 @@ final class CodexSession: ProviderSession {
         do {
             _ = try await server.rpc.request("thread/compact/start", ["threadId": .string(nativeThreadID)])
         } catch let error as JSONRPCConnection.RemoteError {
-            throw ProviderFailure(VPErrorCode.turnStartFailed, ["driver": "codex", "step": "compact", "message": error.message])
+            throw ProviderFailure(VPErrorCode.turnStartFailed, ["driver": server.agent.rawValue, "step": "compact", "message": error.message])
         } catch {
-            throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "codex"])
+            throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": server.agent.rawValue])
         }
     }
 
     func rollback(_ target: ProviderRollback) async throws -> String? {
         guard let id = target.nativeTurnID, !id.isEmpty, target.turns > 0 else {
-            throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": "codex"])
+            throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": server.agent.rawValue])
         }
         do {
             do {
@@ -710,9 +661,9 @@ final class CodexSession: ProviderSession {
             }
             return nil
         } catch let error as JSONRPCConnection.RemoteError {
-            throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": "codex", "message": error.message])
+            throw ProviderFailure(VPErrorCode.turnRollbackUnsupported, ["driver": server.agent.rawValue, "message": error.message])
         } catch {
-            throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "codex"])
+            throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": server.agent.rawValue])
         }
     }
 
@@ -908,7 +859,7 @@ final class CodexSession: ProviderSession {
                 return (state.turnModel, err)
             }
             let outcome = CodexMapping.outcome(params["turn"], instance: instanceID, model: model,
-                                               rateLimitsSnapshot: server.currentRateLimits(), cachedErrorMessage: cachedError)
+                                               rateLimitsSnapshot: server.currentRateLimits(), cachedErrorMessage: cachedError, agent: server.agent)
             emit(.turnCompleted(outcome), turn: turn)
         case "serverRequest/resolved":
             guard let id = params["requestId"]?.idString else { return }

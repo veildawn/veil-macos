@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 @Suite struct AgentLogoTests {
-    private let drivers = ["claude", "codex", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "dsh", "workbuddy", "devin"]
+    private let drivers = ["claude", "codex", "trae", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "dsh", "workbuddy", "devin"]
 
     @Test func everySupportedAgentHasAMark() {
         for driver in drivers {

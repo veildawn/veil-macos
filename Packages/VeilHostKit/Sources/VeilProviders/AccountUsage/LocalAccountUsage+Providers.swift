@@ -390,40 +390,49 @@ extension UsageMapping {
         var tierPlan: String?
     }
 
+    // Grok's Cent is a proto message. A zero amount arrives as {}, and
+    // int64 values can be serialized as decimal strings.
+    private static func grokCents(_ value: JSONValue?) -> JSONValue? {
+        if value?.object?.isEmpty == true { return 0 }
+        let amount = value?["val"] ?? value
+        if let string = amount?.string, let cents = Int64(string) { return .int(cents) }
+        return amount
+    }
+
     static func grokBilling(_ result: JSONValue, metadata: GrokMetadata? = nil) throws -> AccountInfo? {
         guard let config = result["config"], config.object != nil else { throw Failure.unavailable }
         var windows: [AccountInfo.UsageWindow] = []
-        let resetsAt = date(config["currentPeriod"]?["end"]) ?? date(config["billingPeriodEnd"])
-        if let used = usedPercent(config["creditUsagePercent"]) {
-            let periodType = config["currentPeriod"]?["type"]?.string?.uppercased()
-            let minutes: Int?
-            let kind: AccountInfo.UsageWindow.Kind?
-            switch periodType {
-            case "USAGE_PERIOD_TYPE_DAILY":
-                minutes = 1440; kind = nil
-            case "USAGE_PERIOD_TYPE_WEEKLY":
-                minutes = 10080; kind = nil
-            case "USAGE_PERIOD_TYPE_MONTHLY":
-                minutes = nil; kind = .monthly
-            case "USAGE_PERIOD_TYPE_FIVE_HOUR", "USAGE_PERIOD_TYPE_5H":
-                minutes = 300; kind = nil
-            default:
-                minutes = nil; kind = nil
-            }
-            let scope = config["productUsage"]?.array?.first?["product"]?.string
-            windows.append(.init(usedPercent: used, windowMinutes: minutes, resetsAt: resetsAt, scope: scope, kind: kind))
+        let period = config["currentPeriod"]
+        let resetsAt = date(period?["end"]) ?? date(config["billingPeriodEnd"])
+        let periodType = period?["type"]?.string?.uppercased()
+        let minutes: Int? = switch periodType {
+        case "USAGE_PERIOD_TYPE_DAILY": 1440
+        case "USAGE_PERIOD_TYPE_WEEKLY": 10080
+        case "USAGE_PERIOD_TYPE_FIVE_HOUR", "USAGE_PERIOD_TYPE_5H": 300
+        default: nil
+        }
+        let monthly = periodType == "USAGE_PERIOD_TYPE_MONTHLY"
+        // The percentage covers the entire pool. productUsage is a breakdown,
+        // and the first product might not even be Grok Build.
+        if let raw = config["creditUsagePercent"] {
+            guard let used = usedPercent(raw) else { throw Failure.unavailable }
+            windows.append(.init(usedPercent: used, windowMinutes: minutes, resetsAt: resetsAt, kind: monthly ? .monthly : nil))
+        } else if let used = spend(used: grokCents(config["used"] ?? 0), limit: grokCents(config["monthlyLimit"])) {
+            windows.append(.init(usedPercent: min(used, 100), resetsAt: resetsAt, kind: .monthly))
+        } else if minutes != nil || monthly {
+            // Proto JSON omits the zero scalar immediately after a reset.
+            windows.append(.init(usedPercent: 0, windowMinutes: minutes, resetsAt: resetsAt, kind: monthly ? .monthly : nil))
         }
 
-        if let onDemand = spend(used: config["onDemandUsed"]?["val"] ?? config["onDemandUsed"],
-                                limit: config["onDemandCap"]?["val"] ?? config["onDemandCap"]) {
+        if let onDemand = spend(used: grokCents(config["onDemandUsed"]), limit: grokCents(config["onDemandCap"])) {
             windows.append(.init(usedPercent: onDemand, resetsAt: resetsAt, kind: .spending))
         } else if let extra = config["additionalUsageLimit"],
                   let state = extra["state"]?.string?.uppercased(),
                   state != "STATE_NONE",
-                  let extraSpend = spend(used: extra["spent"]?["val"] ?? extra["spent"],
-                                         limit: extra["limit"]?["val"] ?? extra["limit"]) {
+                  let extraSpend = spend(used: grokCents(extra["spent"]), limit: grokCents(extra["limit"])) {
             windows.append(.init(usedPercent: extraSpend, resetsAt: date(extra["resetsAt"]) ?? resetsAt, kind: .spending))
         }
+        guard !windows.isEmpty else { throw Failure.unavailable }
 
         let tiers: [String?] = [
             result["subscription_tier"]?.string,
@@ -433,8 +442,7 @@ extension UsageMapping {
             config["plan"]?.string,
             metadata?.tierPlan,
         ]
-        let rawPlan: String? = tiers.compactMap { $0 }.first
-        let plan: String? = rawPlan?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let plan = tiers.lazy.compactMap(grokPlan).first
         let identity = AccountIdentity.resolve(
             email: metadata?.email,
             username: metadata?.username,
@@ -442,7 +450,7 @@ extension UsageMapping {
         )
         return AccountInfo(
             kind: "",
-            plan: plan?.isEmpty == false ? plan : nil,
+            plan: plan,
             usage: windows,
             accountName: identity?.name,
             accountNameKind: identity?.kind,

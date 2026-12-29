@@ -37,6 +37,7 @@ private struct TestLibrary {
         environment = AgentEnvironment(data: root, base: {
             ["HOME": "/external", "PATH": "/bin:.:/usr/bin", "SSH_AUTH_SOCK": "/socket", "XDG_CONFIG_HOME": "/external",
              "OPENAI_API_KEY": "external", "CLAUDE_CODE_OAUTH_TOKEN": "external", "CODEX_HOME": "/external",
+             "TRAE_HOME": "/external", "TRAECLI_HOME": "/external", "TRAE_TOKEN": "external",
              "CODEBUDDY_API_KEY": "external", "CODEBUDDY_AUTH_FILE_PATH": "/external", "CODEBUDDY_CONFIG_DIR": "/external",
              "CODEBUDDY_AUTH_TOKEN": "external", "CODEBUDDY_INTERNET_ENVIRONMENT": "external", "NODE_OPTIONS": "bad", "GROK_AUTH_PATH": "/external", "GIT_CONFIG_GLOBAL": "/git", "NPM_CONFIG_USERCONFIG": "/npm"]
         })
@@ -81,6 +82,12 @@ struct AgentLibraryTests {
             #expect(env["SSH_AUTH_SOCK"] == nil && env["GIT_CONFIG_GLOBAL"] == nil && env["NPM_CONFIG_USERCONFIG"] == nil)
             #expect(env["NODE_OPTIONS"] == nil && env["OPENAI_API_KEY"] == nil)
             #expect(FileManager.default.fileExists(atPath: root + "/" + profile.skillDirectory))
+            if driver == "trae" {
+                #expect(env["TRAE_HOME"] == root + "/.trae")
+                #expect(env["TRAECLI_HOME"] == root + "/.trae/cli")
+                #expect(env["TRAE_TOKEN"] == nil && env["CODEX_HOME"] == nil)
+                #expect(FileManager.default.fileExists(atPath: root + "/.trae/skills"))
+            }
             if driver == "antigravity" { #expect(env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] == "1") }
             if driver == "zcode" {
                 let tmp = try #require(env["TMPDIR"])

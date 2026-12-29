@@ -54,6 +54,7 @@ struct AgentAccountInspector: View {
     }
 
     var body: some View {
+        let watchLoad = (activeTab == .models || activeTab == .config) && provider.isReady && provider.models.contains(where: \.reportsLoad)
         VStack(alignment: .leading, spacing: 0) {
             inspectorHeader
                 .padding(.bottom, 12)
@@ -63,6 +64,9 @@ struct AgentAccountInspector: View {
                 .padding(.top, 12)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: watchLoad ? provider.id : nil) {
+            if watchLoad { await host.modelLoads.monitor([provider.id], host: host) }
+        }
         .onChange(of: ModelPickerRows.modelProviders(of: provider)) { _, options in
             if options.count < 2 || !options.contains(where: { $0.id == modelProviderFilter }) {
                 modelProviderFilter = ""
@@ -510,7 +514,7 @@ struct AgentAccountInspector: View {
                         Text(provider.accountLoginTitle)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(VeilTheme.primaryText)
-                        Text(provider.loginRegions.isEmpty ? "picker.account.isolated" : "picker.account.region.hint")
+                        Text(provider.accountLoginHint)
                             .font(.system(size: 12))
                             .foregroundStyle(VeilTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -646,6 +650,9 @@ struct AgentAccountInspector: View {
 
     private func modelPickerLabel(_ model: VPModelInfo, includeProvider: Bool = true) -> String {
         var name = includeProvider ? VeilLabels.modelWithProvider(model) : VeilLabels.modelName(model)
+        for label in [model.freeLabel, host.modelLoads.label(model, in: provider.id)].compactMap({ $0 }) {
+            name += " [\(label)]"
+        }
         if model.hidden { name += " [\(String(localized: "agents.models.hidden"))]" }
         return name
     }
@@ -827,9 +834,7 @@ struct AgentAccountInspector: View {
                 agentSectionHeader(Text("usage.title")) {
                     HStack(spacing: 10) {
                         if account.hasCredits {
-                            Text(verbatim: "\(String(localized: "usage.balance")): \(VeilLabels.creditBalance(account.credits))")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(VeilTheme.primaryText)
+                            UsageBalanceLabel(account: account)
                         }
                         if provider.capabilities.accountUsage && provider.isReady {
                             Button {
@@ -846,13 +851,11 @@ struct AgentAccountInspector: View {
                         }
                     }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    if !VeilLabels.account(account).isEmpty {
-                        Text(verbatim: VeilLabels.account(account))
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.secondaryText)
+                HStack(spacing: 8) {
+                    UsageAccountIdentityRow(title: VeilLabels.account(account), account: account)
+                    if UsageMetrics.severity(for: account, now: .now) == .noSubscription {
+                        UsageStatusBadge(severity: .noSubscription)
                     }
-                    UsageAccountIdentityRow(account: account)
                 }
                 if account.hasResetCredits && account.resetCredits.availableCount > 0 {
                     UsageResetCreditsStrip(resetCredits: account.resetCredits, accent: UsageAccentPalette.color(for: account.accent))

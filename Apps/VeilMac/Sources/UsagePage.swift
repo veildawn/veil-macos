@@ -179,7 +179,9 @@ struct UsagePage: View {
             issuesSubtitle = String(localized: "usage.kpi.issues.empty")
         }
 
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], spacing: 10) {
+        // Each half fits one or two tiles so the four filters always fill complete rows.
+        let columns = Array(repeating: GridItem(.adaptive(minimum: 200), spacing: 10), count: 2)
+        return LazyVGrid(columns: columns, spacing: 10) {
             kpiTile(
                 filter: .all,
                 title: "usage.kpi.active.title",
@@ -213,6 +215,7 @@ struct UsagePage: View {
         }
     }
 
+    @ViewBuilder
     private func kpiTile(
         filter: UsageKPIFilter,
         title: LocalizedStringKey,
@@ -223,9 +226,7 @@ struct UsagePage: View {
         let isClearAction = filter == .all
         let isSelected = !isClearAction && kpiFilter == filter
         let isDisabled = isClearAction && kpiFilter == .all
-        return Button {
-            kpiFilter = (isClearAction || isSelected) ? .all : filter
-        } label: {
+        let tile = Group {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text(title)
@@ -262,9 +263,17 @@ struct UsagePage: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        if isDisabled {
+            tile.accessibilityElement(children: .combine)
+        } else {
+            Button {
+                kpiFilter = (isClearAction || isSelected) ? .all : filter
+            } label: {
+                tile
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
     }
 
     // MARK: - Control Toolbar
@@ -290,23 +299,10 @@ struct UsagePage: View {
             if activeDrivers.count > 1 {
                 Divider()
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        enginePill(
-                            title: String(localized: "usage.filter.all \(active.count)"),
-                            driver: nil,
-                            selected: driverFilter == nil
-                        ) {
-                            driverFilter = nil
-                        }
+                    HStack(spacing: 4) {
+                        engineFilter(driver: nil, count: active.count)
                         ForEach(activeDrivers, id: \.self) { driver in
-                            let count = activeDriverCounts[driver] ?? 0
-                            enginePill(
-                                title: String(localized: "usage.filter.driver \(VeilLabels.driver(driver)) \(count)"),
-                                driver: driver,
-                                selected: driverFilter == driver
-                            ) {
-                                driverFilter = driverFilter == driver ? nil : driver
-                            }
+                            engineFilter(driver: driver, count: activeDriverCounts[driver] ?? 0)
                         }
                     }
                 }
@@ -420,28 +416,36 @@ struct UsagePage: View {
         }
     }
 
-    private func enginePill(title: String, driver: String?, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
+    private func engineFilter(driver: String?, count: Int) -> some View {
+        let selected = driverFilter == driver
+        let title = driver.map { VeilLabels.driver($0) } ?? String(localized: "agents.filter.all")
+        return Button {
+            driverFilter = selected ? nil : driver
+        } label: {
+            HStack(spacing: 6) {
                 if let driver {
-                    AgentLogo(driver, size: 14).frame(width: 15, height: 15)
+                    AgentLogo(driver, size: 15)
+                        .accessibilityHidden(true)
                 }
                 Text(verbatim: title)
-                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .font(.system(size: 12, weight: .medium))
+                Text(count, format: .number)
+                    .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 17, minHeight: 17)
+                    .background(selected ? VeilTheme.link.opacity(0.12) : VeilTheme.surface, in: Capsule())
             }
-            .foregroundStyle(selected ? Color.white : VeilTheme.secondaryText)
+            .foregroundStyle(selected ? VeilTheme.link : VeilTheme.secondaryText)
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(selected ? VeilTheme.accent : VeilTheme.background.opacity(0.65), in: Capsule())
-            .overlay {
-                if !selected {
-                    Capsule().strokeBorder(VeilTheme.separator)
-                }
-            }
-            .contentShape(Capsule())
+            .frame(height: 29)
+            .background(selected ? VeilTheme.link.opacity(0.10) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(driver == nil ? Text("usage.filter.all \(count)") : Text("usage.filter.driver \(title) \(count)"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - Active Accounts Content

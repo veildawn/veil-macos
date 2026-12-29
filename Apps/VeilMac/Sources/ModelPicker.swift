@@ -140,6 +140,7 @@ struct ModelPickerPanel: View {
     }
 
     var body: some View {
+        let loadInstances = Set(rows.compactMap { $0.model?.reportsLoad == true ? $0.provider.id : nil })
         VStack(spacing: 0) {
             if let pendingSwitch {
                 confirmation(pendingSwitch)
@@ -150,6 +151,7 @@ struct ModelPickerPanel: View {
         .frame(width: Self.size(inThread: inThread).width)
         .frame(minHeight: Self.minHeight, maxHeight: Self.size(inThread: inThread).height)
         .onAppear(perform: prepare)
+        .task(id: loadInstances) { await host.modelLoads.monitor(loadInstances, host: host) }
         .onChange(of: selection) {
             pendingSwitch = nil
             current = selection
@@ -267,7 +269,7 @@ struct ModelPickerPanel: View {
                         .foregroundStyle(.tertiary)
                         .accessibilityLabel(Text("picker.search.clear"))
                 }
-                if !inThread, let provider = browsedProvider, modelProviders.isEmpty, !globalSearch {
+                if let provider = browsedProvider, modelProviders.isEmpty, !globalSearch {
                     refreshButton(provider)
                 }
             }
@@ -277,7 +279,7 @@ struct ModelPickerPanel: View {
             .padding(.horizontal, 10)
             .padding(.top, 10)
             .padding(.bottom, 8)
-            if let provider = browsedProvider, inThread || !modelProviders.isEmpty {
+            if let provider = browsedProvider, !modelProviders.isEmpty {
                 providerFilter(provider)
             }
             Divider().padding(.horizontal, 10)
@@ -306,9 +308,15 @@ struct ModelPickerPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(listKey)
             .transition(.opacity)
-            if let provider = browsedProvider, !globalSearch, (provider.usesModelProviders || !provider.capabilities.accountLoginTargets.isEmpty) {
+            if let provider = browsedProvider, !globalSearch, ModelPickerRows.showsAccountPlans(for: provider) {
                 Divider().padding(.horizontal, 10)
-                accountActions(provider)
+                Menu("picker.account.title") {
+                    AccountLoginButtons(provider: provider) { close(false) }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(.system(size: 12, weight: .medium))
+                .padding(.vertical, 10)
             }
         }
     }
@@ -373,36 +381,6 @@ struct ModelPickerPanel: View {
         .menuIndicator(.hidden)
         .accessibilityLabel(Text("picker.providers"))
         .accessibilityIdentifier("picker.providers")
-    }
-
-    private func accountActions(_ provider: VPProviderInstance) -> some View {
-        HStack(spacing: 12) {
-            if provider.usesModelProviders {
-                Button("setup.action.configure_providers") {
-                    close(false)
-                    window.providerSetup = .modelProviders(provider)
-                }
-            } else {
-                Menu(provider.accountLoginTitle) {
-                    AccountLoginButtons(provider: provider) { close(false) }
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-            }
-            environmentButton(provider)
-        }
-        .font(.system(size: 12, weight: .medium))
-        .buttonStyle(.link)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func environmentButton(_ provider: VPProviderInstance) -> some View {
-        Button("picker.providers.configure") {
-            close(false)
-            window.providerSetup = .environment(provider)
-        }
-        .buttonStyle(.link)
-        .font(.system(size: 12, weight: .medium))
     }
 
     private func notice(_ text: String, icon: String) -> some View {
@@ -482,12 +460,8 @@ struct ModelPickerPanel: View {
         return Button { choose(row, close: false) } label: {
             HStack(spacing: 7) {
                 AgentLogo(row.provider.driver, size: 15).foregroundStyle(.primary)
-                Text(verbatim: row.model.map { providerVisible ? VeilLabels.compactModelName($0) : VeilLabels.modelWithProvider($0) }
-                    ?? String(localized: "composer.model.default"))
-                    .font(.system(size: 13))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(row.model?.providerID.isEmpty == false ? .middle : .tail)
+                ModelPickerName(name: row.model.map { providerVisible ? VeilLabels.compactModelName($0) : VeilLabels.modelWithProvider($0) }
+                    ?? String(localized: "composer.model.default"), model: row.model, instance: row.provider.id)
                     .layoutPriority(1)
                 if showsAgentNames {
                     Text(verbatim: VeilLabels.instance(row.provider)).font(.system(size: 11.5)).foregroundStyle(.tertiary).lineLimit(1)
@@ -502,7 +476,7 @@ struct ModelPickerPanel: View {
             }
             .padding(.leading, 10)
             .padding(.trailing, PickerRowStyle.trailing)
-            .frame(height: 30)
+            .frame(minHeight: 30)
             .contentShape(Rectangle())
         }
         .buttonStyle(PickerRowStyle(highlighted: isHighlighted, tracksHover: false))

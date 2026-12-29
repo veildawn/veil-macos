@@ -192,13 +192,14 @@ enum CodexMapping {
     }
 
     static func outcome(_ turn: JSONValue?, instance: InstanceID, model: String? = nil,
-                        rateLimitsSnapshot: JSONValue? = nil, cachedErrorMessage: String? = nil) -> TurnOutcome {
+                        rateLimitsSnapshot: JSONValue? = nil, cachedErrorMessage: String? = nil,
+                        agent: AppServerAgent = .codex) -> TurnOutcome {
         switch turn?["status"]?.string {
         case "completed": return .completed
         case "interrupted": return .interrupted
         default:
             let error = turn?["error"]
-            let info = error?["codexErrorInfo"]
+            let info = error?[agent == .trae ? "traeErrorInfo" : "codexErrorInfo"]
             let infoName = info?.string ?? info?.object?.keys.sorted().first ?? "other"
             let rawMessage = error?["message"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
             let additional = error?["additionalDetails"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -208,20 +209,21 @@ enum CodexMapping {
             // Recorded on 0.147.0: an inaccessible model arrives as `other` with
             // the upstream JSON (code `model_not_found`) inside the message.
             if let message = rawMessage ?? detailMessage, message.contains("\"model_not_found\"") {
-                return .failed(DomainError(VPErrorCode.providerModelUnavailable, ["driver": "codex", "model": model ?? ""]))
+                return .failed(DomainError(VPErrorCode.providerModelUnavailable, ["driver": agent.rawValue, "model": model ?? ""]))
             }
             let isTooManyAttempts429 = infoName == "responseTooManyFailedAttempts"
                 && info?["responseTooManyFailedAttempts"]?["httpStatusCode"]?.int == 429
-            if ["usageLimitExceeded", "sessionBudgetExceeded", "rateLimitExceeded"].contains(infoName) || isTooManyAttempts429 {
+            let exhausted = infoName == "usageLimitExceeded" || (agent == .trae && infoName == "agentPlanQuotaExceeded")
+            if exhausted || ["sessionBudgetExceeded", "rateLimitExceeded"].contains(infoName) || isTooManyAttempts429 {
                 let resetAt = CodexApprovalAndResetSupport.snapshotResetAt(rateLimitsSnapshot)
                     ?? CodexApprovalAndResetSupport.parseResetAt(fromMessage: detailMessage ?? rawMessage)
-                return ProviderFailureClassifier.limitOutcome(detailMessage, resetAt: resetAt, confirmed: infoName == "usageLimitExceeded")
+                return ProviderFailureClassifier.limitOutcome(detailMessage, resetAt: resetAt, confirmed: exhausted)
             }
             switch infoName {
             case "unauthorized":
-                return .failed(DomainError(VPErrorCode.providerNotLoggedIn, ["driver": "codex"], recovery: [.runSetup(instance: instance, driver: "codex")]))
+                return .failed(DomainError(VPErrorCode.providerNotLoggedIn, ["driver": agent.rawValue], recovery: [.runSetup(instance: instance, driver: agent.rawValue)]))
             default:
-                var args = ["driver": "codex", "reason": infoName]
+                var args = ["driver": agent.rawValue, "reason": infoName]
                 if let detailMessage { args["message"] = detailMessage }
                 return .failed(DomainError(VPErrorCode.providerTurnFailed, args))
             }
@@ -409,7 +411,7 @@ enum CodexMapping {
         return AccountInfo.ResetCredits(availableCount: count, items: items)
     }
 
-    private static func windows(_ snapshot: JSONValue?, scope: String?, plan: String? = nil) -> [AccountInfo.UsageWindow] {
+    static func windows(_ snapshot: JSONValue?, scope: String?, plan: String? = nil) -> [AccountInfo.UsageWindow] {
         guard let snapshot else { return [] }
         let resolvedPlan = (snapshot["planType"]?.string ?? plan)?.lowercased()
         var rows = ["primary", "secondary"].compactMap { key -> AccountInfo.UsageWindow? in
@@ -449,7 +451,7 @@ enum CodexMapping {
         return rows
     }
 
-    private static func creditBalance(_ value: JSONValue?) -> AccountInfo.CreditBalance? {
+    static func creditBalance(_ value: JSONValue?) -> AccountInfo.CreditBalance? {
         guard let value, let unlimited = value["unlimited"]?.bool, let available = value["hasCredits"]?.bool else { return nil }
         let amount = value["balance"]?.string.flatMap { text in
             text.utf8.count <= 48 && text.wholeMatch(of: /-?[0-9]+(?:\.[0-9]+)?/) != nil ? text : nil

@@ -6,6 +6,41 @@ import VeilProtocol
 extension ACPSession {
     // MARK: Configuration options
 
+    func publishCatalog() {
+        let (models, options, isLiveUpdate) = state.withLock { ($0.legacyModels, $0.configOptions, $0.opened) }
+        var catalog = ACPMapping.catalog(models: models, configOptions: options, profile: profile, accountDefault: accountDefault)
+        guard !catalog.isEmpty else { return }
+        if let catalogSnapshot {
+            // A change to the selected value alone is local to this thread.
+            // A different set of choices supersedes the whole account list.
+            let selector = ACPMapping.configOption(options, category: "model")?["options"] ?? models?["availableModels"]
+            guard selector != nil, state.withLock({ $0.publishedSelector != selector }) else { return }
+            let snapshot = catalogSnapshot(catalog)
+            state.withLock { state in
+                let current = ACPMapping.configOption(state.configOptions, category: "model")?["options"] ?? state.legacyModels?["availableModels"]
+                guard current == selector, state.publishedSelector != selector else { return }
+                state.publishedSelector = selector
+                if !snapshot.contains(where: { $0.id == state.defaultModel }) {
+                    let fallback = snapshot.first(where: \.isDefault)
+                    state.defaultModel = fallback?.id
+                    state.defaultEffort = fallback?.defaultEffort
+                }
+                var replacement = snapshot
+                for i in replacement.indices { replacement[i].isDefault = replacement[i].id == state.defaultModel }
+                continuation.yield(SessionEvent(.modelsPublished(replacement)))
+            }
+            return
+        }
+        catalog = profile.modelRoutes.published(catalog)
+        if profile.probeModelOptions {
+            // In a user session currentValue is the thread's selection. Only
+            // the disposable probe can tell us the model's original default.
+            for i in catalog.indices { catalog[i].defaultEffort = nil }
+        }
+        let partial = profile.probeModelOptions || profile.deferredSelection != nil || (isLiveUpdate && profile.modelMetadataUpdate == nil)
+        continuation.yield(SessionEvent(partial ? .modelOptionsObserved(catalog) : .modelsPublished(catalog)))
+    }
+
     /// Updates the live runtime mode on the ACP session immediately so both
     /// active-turn approvals and next-turn defaults stay synchronized.
     func setRuntimeMode(_ mode: RuntimeMode) async throws {

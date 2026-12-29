@@ -354,6 +354,7 @@ struct ComposerCard<Accessory: View>: View {
                           size: CGSize(width: geometry.size.width, height: CompletionPanel.height(for: completion)),
                           placement: .outsideComposer(minHeight: CompletionPanel.minHeight), passive: true) {
                 CompletionPanel(model: completion) { clickAcceptNonce &+= 1 }
+                    .environment(host)
             }
         }
     }

@@ -2,6 +2,17 @@ import Foundation
 import VeilEngine
 import VeilProtocol
 
+package protocol ModelLoadReporting: Sendable {
+    func modelLoad(for models: [ModelInfo]) async -> [String: String]
+}
+
+extension ACPDriver: ModelLoadReporting {
+    package func modelLoad(for models: [ModelInfo]) async -> [String: String] {
+        guard let load = profile.extensions.modelLoad else { return [:] }
+        return await load(models.filter { $0.reportsLoad == true }.map(\.id))
+    }
+}
+
 /// Optional protocol extensions. A vendor can customize one translation
 /// without taking ownership of turn ordering, policy checks or RPC lifetimes.
 struct ACPExtensions: Sendable {
@@ -51,6 +62,11 @@ struct ACPExtensions: Sendable {
     var inputExcludesCachedTokens = false
     var compactMethod: (@Sendable (JSONValue?) -> String?)?
     var readModelMetadata: (@Sendable (JSONValue, inout ModelInfo) -> Void)?
+    /// A complete model selector may supersede the startup list. Bind any
+    /// instance-specific metadata source without retaining the launch environment.
+    typealias CatalogSnapshot = @Sendable ([ModelInfo]) -> [ModelInfo]
+    var catalogSnapshot: (@Sendable ([String: String]) -> CatalogSnapshot)?
+    var modelLoad: (@Sendable ([String]) async -> [String: String])?
     var usageFromUpdate: (@Sendable (JSONValue) -> Usage?)?
     var sessionNotification: String?
     var rejectedWhileBusy: (@Sendable (JSONRPCConnection.RemoteError) -> Bool)?

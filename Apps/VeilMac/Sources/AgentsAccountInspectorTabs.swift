@@ -72,6 +72,7 @@ extension AgentAccountInspector {
                     Text(verbatim: VeilLabels.modelName(model))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(VeilTheme.primaryText)
+                    ModelBadges(model: model, instance: provider.id)
                     if isConfiguredDefault {
                         badgePill("agents.models.configured_default", tint: VeilTheme.accent)
                     } else if model.isDefault {

@@ -19,6 +19,7 @@ final class ACPSession: ProviderSession {
     private let builtinTools: Set<String>
     private let collaborationTools: Set<String>
     let accountDefault: String?
+    let catalogSnapshot: ACPExtensions.CatalogSnapshot?
 
     struct Pending {
         var id: JSONValue
@@ -62,6 +63,7 @@ final class ACPSession: ProviderSession {
         /// Session configuration options by id, the full set as the agent last published it.
         var configOptions: [String: JSONValue] = [:]
         var configRevision = 0
+        var publishedSelector: JSONValue?
         var earlyOptions: (session: String, value: JSONValue)?
         var earlyCommands: (session: String, raw: JSONValue)?
         var earlyMode: (session: String, mode: String)?
@@ -146,6 +148,7 @@ final class ACPSession: ProviderSession {
         builtinTools = features.httpMCP || endpoint?.stdioServer != nil ? endpoint?.builtinTools ?? [] : []
         collaborationTools = builtinTools.intersection(endpoint?.collaborationTools ?? [])
         accountDefault = request.defaultModelID
+        catalogSnapshot = profile.extensions.catalogSnapshot?(request.environment)
         instanceID = request.instanceID
         workspace = request.workspacePath
         var negotiated = profile.capabilities
@@ -271,20 +274,6 @@ final class ACPSession: ProviderSession {
         if !initialCommands.isEmpty {
             continuation.yield(SessionEvent(.slashCommandsPublished(initialCommands)))
         }
-    }
-
-    func publishCatalog() {
-        let (models, options, isLiveUpdate) = state.withLock { ($0.legacyModels, $0.configOptions, $0.opened) }
-        var catalog = ACPMapping.catalog(models: models, configOptions: options, profile: profile, accountDefault: accountDefault)
-        guard !catalog.isEmpty else { return }
-        catalog = profile.modelRoutes.published(catalog)
-        if profile.probeModelOptions {
-            // In a user session currentValue is the thread's selection. Only
-            // the disposable probe can tell us the model's original default.
-            for i in catalog.indices { catalog[i].defaultEffort = nil }
-        }
-        let partial = profile.probeModelOptions || profile.deferredSelection != nil || (isLiveUpdate && profile.modelMetadataUpdate == nil)
-        continuation.yield(SessionEvent(partial ? .modelOptionsObserved(catalog) : .modelsPublished(catalog)))
     }
 
     func emit(_ event: AgentEvent, turn: String?) {

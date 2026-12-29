@@ -82,6 +82,10 @@ public enum ProviderManifest {
         return Dictionary(uniqueKeysWithValues: targets.map { ($0, command($0)) })
     }
 
+    package static let traeArguments = ["-c", "cli_auth_credentials_store=file"]
+    private static let traePersonalLogin = (["traecli", "login", "--personal"] + traeArguments).joined(separator: " ")
+    private static let traeEnterpriseLogin = (["traecli", "login", "--enterprise"] + traeArguments).joined(separator: " ")
+
     package static let workBuddyArguments = ["--acp", "--strict-mcp-config", "--setting-sources", "user"]
     private static let workBuddyLogin = (["codebuddy"] + workBuddyArguments).joined(separator: " ")
 
@@ -100,6 +104,14 @@ public enum ProviderManifest {
                       installCommand: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", installDomains: ["chatgpt.com", "github.com"],
                       updateCommand: "codex update", updateDomains: ["github.com"], homebrewUpdateCommand: "brew upgrade --cask codex",
                       npmPackage: "@openai/codex", loginCommand: "codex login", documentID: "agents.codex"),
+        ManifestEntry(driver: "trae", executable: "traecli", defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
+                      minimumVersion: "0.226.0", recommendedVersion: "0.226.0", knownBadVersions: [],
+                      installCommand: "curl -fsSL https://trae.cn/trae-cli/install.sh | sh",
+                      installDomains: ["trae.cn", "lf-cdn.trae.com.cn"], updateCommand: "traecli update",
+                      updateDomains: ["trae.cn", "lf-cdn.trae.com.cn"],
+                      loginCommand: traePersonalLogin, documentID: "agents.trae",
+                      loginVariants: ["personal": traePersonalLogin, "enterprise": traeEnterpriseLogin],
+                      configureArguments: ["--no-daemon"] + traeArguments),
         ManifestEntry(driver: "antigravity", executable: "agy", defaultDirectories: ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"],
                       minimumVersion: "1.5.31", recommendedVersion: "1.6.1",
                       knownBadVersions: [], installCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
@@ -285,6 +297,7 @@ public struct ReleaseSource: Hashable, Sendable {
 
     public static let sources: [String: ReleaseSource] = [
         "claude": ReleaseSource(endpoint: "https://registry.npmjs.org/@anthropic-ai/claude-code/latest", format: .json),
+        "trae": ReleaseSource(endpoint: "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/public/stable/latest.json", format: .json),
         "codex": ReleaseSource(endpoint: "https://registry.npmjs.org/@openai/codex/latest", format: .json),
         "pi": ReleaseSource(endpoint: "https://registry.npmjs.org/@earendil-works/pi-coding-agent/latest", format: .json),
         "opencode": ReleaseSource(endpoint: "https://registry.npmjs.org/opencode-ai/latest", format: .json),

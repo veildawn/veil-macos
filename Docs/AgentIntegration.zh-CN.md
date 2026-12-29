@@ -39,3 +39,9 @@
 ```sh
 VEIL_TEST_WORKBUDDY_CLI="$(command -v codebuddy)" swift test --filter WorkBuddyTests
 ```
+
+TRAE CLI 0.226.0 起可通过原生 `app-server` 接入。与 Codex 共用协议和会话处理，分别管理进程、账号、模型路由和额度。下列测试在临时主目录中启动本机 Responses 与 MCP 服务，验证未登录探测、技能发现、模型切换、回滚、跨进程续聊和用量。测试无需真实账号。个人和企业账号授权、在线模型目录及订阅额度需另行验证。
+
+```sh
+VEIL_TEST_TRAE_CLI="$(command -v traecli)" swift test --filter TraeTests
+```

@@ -20,11 +20,16 @@ extension ACPProfile {
                                       homeDirectories: [".codebuddy", ".codebuddy/auth"],
                                       homePathVariables: ["CODEBUDDY_CONFIG_DIR": ".codebuddy",
                                                           "CODEBUDDY_AUTH_FILE_PATH": ".codebuddy/auth/session.info"],
-                                      staticVariables: ["DISABLE_AUTOUPDATER": "1"]),
+                                      // A warm CLI can answer session/new from an old account
+                                      // catalog and only publish the current one seconds later.
+                                      staticVariables: ["DISABLE_AUTOUPDATER": "1", "CODEBUDDY_DISABLE_PRODUCT_CACHE": "1"]),
             apiKeySupport: .environmentVariable("CODEBUDDY_API_KEY"))
         profile.browserLogin = login
         profile.apiKeyEnvironment = ["CODEBUDDY_INTERNET_ENVIRONMENT": "internal"]
+        profile.extensions.catalogSnapshot = WorkBuddyCatalog.snapshot
+        profile.extensions.modelLoad = { await WorkBuddyCatalog.load($0) }
         profile.extensions.readModelMetadata = { entry, model in
+            if WorkBuddyCatalog.isZeroPrice(entry["_meta"]?["credits"]) { model.freeAccess = .free }
             guard let metadata = entry["_meta"], metadata["supportsReasoning"] == false || metadata["effortOptions"]?.array != nil else { return }
             model.effortOptionsKnown = true
             model.efforts = metadata["supportsReasoning"] == false ? [] : ACPMapping.values(metadata["effortOptions"])

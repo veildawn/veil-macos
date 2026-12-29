@@ -108,6 +108,7 @@ struct ComposerQuotaCard: View {
 
     @ViewBuilder private var status: some View {
         let label: Text? = switch UsageMetrics.severity(for: account, now: now) {
+        case .noSubscription: Text("usage.status.no_subscription")
         case .exhausted: Text("usage.status.exhausted").foregroundStyle(Self.danger)
         case .warning: Text("usage.status.warning").foregroundStyle(Self.caution)
         case .pastReset: Text("usage.status.past_reset").foregroundStyle(Self.caution)

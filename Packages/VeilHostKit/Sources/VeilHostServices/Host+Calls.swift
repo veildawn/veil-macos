@@ -282,8 +282,9 @@ extension HostContext {
             throw record.error ?? DomainError(VPErrorCode.providerUnsupported, ["driver": record.driver])
         }
         try await library.verifyInstallation(record)
-        let context = ProbeContext(instanceID: id, environment: try await library.variables(record), executablePath: record.executablePath,
+        var context = ProbeContext(instanceID: id, environment: try await library.variables(record), executablePath: record.executablePath,
                                    processObserver: observer)
+        context.installedVersion = record.version.flatMap { SemanticVersion($0) }
         let account: AccountInfo?
         do {
             account = try await driver.accountUsage(context)

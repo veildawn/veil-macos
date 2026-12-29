@@ -27,6 +27,7 @@ final class HostStore {
     let shell = ShellStore()
     let agentLibrary = AgentLibraryModel()
     let usage = UsageStore()
+    let modelLoads = ModelLoadStore()
     private(set) var refreshingCatalogs: Set<String> = []
     private(set) var catalogFailures: [String: String] = [:]
     let schedules = ScheduledTasksStore()

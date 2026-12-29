@@ -45,10 +45,12 @@ extension HistoryImporter {
                     let origin = (payload["originator"] as? String ?? "").lowercased()
                     let entry = (payload["source"] as? String)?.lowercased()
                     if (payload["source"] as? [String: Any])?["subagent"] != nil || entry == "subagent" { subagent = true; return }
-                    if ["codex desktop", "codex_desktop", "codex_app"].contains(origin) || entry == "desktop" {
-                        client = .codexDesktop
-                    } else if entry == "cli" || (entry == nil && ["codex_cli_rs", "codex_cli"].contains(origin)) {
-                        client = .codexCLI
+                    if source != .traeCLI {
+                        if ["codex desktop", "codex_desktop", "codex_app"].contains(origin) || entry == "desktop" {
+                            client = .codexDesktop
+                        } else if entry == "cli" || (entry == nil && ["codex_cli_rs", "codex_cli"].contains(origin)) {
+                            client = .codexCLI
+                        }
                     }
                     if let id = payload["id"] as? String, !id.isEmpty {
                         sessionID = id
@@ -171,9 +173,22 @@ extension HistoryImporter {
         }
     }
 
+    /// TRAE stores runtime context alongside user input. Apply its per-part
+    /// provenance to both text and images, including mixed messages.
+    private static func messageParts(_ payload: [String: Any]) -> [[String: Any]]? {
+        guard let parts = payload["content"] as? [[String: Any]] else { return nil }
+        guard payload["role"] as? String == "user",
+              let metadata = payload["internal_chat_message_metadata_passthrough"] as? [String: Any],
+              let entries = metadata["content_item_metadata"] as? [[String: Any]], entries.count == parts.count else { return parts }
+        return zip(parts, entries).compactMap { part, entry in
+            let provenance = entry["provenance"] as? [String: Any]
+            return provenance?["type"] as? String == "harness" ? nil : part
+        }
+    }
+
     private static func codexImages(_ object: [String: Any]) -> [String] {
         guard let payload = object["payload"] as? [String: Any], payload["role"] as? String == "user",
-              let parts = payload["content"] as? [[String: Any]] else { return [] }
+              let parts = messageParts(payload) else { return [] }
         return parts.compactMap { $0["type"] as? String == "input_image" ? $0["image_url"] as? String : nil }
     }
 
@@ -186,7 +201,7 @@ extension HistoryImporter {
             return trimmed.isEmpty ? nil : (role, trimmed)
         }
         if let role = payload["role"] as? String, role == "user" || role == "assistant",
-           let parts = payload["content"] as? [[String: Any]] {
+           let parts = messageParts(payload) {
             let joined = parts.compactMap { $0["text"] as? String }
                 .joined(separator: "\n")
                 .trimmingCharacters(in: .whitespacesAndNewlines)

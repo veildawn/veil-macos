@@ -90,8 +90,16 @@ public enum VeilLabels {
         }
     }
 
+    /// Some login kinds already identify the full membership. Older probes
+    /// repeated the same information as an English plan name.
+    private static func membershipTitle(_ kind: String) -> String? {
+        let title = dynamic("account.membership.\(kind)", fallback: "")
+        return title.isEmpty ? nil : title
+    }
+
     /// The kind of login and, when the plan is known, the plan: "ChatGPT Plus", "API key".
     public static func account(_ account: VPAccountInfo) -> String {
+        if let title = membershipTitle(account.kind) { return title }
         let kind = dynamic("account.kind.\(account.kind)", fallback: account.kind)
         let plan = account.plan.isEmpty ? "" : dynamic("account.plan.\(account.plan)", fallback: account.plan)
         if kind.isEmpty { return plan }
@@ -112,6 +120,7 @@ public enum VeilLabels {
         let sameIdentity = live.accountName.isEmpty || probed.accountName.isEmpty || live.accountName == probed.accountName
         let fallback = sameIdentity && (live.kind.isEmpty || live.kind == probed.kind) ? probed : VPAccountInfo()
         let kind = live.kind.isEmpty ? fallback.kind : live.kind
+        if let title = membershipTitle(kind) { return title }
         if let plan = planTitle(live.plan) ?? planTitle(fallback.plan) {
             if kind == "chatgpt", !plan.localizedCaseInsensitiveContains("ChatGPT") {
                 let issuer = string("account.kind.chatgpt")

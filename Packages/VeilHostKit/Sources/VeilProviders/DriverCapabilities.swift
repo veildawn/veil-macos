@@ -87,6 +87,7 @@ struct DriverPolicy: Sendable, Equatable {
     var quota = Quota()
     var verificationPlans: [String: String] = [:]
     var interactivePlan: InteractivePlan?
+    var loginAccountKinds: [String: Set<String>] = [:]
 
     struct InteractivePlan: Sendable, Equatable {
         let prefix: String
@@ -97,7 +98,11 @@ struct DriverPolicy: Sendable, Equatable {
 
 extension InstanceRecord {
     public func hasAccountPlan(_ target: String) -> Bool {
-        if let plan = DriverRegistry.builtInDescriptors[driver]?.policy.interactivePlan {
+        let policy = DriverRegistry.builtInDescriptors[driver]?.policy
+        if let kinds = policy?.loginAccountKinds[target] {
+            return account.map { kinds.contains($0.kind) } ?? false
+        }
+        if let plan = policy?.interactivePlan {
             let id = plan.providerID(for: target)
             return models.contains { $0.supportsInteractiveApproval && $0.providerID == id }
         }

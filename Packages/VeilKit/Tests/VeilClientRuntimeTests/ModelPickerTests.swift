@@ -133,6 +133,36 @@ private let tier = VPSelectionOption.serviceTier
 }
 
 @Suite struct ModelPickerRowsTests {
+    @Test func loginRegionsAndProviderSetupNeverAppearAsPlans() {
+        var agent = provider("pin_account", models: [luna])
+        agent.capabilities.accountLoginTargets = ["mainland-cn": "CN", "global": "Global"]
+        for kind in [VPLoginTargetKind.region, .modelProvider, .unspecified] {
+            agent.capabilities.loginTargetKind = kind
+            agent.capabilities.appAccountModelExamples = ["preview"]
+            #expect(!ModelPickerRows.showsAccountPlans(for: agent))
+        }
+        agent.capabilities.loginTargetKind = .accountPlan
+        agent.capabilities.appAccountModelExamples = []
+        agent.capabilities.accountLoginTargets = ["personal": "Personal", "enterprise": "Enterprise"]
+        #expect(!ModelPickerRows.showsAccountPlans(for: agent))
+    }
+
+    @Test func onlyAdvertisedModelPlansHaveAPickerMenu() {
+        var agent = provider("pin_plan", driver: "zcode", models: [luna])
+        agent.capabilities.loginTargetKind = .accountPlan
+        agent.capabilities.appAccountModelExamples = ["preview"]
+        #expect(!ModelPickerRows.showsAccountPlans(for: agent))
+        agent.capabilities.accountLoginTargets = ["bigmodel": "BigModel"]
+        #expect(ModelPickerRows.showsAccountPlans(for: agent))
+        #expect(ModelPickerRows.of(agent).map(\.model?.id) == [luna.id])
+
+        agent.capabilities.appAccountModelExamples = []
+        agent.models[0].promptLoginTarget = "bigmodel"
+        #expect(ModelPickerRows.showsAccountPlans(for: agent))
+        agent.models[0].promptLoginTarget = "removed"
+        #expect(!ModelPickerRows.showsAccountPlans(for: agent))
+    }
+
     @Test func providerFilteringKeepsExactRoutesAndFavoritesForIdenticalModelNames() throws {
         var first = model("p/family/shared", isDefault: true, efforts: ["low"])
         first.displayName = "Shared"

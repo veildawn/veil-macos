@@ -24,6 +24,7 @@ import VeilToolchain
         #expect(entry.installCommand == "npm install -g @tencent-ai/codebuddy-code@latest")
         #expect(entry.executable == "codebuddy")
         #expect(profile.arguments == ["--acp", "--strict-mcp-config", "--setting-sources", "user"])
+        #expect(profile.isolation?.staticVariables["CODEBUDDY_DISABLE_PRODUCT_CACHE"] == "1")
         #expect(driver.descriptor.requiresSessionForLogin)
         #expect(!driver.descriptor.supportsPassiveLoginCheck)
         let caps = profile.capabilities
@@ -105,6 +106,145 @@ import VeilToolchain
         #expect(found.models.last?.efforts == ["low", "high"])
         #expect(found.slashCommands.contains { $0.name == "test-skill" })
         #expect(server.requests.withLock { $0.count } == 2)
+    }
+
+    @Test func freeAccessRequiresAnExplicitPriceOrQuotaAndKeepsRoutingIDs() throws {
+        let features: JSONValue = [
+            "productFeatures": ["ModelFreeQuota": true],
+            "productFeaturesConfig": ["ModelRateLimitCap": ["lines": [
+                ["freeId": "flash", "paidId": "flash-paid", "displayName": "Hy4.1 flash"],
+                ["freeId": "missing", "paidId": "only-paid"],
+            ]]],
+        ]
+        let selector: JSONValue = ["id": "model", "type": "select", "currentValue": "flash-paid", "options": [
+            ["value": "auto", "name": "Auto"],
+            ["value": "flash-paid", "name": "Hy4.1 flash", "_meta": ["credits": "x0.03"]],
+            ["value": "flash", "name": "Hy4.1 flash", "_meta": ["credits": "x0.03"]],
+            ["value": "kimi-k3-2", "name": "Kimi-K3"],
+            ["value": "kimi-k3.2-flash", "name": "Kimi-K3.2-Flash"],
+            ["value": "only-paid", "name": "Paid"],
+            ["value": "hy3", "name": "Hy3", "_meta": ["credits": "x0.00 credits"]],
+            ["value": "hy3-x", "name": "Hy3", "_meta": ["credits": "x0.05 credits"]],
+            ["value": "custom-local:flash", "name": "Hy4.1 flash"],
+        ]]
+        let raw = ACPMapping.catalog(models: nil, configOptions: ["model": selector], profile: .workbuddy)
+        let result = WorkBuddyCatalog.normalize(raw, features: features)
+        #expect(result.map(\.displayName) == ["Auto", "Hy4.1 flash", "Kimi-K3", "Kimi-K3.2-Flash", "Paid", "Hy3", "Hy4.1 flash"])
+        #expect(result.filter(\.isDefault).map(\.id) == ["flash"])
+        #expect(result.compactMap(\.freeAccess) == [.limited, .free])
+        #expect(result.last?.id == "custom-local:flash")
+        #expect(!WorkBuddyCatalog.isZeroPrice("x0.002 credits"))
+        #expect(!WorkBuddyCatalog.isZeroPrice("0.00x after discount"))
+        #expect(WorkBuddyCatalog.isZeroPrice("0.00x"))
+        #expect(WorkBuddyCatalog.isZeroPrice(0))
+        let fallback = WorkBuddyCatalog.normalize(raw, features: nil)
+        #expect(fallback.map(\.id) == result.map(\.id))
+        #expect(fallback.first { $0.id == "flash" }?.freeAccess == nil)
+    }
+
+    @Test func loadDiscoveryOnlyUsesIsolatedMainlandCatalogModels() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: home) }
+        let config = home.appendingPathComponent(".codebuddy")
+        let storage = config.appendingPathComponent("local_storage")
+        try fm.createDirectory(at: storage, withIntermediateDirectories: true)
+        var environment = ["HOME": home.path, "CODEBUDDY_CONFIG_DIR": config.path, "VEIL_AGENT_INSTANCE": "w"]
+        let metadata: JSONValue = ["productFeatures": ["ModelBusyStatus": true, "ModelFreeQuota": true],
+            "productFeaturesConfig": ["ModelRateLimitCap": ["lines": [["freeId": "m", "paidId": "paid"]]]]]
+        let product: JSONValue = [["storedAt": 1, "data": [
+            "productFeatures": ["ModelBusyStatus": true], "links": ["helpLink": "https://copilot.tencent.com/docs/ide/"],
+            "agents": [["name": "cli", "models": ["m", "paid", "custom-local:x", "unlisted"]]],
+        ]]]
+        let features = storage.appendingPathComponent("entry_4348632e75ae0692960c04ccaf0a17df.info")
+        try metadata.serialized().write(to: features)
+        try product.serialized().write(to: storage.appendingPathComponent("entry_21caf7919e993ca71d2c4f280574d575.info"))
+        let models = ["m", "paid", "custom-local:x", "local"].map { ModelInfo(id: $0) }
+        let resolve = WorkBuddyCatalog.snapshot(environment: environment)
+        let result = resolve(models)
+        #expect(result.map(\.id) == ["m", "custom-local:x", "local"])
+        #expect(result.filter { $0.reportsLoad == true }.map(\.id) == ["m"])
+        #expect(result.first?.freeAccess == .limited)
+        environment["CODEBUDDY_INTERNET_ENVIRONMENT"] = "external"
+        #expect(!WorkBuddyCatalog.snapshot(environment: environment)(models).contains { $0.reportsLoad == true })
+        environment["CODEBUDDY_INTERNET_ENVIRONMENT"] = "internal"
+        environment["CODEBUDDY_BASE_URL"] = "http://127.0.0.1"
+        #expect(!WorkBuddyCatalog.snapshot(environment: environment)(models).contains { $0.reportsLoad == true })
+        try fm.moveItem(at: features, to: home.appendingPathComponent("old"))
+        try fm.createSymbolicLink(at: features, withDestinationURL: home.appendingPathComponent("old"))
+        #expect(resolve(models) == models)
+    }
+
+    @Test func freshSelectorAfterCommandsReplacesStartupCatalog() async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1],
+            "session/new": ["sessionId": "w", "configOptions": [
+                ["id": "model", "type": "select", "currentValue": "old", "options": [["value": "old", "name": "Old"]]],
+            ]],
+        ], lateNotifications: [("session/update", ["sessionId": "w", "update": [
+            "sessionUpdate": "available_commands_update", "availableCommands": [["name": "compact"]]
+        ]])])
+        defer { server.finish() }
+        let rpc = JSONRPCConnection(input: server.toClient, writer: server.receive, includeVersion: true)
+        async let found = ACPDriver.harvestResult(rpc: rpc, profile: .workbuddy, workspace: "/tmp", instance: .make())
+        _ = await server.waitForRequests(2)
+        try await Task.sleep(for: .milliseconds(100))
+        server.announce([["id": "model", "options": [["value": "unrelated"]]]], session: "child")
+        server.announce([["id": "model", "type": "select", "currentValue": "new", "options": [
+            ["value": "new", "name": "Kimi-K3.2-Flash"],
+        ]]], session: "w")
+        let updated = try await found
+        #expect(updated.models.map(\.displayName) == ["Kimi-K3.2-Flash"])
+        #expect(updated.models.first?.isDefault == true)
+        #expect(server.requests.withLock { $0.count } == 2)
+    }
+
+    @Test func liveSnapshotsRemoveOldModelsWithoutChangingDefaultOnSelection() async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1],
+            "session/new": ["sessionId": "w", "configOptions": [
+                ["id": "model", "type": "select", "currentValue": "old", "options": [["value": "old"]]],
+            ]],
+        ])
+        defer { server.finish() }
+        let rpc = JSONRPCConnection(input: server.toClient, writer: server.receive, includeVersion: true)
+        let instance = InstanceID.make()
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: instance, workspacePath: "/tmp",
+                                     selection: ModelSelection(instance: instance), runtimeMode: .supervised, environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: .workbuddy, request: request)
+        var events = session.events.makeAsyncIterator()
+        #expect(await events.next()?.event == .sessionReady(nativeSessionID: "w"))
+        guard case .modelsPublished = await events.next()?.event else { Issue.record("Missing startup catalog"); return }
+        let choices: JSONValue = [["value": "a", "name": "Auto"], ["value": "b", "name": "Kimi-K3"]]
+        server.announce([["id": "model", "type": "select", "currentValue": "a", "options": choices]], session: "w")
+        guard case let .modelsPublished(models) = await events.next()?.event else { Issue.record("Missing full refresh"); return }
+        #expect(models.map(\.id) == ["a", "b"])
+        #expect(session.state.withLock { $0.defaultModel } == "a")
+        server.announce([["id": "model", "type": "select", "currentValue": "b", "options": choices]], session: "w")
+        server.announce([["id": "model", "type": "select", "currentValue": "b",
+                          "options": [["value": "a", "name": "Auto"], ["value": "b", "name": "Kimi-K3.2-Flash"]]]], session: "w")
+        guard case let .modelsPublished(changed) = await events.next()?.event else { Issue.record("Expected a new snapshot"); return }
+        #expect(changed.last?.displayName == "Kimi-K3.2-Flash")
+        #expect(changed.first?.isDefault == true)
+        await session.close()
+    }
+
+    @Test func loadIsTransientAndLimitedToRequestedModels() async throws {
+        let levels = await WorkBuddyCatalog.load(["a", "b", "c", "d", "e"]) { request in
+            #expect(request.httpMethod == "POST")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            let body = try JSONValue.parse(request.httpBody ?? Data())
+            #expect(body == ["models": ["a", "b", "c", "d", "e"]])
+            let response: JSONValue = ["code": 0, "data": [
+                ["model": "a", "busy_level": "busy"], ["model": "b", "busy_level": "congested"],
+                ["model": "c", "busy_level": "unknown"], ["model": "d", "busy_level": "normal"],
+                ["model": "e", "busy_level": "queued"], ["model": "other", "busy_level": "unavailable"],
+            ]]
+            return (200, try response.serialized())
+        }
+        #expect(levels == ["a": "busy", "b": "congested", "e": "queued"])
+        let offline = await WorkBuddyCatalog.load(["a"]) { _ in (503, Data()) }
+        #expect(offline.isEmpty)
     }
 
     /// Point at an installed CLI. Uses disposable homes and a loopback model.

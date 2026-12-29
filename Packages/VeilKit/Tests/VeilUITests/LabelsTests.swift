@@ -17,12 +17,33 @@ import VeilProtocol
         account.accountName = "second"
         #expect(VeilLabels.usagePlan(account, instance: instance) == VeilLabels.string("usage.plan.unreported"))
         instance = VPProviderInstance()
+        account.kind = ""
+        account.plan = "x_premium"
+        #expect(VeilLabels.usagePlan(account, instance: instance) == "X Premium")
+        account.plan = "x_premium_plus"
+        #expect(VeilLabels.usagePlan(account, instance: instance) == "X Premium+")
         account.kind = "opencode_go"
         account.plan = "go"
         #expect(VeilLabels.usagePlan(account, instance: instance) == "Go")
         account.kind = "api_key"
         account.plan = ""
         #expect(VeilLabels.usagePlan(account, instance: instance) == VeilLabels.string("account.kind.api_key"))
+    }
+
+    @Test func membershipLabelsHideLoginCodesAndRedundantPlanNames() {
+        for (kind, oldPlan) in [
+            ("trae_personal", "Personal"), ("trae_enterprise", "Enterprise"),
+            ("trae_employee", "Employee"), ("trae_private_deployment", "Private Deployment"), ("trae", "")
+        ] {
+            let title = VeilLabels.dynamic("account.membership.\(kind)", fallback: "")
+            #expect(!title.isEmpty && !title.contains(kind))
+            let account = VPAccountInfo.with { $0.kind = kind }
+            let instance = VPProviderInstance.with { $0.account.kind = kind; $0.account.plan = oldPlan }
+            #expect(VeilLabels.account(account) == title)
+            #expect(VeilLabels.account(instance.account) == title)
+            #expect(VeilLabels.usagePlan(nil, instance: instance) == title)
+            #expect(VeilLabels.usagePlan(account, instance: instance) == title)
+        }
     }
 
     @Test func usageProviderShowsReportedTitleOrProductWithoutCurrency() {

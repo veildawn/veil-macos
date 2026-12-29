@@ -3234,7 +3234,51 @@ public nonisolated struct VPModelInfo: Sendable {
 
   public var excludesExternalMcp: Bool = false
 
+  public var freeAccess: VPModelInfo.FreeAccess = .unspecified
+
+  /// Live load is requested separately and never stored with the catalog.
+  public var reportsLoad: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// A free allowance can have a daily quota or an end date.
+  public nonisolated enum FreeAccess: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case unspecified // = 0
+    case free // = 1
+    case limited // = 2
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .unspecified
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .unspecified
+      case 1: self = .free
+      case 2: self = .limited
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .unspecified: return 0
+      case .free: return 1
+      case .limited: return 2
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [VPModelInfo.FreeAccess] = [
+      .unspecified,
+      .free,
+      .limited,
+    ]
+
+  }
 
   public init() {}
 }
@@ -6902,7 +6946,7 @@ nonisolated extension VPServiceTier: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension VPModelInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ModelInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}is_default\0\u{1}efforts\0\u{3}default_effort\0\u{1}hidden\0\u{3}service_tiers\0\u{3}default_service_tier\0\u{3}provider_id\0\u{3}provider_name\0\u{3}prompt_login_target\0\u{3}session_binding\0\u{3}non_interactive_approvals\0\u{3}excludes_external_mcp\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}display_name\0\u{3}is_default\0\u{1}efforts\0\u{3}default_effort\0\u{1}hidden\0\u{3}service_tiers\0\u{3}default_service_tier\0\u{3}provider_id\0\u{3}provider_name\0\u{3}prompt_login_target\0\u{3}session_binding\0\u{3}non_interactive_approvals\0\u{3}excludes_external_mcp\0\u{3}free_access\0\u{3}reports_load\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6924,6 +6968,8 @@ nonisolated extension VPModelInfo: SwiftProtobuf.Message, SwiftProtobuf._Message
       case 12: try { try decoder.decodeSingularEnumField(value: &self.sessionBinding) }()
       case 13: try { try decoder.decodeSingularBoolField(value: &self.nonInteractiveApprovals) }()
       case 14: try { try decoder.decodeSingularBoolField(value: &self.excludesExternalMcp) }()
+      case 15: try { try decoder.decodeSingularEnumField(value: &self.freeAccess) }()
+      case 16: try { try decoder.decodeSingularBoolField(value: &self.reportsLoad) }()
       default: break
       }
     }
@@ -6972,6 +7018,12 @@ nonisolated extension VPModelInfo: SwiftProtobuf.Message, SwiftProtobuf._Message
     if self.excludesExternalMcp != false {
       try visitor.visitSingularBoolField(value: self.excludesExternalMcp, fieldNumber: 14)
     }
+    if self.freeAccess != .unspecified {
+      try visitor.visitSingularEnumField(value: self.freeAccess, fieldNumber: 15)
+    }
+    if self.reportsLoad != false {
+      try visitor.visitSingularBoolField(value: self.reportsLoad, fieldNumber: 16)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6990,9 +7042,15 @@ nonisolated extension VPModelInfo: SwiftProtobuf.Message, SwiftProtobuf._Message
     if lhs.sessionBinding != rhs.sessionBinding {return false}
     if lhs.nonInteractiveApprovals != rhs.nonInteractiveApprovals {return false}
     if lhs.excludesExternalMcp != rhs.excludesExternalMcp {return false}
+    if lhs.freeAccess != rhs.freeAccess {return false}
+    if lhs.reportsLoad != rhs.reportsLoad {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension VPModelInfo.FreeAccess: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0FREE_ACCESS_UNSPECIFIED\0\u{1}FREE_ACCESS_FREE\0\u{1}FREE_ACCESS_LIMITED\0")
 }
 
 nonisolated extension VPProviderPreferences: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

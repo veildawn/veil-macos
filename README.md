@@ -121,11 +121,11 @@ Select a skill from one of these four packages and click **PDF Guide** to read i
 
 Skill descriptions are translated with each Veil release. A new skill without a translation shows its original description. Updating a package does not translate its instructions or change the language of the source file.
 
-Import local conversations from Codex, Claude Code, Pi, Devin, and Antigravity by project, or open **All sessions** to preview, filter, and select individual conversations. Project selection includes new sessions from ready agents. Review updates to existing sessions separately. Pi imports the active branch from `~/.pi/agent/sessions`.
+Import local conversations from Codex, TRAE CLI, Claude Code, Pi, Devin, and Antigravity by project, or open **All sessions** to preview, filter, and select individual conversations. Project selection includes new sessions from ready agents. Review updates to existing sessions separately. Pi imports the active branch from `~/.pi/agent/sessions`.
 
 Imports preserve original message times when available. Click a work duration to inspect intermediate steps. Hover over the marks along the left edge of the conversation to preview questions and answers, then click to jump. ⌘F automatically searches earlier messages.
 
-Codex supports both JSONL and compressed JSONL (.jsonl.zst). Imports restore available user images, tool screenshots and Antigravity patches as local attachments. Historical commands and tools appear as read-only summaries. Plans, answers and activity use shared read-only views. Syncing an unchanged, linked text-only Codex import can restore richer content in place if you have not continued the conversation locally.
+Codex and TRAE CLI support both JSONL and compressed JSONL (.jsonl.zst). Imports restore available user images, tool screenshots and Antigravity patches as local attachments. Historical commands and tools appear as read-only summaries. Plans, answers and activity use shared read-only views. Syncing an unchanged, linked text-only Codex import can restore richer content in place if you have not continued the conversation locally.
 
 Antigravity requires local JSONL transcripts. Antigravity imports include read-only plans, questions, activity summaries, errors, and links to local artifacts. HTML previews start with scripts disabled. You can enable isolated interaction for supported local visualizations. If a previous text-only import shows **Original history changed**, choose **Keep both** to restore the expanded history in a new thread.
 
@@ -136,20 +136,20 @@ Under **Settings → Threads & Concurrency → Orchestration**, Automatic tries 
 
 | Integration | Agent and executable |
 | --- | --- |
-| Native | Claude Code (`claude`), Codex (`codex`), ZCode (`zcode`), Pi (`pi`) |
+| Native | Claude Code (`claude`), Codex (`codex`), TRAE (`traecli`), ZCode (`zcode`), Pi (`pi`) |
 | Agent Client Protocol | Antigravity (`agy`), Kiro (`kiro-cli`), Grok Build (`grok`), Kimi Code (`kimi`), Devin (`devin`), DeepSeek (`dsh`), OpenCode 2.x (`opencode`), WorkBuddy Code (`codebuddy`) |
 
 Isolated agent instances without saved permissions can use your Mac’s Git and GitHub CLI configuration, SSH agent and npm configuration by default. Saved choices are preserved. Open **Isolation & Grants** for the instance to turn off individual permissions. Changes take effect on the next turn. Reopen any existing terminals.
 
 Follow-up messages use **Steer** by default on Mac, paired phones and the CLI. If you switch agents or models while a reply is streaming, your next message waits for that turn to finish. When another agent takes over, the handoff includes the rest of the reply. In **Settings → Threads & Concurrency → Follow-up messages**, choose **Queue** to wait for the current turn to finish. A queued message for the same member and model can still be steered. The CLI accepts an explicit `--steer`. If steering is unavailable or rejected, the message is queued. If delivery is uncertain, check the conversation before resending.
 
-Update older installations before starting a conversation. Veil requires Kimi Code 2.10.1, Antigravity 1.5.31, Kiro 3.13.0, Grok Build 1.0.116, Devin 3000.17.20, OpenCode 2.6.6, WorkBuddy Code CLI 2.192.0 and ZCode CLI 0.18.4 or later.
+Update older installations before starting a conversation. Veil requires TRAE CLI 0.226.0, Kimi Code 2.10.1, Antigravity 1.5.31, Kiro 3.13.0, Grok Build 1.0.116, Devin 3000.17.20, OpenCode 2.6.6, WorkBuddy Code CLI 2.192.0 and ZCode CLI 0.18.4 or later.
 
 Kimi Code uses a private local server for conversations and ACP for model discovery. DeepSeek receives guidance through a temporary plugin in its ACP process. Each agent decides when to consume input during generation or tool use.
 
 If ZCode still shows you as signed out after authorizing BigModel or Z.AI, go to **Agents → ZCode** and click **Check Again**. Veil checks the models available in that instance. Account models available only through ZCode’s interactive CLI have a separate session per model.
 
-Codex and ZCode’s desktop app-server share a process across workspaces within each instance when launch settings match. Antigravity 1.6.1 and later can also share a process when the agent supports closing and resuming sessions and needs no dedicated relay. With external stdio MCP enabled, Antigravity shares a process only within the same working directory so tools start in the right location.
+Codex, TRAE CLI and ZCode’s desktop app-server each share a process across workspaces within the same instance when launch settings match. Antigravity 1.6.1 and later can also share a process when the agent supports closing and resuming sessions and needs no dedicated relay. With external stdio MCP enabled, Antigravity shares a process only within the same working directory so tools start in the right location.
 
 Veil periodically releases idle, resumable sessions and reopens them on your next message. For sessions using dedicated agents or stdio MCP, the default idle budget is two sessions per instance and six across all instances. A single session can start several tool processes.
 
@@ -159,11 +159,11 @@ Background browser pages may pause scripts after five idle minutes, or after 30 
 
 Run `veil status` to see live sessions, process counts and memory by instance. The physical footprint covers the tracked agent processes and excludes their child processes. `veil status --json` reports `liveSessions`, `processes` and, when available, `footprintBytes`.
 
-Paste a video file into the composer to send it or steer with it. Keep the local file in place until the agent finishes. Kimi accepts video on compatible models. Codex receives the file path and up to four sampled frames per video (eight per message), without audio. Other agents receive a file reference. Kiro, Grok and ZCode also use file references for image guidance. The agent needs permission to read referenced files.
+Paste a video file into the composer to send it or steer with it. Keep the local file in place until the agent finishes. Kimi accepts video on compatible models. Codex and TRAE receive the file path and up to four sampled frames per video (eight per message), without audio. Other agents receive a file reference. Kiro, Grok and ZCode also use file references for image guidance. The agent needs permission to read referenced files.
 
 Use `/compact` in a conversation with existing messages to summarize older context. Veil uses the agent’s native compaction and keeps the visible conversation history. Grok and Devin must advertise the command in the current session.
 
-Codex, Kimi Code and Pi (1.10.0 or later) support rollback. Use the rollback button below a reply or right-click the original prompt to undo that turn and all later turns. In a Git project you can also restore files. Rollback appears only for identifiable turns in the current session. Kimi cannot undo turns across a context compaction.
+Codex, TRAE, Kimi Code and Pi (1.10.0 or later) support rollback. Use the rollback button below a reply or right-click the original prompt to undo that turn and all later turns. In a Git project you can also restore files. Rollback appears only for identifiable turns in the current session. Kimi cannot undo turns across a context compaction.
 
 **Fork from here** starts a new thread with context through the selected message. Veil passes this context to the agent on the first ordinary prompt. **Retry** regenerates a reply with its original model after rollback. If rollback is unavailable, **Ask another model** sends a new message and keeps the earlier reply. A failed prompt can be retried directly if the agent never accepted it.
 
@@ -171,19 +171,21 @@ Veil uses a private ACP process for OpenCode 2.x. You can switch models, resume 
 
 DeepSeek requires `dsh` 0.3.0-rc.4 or later. Veil detects the Mac app in Applications or a CLI installed with `npm install -g @deepseek-ai/dsh@latest`. In **Model Providers**, add a DeepSeek API key or a custom provider. Each instance uses its own `DSH_HOME` and ACP profile. Desktop credentials and plugins are not imported.
 
+Veil connects to [TRAE CLI](https://docs.trae.cn/cli_get-started-with-trae-cli?lang=zh) through its experimental native `app-server` interface. Open **Agents → TRAE** to install the CLI and choose personal or enterprise sign-in. Each instance has its own configuration, credentials, skills and session history. The history importer reads local TRAE CLI sessions from `~/.trae/cli/sessions`.
+
 WorkBuddy Code uses the [standalone CLI over ACP](https://wb.tencentbuddy.com/docs/cli/acp). Install it from **Agents → WorkBuddy Code** or run `npm install -g @tencent-ai/codebuddy-code@latest`. Create one instance per account and choose mainland China or global sign-in to authorize in your browser. API keys use the mainland China service. Veil leaves desktop credentials untouched. Each instance gets its own configuration, login files, session history and `.codebuddy/skills` directory. Veil applies skill and MCP settings per instance and project. The CLI can still read files in a shared workspace, including project skills and `.codebuddy/models.json`.
 
 Open **Settings → Model settings → Add custom provider**, select a provider, enter one API key and review the models. Presets automatically detect compatible APIs. For **Custom provider**, fill in one or more addresses for Chat Completions, Responses and Anthropic Messages. They can use different hosts or paths. Enter a base URL or a standard endpoint ending in `/v1/chat/completions`, `/v1/responses` or `/v1/messages`. Leave unused fields blank. Every address you enter must pass verification with the same key before Veil saves the connection. Choose **Link instance** to share the connection. Each instance uses a compatible API automatically. You can also choose **Link provider** in an instance’s **Model Providers** panel. Changes to the API key, endpoint or model settings apply to every linked instance. Unlinking affects only the selected instance. Unlink all instances before deleting a shared provider.
 
-For Codex and Claude Code, link one shared provider per instance before its first native sign-in. Signing out later does not restore eligibility. You can also use an untouched default instance from an earlier version. Veil checks its saved sign-in and session history, then verifies that the instance has no native credentials. If the option is missing, recheck the instance in **Agents**.
+For Codex, TRAE and Claude Code, link one shared provider per instance before its first native sign-in. Signing out later does not restore eligibility. You can also use an untouched default instance from an earlier version. Veil checks its saved sign-in and session history, then verifies that the instance has no native credentials. If the option is missing, recheck the instance in **Agents**.
 
-Codex requires a provider that supports Responses and keeps certificate verification enabled for HTTPS. You can switch between the provider’s models. Unlink it before using native sign-in, API key login or Azure.
+Codex and TRAE require a provider that supports Responses and keeps certificate verification enabled for HTTPS. You can switch between the provider’s models. Unlink it before using native sign-in. Codex also supports API key login and Azure after unlinking.
 
 Claude Code requires **Anthropic Messages**. Under **Add custom provider → Coding subscriptions**, select your plan and region, then enter the plan key. Subscription and pay-as-you-go connections are separate. Enter model IDs manually if the plan has no model list. You can switch between selected models. Unlink before using native sign-in, API key login, Bedrock or Vertex.
 
 For presets with a matching [public ZCode template](https://github.com/zai-org/ZCode/blob/main/config/provider/zcode-builtin.json), including GLM Coding Plan, **Fetch models** and **Refresh list** load the models enabled by default for that product and region. Veil contacts ZCode and its CDN only when you request the list. You don't need ZCode installed, and neither request includes your API key. If the download fails, Veil keeps the current list. You can retry or add IDs manually. Custom addresses and presets without a matching template still use the provider’s `/models` endpoint.
 
-Veil combines the API-specific catalogs for OpenCode Zen and Go. **Chat**, **Responses** and **Messages** identify Chat Completions, OpenAI Responses and Anthropic Messages. A model can support more than one API. Claude Code only shows models compatible with Messages, and Codex only shows models compatible with Responses. Models that require an unsupported API are marked **Unsupported** and start unchecked.
+Veil combines the API-specific catalogs for OpenCode Zen and Go. **Chat**, **Responses** and **Messages** identify Chat Completions, OpenAI Responses and Anthropic Messages. A model can support more than one API. Claude Code only shows models compatible with Messages, and Codex and TRAE only show models compatible with Responses. Models that require an unsupported API are marked **Unsupported** and start unchecked.
 
 When API information is missing, Veil uses automatic detection. While adding or editing a connection, use the API menu beside a model or open **Parameters** to pin an API. Refreshing the catalog keeps that choice. Choose **Automatic** to follow the catalog again. For existing connections, choose **Refresh list** and save to pick up API information. A successful test of one model does not guarantee access to other models.
 

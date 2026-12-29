@@ -76,6 +76,7 @@ enum UsageSeverity: Equatable {
     case exhausted
     case warning
     case pastReset
+    case noSubscription
     case ok
     case empty
 }
@@ -170,8 +171,10 @@ enum UsageMetrics {
         if hasPastReset(account, now: now) {
             return .pastReset
         }
-        if account.usage.isEmpty && !account.hasCredits {
-            return .empty
+        if account.plan == "no_active_subscription" { return .noSubscription }
+        if account.usage.isEmpty {
+            guard account.hasCredits else { return .empty }
+            if isZeroBalance(account.credits) { return .exhausted }
         }
         return .ok
     }

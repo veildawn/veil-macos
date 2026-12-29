@@ -61,6 +61,20 @@ import VeilProtocol
         #expect(item.messages.map(\.text) == ["/review file", "Check tests", "OK"])
     }
 
+    @Test func traeRolloutsKeepTheirOwnDriverAndExcludeDeveloperContext() throws {
+        let item = try scan(".trae/cli/sessions/2026/12/28", [
+            #"{"type":"session_meta","payload":{"id":"trae-local","source":"cli","cwd":"/work/project"}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"private instructions"}]}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<system-reminder>Today</system-reminder>"}]}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"internal context"},{"type":"input_text","text":"Review this change"}],"internal_chat_message_metadata_passthrough":{"content_item_metadata":[{"provenance":{"type":"harness"}},{"provenance":{"type":"user"}}]}}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Looks good"}]}}"#
+        ])
+        #expect(item.source == .traeCLI)
+        #expect(item.source.driver == "trae")
+        #expect(item.sessionID == "trae-local")
+        #expect(item.messages.map(\.text) == ["Review this change", "Looks good"])
+    }
+
     @Test func titlesDoNotEchoCredentialsFromTheFirstPrompt() throws {
         let item = try scan(".codex/sessions", [
             #"{"type":"event_msg","payload":{"type":"user_message","message":"Demo 密码 sample-value"}}"#

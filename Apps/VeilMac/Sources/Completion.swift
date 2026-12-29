@@ -283,6 +283,7 @@ final class CompletionModel {
 
 /// A scrollable menu sharing the composer's width. Only mixed results need section titles.
 struct CompletionPanel: View {
+    @Environment(HostStore.self) private var host
     let model: CompletionModel
     let onSelect: () -> Void
     @Environment(\.colorSchemeContrast) private var contrast
@@ -307,6 +308,10 @@ struct CompletionPanel: View {
     var body: some View {
         let sections = model.sections
         let selectedID = model.selectedItem?.id
+        let loadInstances = Set(sections.flatMap(\.items).compactMap { item -> String? in
+            guard case let .model(row) = item, row.model?.reportsLoad == true else { return nil }
+            return row.provider.id
+        })
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         ScrollViewReader { proxy in
             ScrollView {
@@ -377,6 +382,7 @@ struct CompletionPanel: View {
         .font(.system(size: 13))
         .background(VeilTheme.background)
         .clipShape(shape)
+        .task(id: loadInstances) { await host.modelLoads.monitor(loadInstances, host: host) }
         .overlay(shape.strokeBorder(contrast == .increased ? VeilTheme.secondaryText : VeilTheme.border.opacity(0.7)).allowsHitTesting(false))
     }
 
@@ -424,7 +430,7 @@ private struct CompletionRow: View {
             row("@\(member.name)", member.duty) { MemberAvatarView(member.author, size: 18) }
         case let .model(model):
             let provider = VeilLabels.instance(model.provider)
-            row(model.model.map(VeilLabels.modelWithProvider) ?? provider, model.model == nil ? "" : provider) {
+            row(model.model.map(VeilLabels.modelWithProvider) ?? provider, model.model == nil ? "" : provider, model: model) {
                 AgentLogo(model.provider.driver, size: 15)
             }
         case let .command(name, detail, inputHint, _, source):
@@ -467,12 +473,14 @@ private struct CompletionRow: View {
         .help(Text(verbatim: detail.isEmpty ? title : "\(title) — \(detail)"))
     }
 
-    private func row(_ title: String, _ detail: String, truncation: Text.TruncationMode = .tail, @ViewBuilder icon: () -> some View) -> some View {
+    private func row(_ title: String, _ detail: String, truncation: Text.TruncationMode = .tail,
+                     model: ModelPickerRow? = nil, @ViewBuilder icon: () -> some View) -> some View {
         HStack(spacing: 8) {
             icon().frame(width: 16).accessibilityHidden(true)
             Text(verbatim: title)
                 .fontWeight(.medium)
                 .layoutPriority(1)
+            if let model, let info = model.model { ModelBadges(model: info, instance: model.provider.id) }
             if !detail.isEmpty {
                 Text(verbatim: detail)
                     .foregroundStyle(VeilTheme.primaryText.opacity(contrast == .increased ? 0.8 : selected ? 0.68 : 0.55))

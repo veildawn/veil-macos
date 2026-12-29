@@ -44,6 +44,8 @@ extension HistoryImporter {
             .transcripts(.init(source: .claudeProjects, directory: ".claude/projects", parse: parseClaude)),
             .transcripts(.init(source: .codexSessions, directory: ".codex/sessions", discover: { jsonLines($0, archives: true) },
                                parse: { parseCodex(path: $0, source: $1, modifiedAt: $2) }, join: joinCodexPages)),
+            .transcripts(.init(source: .traeCLI, directory: ".trae/cli/sessions", discover: { jsonLines($0, archives: true) },
+                               parse: { parseCodex(path: $0, source: $1, modifiedAt: $2) }, join: joinCodexPages)),
             .transcripts(.init(source: .piCLI, directory: ".pi/agent/sessions",
                                parse: { path, _, date in parsePi(path: path, modifiedAt: date) }))
         ] + antigravityReaders + [.store(scanDevin)]

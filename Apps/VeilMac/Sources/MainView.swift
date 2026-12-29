@@ -213,8 +213,6 @@ struct MainView: View {
                     switch sheet {
                     case let .login(provider, target, plan):
                         AccountLoginSheet(provider: provider, target: target, plan: plan)
-                    case let .environment(provider):
-                        AgentEnvironmentSheet(provider: provider, setup: host.setupStore(for: provider.id))
                     case let .modelProviders(provider):
                         ModelProvidersSheet(provider: provider)
                     }

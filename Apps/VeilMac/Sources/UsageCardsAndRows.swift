@@ -156,7 +156,7 @@ struct UsageAccountCard: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 header
-                if let account, account.layout == .unspecified, account.hasCredits {
+                if let account, account.layout == .unspecified, account.hasCredits, !account.usage.isEmpty {
                     balanceStrip
                 }
                 contentArea
@@ -199,14 +199,7 @@ struct UsageAccountCard: View {
                             .background(VeilTheme.accent.opacity(0.12), in: Capsule())
                     }
                 }
-                Text(verbatim: VeilLabels.usagePlan(account, instance: provider))
-                    .font(.system(size: 12))
-                    .foregroundStyle(VeilTheme.secondaryText)
-                    .lineLimit(2)
-                    .help(Text(verbatim: VeilLabels.driver(provider.driver)))
-                if let account {
-                    UsageAccountIdentityRow(account: account)
-                }
+                UsageAccountIdentityRow(title: VeilLabels.usagePlan(account, instance: provider), account: account)
             }
             Spacer(minLength: 6)
             HStack(spacing: 4) {
@@ -272,26 +265,6 @@ struct UsageAccountCard: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(VeilTheme.secondaryText)
                     .padding(.vertical, 4)
-            } else if account.usage.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    if account.layout == .creditVault {
-                        UsagePersonalizedBody(
-                            account: account,
-                            now: now,
-                            accent: accentColor,
-                            isExpanded: isExpanded,
-                            connected: connected,
-                            isLoading: isLoading,
-                            onToggleExpand: onToggleExpand,
-                            onRefresh: onRefresh
-                        )
-                    } else {
-                        Text("agents.account.no_quota_windows")
-                            .font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.tertiaryText)
-                            .padding(.vertical, 4)
-                    }
-                }
             } else {
                 UsagePersonalizedBody(
                     account: account,
@@ -423,17 +396,7 @@ struct UsageAccountListRow: View {
                             .background(VeilTheme.accent.opacity(0.12), in: Capsule())
                     }
                 }
-                Text(verbatim: VeilLabels.usagePlan(account, instance: provider))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(VeilTheme.secondaryText)
-                    .lineLimit(2)
-                    .help(Text(verbatim: VeilLabels.driver(provider.driver)))
-                if let account, !account.accountName.isEmpty {
-                    Text(verbatim: account.accountName)
-                        .font(.system(size: 11))
-                        .foregroundStyle(VeilTheme.tertiaryText)
-                        .lineLimit(1)
-                }
+                UsageAccountIdentityRow(title: VeilLabels.usagePlan(account, instance: provider), account: account)
             }
         }
         .frame(width: 205, alignment: .leading)
@@ -455,8 +418,10 @@ struct UsageAccountListRow: View {
                     .foregroundStyle(VeilTheme.danger)
                     .lineLimit(2)
             } else if let account {
-                if account.usage.isEmpty {
-                    Text(account.hasCredits ? "agents.account.no_quota_windows" : "usage.unavailable")
+                if account.usage.isEmpty && severity == .noSubscription {
+                    UsageStatusBadge(severity: severity)
+                } else if account.usage.isEmpty {
+                    Text(account.hasCredits ? "usage.balance" : "usage.unavailable")
                         .font(.system(size: 12))
                         .foregroundStyle(VeilTheme.secondaryText)
                         .lineLimit(1)
@@ -552,7 +517,7 @@ struct UsageAccountListRow: View {
     private var expandedDrawer: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text("usage.list.detail_header")
+                Text(account?.usage.isEmpty == true ? "usage.title" : "usage.list.detail_header")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(VeilTheme.primaryText)
                 UsageStatusBadge(severity: severity)
@@ -570,8 +535,8 @@ struct UsageAccountListRow: View {
                 Text(verbatim: failure.localizedMessage)
                     .font(.system(size: 12))
                     .foregroundStyle(VeilTheme.danger)
-            } else if let account, !account.usage.isEmpty {
-                if account.layout != .unspecified {
+            } else if let account, !account.usage.isEmpty || account.hasCredits {
+                if account.layout != .unspecified || account.usage.isEmpty {
                     UsagePersonalizedBody(
                         account: account,
                         now: now,
@@ -701,6 +666,20 @@ struct UsageCompactWindowChip: View {
     }
 }
 
+struct UsageBalanceLabel: View {
+    let account: VPAccountInfo
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("usage.balance")
+                .font(.system(size: 12))
+                .foregroundStyle(VeilTheme.secondaryText)
+            UsageBalanceView(account: account)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Distinguishes positive balance, unlimited, explicit zero, and unreported (PRV-09).
 struct UsageBalanceView: View {
     let account: VPAccountInfo?
@@ -755,6 +734,7 @@ struct UsageStatusBadge: View {
     private var spec: (title: LocalizedStringKey, tint: Color)? {
         switch severity {
         case .ok: ("usage.status.ok", VeilTheme.added)
+        case .noSubscription: ("usage.status.no_subscription", VeilTheme.secondaryText)
         case .warning: ("usage.status.warning", VeilTheme.warning)
         case .exhausted: ("usage.status.exhausted", VeilTheme.danger)
         case .pastReset: ("usage.status.past_reset", VeilTheme.warning)

@@ -39,7 +39,9 @@ MARKS = {
     "pi": (None, None, False, None),
     "opencode": (None, "#000000", True, None),
     "devin": ("devin-color", None, False, None),
-    "workbuddy": ("workbuddy-color", None, False, None),
+    "trae": ("trae-color", None, False, None),
+    # WorkBuddy Code uses the purple CodeBuddy mark, distinct from the green WorkBuddy app.
+    "workbuddy": ("codebuddy-color", None, False, None),
 }
 
 # The ZCode glyph (three strokes of the Z) in the 18-unit space of the

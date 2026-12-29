@@ -2629,6 +2629,9 @@ public nonisolated struct VPProviderUsageRequest: Sendable {
 
   public var instanceID: String = String()
 
+  /// Query model load for this instance without reading account usage.
+  public var modelLoadOnly: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2650,6 +2653,9 @@ public nonisolated struct VPProviderUsageResponse: Sendable {
   public mutating func clearAccount() {self._account = nil}
 
   public var checkedAtMs: Int64 = 0
+
+  /// Omitted for unknown or normal load.
+  public var modelLoad: Dictionary<String,String> = [:]
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -8646,7 +8652,7 @@ nonisolated extension VPProviderManifestRefreshResponse: SwiftProtobuf.Message, 
 
 nonisolated extension VPProviderUsageRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderUsageRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_id\0\u{3}model_load_only\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8655,6 +8661,7 @@ nonisolated extension VPProviderUsageRequest: SwiftProtobuf.Message, SwiftProtob
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.instanceID) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.modelLoadOnly) }()
       default: break
       }
     }
@@ -8664,11 +8671,15 @@ nonisolated extension VPProviderUsageRequest: SwiftProtobuf.Message, SwiftProtob
     if !self.instanceID.isEmpty {
       try visitor.visitSingularStringField(value: self.instanceID, fieldNumber: 1)
     }
+    if self.modelLoadOnly != false {
+      try visitor.visitSingularBoolField(value: self.modelLoadOnly, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPProviderUsageRequest, rhs: VPProviderUsageRequest) -> Bool {
     if lhs.instanceID != rhs.instanceID {return false}
+    if lhs.modelLoadOnly != rhs.modelLoadOnly {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8676,7 +8687,7 @@ nonisolated extension VPProviderUsageRequest: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension VPProviderUsageResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderUsageResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0\u{3}checked_at_ms\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0\u{3}checked_at_ms\0\u{3}model_load\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8686,6 +8697,7 @@ nonisolated extension VPProviderUsageResponse: SwiftProtobuf.Message, SwiftProto
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._account) }()
       case 2: try { try decoder.decodeSingularInt64Field(value: &self.checkedAtMs) }()
+      case 3: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.modelLoad) }()
       default: break
       }
     }
@@ -8702,12 +8714,16 @@ nonisolated extension VPProviderUsageResponse: SwiftProtobuf.Message, SwiftProto
     if self.checkedAtMs != 0 {
       try visitor.visitSingularInt64Field(value: self.checkedAtMs, fieldNumber: 2)
     }
+    if !self.modelLoad.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.modelLoad, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPProviderUsageResponse, rhs: VPProviderUsageResponse) -> Bool {
     if lhs._account != rhs._account {return false}
     if lhs.checkedAtMs != rhs.checkedAtMs {return false}
+    if lhs.modelLoad != rhs.modelLoad {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

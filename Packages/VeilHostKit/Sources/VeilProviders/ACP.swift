@@ -242,11 +242,8 @@ public struct ACPProfile: Sendable {
                                         steering: .text(method: "_x.ai/interject", field: "text", requiresAck: false), extensions: .grok,
                                         loginCheck: ACPLoginCheck(["--no-auto-update", "models"], unauthenticatedOutput: "not authenticated"),
                                         sessionModes: [:], approvesEverything: [.fullAccess], resume: true, imageInput: true, usageReporting: true, compaction: true,
-                                        usageCommand: .init(arguments: ["--no-auto-update", "usage", "--json"], map: UsageMapping.grok),
-                                        usageFetcher: {
-                                            try await GrokAccountUsage.fetch($0, cliFallback: .init(arguments: ["--no-auto-update", "usage", "--json"],
-                                                                                                    map: UsageMapping.grok))
-                                        },
+                                        usageCommand: GrokAccountUsage.command,
+                                        usageFetcher: { try await GrokAccountUsage.fetch($0) },
                                         modelMetadataUpdate: "_x.ai/models/update", subagentFormat: .grok,
                                         responseCompletedUsage: true,
                                         isolation: AgentIsolation("1.0.92", ".grok/skills",
@@ -445,7 +442,8 @@ extension ACPDriver {
             ) { process, _ in
                 let rpc = JSONRPCConnection(process: process, includeVersion: true)
                 let harvested = try await Self.harvestResult(rpc: rpc, profile: profile, workspace: context.workspacePath,
-                                                             instance: context.instanceID, onPreliminary: context.onPreliminary)
+                                                             instance: context.instanceID, environment: context.environment,
+                                                             onPreliminary: context.onPreliminary)
                 return HarvestResult(models: harvested.models,
                                      slashCommands: harvested.slashCommands,
                                      partialModelOptions: profile.probeModelOptions && harvested.models.contains { !$0.effortOptionsKnown })
@@ -487,15 +485,21 @@ extension ACPDriver {
     }
 
     static func harvestResult(rpc: JSONRPCConnection, profile: ACPProfile, workspace: String,
-                              instance: InstanceID, commandGrace: Duration = .milliseconds(1500),
+                              instance: InstanceID, commandGrace: Duration = .milliseconds(1500), environment: [String: String] = [:],
                               onPreliminary: (@Sendable (HarvestResult) async -> Void)? = nil) async throws -> (models: [ModelInfo], slashCommands: [SlashCommandInfo]) {
         let initialize = try await ACPSession.handshake(rpc: rpc, profile: profile, stderrTail: nil)
 
         actor Absorbed {
             var options: [String: JSONValue] = [:]
+            var sessionID: String?
+            var earlySelectors: [String: JSONValue] = [:]
+            var receivedSelector = false
             var models: JSONValue?
             var commands: [SlashCommandInfo] = []
-            func seed(configOptions: JSONValue?, models initialModels: JSONValue?) {
+            func seed(configOptions: JSONValue?, models initialModels: JSONValue?, session: String?) {
+                sessionID = session
+                if let session, let early = earlySelectors[session] { applySelector(early, session: session) }
+                earlySelectors = [:]
                 var seeded: [String: JSONValue] = [:]
                 ACPMapping.absorb(configOptions, into: &seeded)
                 for (id, option) in options { seeded[id] = option }
@@ -505,6 +509,14 @@ extension ACPDriver {
                 }
             }
             func configOptions(_ value: JSONValue?) { ACPMapping.absorb(value, into: &options) }
+            func applySelector(_ value: JSONValue, session: String) {
+                guard let sessionID else { earlySelectors[session] = value; return }
+                guard session == sessionID else { return }
+                var update: [String: JSONValue] = [:]
+                ACPMapping.absorb(value, into: &update)
+                if ACPMapping.configOption(update, category: "model") != nil { receivedSelector = true }
+                options.merge(update) { _, new in new }
+            }
             func replaceModels(_ value: JSONValue) { models = value }
             func setCommands(_ value: [SlashCommandInfo]) { if !value.isEmpty { commands = value } }
             func catalog(profile: ACPProfile) -> [ModelInfo] {
@@ -520,7 +532,13 @@ extension ACPDriver {
                     let update = params["update"] ?? .null
                     switch update["sessionUpdate"]?.string {
                     case "config_option_update":
-                        await absorbed.configOptions(update["configOptions"])
+                        if profile.extensions.catalogSnapshot != nil {
+                            guard let session = params["sessionId"]?.string, let value = update["configOptions"],
+                                  params["_meta"]?["isReplay"] != true, update["_meta"]?["isReplay"] != true else { continue }
+                            await absorbed.applySelector(value, session: session)
+                        } else {
+                            await absorbed.configOptions(update["configOptions"])
+                        }
                     case "available_commands_update":
                         await absorbed.setCommands(ACPMapping.slashCommands(update["availableCommands"]))
                     default:
@@ -544,7 +562,7 @@ extension ACPDriver {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": profile.kind])
         }
 
-        await absorbed.seed(configOptions: result["configOptions"], models: result["models"])
+        await absorbed.seed(configOptions: result["configOptions"], models: result["models"], session: result["sessionId"]?.string)
         if profile.commandBridge, let sessionID = result["sessionId"]?.string {
             rpc.notify("_veil/commandList", ["sessionId": .string(sessionID)])
         }
@@ -580,14 +598,22 @@ extension ACPDriver {
         }
 
         var commands = await absorbed.commands
-        if commands.isEmpty, commandGrace > .zero {
-            let deadline = ContinuousClock.now + commandGrace
+        let snapshot = profile.extensions.catalogSnapshot?(environment)
+        // A cached selector can be followed by commands and only then by
+        // the cloud selector. Legacy catalogs have no such update to await.
+        let waitsForSelector = snapshot != nil && ACPMapping.configOption(options, category: "model") != nil
+        if commands.isEmpty || waitsForSelector, commandGrace > .zero {
+            let deadline = ContinuousClock.now + (waitsForSelector ? max(commandGrace, .seconds(4)) : commandGrace)
             while ContinuousClock.now < deadline, !Task.isCancelled {
                 commands = await absorbed.commands
-                if !commands.isEmpty { break }
+                if !commands.isEmpty {
+                    if !waitsForSelector { break }
+                    if await absorbed.receivedSelector { break }
+                }
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
+        if let snapshot { catalog = snapshot(await absorbed.catalog(profile: profile)) }
 
         // Agents that persist sessions would otherwise keep one empty session
         // per harvest; `delete` is best-effort since most predate the capability.

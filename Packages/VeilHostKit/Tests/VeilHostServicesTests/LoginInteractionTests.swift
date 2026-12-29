@@ -18,10 +18,10 @@ struct LoginInteractionTests {
         #expect(parser.challenge.authorizationURL.isEmpty && parser.challenge.deviceCode.isEmpty)
     }
 
-    @Test(arguments: ["codex", "grok", "kiro", "kimi", "zcode", "pi", "opencode"])
+    @Test(arguments: ["codex", "trae", "grok", "kiro", "kimi", "zcode", "pi", "opencode"])
     func browserDoesNotMeanVerified(_ driver: String) {
         var parser = LoginInteraction()
-        let domain = ["codex":"auth.openai.com", "grok":"accounts.x.ai", "kiro":"view.awsapps.com", "kimi":"www.kimi.ai", "zcode":"bigmodel.cn"][driver] ?? "github.com"
+        let domain = ["codex":"auth.openai.com", "trae":"www.trae.cn", "grok":"accounts.x.ai", "kiro":"view.awsapps.com", "kimi":"www.kimi.ai", "zcode":"bigmodel.cn"][driver] ?? "github.com"
         parser.feed(Data("Open https://\(domain)/devi".utf8), driver: driver, acceptsInput: driver != "kimi")
         #expect(parser.challenge.authorizationURL.isEmpty)
         parser.feed(Data("ce\r\nDevice code: TEST-0000\r\n".utf8), driver: driver, acceptsInput: driver != "kimi")

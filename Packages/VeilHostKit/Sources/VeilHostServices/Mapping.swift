@@ -7,6 +7,14 @@ import VeilWorkspace
 /// Domain records ⇄ VP DTOs. Only codes, enums and user/agent-authored text
 /// cross the wire; nothing here is localized (§19.1).
 enum VPMap {
+    static func freeAccess(_ model: ModelInfo) -> VPModelInfo.FreeAccess {
+        switch model.freeAccess {
+        case .free: .free
+        case .limited: .limited
+        case nil: .unspecified
+        }
+    }
+
     private static func settings(_ model: CustomModelSettings) -> VPCustomModelSettings {
         .with {
             $0.id = model.id
@@ -777,6 +785,8 @@ enum VPMap {
                 .with {
                     $0.id = model.id
                     $0.displayName = model.displayName ?? ""
+                    $0.freeAccess = freeAccess(model)
+                    $0.reportsLoad = model.reportsLoad == true
                     $0.isDefault = model.isDefault
                     $0.efforts = model.efforts
                     $0.defaultEffort = model.defaultEffort ?? ""

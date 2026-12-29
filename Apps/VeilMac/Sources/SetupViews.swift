@@ -192,13 +192,11 @@ enum SetupNextStep: Equatable {
 /// floating picker. The host owns and validates the complete command.
 enum ProviderSetupSheet: Identifiable {
     case login(VPProviderInstance, String, VPSetupPlan)
-    case environment(VPProviderInstance)
     case modelProviders(VPProviderInstance)
 
     var id: String {
         switch self {
         case let .login(provider, target, _): "login/" + provider.id + "/" + target
-        case let .environment(provider): "environment/" + provider.id
         case let .modelProviders(provider): "providers/" + provider.id
         }
     }
@@ -253,6 +251,15 @@ extension VPProviderInstance {
 
     var accountLoginTitle: LocalizedStringKey {
         loginRegions.isEmpty ? "picker.account.title" : "picker.account.region"
+    }
+
+    var accountLoginHint: LocalizedStringKey {
+        guard !loginRegions.isEmpty else { return "picker.account.isolated" }
+        // The account belongs to the service, even when the CLI name ends in " Code".
+        let name = VeilLabels.driver(driver)
+        let suffix = " Code"
+        let service = name.hasSuffix(suffix) ? String(name.dropLast(suffix.count)) : name
+        return "picker.account.region.hint \(service)"
     }
 }
 

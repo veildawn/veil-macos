@@ -28,6 +28,7 @@ public enum LoginDestination {
             automatic: ["claude.ai": ["/oauth/authorize"], "console.anthropic.com": ["/oauth/authorize"]]),
         "codex": Policy(domains: ["auth.openai.com", "chatgpt.com"],
             automatic: ["auth.openai.com": ["/oauth/authorize", "/codex/device"]]),
+        "trae": Policy(domains: ["trae.cn"]),
         "devin": Policy(.synchronizedMenu, domains: ["devin.ai", "cognition.ai", "devinenterprise.com", "windsurf.com"],
             automatic: ["app.devin.ai": ["/cli/auth", "/oauth/authorize"]]),
         "grok": Policy(domains: ["x.ai", "grok.com"],

@@ -6,7 +6,7 @@ import VeilSystem
 @Suite struct ManifestTests {
     @Test func everyLaunchAgentHasAnOfficialEntry() {
         let drivers = Set(ProviderManifest.builtIn.map(\.driver))
-        #expect(drivers == ["claude", "codex", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "dsh", "workbuddy", "devin"])
+        #expect(drivers == ["claude", "codex", "trae", "antigravity", "kiro", "grok", "zcode", "kimi", "pi", "opencode", "dsh", "workbuddy", "devin"])
         for entry in ProviderManifest.builtIn {
             #expect(SemanticVersion(entry.minimumVersion) != nil, "\(entry.driver)")
             #expect(!entry.installCommand.contains("sudo"), "\(entry.driver)")

@@ -253,6 +253,7 @@ struct ACPChildren: Sendable {
 /// Codex calls wait and close with their own call ids, sometimes for several
 /// receivers. A successful spawn only says a child was started.
 struct CodexChildren: Sendable {
+    var driver = "codex"
     struct Entry: Sendable {
         var child: NativeChild
         let turn: String
@@ -277,7 +278,7 @@ struct CodexChildren: Sendable {
         let receiver = item["threadId"]?.string ?? item["receiverThreadId"]?.string
         var entry = (receiver.flatMap { byReceiver[$0] })
             ?? pending[id]
-            ?? Entry(child: NativeChild(id: id, tool: "subAgentActivity", driver: "codex"), turn: turn)
+            ?? Entry(child: NativeChild(id: id, tool: "subAgentActivity", driver: driver), turn: turn)
         let name = item["agentPath"]?.string ?? item["agentNickname"]?.string ?? item["agentType"]?.string
         entry.child.describe(name: name, task: item["prompt"]?.string, model: item["model"]?.string)
         let statusStr = item["status"]?.string
@@ -298,7 +299,7 @@ struct CodexChildren: Sendable {
         let receivers = Set((call["receiverThreadIds"]?.array ?? []).compactMap(\.string)).union(states.keys).sorted()
         let spawning = tool == "spawnAgent"
         let reopening = ["sendInput", "sendMessage", "followupTask", "resumeAgent"].contains(tool)
-        var launch = pending[id] ?? Entry(child: NativeChild(id: id, tool: tool, driver: "codex"), turn: turn)
+        var launch = pending[id] ?? Entry(child: NativeChild(id: id, tool: tool, driver: driver), turn: turn)
         if spawning {
             launch.child.describe(name: nil, task: call["prompt"]?.string, model: call["model"]?.string)
             if completed { pending[id] = nil } else { pending[id] = launch.settled }
@@ -318,7 +319,7 @@ struct CodexChildren: Sendable {
                 entry = launch
             } else {
                 guard spawning || states[receiver] != nil else { continue }
-                entry = Entry(child: NativeChild(id: "child-\(receiver)", tool: tool, driver: "codex"), turn: turn)
+                entry = Entry(child: NativeChild(id: "child-\(receiver)", tool: tool, driver: driver), turn: turn)
             }
             if spawning { entry.child.describe(name: nil, task: launch.child.task, model: launch.child.info.model) }
             byReceiver[receiver] = entry.settled

@@ -15,7 +15,7 @@ private actor UsageDriver: ProviderDriver {
         probes += 1
         var capabilities = Capabilities()
         capabilities.accountUsage = true
-        return ProbeResult(state: .ready, executablePath: "/test/agent", capabilities: capabilities, models: [.init(id: "before")])
+        return ProbeResult(state: .ready, version: "2.0.25", executablePath: "/test/agent", capabilities: capabilities, models: [.init(id: "before")])
     }
 
     func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? {
@@ -83,6 +83,7 @@ private actor UsageDriver: ProviderDriver {
         #expect(calls.first?.environment["VEIL_AGENT_INSTANCE"] == instance.id)
         #expect(calls.first?.environment["HOME"]?.hasSuffix("/agents/\(instance.id)/home") == true)
         #expect(calls.first?.executablePath == "/test/agent")
+        #expect(calls.first?.installedVersion?.description == "2.0.25")
         do {
             let _: VPProviderUsageResponse = try await client.call(.providerUsage, request)
             Issue.record("Expected a sanitized query error")

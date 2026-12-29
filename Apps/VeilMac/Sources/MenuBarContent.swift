@@ -181,7 +181,7 @@ struct CompactUsageAccountCard: View {
                 .foregroundStyle(VeilTheme.primaryText)
         }
         let severity = UsageMetrics.severity(for: account, now: now)
-        if severity == .warning || severity == .exhausted || severity == .pastReset {
+        if severity == .warning || severity == .exhausted || severity == .pastReset || severity == .noSubscription {
             UsageStatusBadge(severity: severity)
         }
     }
