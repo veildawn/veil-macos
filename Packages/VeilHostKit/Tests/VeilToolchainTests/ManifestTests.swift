@@ -354,7 +354,8 @@ extension InstallOwnership {
         let update = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: path, installedVersion: "2.0.5"))
         #expect(update.commands == ["grok update --channel unified"])
         #expect(update.steps.first?.viaShell == false)
-        for binary in ["/opt/homebrew/bin/grok", "/usr/local/Caskroom/grok-build/1.0.122/grok-macos-x86_64"] {
+        // A real bin/grok symlink may belong to npm on the test machine.
+        for binary in ["/opt/homebrew/Caskroom/grok-build/1.0.122/grok-macos-arm64", "/usr/local/Caskroom/grok-build/1.0.122/grok-macos-x86_64"] {
             let brew = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: binary, installedVersion: "1.0.122"))
             #expect(!brew.manual && brew.commands == ["brew upgrade --cask grok-build"])
         }

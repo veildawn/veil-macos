@@ -109,7 +109,7 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
           menu)
             echo 'Choose a sign-in method'
             echo '▶ Sign in with Grok Build'
-            echo '  Sign in with Grok'
+            printf '  Sign in with Grok\\033[38;5;12m   last used\\033[39m\\n'
             echo 'Select ↑/↓ | Continue Enter | Cancel Esc'
             echo 'Checking for updates...' ;;
           browser) echo 'Open this URL in a browser to sign in: https://accounts.x.ai/oauth2/authorize' ;;

@@ -99,15 +99,20 @@ struct LoginInteraction {
             $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
         guard lines.count == methods.count + 1, lines.last == "Select ↑/↓ | Continue Enter | Cancel Esc" else { return result }
-        for selected in methods.indices {
-            var expected = methods
-            expected[selected] = "▶ " + methods[selected]
-            if lines.dropLast().elementsEqual(expected) {
-                result.choices = methods
-                result.selection = methods[selected]
-                break
+        var selected: String?
+        for (row, method) in zip(lines.dropLast(), methods) {
+            var label = row[...]
+            if let marker = label.first, "▶❯➜".contains(marker), label.dropFirst().first == " " {
+                guard selected == nil else { return result }
+                selected = method
+                label = label.dropFirst(2)
             }
+            // The badge stays on the previously used account when the cursor moves.
+            guard label == method || label == method + " last used" else { return result }
         }
+        guard let selected else { return result }
+        result.choices = methods
+        result.selection = selected
         return result
     }
 

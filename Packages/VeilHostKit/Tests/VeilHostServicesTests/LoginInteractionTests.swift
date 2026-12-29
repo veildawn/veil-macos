@@ -5,31 +5,32 @@ import VeilProtocol
 
 struct LoginInteractionTests {
     // Grok 2.0.31 repaints both rows after every move.
-    private func grokMenu(second: Bool) -> Data {
+    private func grokMenu(second: Bool, lastUsed: Int? = nil) -> Data {
         let rows = ["Sign in with Grok Build", "Sign in with Grok"].enumerated().map { index, name in
-            index == (second ? 1 : 0) ? "▶ \u{1b}[1m\(name)\u{1b}[0m" : "  " + name
+            let label = index == (second ? 1 : 0) ? "▶ \u{1b}[1m\(name)\u{1b}[0m" : "  " + name
+            return label + (lastUsed == index ? "\u{1b}[38;5;12m   last used\u{1b}[39m" : "")
         }
-        let header = "\u{1b}[J\u{1b}[38;5;8mChoose a sign-in method\u{1b}[39m"
+        let header = "\u{1b}[?25l\u{1b}[1G\u{1b}[J\u{1b}[38;5;8mChoose a sign-in method\u{1b}[39m"
         let footer = "\u{1b}[38;5;8mSelect ↑/↓ | Continue Enter | Cancel Esc\u{1b}[39m"
         return Data(([header] + rows + ["", footer, ""]).joined(separator: "\r\n").utf8)
     }
 
-    @Test(arguments: [1, 7, 512])
-    func grokSignInMethods(_ chunk: Int) {
+    @Test(arguments: [1, 7, 512], [nil, 0, 1] as [Int?])
+    func grokSignInMethods(_ chunk: Int, lastUsed: Int?) {
         var login = LoginInteraction()
         func feed(_ data: Data) {
             for start in stride(from: 0, to: data.count, by: chunk) {
                 login.feed(data[start..<min(data.count, start + chunk)], driver: "grok", acceptsInput: true)
             }
         }
-        feed(grokMenu(second: false))
+        feed(grokMenu(second: false, lastUsed: lastUsed))
         #expect(login.challenge.kind == .choice)
         #expect(login.challenge.choices == ["Sign in with Grok Build", "Sign in with Grok"])
         #expect(login.challenge.selection == "Sign in with Grok Build")
         for second in [true, false, true] {
             login.answered(Data((second ? "\u{1b}[B" : "\u{1b}[A").utf8))
             #expect(login.challenge.selection.isEmpty)
-            feed(Data("\u{1b}[5F".utf8) + grokMenu(second: second))
+            feed(Data("\u{1b}[5F".utf8) + grokMenu(second: second, lastUsed: lastUsed))
             #expect(login.challenge.selection == (second ? "Sign in with Grok" : "Sign in with Grok Build"))
         }
         login.answered(Data("\r".utf8))
@@ -70,7 +71,8 @@ struct LoginInteractionTests {
         var login = LoginInteraction()
         let menu = "Choose a sign-in method\n▶ Sign in with Grok Build\n  Sign in with Grok\n"
         let footer = "Select ↑/↓ | Continue Enter | Cancel Esc\n"
-        for text in [menu, menu + "  SYNTHETIC_SECRET\n" + footer,
+        for text in [menu, menu.replacingOccurrences(of: "Grok\n", with: "Grok Build\n") + footer,
+                     menu.replacingOccurrences(of: "Grok\n", with: "Grok Enterprise\n") + footer, menu + "  SYNTHETIC_SECRET\n" + footer,
                      menu.replacingOccurrences(of: "  Sign", with: "▶ Sign") + footer] {
             login.feed(Data(text.utf8), driver: "grok", acceptsInput: true)
             #expect(login.challenge.selection.isEmpty && login.challenge.choices.isEmpty)
