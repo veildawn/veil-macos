@@ -46,8 +46,9 @@ extension ACPDriver {
         }
         let environment = launch.environment
         return try launch.standardLaunch { observer in
-            try await withManagedProcess(executable: path, arguments: request.arguments, environment: environment,
-                                         directory: home, driver: "setup", owner: request.instanceID.rawValue, observer: observer) { process, _ in
+            let child = try await launchACP(path, instance: request.instanceID, environment: environment, directory: home)
+            try await withManagedProcess(process: child.process, startupRefresh: child.refresh, driver: "setup",
+                                         owner: request.instanceID.rawValue, observer: observer) { process, _ in
                 // Login can return private account metadata. Never trace this connection.
                 let rpc = JSONRPCConnection(process: process, includeVersion: true)
                 try await authenticate(rpc: rpc, method: method)

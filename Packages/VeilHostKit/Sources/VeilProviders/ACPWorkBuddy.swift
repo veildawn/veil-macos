@@ -26,6 +26,19 @@ extension ACPProfile {
                                       staticVariables: ["DISABLE_AUTOUPDATER": "1", "CODEBUDDY_DISABLE_PRODUCT_CACHE": "1"]),
             apiKeySupport: .environmentVariable("CODEBUDDY_API_KEY"))
         profile.browserLogin = login
+        profile.transport.startupRefresh = WorkBuddySessionFile.startupRefresh
+        // Live sessions publish commands. A missing list alone doesn't warrant
+        // another credential-mutating launch on a periodic probe.
+        profile.transport.retryMissingCommands = false
+        // A generic -32000 during refresh doesn't establish that the account
+        // is signed out. Keep explicit authentication errors authoritative.
+        profile.extensions.isTransientCatalogError = { error in
+            guard error.code == -32000, error.data?["category"] != "auth",
+                  ProviderFailureClassifier.declaredKind(error.data) == nil else { return false }
+            let text = ProviderFailureClassifier.text(message: error.message, data: error.data).lowercased()
+            guard !text.contains("session has been revoked"), !ProviderFailureClassifier.isAuthentication(text) else { return false }
+            return text.contains("session site mismatch") || text.contains("status code 401")
+        }
         profile.apiKeyEnvironment = ["CODEBUDDY_INTERNET_ENVIRONMENT": "internal"]
         // The international service selects a different catalog for CodeBuddy,
         // the standalone CLI's default application name. Keep its own version.

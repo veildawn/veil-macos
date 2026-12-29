@@ -68,6 +68,7 @@ struct ACPExtensions: Sendable {
     /// instance-specific metadata source without retaining the launch environment.
     typealias CatalogSnapshot = @Sendable ([ModelInfo]) -> [ModelInfo]
     var catalogSnapshot: (@Sendable (InstanceID, [String: String]) async -> CatalogSnapshot)?
+    var isTransientCatalogError: (@Sendable (JSONRPCConnection.RemoteError) -> Bool)?
     var modelLoad: (@Sendable ([ModelInfo]) async -> [String: String])?
     var usageFromUpdate: (@Sendable (JSONValue) -> Usage?)?
     var sessionNotification: String?

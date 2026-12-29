@@ -8,6 +8,8 @@ struct ACPTransport: Sendable {
         let open: @Sendable (String, ACPProfile, SessionRequest) async throws -> (any ProviderSession)?
     }
 
+    var startupRefresh: ACPStartup.Prepare?
+    var retryMissingCommands = true
     var sharesSessionProcess = false
     var requiresSessionProbe = false
     var rollback = false

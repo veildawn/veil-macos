@@ -10,6 +10,7 @@ final class ACPSession: ProviderSession {
     let continuation: AsyncStream<SessionEvent>.Continuation
     let rpc: JSONRPCConnection
     private let process: ChildProcess?
+    private let startupRefresh: Task<Void, Never>?
     private let sharedServer: (any ACPSharedServer)?
     let profile: ACPProfile
     let instanceID: InstanceID
@@ -138,9 +139,11 @@ final class ACPSession: ProviderSession {
 
     init(rpc: JSONRPCConnection, process: ChildProcess?, profile: ACPProfile, features: ACPFeatures,
                  request: SessionRequest, stderrTail: StderrTailBuffer?, reportExit: @escaping @Sendable () -> Void,
-                 sharedServer: (any ACPSharedServer)? = nil, catalogSnapshot: ACPExtensions.CatalogSnapshot? = nil) {
+                 startupRefresh: Task<Void, Never>? = nil, sharedServer: (any ACPSharedServer)? = nil,
+                 catalogSnapshot: ACPExtensions.CatalogSnapshot? = nil) {
         self.rpc = rpc
         self.process = process
+        self.startupRefresh = startupRefresh
         self.sharedServer = sharedServer
         self.profile = profile
         self.features = features
@@ -174,13 +177,13 @@ final class ACPSession: ProviderSession {
     }
 
     static func open(rpc: JSONRPCConnection, process: ChildProcess?, profile: ACPProfile, request: SessionRequest,
-                     stderrTail: StderrTailBuffer? = nil,
+                     stderrTail: StderrTailBuffer? = nil, startupRefresh: Task<Void, Never>? = nil,
                      reportExit: @escaping @Sendable () -> Void = {}) async throws -> ACPSession {
         async let snapshot = profile.extensions.catalogSnapshot?(request.instanceID, request.environment)
         let initialize = try await handshake(rpc: rpc, profile: profile, stderrTail: stderrTail)
         let session = ACPSession(rpc: rpc, process: process, profile: profile,
                                  features: ACPMapping.features(initialize), request: request,
-                                 stderrTail: stderrTail, reportExit: reportExit, catalogSnapshot: await snapshot)
+                                 stderrTail: stderrTail, reportExit: reportExit, startupRefresh: startupRefresh, catalogSnapshot: await snapshot)
         try await session.begin(request: request, initialize: initialize)
         return session
     }
@@ -570,6 +573,7 @@ final class ACPSession: ProviderSession {
             for task in followUps { task.cancel() }
             for task in prompts { task.cancel() }
         }
+        await startupRefresh?.value
         if features.close, !sid.isEmpty {
             _ = try? await rpc.request("session/close", ["sessionId": .string(sid)], timeout: .seconds(1))
         }

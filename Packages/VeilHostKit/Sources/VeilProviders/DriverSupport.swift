@@ -287,21 +287,27 @@ func withManagedProcess<T>(
     } catch {
         throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": driver, "reason": "spawn"])
     }
+    return try await withManagedProcess(process: process, startupRefresh: nil, driver: driver, owner: owner,
+                                        observer: observer, grace: grace, drainStderr: drainStderr, body: body)
+}
+
+func withManagedProcess<T>(
+    process: ChildProcess, startupRefresh: Task<Void, Never>?,
+    driver: String, owner: String, observer: (any ProcessObserver)?,
+    grace: Duration = .milliseconds(300), drainStderr: Bool = true,
+    body: (ChildProcess, ProcessExitReporter) async throws -> T
+) async throws -> T {
     observer?.started(process.stamp, kind: driver, owner: owner)
     let exitReporter = ProcessExitReporter(observer: observer, stamp: process.stamp)
     let stderrTask = drainStderr ? Task.detached { for await _ in process.stderr {} } : nil
-    do {
-        let value = try await body(process, exitReporter)
-        await process.terminate(grace: grace)
-        stderrTask?.cancel()
-        exitReporter.report()
-        return value
-    } catch {
-        await process.terminate(grace: grace)
-        stderrTask?.cancel()
-        exitReporter.report()
-        throw error
-    }
+    let result: Result<T, Error>
+    do { result = .success(try await body(process, exitReporter)) }
+    catch { result = .failure(error) }
+    await startupRefresh?.value
+    await process.terminate(grace: grace)
+    stderrTask?.cancel()
+    exitReporter.report()
+    return try result.get()
 }
 
 /// Shared session-map and idle-shutdown state machine for pooled app servers.

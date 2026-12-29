@@ -34,16 +34,8 @@ enum WorkBuddyAccountUsage {
     }
 
     private static func session(_ instance: InstanceID, environment env: [String: String]) throws -> Session? {
-        guard env["CODEBUDDY_API_KEY", default: ""].isEmpty,
-              env["CODEBUDDY_BASE_URL"] == nil,
-              !env.keys.contains(where: { $0.hasPrefix("ACC_PRODUCT_CONFIG") }) else { return nil }
-        let home = try IsolatedStorage.verifiedHome(in: env)
-        let config = home.appendingPathComponent(".codebuddy")
-        let file = config.appendingPathComponent("auth/session.info")
-        guard env["VEIL_AGENT_INSTANCE"] == instance.rawValue, env["CODEBUDDY_CONFIG_DIR"] == config.path,
-              env["CODEBUDDY_AUTH_FILE_PATH"] == file.path else { throw ProviderFailure(VPErrorCode.isolationFailed) }
-        try IsolatedStorage.verifyAncestors(file, inside: home, isolated: true)
-        guard let data = try IsolatedStorage.readRegularFile(file, requirePrivateMode: true),
+        guard let file = try WorkBuddySessionFile(instance, environment: env) else { return nil }
+        guard let data = try file.read(),
               let session = try? JSONValue.parse(data), let auth = session["auth"], let account = session["account"],
               let token = field(auth["accessToken"]), let uid = field(account["uid"]) else {
             throw ProviderFailure(VPErrorCode.providerNotLoggedIn)

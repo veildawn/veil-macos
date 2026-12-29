@@ -291,7 +291,7 @@ public struct ACPProfile: Sendable {
                                           sharesSessionProcess: transport.sharesSessionProcess,
                                           receivesBuiltinMCP: true, supportsCatalogHarvest: true,
                                           refreshesCatalogSources: transport.refreshCatalog != nil,
-                                          harvestsSlashCommands: catalogCommand == nil,
+                                          harvestsSlashCommands: catalogCommand == nil && transport.retryMissingCommands,
                                           isolation: isolation, apiKeySupport: apiKeySupport,
                                           supportsCustomModelProviders: multiProvider, additiveLogin: multiProvider)
         descriptor.policy = extensions.policy
@@ -321,6 +321,7 @@ public struct ACPProfile: Sendable {
 /// Most ACP implementations require a dedicated connection per session.
 public struct ACPDriver: ProviderDriver {
     public let profile: ACPProfile
+    private let startup: ACPStartup?
     private let runtime: ACPTransport.Runtime?
     public var kind: String { profile.kind }
     public var declaredCapabilities: Capabilities { profile.capabilities }
@@ -329,6 +330,19 @@ public struct ACPDriver: ProviderDriver {
     public init(_ profile: ACPProfile) {
         self.profile = profile
         self.runtime = profile.transport.makeRuntime?()
+        self.startup = profile.transport.startupRefresh.map(ACPStartup.init)
+    }
+
+    func launchACP(_ path: String, instance: InstanceID, environment: [String: String], directory: String) async throws -> ACPStartup.Launch {
+        @Sendable func spawn() throws -> ChildProcess {
+            do {
+                return try ChildProcess(executable: path, arguments: profile.arguments, environment: environment, directory: directory)
+            } catch {
+                throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "spawn"])
+            }
+        }
+        if let startup { return try await startup.launch(instance: instance, environment: environment, spawn: spawn) }
+        return try ACPStartup.Launch(process: spawn())
     }
 
     /// Exit zero without the unauthenticated marker means signed in; a spawn
@@ -378,13 +392,9 @@ public struct ACPDriver: ProviderDriver {
             }
         }
         if let session = try await runtime?.open(path, profile, request) { return session }
-        let process: ChildProcess
-        do {
-            let environment = profile.extensions.sessionEnvironment(request.instanceID, request.environment)
-            process = try ChildProcess(executable: path, arguments: profile.arguments, environment: environment, directory: request.workspacePath)
-        } catch {
-            throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "spawn"])
-        }
+        let environment = profile.extensions.sessionEnvironment(request.instanceID, request.environment)
+        let launch = try await launchACP(path, instance: request.instanceID, environment: environment, directory: request.workspacePath)
+        let process = launch.process
         request.processObserver?.started(process.stamp, kind: kind, owner: request.sessionID.rawValue)
         let stderrTail = StderrTailBuffer()
         stderrTail.drain(process.stderr)
@@ -393,8 +403,9 @@ public struct ACPDriver: ProviderDriver {
         let exitReporter = ProcessExitReporter(observer: request.processObserver, stamp: process.stamp)
         do {
             return try await ACPSession.open(rpc: rpc, process: process, profile: profile, request: request,
-                                             stderrTail: stderrTail, reportExit: { exitReporter.report() })
+                                             stderrTail: stderrTail, startupRefresh: launch.refresh, reportExit: { exitReporter.report() })
         } catch {
+            await launch.refresh?.value
             await process.terminate(grace: .milliseconds(300))
             exitReporter.report()
             throw error
@@ -433,11 +444,10 @@ extension ACPDriver {
                 try await refresh(path, context)
                 try Task.checkCancellation()
             }
+            let environment = profile.extensions.sessionEnvironment(context.instanceID, context.environment)
+            let launch = try await launchACP(path, instance: context.instanceID, environment: environment, directory: context.workspacePath)
             return try await withManagedProcess(
-                executable: path,
-                arguments: profile.arguments,
-                environment: profile.extensions.sessionEnvironment(context.instanceID, context.environment),
-                directory: context.workspacePath,
+                process: launch.process, startupRefresh: launch.refresh,
                 driver: kind,
                 owner: context.instanceID.rawValue,
                 observer: context.processObserver
@@ -559,6 +569,9 @@ extension ACPDriver {
         do {
             result = try await rpc.request("session/new", ["cwd": .string(workspace), "mcpServers": .array([])], timeout: .seconds(120))
         } catch let error as JSONRPCConnection.RemoteError {
+            if profile.extensions.isTransientCatalogError?(error) == true {
+                throw ProviderFailure("provider.probe_failed", ["driver": profile.kind, "step": "session/new"])
+            }
             throw ProviderFailure(ACPMapping.failure(error, driver: profile.kind, instance: instance))
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": profile.kind])
