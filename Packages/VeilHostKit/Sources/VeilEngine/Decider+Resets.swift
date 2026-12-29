@@ -62,9 +62,7 @@ extension DecisionContext {
             .sorted()
 
         for id in dueIDs {
-            guard var row = state.threads[id] else { continue }
-            row.resumeAfterResetAt = nil
-            put(row)
+            guard let row = state.threads[id] else { continue }
             let previous = row.lastTurnID.flatMap { state.turns[$0] }
             var message = MessageInput(
                 text: "The usage rate limit has reset. Continue the interrupted task from where it stopped without repeating completed work."
@@ -72,7 +70,19 @@ extension DecisionContext {
             message.notice = NoticeRecord(code: "turn.resumed")
             if previous?.isRouted == true { message.role = previous?.role }
             let route = (previous?.isRouted == true && previous?.role == nil) ? previous?.selection : nil
-            _ = try? send(id, message, delivery: .queue, route: route, resumeAfterReset: true)
+            do {
+                _ = try send(id, message, delivery: .queue, route: route, resumeAfterReset: true)
+                if var current = state.threads[id] {
+                    current.resumeAfterResetAt = nil
+                    put(current)
+                }
+            } catch {
+                // Keep the queue held and back off so the 1s host timer does not spin on failure.
+                if var current = state.threads[id] {
+                    current.resumeAfterResetAt = now.addingTimeInterval(60)
+                    put(current)
+                }
+            }
         }
     }
 }

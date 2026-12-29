@@ -158,6 +158,25 @@ import VeilProtocol
         #expect(h.thread(id).queuedTurnIDs == [queued])
     }
 
+    @Test func interruptWithEmptyQueueCancelsArmedResetResume() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let reset = h.clock.addingTimeInterval(60)
+        try h.agent(id, #require(initial), .turnCompleted(.limited(resetAt: reset)))
+        try h.run(.setResumeAfterReset(threadID: id, enabled: true))
+        #expect(h.thread(id).resumeAfterResetAt == reset)
+        #expect(h.thread(id).queuedTurnIDs.isEmpty)
+        #expect(h.thread(id).activeTurnID == nil)
+
+        try h.run(.interruptTurn(threadID: id))
+        #expect(h.thread(id).resumeAfterResetAt == nil)
+        h.clock = reset
+        #expect(!h.state.resetResumesDue(at: h.clock))
+        try h.run(.triggerDueResetResumes, origin: .system)
+        #expect(h.thread(id).activeTurnID == nil)
+    }
+
     @Test func quotaExhaustedWithoutResetTimeAutoResumesAfterFiveMinutes() throws {
         var h = Harness()
         h.state.config.autoSwitchAccount = false

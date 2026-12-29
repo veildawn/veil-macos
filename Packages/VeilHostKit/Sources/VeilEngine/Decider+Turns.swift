@@ -605,7 +605,13 @@ extension DecisionContext {
             }
             return
         }
-        guard !thread.queuedTurnIDs.isEmpty else { return }
+        guard !thread.queuedTurnIDs.isEmpty else {
+            if thread.resumeAfterResetAt != nil {
+                thread.resumeAfterResetAt = nil
+                put(thread)
+            }
+            return
+        }
         thread.resumeAfterResetAt = nil
         for turnID in thread.queuedTurnIDs {
             guard var turn = state.turns[turnID] else { continue }
