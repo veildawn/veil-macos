@@ -6,7 +6,7 @@ import VeilSystem
 
 /// A transport may support steering only after the peer advertises it.
 enum ACPSteering: Sendable, Equatable {
-    case unavailable, localServer, prompt, injection, versionedPrompt, midTurnPrompt, bridge
+    case unavailable, localServer, prompt, injection, versionedPrompt, midTurnPrompt, bridge, workBuddy
     case text(method: String, field: String, requiresAck: Bool, metadataKey: String? = nil)
 }
 
@@ -20,7 +20,7 @@ extension ACPProfile {
         case .text(_, _, _, let key):
             // Some peers advertise the namespace but omit the steer method.
             key.map { features.metadata?[$0]?.object != nil } ?? true
-        case .bridge, .prompt: true
+        case .bridge, .prompt, .workBuddy: true
         }
     }
 }
@@ -34,11 +34,16 @@ extension ACPSession {
         guard capabilities.steer else { throw ProviderFailure(VPErrorCode.turnSteerUnsupported) }
         guard let native = state.withLock({ !$0.interruptRequested && $0.followUps != nil ? $0.receivingTurn : nil })
         else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
-        func params() -> JSONValue {
+        func params(blocksKey: String = "prompt") -> JSONValue {
             let prompt = ACPMapping.prompt([input], images: capabilities.imageInput && (features.imageAdvertised ?? true))
-            return ["sessionId": sessionID, "prompt": prompt]
+            return ["sessionId": sessionID, blocksKey: prompt]
         }
         switch profile.steering {
+        case .workBuddy:
+            // CodeBuddy 2.192.0 handles session/steer without advertising it in initialize.
+            let result = try await rpc.request("session/steer", params(blocksKey: "contentBlocks"), timeout: .seconds(10))
+            guard let steered = result["steered"]?.bool else { throw SteeringError.unconfirmed }
+            guard steered else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
         case .injection:
             let result = try await rpc.request("_session/steering", params(), timeout: .seconds(10))
             switch result["outcome"]?.string {

@@ -86,6 +86,34 @@ import VeilProtocol
         #expect(blocks.filter { $0["url"]?.string?.hasPrefix("data:image/jpeg;base64,") == true }.count == 8)
     }
 
+    @Test(arguments: [JSONValue.object(["steered": true, "ownerRequestId": "run"]),
+                      ["steered": false, "reason": "idle"], [:]])
+    func workBuddyMidTurnInput(reply: JSONValue) async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1],
+            "session/new": ["sessionId": "s"], "session/set_mode": [:], "session/steer": reply,
+        ])
+        defer { server.finish() }
+        let session = try await open(.workbuddy, server)
+        try await session.startTurn(.init(turnID: .make(), input: [.init(itemID: .make(), text: "first")],
+                                          selection: request.selection, runtimeMode: .supervised))
+        try #require(session.capabilities.steer)
+        let input = TurnInput(itemID: .make(), text: "second")
+        switch reply["steered"]?.bool {
+        case true:
+            try await session.steer(input)
+        case false:
+            await #expect(throws: ProviderFailure(VPErrorCode.threadNotRunning)) { try await session.steer(input) }
+        case nil:
+            await #expect(throws: SteeringError.self) { try await session.steer(input) }
+        }
+        let requests = server.requests.withLock { $0 }
+        #expect(requests.filter { $0["method"] == "session/prompt" }.count == 1)
+        #expect(requests.last?["method"] == "session/steer")
+        #expect(requests.last?["params"] == ["sessionId": "s", "contentBlocks": [["type": "text", "text": "second"]]])
+        await session.close()
+    }
+
     @Test func negotiatedMethodsAndPayloads() async throws {
         for (profile, method, field) in [(ACPProfile.kiro, "_session/steer", "message"),
                                           (.grok, "_x.ai/interject", "text"),

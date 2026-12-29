@@ -11,7 +11,7 @@ extension ACPProfile {
             "global": .init(site: "codebuddy.ai", method: "external"),
         ])
         var profile = ACPProfile(
-            cli: cli, arguments: ProviderManifest.workBuddyArguments,
+            cli: cli, arguments: ProviderManifest.workBuddyArguments, steering: .workBuddy,
             sessionModes: [.supervised: "default", .autoAcceptEdits: "acceptEdits", .auto: "auto", .fullAccess: "fullAccess"],
             approvesEverything: [], resume: true, imageInput: true, usageReporting: true, compaction: true,
             usageFetcher: { try await WorkBuddyAccountUsage.fetch($0) },

@@ -31,7 +31,7 @@ import VeilToolchain
         #expect(caps.loginTargetKind == .region)
         #expect(caps.apiKeyEnvVar == "CODEBUDDY_API_KEY")
         #expect(caps.resume && caps.compaction && caps.modelSwitchInSession && caps.imageInput)
-        #expect(!caps.steer && !caps.rollback && caps.accountUsage)
+        #expect(caps.steer && !caps.rollback && caps.accountUsage)
         #expect(caps.permissionModes == Set(RuntimeMode.allCases))
         #expect(caps.modeSupport[.supervised]?.nativeID == "default")
         #expect(caps.modeSupport[.autoAcceptEdits]?.nativeID == "acceptEdits")
@@ -288,8 +288,9 @@ import VeilToolchain
     }
 
     /// Point at an installed CLI. Uses disposable homes and a loopback model.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_WORKBUDDY_CLI"] != nil), .timeLimit(.minutes(1)))
-    func localCLIStreamsSkillsUsageAndReloadsHistory() async throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_WORKBUDDY_CLI"] != nil), .timeLimit(.minutes(1)),
+          arguments: ["internal", "external"])
+    func localCLIStreamsSkillsUsageAndReloadsHistory(region: String) async throws {
         let env = ProcessInfo.processInfo.environment
         let path = try #require(env["VEIL_TEST_WORKBUDDY_CLI"])
         let fm = FileManager.default
@@ -303,6 +304,9 @@ import VeilToolchain
         }
         let seen = OSAllocatedUnfairLock(initialState: false)
         let listed = OSAllocatedUnfairLock(initialState: false)
+        let running = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let injected = OSAllocatedUnfairLock(initialState: false)
         let mock = try LoopbackHTTPServer { req in
             if req.path == "/mcp" {
                 guard req.method == "POST" else { return .text(405, "") }
@@ -323,7 +327,15 @@ import VeilToolchain
                 return .init(status: 200, headers: ["Content-Type": "application/json"], body: (try? reply.serialized()) ?? Data())
             }
             guard req.path == "/v1/chat/completions" else { return .text(404, "") }
-            if String(decoding: req.body, as: UTF8.self).contains("veil-check") { seen.withLock { $0 = true } }
+            let body = String(decoding: req.body, as: UTF8.self)
+            if body.contains("veil-check") { seen.withLock { $0 = true } }
+            if body.contains("VEIL_STEER_INPUT") {
+                injected.withLock { $0 = true }
+            } else if body.contains("VEIL_STEER_START") {
+                // Hold the model response until the CLI acknowledges the mid-turn input.
+                running.continuation.finish()
+                for await _ in release.stream {}
+            }
             return .text(200, #"""
             data: {"id":"local","object":"chat.completion.chunk","model":"test-two","choices":[{"index":0,"delta":{"role":"assistant","content":"VEIL_LOCAL_OK"},"finish_reason":null}]}
 
@@ -350,7 +362,8 @@ import VeilToolchain
         let out = await driver.harvestCatalog(.init(instanceID: instance, environment: environment, executablePath: path, workspacePath: workspace.path))
         #expect(out.error?.code == VPErrorCode.providerNotLoggedIn)
         environment["CODEBUDDY_API_KEY"] = "ck_offline_test_key"
-        environment["CODEBUDDY_INTERNET_ENVIRONMENT"] = "internal"
+        environment["CODEBUDDY_INTERNET_ENVIRONMENT"] = region
+        if region == "external" { environment["CLIENT_INFO_APPLICATION_NAME"] = "WorkBuddy" }
         let found = await driver.harvestCatalog(.init(instanceID: instance, environment: environment, executablePath: path, workspacePath: workspace.path))
         #expect(found.error == nil)
         let second = try #require(found.models.first { $0.id == "custom-local:test-two" }, "Advertised ids: \(found.models.map(\.id))")
@@ -382,6 +395,22 @@ import VeilToolchain
         let resumed = try await driver.openSession(request)
         var restored = resumed.events.makeAsyncIterator()
         #expect(await restored.next()?.event == .sessionReady(nativeSessionID: nativeID))
+        try await resumed.startTurn(.init(turnID: .make(), input: [.init(itemID: .make(), text: "VEIL_STEER_START")],
+                                          selection: selection, runtimeMode: .autoAcceptEdits))
+        do {
+            defer { release.continuation.finish() }
+            for await _ in running.stream {}
+            try await resumed.steer(.init(itemID: .make(), text: "VEIL_STEER_INPUT"))
+        }
+        var completion: TurnOutcome?
+        while let event = await restored.next() {
+            if case let .turnCompleted(outcome) = event.event {
+                completion = outcome
+                break
+            }
+        }
         await resumed.close()
+        #expect(completion == .completed)
+        #expect(injected.withLock { $0 })
     }
 }
