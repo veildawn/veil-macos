@@ -2,6 +2,12 @@ import Foundation
 import VeilProtocol
 
 extension EngineState {
+    fileprivate func canSchedule(_ thread: ThreadRecord) -> Bool {
+        thread.lifecycle != .archived && thread.lifecycle != .done && !thread.queuedTurnIDs.isEmpty
+            && thread.activeTurnID == nil && thread.settlingTurnID == nil && thread.workspace.isReady
+            && !waitsForReset(thread)
+    }
+
     /// Reorder only slots already belonging to workers of the same root.
     /// The assigned instance, role, permissions and other threads' FIFO order stay fixed.
     func balancedQueue(_ fifo: [(ThreadID, TurnRecord)]) -> [(ThreadID, TurnRecord)] {
@@ -74,6 +80,47 @@ extension EngineState {
 }
 
 extension DecisionContext {
+    /// Starts queued turns, oldest first, within the concurrency limits (MA-01).
+    mutating func schedule() {
+        // THR-13 / §8.7: queued user messages take priority over an unstarted
+        // compaction turn ahead of them — drop leading compaction turns so
+        // the real message starts without wasting a maintenance round.
+        for threadID in state.threads.keys.sorted() {
+            discardStaleAutomation(threadID)
+            guard var thread = state.threads[threadID],
+                  state.canSchedule(thread),
+                  thread.queuedTurnIDs.contains(where: { state.turns[$0]?.compaction == false }) else { continue }
+            var changed = false
+            while let firstID = thread.queuedTurnIDs.first,
+                  var firstTurn = state.turns[firstID],
+                  firstTurn.compaction {
+                thread.queuedTurnIDs.removeFirst()
+                firstTurn.status = .interrupted
+                firstTurn.completedAt = now
+                firstTurn.pendingInput = []
+                put(firstTurn)
+                if let handoffID = firstTurn.handoffItemID, var item = state.items[handoffID], item.status == .inProgress {
+                    item.status = .interrupted
+                    item.updatedAt = now
+                    put(item)
+                }
+                changed = true
+            }
+            if changed { put(thread) }
+        }
+        let candidates = state.threads.values
+            .filter(state.canSchedule)
+            .compactMap { thread in state.turns[thread.queuedTurnIDs[0]].map { (thread.id, $0) } }
+            .sorted { ($0.1.queuedAt, $0.1.id) < ($1.1.queuedAt, $1.1.id) }
+        for (threadID, turn) in state.balancedQueue(candidates) {
+            guard state.activeTurnCount < config.globalConcurrency else { break }
+            if let projectID = state.threads[threadID]?.projectID, state.activeTurnCount(projectID: projectID) >= config.perProjectConcurrency { continue }
+            guard state.workerWait(threadID) == nil, state.hasOrchestrationSlot(threadID), roleSlotAvailable(turn) else { continue }
+            start(threadID, turn.id)
+            startOrchestrationClock(threadID, turn: turn.id)
+        }
+    }
+
     /// Fail closed before provider dispatch, including transitive dependents. Each
     /// pass drains at least one queue and its failure goes through normal delivery.
     mutating func failBlockedDependents() -> Bool {

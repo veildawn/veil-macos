@@ -195,7 +195,8 @@ extension ACPSession {
             ? profile.sessionModes[.supervised]
             : nil
         guard let modeID = explicitModeID ?? fallbackModeID else { return }
-        if let option = state.withLock({ ACPMapping.configOption($0.configOptions, category: "mode") }) {
+        let category = profile.extensions.modeConfigCategory
+        if let option = state.withLock({ ACPMapping.configOption($0.configOptions, category: category) }) {
             guard option["currentValue"]?.string != modeID else { return }
             let supported = ACPMapping.values(option["options"]).contains(modeID)
             if !supported {
@@ -206,10 +207,14 @@ extension ACPSession {
             // A successful RPC can still report the previous permissive mode.
             // Do not send a supervised prompt until the session confirms the switch.
             if effective == .supervised,
-               state.withLock({ ACPMapping.configOption($0.configOptions, category: "mode")?["currentValue"]?.string }) != modeID {
+               state.withLock({ ACPMapping.configOption($0.configOptions, category: category)?["currentValue"]?.string }) != modeID {
                 throw ProviderFailure(VPErrorCode.providerUnsupportedMode, ["driver": profile.kind, "mode": modeID])
             }
             return
+        }
+        if category != "mode" {
+            if fallbackModeID != nil { return }
+            throw ProviderFailure(VPErrorCode.providerUnsupportedMode, ["driver": profile.kind, "mode": modeID])
         }
         let (modes, current) = state.withLock { ($0.legacyModeIDs, $0.legacyModeCurrent) }
         guard current != modeID else { return }

@@ -418,6 +418,7 @@ public struct ACPDriver: ProviderDriver {
 /// What the agent advertised in `initialize`, in whichever casing it uses
 /// (Antigravity publishes both camelCase and snake_case duplicates).
 struct ACPFeatures: Sendable {
+    var initializeMetadata: JSONValue?
     var steering = false
     var midTurnPrompts = false
     var metadata: JSONValue?
@@ -567,9 +568,19 @@ extension ACPDriver {
         }
         defer { consumer.cancel() }
 
+        _ = await ACPSession.authenticateIfNeeded(rpc: rpc, profile: profile, initialize: initialize, environment: environment, onAuthError: false)
+        func makeScratchSession() async throws -> JSONValue {
+            do {
+                return try await rpc.request("session/new", ["cwd": .string(workspace), "mcpServers": .array([])], timeout: .seconds(120))
+            } catch let error as JSONRPCConnection.RemoteError where error.code == -32000 {
+                guard await ACPSession.authenticateIfNeeded(rpc: rpc, profile: profile, initialize: initialize,
+                                                           environment: environment, onAuthError: true) else { throw error }
+                return try await rpc.request("session/new", ["cwd": .string(workspace), "mcpServers": .array([])], timeout: .seconds(120))
+            }
+        }
         let result: JSONValue
         do {
-            result = try await rpc.request("session/new", ["cwd": .string(workspace), "mcpServers": .array([])], timeout: .seconds(120))
+            result = try await makeScratchSession()
         } catch let error as JSONRPCConnection.RemoteError {
             if profile.extensions.isTransientCatalogError?(error) == true {
                 throw ProviderFailure("provider.probe_failed", ["driver": profile.kind, "step": "session/new"])

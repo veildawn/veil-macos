@@ -79,6 +79,7 @@ struct ComposerCard<Accessory: View>: View {
     /// Picking another agent hands this thread over to it (MA-21); otherwise a new thread.
     let inThread: Bool
     let running: Bool
+    var limited = false
     var canSteer = false
     var pendingModelSwitch = false
     var activeProvider: VPProviderInstance?
@@ -519,6 +520,10 @@ struct ComposerCard<Accessory: View>: View {
             ModeMenu(modes: provider?.capabilities.permissionModes ?? [.supervised], mode: mode, support: provider?.capabilities.modeSupport ?? [], change: changeMode)
                 .disabled(inThread && host.connection != .connected)
         }
+
+        if sendLabel == nil {
+            FollowUpModeButton()
+        }
     }
 
     private var usesDefaultDelivery: Bool {
@@ -542,7 +547,7 @@ struct ComposerCard<Accessory: View>: View {
     private var isStopButton: Bool { showsStop && !canSend && attachments.isEmpty && draft.isEmpty }
     private var customSendLabel: String? {
         if let sendLabel, !sendLabel.isEmpty { return sendLabel }
-        guard inThread, running else { return nil }
+        guard inThread, running || limited else { return nil }
         return wantsSteer && canSteer ? String(localized: "composer.steer") : String(localized: "composer.queue")
     }
 

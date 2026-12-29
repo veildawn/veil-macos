@@ -18927,6 +18927,41 @@
         }
       }
     },
+    "queue.hint.after_resume" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs after the resumed turn"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再開したターンの終了後に実行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재개한 턴이 끝나면 실행"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "续跑结束后依次发送"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "續跑結束後依序傳送"
+          }
+        }
+      }
+    },
     "queue.hint.auto_run" : {
       "extractionState" : "manual",
       "localizations" : {

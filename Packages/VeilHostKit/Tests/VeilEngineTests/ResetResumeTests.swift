@@ -55,4 +55,95 @@ import VeilProtocol
         #expect(resumed.activeTurnID != nil)
         #expect(resumed.activeTurnID != turnID)
     }
+
+    @Test(arguments: [false, true])
+    func queuedFollowUpsWaitForContinuation(alreadyArmed: Bool) throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let reset = h.clock.addingTimeInterval(120)
+        try h.agent(id, #require(initial), .turnCompleted(.limited(resetAt: reset)))
+        if alreadyArmed { try h.run(.setResumeAfterReset(threadID: id, enabled: true)) }
+        _ = h.takeOutbox()
+        let a = try h.run(.sendMessage(threadID: id, message: .init(text: "First"), delivery: .queue, route: nil))
+        let b = try h.run(.sendMessage(threadID: id, message: .init(text: "Second"), delivery: .queue, route: nil))
+        guard case let .sent(first, _, true) = a.result, case let .sent(second, _, true) = b.result else {
+            Issue.record("Expected two queued receipts")
+            return
+        }
+        try h.run(.triggerDueResetResumes, origin: .system)
+        #expect(h.thread(id).status == .limited)
+        #expect(h.thread(id).statusError?.code == VPErrorCode.providerRateLimited)
+        #expect(h.thread(id).resumeAfterResetAt == reset)
+        #expect(h.thread(id).queuedTurnIDs == [first, second])
+        #expect(h.thread(id).activeTurnID == nil)
+        #expect(h.takeOutbox().isEmpty)
+        #expect(!h.state.resetResumesDue(at: h.clock))
+        #expect(h.state.resetResumesDue(at: reset))
+
+        h.clock = reset
+        try h.run(.triggerDueResetResumes, origin: .system)
+        let resumed = try #require(h.thread(id).activeTurnID)
+        let input = try #require(h.turn(resumed).inputItemIDs.first)
+        #expect(h.state.items[input]?.notice?.code == "turn.resumed")
+        #expect(h.thread(id).queuedTurnIDs == [first, second])
+        #expect(h.turn(resumed).ordinal < h.turn(first).ordinal)
+        #expect(h.turn(first).ordinal < h.turn(second).ordinal)
+        #expect(!h.state.resetResumesDue(at: h.clock))
+        try h.agent(id, resumed, .turnStarted(nativeTurnID: "resumed"))
+        #expect(h.thread(id).queuedTurnIDs == [first, second])
+        try h.agent(id, resumed, .turnCompleted(.completed))
+        #expect(h.thread(id).activeTurnID == first)
+        try h.agent(id, first, .turnCompleted(.completed))
+        #expect(h.thread(id).activeTurnID == second)
+    }
+
+    @Test func disablingResumeAndReorderingDoesNotReleaseQueue() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let reset = h.clock.addingTimeInterval(60)
+        try h.agent(id, #require(initial), .turnCompleted(.quotaExhausted(resetAt: reset)))
+        try h.run(.sendMessage(threadID: id, message: .init(text: "A"), delivery: .queue, route: nil))
+        try h.run(.setResumeAfterReset(threadID: id, enabled: false))
+        try h.run(.sendMessage(threadID: id, message: .init(text: "B"), delivery: .queue, route: nil))
+        let messages = h.thread(id).queuedTurnIDs
+        let last = try #require(messages.last)
+        try h.run(.reorderQueuedTurn(threadID: id, turnID: last, move: .next))
+        h.clock = reset
+        try h.run(.triggerDueResetResumes, origin: .system)
+        #expect(h.thread(id).activeTurnID == nil)
+        #expect(h.thread(id).status == .limited)
+        #expect(h.thread(id).resumeAfterResetAt == nil)
+        try h.run(.setResumeAfterReset(threadID: id, enabled: true))
+        let resumed = try #require(h.thread(id).activeTurnID)
+        #expect(h.thread(id).queuedTurnIDs == Array(messages.reversed()))
+        try h.agent(id, resumed, .turnCompleted(.limited(resetAt: nil)))
+        #expect(h.thread(id).activeTurnID == nil)
+        #expect(h.thread(id).status == .limited)
+        #expect(h.thread(id).resumeAfterResetAt == h.clock.addingTimeInterval(300))
+        try h.run(.interruptTurn(threadID: id))
+        #expect(h.thread(id).queuedTurnIDs.isEmpty)
+        #expect(h.thread(id).resumeAfterResetAt == nil)
+    }
+
+    @Test func resumeKeepsFirstSlotWhenConcurrencyIsFull() throws {
+        var h = Harness(globalConcurrency: 1)
+        let project = try h.addProject(git: false)
+        let (id, initial) = try h.createThread(project: project)
+        let reset = h.clock.addingTimeInterval(60)
+        try h.run(.sendMessage(threadID: id, message: .init(text: "Later"), delivery: .queue, route: nil))
+        let queued = try #require(h.thread(id).queuedTurnIDs.first)
+        try h.agent(id, #require(initial), .turnCompleted(.limited(resetAt: reset)))
+        let (other, busy) = try h.createThread(project: project)
+        h.clock = reset
+        try h.run(.triggerDueResetResumes, origin: .system)
+        let resume = try #require(h.thread(id).queuedTurnIDs.first)
+        try h.run(.reorderQueuedTurn(threadID: id, turnID: queued, move: .next))
+        try h.run(.triggerDueResetResumes, origin: .system)
+        #expect(h.thread(id).queuedTurnIDs == [resume, queued])
+        try h.agent(other, #require(busy), .turnCompleted(.completed))
+        #expect(h.thread(id).activeTurnID == resume)
+        #expect(h.thread(id).queuedTurnIDs == [queued])
+    }
 }

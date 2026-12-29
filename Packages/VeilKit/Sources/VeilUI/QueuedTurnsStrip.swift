@@ -34,6 +34,7 @@ public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
 /// Interactive list of pending queued prompts rendered directly above the composer.
 public struct QueuedTurnsStrip: View {
     public let items: [QueuedTurnDisplay]
+    public let waitingForReset: Bool
     public let canSteer: Bool
     public let onMove: ((String, VPQueueMove) -> Void)?
     public var onSteer: ((String) -> Void)?
@@ -41,12 +42,14 @@ public struct QueuedTurnsStrip: View {
 
     public init(
         items: [QueuedTurnDisplay],
+        waitingForReset: Bool = false,
         canSteer: Bool = false,
         onMove: ((String, VPQueueMove) -> Void)? = nil,
         onSteer: ((String) -> Void)? = nil,
         onCancel: @escaping (String) -> Void
     ) {
         self.items = items
+        self.waitingForReset = waitingForReset
         self.canSteer = canSteer
         self.onMove = onMove
         self.onSteer = onSteer
@@ -84,7 +87,7 @@ public struct QueuedTurnsStrip: View {
                         .font(.system(size: 13))
                         .foregroundStyle(VeilTheme.secondaryText)
                         Spacer(minLength: 4)
-                        Text("queue.hint.auto_run", bundle: .module)
+                        Text(waitingForReset ? "queue.hint.after_resume" : "queue.hint.auto_run", bundle: .module)
                             .font(.system(size: 12))
                             .foregroundStyle(VeilTheme.secondaryText)
                         RequestCollapseButton {

@@ -134,7 +134,8 @@ struct SetupInteractionEngine {
             let normalized = line.replacingOccurrences(of: #"[ ]+(?:\(y/n\)|\[yes/no\])$"#, with: " [y/n]", options: .regularExpression)
             switch normalized {
             case "proceed with update? [y/n]", "continue with update? [y/n]", "install update? [y/n]",
-                 "update now? [y/n]", "continue with the update? [y/n]", "do you want to update? [y/n]":
+                 "update now? [y/n]", "continue with the update? [y/n]", "do you want to update? [y/n]",
+                 "install the update now? [y/n]":
                 key = "update"
                 response = "y\r"
             case "press enter to update", "press enter to start update", "press enter to continue the update":

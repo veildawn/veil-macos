@@ -105,7 +105,8 @@ public enum SetupPlanner {
             }
         case let .packageManager(root):
             if let package = entry.npmPackage,
-               let step = npmUpdateStep(package: package, near: executablePath, root: root, fileManager: fileManager) {
+               let step = npmUpdateStep(package: package, near: executablePath, root: root, fileManager: fileManager,
+                                       extraArguments: entry.npmUpdateArguments ?? []) {
                 return .automatic(step: step, domains: entry.updateDomains + ["registry.npmjs.org"])
             }
         case .versionManager, .unknown:
@@ -116,7 +117,8 @@ public enum SetupPlanner {
 
     /// Resolve a managed runtime from the package target. A shim directory
     /// may contain a different npm, and npm's shebang consults the login PATH.
-    static func npmUpdateStep(package: String, near executablePath: String, root: String, fileManager: FileManager) -> SetupStep? {
+    static func npmUpdateStep(package: String, near executablePath: String, root: String, fileManager: FileManager,
+                             extraArguments: [String] = []) -> SetupStep? {
         let prefix = (root as NSString).deletingLastPathComponent
         let managed = InstallOwnership.isManagedNodePath(root)
         let besideBinary = ((executablePath as NSString).deletingLastPathComponent as NSString).appendingPathComponent("npm")
@@ -127,7 +129,7 @@ public enum SetupPlanner {
             guard fileManager.fileExists(atPath: npm, isDirectory: &directory), !directory.boolValue else { continue }
             let script = (npm as NSString).resolvingSymlinksInPath
             let node = ((npm as NSString).deletingLastPathComponent as NSString).appendingPathComponent("node")
-            var arguments = ["install", "-g", "\(package)@latest"]
+            var arguments = ["install", "-g", "\(package)@latest"] + extraArguments
             if managed {
                 // A missing runtime or a link into a different installation
                 // cannot prove ownership. Keep the manual command available.

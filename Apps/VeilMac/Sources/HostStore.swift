@@ -16,6 +16,18 @@ import VeilUI
 @MainActor @Observable
 final class HostStore {
     private(set) var defaultDelivery: VPDelivery = .queue
+    private(set) var changingDelivery = false
+
+    func toggleDelivery() {
+        guard isConnected, !changingDelivery else { return }
+        changingDelivery = true
+        let next: VPDelivery = defaultDelivery == .steer ? .queue : .steer
+        Task {
+            defer { changingDelivery = false }
+            _ = await saveSettings(.with { $0.defaultDelivery = next })
+        }
+    }
+
     enum Connection: Equatable { case connecting, connected, unreachable }
 
     private(set) var connectionError: VPVeilError?
@@ -237,6 +249,14 @@ final class HostStore {
         wakeUp = nil
     }
 
+    func restartIncompatibleHost() async throws {
+        try await HostLauncher.startup.restartIncompatibleLoginItem()
+        guard connection != .connected else { return }
+        connectionError = nil
+        connection = .connecting
+        retryNow()
+    }
+
     /// Confirms archiving an incompatible host database so `veild` can start fresh (HOST-08).
     func archiveIncompatibleDatabase() async throws -> String {
         let transport = try UnixSocketConnector.connect(path: socketPath)
@@ -251,14 +271,23 @@ final class HostStore {
     }
 
     private func run() async {
+        // A freshly registered agent may close its first socket before hello.
+        var startupRetries = 3
         var delay = Duration.milliseconds(250)
         while !Task.isCancelled {
             do {
                 let (client, info) = try await connect()
+                startupRetries = 0
                 let connectedAt = ContinuousClock.now
                 await follow(client, info: info)
                 if connectedAt.duration(to: .now) >= .seconds(5) { delay = .milliseconds(250) }
             } catch {
+                if case VPClient.Failure.closed = error, connection == .connecting,
+                   connectionError == nil, startupRetries > 0 {
+                    startupRetries -= 1
+                    try? await Task.sleep(for: .milliseconds(100))
+                    continue
+                }
                 connectionError = SubscriptionFailure.describe(error, operation: "handshake")
             }
             guard !Task.isCancelled else { break }

@@ -9,6 +9,16 @@ extension ACPSubagentFormat {
 
 extension ACPSession {
     func handleChildNotification(_ method: String, _ params: JSONValue) -> Bool {
+        if profile.subagentFormat == .minimax {
+            guard method == "mcode/session/delegation_update" else { return false }
+            let changes = state.withLock { state -> [SubagentChange] in
+                guard !state.sessionID.isEmpty, !state.closed,
+                      params["sessionId"]?.string == state.sessionID else { return [] }
+                return state.minimaxChildren.receiveDelegationUpdate(params, activeTurn: state.receivingTurn)
+            }
+            emitSubagentChanges(changes)
+            return true
+        }
         guard profile.subagentFormat == .opencode, method == "opencode/session/child_update" else { return false }
         let changes = state.withLock { state -> [SubagentChange] in
             guard !state.sessionID.isEmpty, !state.closed,
@@ -22,6 +32,14 @@ extension ACPSession {
     /// Returns true when the tool call belongs to OpenCode's native `subagent`
     /// tool and must not fall through to ordinary tool mapping or plans.
     func handleChildToolCall(call: JSONValue, id: String, turn: String) -> Bool {
+        if profile.subagentFormat == .minimax {
+            let outcome = state.withLock { state -> (Bool, [SubagentChange]) in
+                let result = state.minimaxChildren.toolCall(call: call, turn: turn, activeTurn: state.receivingTurn)
+                return (result.handled, result.changes)
+            }
+            emitSubagentChanges(outcome.1)
+            return outcome.0
+        }
         guard profile.subagentFormat == .opencode else { return false }
         let isLaunch = state.withLock { $0.openCodeChildren.owns(callID: id) }
             || ACPSubagentFormat.opencode.isLaunch(call)
@@ -33,7 +51,7 @@ extension ACPSession {
         return true
     }
 
-    private func emitSubagentChanges(_ changes: [SubagentChange]) {
+    func emitSubagentChanges(_ changes: [SubagentChange]) {
         for change in changes {
             switch change.kind {
             case .started: emit(.itemStarted(change.item), turn: change.turn)
@@ -49,6 +67,6 @@ extension ACPSession.State {
     /// permission after the parent prompt returned. Reuse the last turn so
     /// auto-approval and decision routing still work instead of cancelling.
     func permissionTurn(subagentFormat: ACPSubagentFormat?) -> String? {
-        receivingTurn ?? (subagentFormat == .opencode ? lastCompletedTurn : nil)
+        receivingTurn ?? (subagentFormat == .opencode || subagentFormat == .minimax ? lastCompletedTurn : nil)
     }
 }

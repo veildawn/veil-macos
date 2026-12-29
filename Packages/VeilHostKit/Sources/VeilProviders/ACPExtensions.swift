@@ -55,6 +55,12 @@ struct ACPExtensions: Sendable {
     enum Refusal { case standard, rateLimit, contentFilter }
 
     var policy = DriverPolicy()
+    var modeConfigCategory = "mode"
+    var resolveAPIKeyAuthMethod: (@Sendable ([String: String], [String]) -> String?)?
+    var apiKeyAuthTimeout: Duration = .seconds(15)
+    var prepareAPIKey: (@Sendable (String, ProbeContext) async throws -> Void)?
+    var onAPIKeyRemoved: (@Sendable (ProbeContext) async -> Void)?
+    var postLoginArguments: [String]?
     var permissions = Permissions()
     var tools = Tools()
     var checklist = Checklist.standard

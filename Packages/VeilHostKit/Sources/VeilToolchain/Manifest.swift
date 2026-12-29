@@ -29,6 +29,9 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
     /// The npm package, when the vendor is published on npm. An npm-owned
     /// install updates through the npm next to it: `npm install -g <package>@latest`.
     public var npmPackage: String?
+    /// Extra flags appended to `npm install -g <package>@latest` for packages
+    /// that ship native lifecycle scripts (e.g. better-sqlite3).
+    public var npmUpdateArguments: [String]?
     public var loginCommand: String?
     public var loginVariants: [String: String]?
     /// Exact commands for older major releases, keyed by an allowed login target.
@@ -45,7 +48,7 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
                 knownBadVersions: [String], installCommand: String, installDomains: [String], updateCommand: String,
                 updateDomains: [String] = [], homebrewUpdateCommand: String? = nil, npmPackage: String? = nil, loginCommand: String?,
                 documentID: String, versionArguments: [String] = ["--version"], loginVariants: [String: String]? = nil,
-                versionedLogins: [Int: [String: String]]? = nil,
+                versionedLogins: [Int: [String: String]]? = nil, npmUpdateArguments: [String]? = nil,
                 configureArguments: [String] = [], loginAcceptsTerminalInput: Bool = true) {
         self.loginVariants = loginVariants
         self.versionedLogins = versionedLogins
@@ -61,6 +64,7 @@ public struct ManifestEntry: Codable, Sendable, Equatable {
         self.updateDomains = updateDomains
         self.homebrewUpdateCommand = homebrewUpdateCommand
         self.npmPackage = npmPackage
+        self.npmUpdateArguments = npmUpdateArguments
         self.loginCommand = loginCommand
         self.documentID = documentID
         self.versionArguments = versionArguments
@@ -212,6 +216,20 @@ public enum ProviderManifest {
                       loginCommand: "devin --process-model in-process auth login",
                       documentID: "agents.devin",
                       configureArguments: ["--process-model", "in-process"]),
+        ManifestEntry(driver: "minimax", executable: "mcode",
+                      defaultDirectories: ["~/.minimax-code/bin", "~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin"],
+                      minimumVersion: "0.9.3", recommendedVersion: "0.9.3", knownBadVersions: [],
+                      installCommand: "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash",
+                      installDomains: ["filecdn.minimax.chat", "registry.npmjs.org", "nodejs.org", "registry.npmmirror.com", "npmmirror.com"],
+                      updateCommand: "mcode update",
+                      updateDomains: ["registry.npmjs.org", "registry.npmmirror.com"],
+                      npmPackage: "@minimax-ai/code",
+                      loginCommand: "mcode login --no-browser", documentID: "agents.minimax",
+                      loginVariants: ["mainland-cn": "mcode login --region cn --no-browser",
+                                      "global": "mcode login --region global --no-browser"],
+                      npmUpdateArguments: ["--ignore-scripts=false", "--include=optional",
+                                           "--allow-scripts=@minimax-ai/code,better-sqlite3"],
+                      loginAcceptsTerminalInput: false),
     ]
 
     /// Only built-in, exact commands can opt into menu-specific responses.
@@ -317,6 +335,7 @@ public struct ReleaseSource: Hashable, Sendable {
         "grok": ReleaseSource(endpoint: "https://x.ai/cli/unified/latest", format: .text),
         "dsh": ReleaseSource(endpoint: "https://registry.npmjs.org/@deepseek-ai/dsh/latest", format: .json),
         "kimi": ReleaseSource(endpoint: "https://cdn.kimi.com/kimi-code/latest", format: .text),
+        "minimax": ReleaseSource(endpoint: "https://registry.npmjs.org/@minimax-ai/code/latest", format: .json),
     ]
 
     /// Only use built-in package identifiers for public lookups, even when an

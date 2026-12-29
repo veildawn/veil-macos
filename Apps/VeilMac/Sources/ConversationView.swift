@@ -778,6 +778,7 @@ struct ThreadPageContent: View, Equatable {
                         if !store.queuedTurns.isEmpty {
                             QueuedTurnsStrip(
                                 items: queuedDisplayItems,
+                                waitingForReset: thread?.status == .limited,
                                 canSteer: canSteerActiveTurn,
                                 onMove: { turnID, move in
                                     Task { await host.reorderQueuedTurn(thread: store.threadID, turnID: turnID, move: move) }
@@ -821,7 +822,7 @@ struct ThreadPageContent: View, Equatable {
                                  workspace: thread.workspacePath.isEmpty ? nil : thread.workspacePath, fileThreadID: thread.id, projectID: thread.projectID.isEmpty ? nil : thread.projectID,
                                  chat: chat,
                                  placeholder: chat?.placeholder ?? String(localized: "composer.placeholder.agent \(provider.map(VeilLabels.instance) ?? VeilLabels.driver(thread.driver))"),
-                                 provider: provider, mode: thread.runtimeMode, selection: thread.selection, inThread: true, running: running,
+                                 provider: provider, mode: thread.runtimeMode, selection: thread.selection, inThread: true, running: running, limited: thread.status == .limited,
                                  canSteer: canSteerActiveTurn && !pendingModelSwitch, pendingModelSwitch: pendingModelSwitch,
                                  activeProvider: store.activeTurn.flatMap { host.shell.providers[$0.selection.instanceID] }, canStop: canStop && host.connection == .connected,
                                  enabled: canStartMessage,
@@ -880,7 +881,7 @@ struct ThreadPageContent: View, Equatable {
     }
 
     var canStartMessage: Bool {
-        host.connection == .connected && !preparingRollback && host.draft(for: store.threadID).pending == nil
+        host.connection == .connected && !host.changingDelivery && !preparingRollback && host.draft(for: store.threadID).pending == nil
     }
 
     private func send(queue: Bool = false) {

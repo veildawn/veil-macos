@@ -6,7 +6,7 @@ import VeilSystem
 
 /// A transport may support steering only after the peer advertises it.
 enum ACPSteering: Sendable, Equatable {
-    case unavailable, localServer, prompt, injection, versionedPrompt, midTurnPrompt, bridge, workBuddy
+    case unavailable, localServer, prompt, injection, versionedPrompt, midTurnPrompt, bridge, workBuddy, minimax
     case text(method: String, field: String, requiresAck: Bool, metadataKey: String? = nil)
 }
 
@@ -20,6 +20,8 @@ extension ACPProfile {
         case .text(_, _, _, let key):
             // Some peers advertise the namespace but omit the steer method.
             key.map { features.metadata?[$0]?.object != nil } ?? true
+        case .minimax:
+            features.initializeMetadata?["minimax-code/extensions"]?["methods"]?.array?.contains(.string("mcode/session/steer")) == true
         case .bridge, .prompt, .workBuddy: true
         }
     }
@@ -44,6 +46,20 @@ extension ACPSession {
             let result = try await rpc.request("session/steer", params(blocksKey: "contentBlocks"), timeout: .seconds(10))
             guard let steered = result["steered"]?.bool else { throw SteeringError.unconfirmed }
             guard steered else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
+        case .minimax:
+            let text = try ProviderMapping.textWithFiles([input])
+            do {
+                let result = try await rpc.request("mcode/session/steer", [
+                    "sessionId": sessionID, "text": .string(text), "clientRequestId": .string(issued.itemID.rawValue),
+                ], timeout: .seconds(10))
+                guard result["mode"]?.string == "steered" else { throw SteeringError.unconfirmed }
+                return
+            } catch let error as JSONRPCConnection.RemoteError {
+                if error.code == -32602 || error.data?["code"]?.string == "local_session_busy" {
+                    throw ProviderFailure(VPErrorCode.threadNotRunning)
+                }
+                throw error
+            }
         case .injection:
             let result = try await rpc.request("_session/steering", params(), timeout: .seconds(10))
             switch result["outcome"]?.string {

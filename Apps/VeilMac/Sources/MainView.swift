@@ -451,8 +451,8 @@ struct HostUnavailableView: View {
     var body: some View {
         ZStack {
             Rectangle().fill(VeilTheme.background)
-            if host.connection == .connecting && host.connectionError == nil {
-                ProgressView("host.connecting")
+            if restartingHost || (host.connection == .connecting && host.connectionError == nil) {
+                HostConnectingView()
             } else if isIncompatibleDatabase {
                 ContentUnavailableView {
                     Label("host.database_incompatible.title", systemImage: "externaldrive.badge.exclamationmark")
@@ -516,11 +516,10 @@ struct HostUnavailableView: View {
                                     Task {
                                         defer { restartingHost = false }
                                         do {
-                                            try await HostLauncher.startup.restartIncompatibleLoginItem()
+                                            try await host.restartIncompatibleHost()
                                         } catch {
                                             registrationError = String(localized: "host.start_failed")
                                         }
-                                        host.retryNow()
                                     }
                                 }
                                 Button("action.cancel", role: .cancel) {}

@@ -184,10 +184,12 @@ public final class PreparedSetupLaunch: @unchecked Sendable {
     public let login: Login?
     private let retention: Any?
     private let onComplete: (@Sendable (Int32) throws -> Void)?
+    private let onAsyncComplete: (@Sendable (Int32) async throws -> Void)?
 
     public init(executable: String, arguments: [String], environment: [String: String],
                 versionArguments: [String], login: Login? = nil, retention: Any? = nil,
-                onComplete: (@Sendable (Int32) throws -> Void)? = nil) {
+                onComplete: (@Sendable (Int32) throws -> Void)? = nil,
+                onAsyncComplete: (@Sendable (Int32) async throws -> Void)? = nil) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
@@ -195,10 +197,12 @@ public final class PreparedSetupLaunch: @unchecked Sendable {
         self.login = login
         self.retention = retention
         self.onComplete = onComplete
+        self.onAsyncComplete = onAsyncComplete
     }
 
-    public func complete(exitCode: Int32) throws {
+    public func complete(exitCode: Int32) async throws {
         try onComplete?(exitCode)
+        try await onAsyncComplete?(exitCode)
     }
 }
 
@@ -222,6 +226,11 @@ public protocol ProviderDriver: Sendable {
 
     /// Resolve noninteractive logout against this instance only. Nil means no vendor account.
     func modelProviderLogoutArguments(_ arguments: [String], provider: String, context: ProbeContext) async throws -> [String]?
+
+    /// Validates and prepares a candidate `.environmentVariable` key before it is committed.
+    func prepareAPIKey(_ key: String, context: ProbeContext) async throws
+    /// Restores the instance's vendor-account credential source after an API key is removed.
+    func didRemoveAPIKey(_ context: ProbeContext) async
 
     /// PRV-09. A read-only lookup in the verified instance environment.
     /// A successful lookup can still return no limits for this account type.
@@ -260,6 +269,9 @@ extension ProviderDriver {
     public func prepareSetupLaunch(_ request: SetupLaunchRequest) throws -> PreparedSetupLaunch {
         try request.standardLaunch()
     }
+
+    public func prepareAPIKey(_ key: String, context: ProbeContext) async throws {}
+    public func didRemoveAPIKey(_ context: ProbeContext) async {}
 
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? { nil }
     public func harvestCatalog(_ context: HarvestContext) async -> HarvestResult {
@@ -533,7 +545,7 @@ public final class DriverRegistry: Sendable {
     public static func builtInDrivers() -> [any ProviderDriver] {
         [CodexDriver(), TraeDriver(), ClaudeDriver(), ACPDriver(.antigravity), ACPDriver(.kiro),
          ACPDriver(.grok), ACPDriver(.kimi), DSHDriver(), ACPDriver(.workbuddy),
-         ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver()]
+         ACPDriver(.devin), ZCodeDriver(), PiDriver(), OpenCodeDriver(), ACPDriver(.minimax)]
     }
 }
 

@@ -123,7 +123,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
              "settings.notifications.dock_badge", "settings.notifications.status"]
         case .shortcuts:
             ["quick.title", "quick.shortcut", "settings.menubar.show_usage", "menu.home", "palette.title",
-             "menu.new_thread", "menu.new_window", "menu.find", "menu.toggle_sidebar", "menu.toggle_panel",
+             "menu.new_thread", "menu.new_window", "menu.find", "menu.toggle_delivery", "menu.toggle_sidebar", "menu.toggle_panel",
              "menu.toggle_terminal", "menu.board", "menu.scheduled", "menu.toggle_split"]
         case .updates:
             ["settings.login_item", "settings.startup.route", "settings.startup.last", "release.check"]
@@ -254,6 +254,9 @@ struct SettingsView: View {
         )
         .task(id: host.connection) {
             await reloadHostSettings()
+        }
+        .onChange(of: host.defaultDelivery) { _, delivery in
+            hostSettings?.defaultDelivery = delivery
         }
         .onChange(of: searchQuery) { _, newValue in
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)

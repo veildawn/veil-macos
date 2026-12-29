@@ -388,6 +388,9 @@ actor SetupFlows {
                     let process = try PseudoTerminalProcess(executable: prepared.executable, arguments: prepared.arguments,
                                                             environment: prepared.environment, directory: home)
                     code = await runTerminal(process, id: id, step: step, record: record)
+                    if code == 0, step.action == .login, !hooks.additiveLogin(record.driver) {
+                        authMode = .vendorCLI
+                    }
                 }
             } catch let failure as ProviderFailure {
                 return await finish(id, phase: .failed, error: failure.error)
@@ -406,7 +409,7 @@ actor SetupFlows {
             }
 
             if code == 0, flows[id]?.cancelled == false {
-                do { try prepared.complete(exitCode: code) }
+                do { try await prepared.complete(exitCode: code) }
                 catch { return await finish(id, phase: .failed, error: (error as? DomainError) ?? DomainError(VPErrorCode.isolationFailed)) }
             }
             // Even an interrupted interactive CLI may have saved a preference.

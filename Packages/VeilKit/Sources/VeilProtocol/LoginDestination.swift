@@ -55,6 +55,8 @@ public enum LoginDestination {
             redirectedLogin: ("cursor.com", "/api/auth/login", "/loginDeepControl")),
         "kimi": Policy(domains: ["kimi.com", "kimi.ai", "moonshot.cn"],
             automatic: ["www.kimi.com": ["/code/authorize", "/code/login"], "www.kimi.ai": ["/code/authorize", "/code/login"]]),
+        "minimax": Policy(domains: ["minimax.cn", "minimax.io", "minimaxi.com"],
+            automatic: ["account.minimax.cn": ["/oauth-authorize"], "account.minimax.io": ["/oauth-authorize"]]),
         "kiro": Policy(.deviceFragment, domains: ["kiro.dev", "awsapps.com", "amazonaws.com", "signin.aws", "aws.amazon.com"],
             automatic: ["view.awsapps.com": ["/start/"], "device.sso.us-east-1.amazonaws.com": ["/"]]),
         "zcode": Policy(domains: ["bigmodel.cn", "z.ai", "zhipuai.cn"],

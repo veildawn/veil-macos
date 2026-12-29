@@ -22,24 +22,28 @@ public enum ModelProviderQuotaKind: String, CaseIterable, Sendable {
     case mimoTokenPlan
     case openCodeGoPlan
 
+    private static let builtInProviderKinds: [String: ModelProviderQuotaKind] = [
+        "deepseek": .deepseekAPI,
+        "moonshotai-cn": .moonshotAPICN,
+        "moonshotai": .moonshotAPIGlobal,
+        "kimi-coding": .kimiCodingPlanCN,
+        "minimax-cn": .minimaxPlanCN,
+        "minimax": .minimaxPlanGlobal,
+        "zai-coding-cn": .zhipuCN,
+        "zai": .zhipuGlobal,
+        "siliconflow": .siliconflowCN,
+        "openrouter": .openrouterAPI,
+        "stepfun": .stepfunAPI,
+        "xiaomi": .mimoAPI,
+        "xiaomi-token-plan-cn": .mimoTokenPlan,
+        "xiaomi-token-plan-ams": .mimoTokenPlan,
+        "xiaomi-token-plan-sgp": .mimoTokenPlan,
+        "opencode-go": .openCodeGoPlan,
+    ]
+
     public init?(builtInProviderID: String) {
-        switch builtInProviderID.lowercased() {
-        case "deepseek": self = .deepseekAPI
-        case "moonshotai-cn": self = .moonshotAPICN
-        case "moonshotai": self = .moonshotAPIGlobal
-        case "kimi-coding": self = .kimiCodingPlanCN
-        case "minimax-cn": self = .minimaxPlanCN
-        case "minimax": self = .minimaxPlanGlobal
-        case "zai-coding-cn": self = .zhipuCN
-        case "zai": self = .zhipuGlobal
-        case "siliconflow": self = .siliconflowCN
-        case "openrouter": self = .openrouterAPI
-        case "stepfun": self = .stepfunAPI
-        case "xiaomi": self = .mimoAPI
-        case "xiaomi-token-plan-cn", "xiaomi-token-plan-ams", "xiaomi-token-plan-sgp": self = .mimoTokenPlan
-        case "opencode-go": self = .openCodeGoPlan
-        default: return nil
-        }
+        guard let kind = Self.builtInProviderKinds[builtInProviderID.lowercased()] else { return nil }
+        self = kind
     }
 
     public init?(baseURL: String) {

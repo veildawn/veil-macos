@@ -92,6 +92,7 @@ targets:
       - path: Apps/VeilMac/Resources/MCP.xcassets
       - path: Apps/VeilMac/Resources/Providers.xcassets
       - path: Apps/VeilMac/Resources/Team.xcassets
+      - path: Apps/VeilMac/Resources/StartupMark.png
     dependencies:
       # SwiftPM links the framework into veild. The enclosing app embeds it.
       - framework: llama.framework

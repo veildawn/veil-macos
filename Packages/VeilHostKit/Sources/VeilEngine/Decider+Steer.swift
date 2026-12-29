@@ -49,10 +49,16 @@ extension DecisionContext {
         guard turn.status == .queued, let index = thread.queuedTurnIDs.firstIndex(of: turnID) else {
             throw DomainError(VPErrorCode.threadBusy, ["thread": threadID.rawValue])
         }
+        // A reset continuation can itself be waiting for a concurrency slot.
+        let firstMovable = state.hasQueuedResume(thread) ? 1 : 0
+        guard index >= firstMovable else {
+            schedule()
+            return
+        }
         let target = switch move {
-        case .up: max(0, index - 1)
+        case .up: max(firstMovable, index - 1)
         case .down: min(thread.queuedTurnIDs.count - 1, index + 1)
-        case .next: 0
+        case .next: firstMovable
         }
         if target != index {
             // Handoffs, checkpoints and clients use turn ordinals as execution order.

@@ -48,6 +48,7 @@ final class ACPSession: ProviderSession {
         var receivingTurn: String? { busyWait == nil ? turn : nil }
         var children = ACPChildren()
         var openCodeChildren = OpenCodeChildren()
+        var minimaxChildren = MinimaxChildren()
         var segment = 0
         var messageID: String?
         var messageEndsBoundary = false

@@ -99,7 +99,7 @@ struct NativeChild: Sendable {
 
 /// ACP flavors identify the native launch. Ordinary MCP calls remain tools.
 public enum ACPSubagentFormat: Sendable {
-    case kiro, antigravity, kimi, grok, opencode
+    case kiro, antigravity, kimi, grok, opencode, minimax
 
     func nestedTask(_ update: JSONValue) -> String? {
         guard self == .kiro, let meta = update["_meta"]?["kiro"], meta["kind"] != "agent-subtask" else { return nil }
@@ -142,6 +142,8 @@ public enum ACPSubagentFormat: Sendable {
             return title == "Agent" || title == "AgentSwarm"
         case .grok:
             return title == "spawn_subagent"
+        case .minimax:
+            return (call["name"]?.string ?? title) == "task"
         }
     }
 }
@@ -533,7 +535,7 @@ struct SubagentChange: Sendable {
 /// accepts a completion for an item that already landed in the store. Hold
 /// in-progress context while the launch turn is closed and flush it with the
 /// final completion. A completion for an already emitted item keeps its kind.
-private func flushSubagent(child: inout NativeChild, turn: String?, emitted: inout Bool,
+func flushSubagent(child: inout NativeChild, turn: String?, emitted: inout Bool,
                            activeTurn: String?, changed: Bool) -> SubagentChange? {
     guard let turn else { return nil }
     let wasEmitted = emitted

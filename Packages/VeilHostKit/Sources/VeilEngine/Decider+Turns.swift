@@ -23,7 +23,7 @@ extension DecisionContext {
     // MARK: Turns
 
     mutating func send(_ threadID: ThreadID, _ message: MessageInput, delivery: Delivery, route: ModelSelection?,
-                       quotaAttempts: [InstanceID]? = nil) throws -> (turn: TurnID, item: ItemID, queued: Bool) {
+                       quotaAttempts: [InstanceID]? = nil, resumeAfterReset: Bool = false) throws -> (turn: TurnID, item: ItemID, queued: Bool) {
         var thread = try thread(threadID)
         var message = message
         if thread.pipeline != nil { throw DomainError(VPErrorCode.threadCannotRun) }
@@ -215,11 +215,20 @@ extension DecisionContext {
         turn.cause = message.cause
         turn.quotaAttempts = quotaAttempts
         thread.nextTurnOrdinal += 1
+        if message.notice == nil, thread.queuedTurnIDs.isEmpty, thread.resumeAfterResetAt == nil,
+           state.waitsForReset(thread) {
+            thread.resumeAfterResetAt = resetTarget(thread)
+        }
         thread.queuedTurnIDs.append(turnID)
         put(thread)
         put(turn)
-        // Automatic continuation waits for the entire completion batch to settle.
-        if quotaAttempts == nil { schedule() }
+        if resumeAfterReset {
+            // Rotate the pending ordinals before the scheduler can see any follow-up.
+            try reorderQueuedTurn(threadID, turnID: turnID, move: .next)
+        } else if quotaAttempts == nil {
+            // Account switching waits for the entire completion batch to settle.
+            schedule()
+        }
         return (turnID, item.id, state.turns[turnID]?.status == .queued)
     }
 
@@ -263,50 +272,6 @@ extension DecisionContext {
     static func bindDefault(_ selection: inout ModelSelection, on instance: InstanceRecord) {
         if selection.model == nil, let model = instance.models.first(where: { $0.isDefault && $0.sessionBinding != .shared }) {
             selection.model = model.id
-        }
-    }
-
-    /// Starts queued turns, oldest first, within the concurrency limits (MA-01).
-    mutating func schedule() {
-        // THR-13 / §8.7: queued user messages take priority over an unstarted
-        // compaction turn ahead of them — drop leading compaction turns so
-        // the real message starts without wasting a maintenance round.
-        for threadID in state.threads.keys.sorted() {
-            discardStaleAutomation(threadID)
-            guard var thread = state.threads[threadID],
-                  !thread.queuedTurnIDs.isEmpty,
-                  thread.activeTurnID == nil,
-                  thread.settlingTurnID == nil,
-                  thread.workspace.isReady,
-                  thread.queuedTurnIDs.contains(where: { state.turns[$0]?.compaction == false }) else { continue }
-            var changed = false
-            while let firstID = thread.queuedTurnIDs.first,
-                  var firstTurn = state.turns[firstID],
-                  firstTurn.compaction {
-                thread.queuedTurnIDs.removeFirst()
-                firstTurn.status = .interrupted
-                firstTurn.completedAt = now
-                firstTurn.pendingInput = []
-                put(firstTurn)
-                if let handoffID = firstTurn.handoffItemID, var item = state.items[handoffID], item.status == .inProgress {
-                    item.status = .interrupted
-                    item.updatedAt = now
-                    put(item)
-                }
-                changed = true
-            }
-            if changed { put(thread) }
-        }
-        let candidates = state.threads.values
-            .filter { $0.lifecycle != .archived && $0.lifecycle != .done && !$0.queuedTurnIDs.isEmpty && $0.activeTurnID == nil && $0.settlingTurnID == nil && $0.workspace.isReady }
-            .compactMap { thread in state.turns[thread.queuedTurnIDs[0]].map { (thread.id, $0) } }
-            .sorted { ($0.1.queuedAt, $0.1.id) < ($1.1.queuedAt, $1.1.id) }
-        for (threadID, turn) in state.balancedQueue(candidates) {
-            guard state.activeTurnCount < config.globalConcurrency else { break }
-            if let projectID = state.threads[threadID]?.projectID, state.activeTurnCount(projectID: projectID) >= config.perProjectConcurrency { continue }
-            guard state.workerWait(threadID) == nil, state.hasOrchestrationSlot(threadID), roleSlotAvailable(turn) else { continue }
-            start(threadID, turn.id)
-            startOrchestrationClock(threadID, turn: turn.id)
         }
     }
 
@@ -641,6 +606,7 @@ extension DecisionContext {
             return
         }
         guard !thread.queuedTurnIDs.isEmpty else { return }
+        thread.resumeAfterResetAt = nil
         for turnID in thread.queuedTurnIDs {
             guard var turn = state.turns[turnID] else { continue }
             turn.status = .interrupted
@@ -834,6 +800,9 @@ extension DecisionContext {
         let originalAccount = thread.selection.instance
         if turn.status == .limited, config.autoSwitchAccount, !wasStopping, thread.lifecycle == .active {
             rotateExhaustedAccount(thread: &thread, turn: turn, outcome: outcome, checks: quotaChecks)
+        }
+        if turn.status == .limited, !wasStopping, !thread.queuedTurnIDs.isEmpty, state.waitsForReset(thread) {
+            thread.resumeAfterResetAt = resetTarget(thread)
         }
         put(thread)
         if thread.selection.instance != originalAccount, thread.queuedTurnIDs.isEmpty {

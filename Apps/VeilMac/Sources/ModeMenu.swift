@@ -146,3 +146,30 @@ extension Array where Element == VPRuntimeModeSupport {
         return fallback
     }
 }
+
+struct FollowUpModeButton: View {
+    @Environment(HostStore.self) private var host
+    @AppStorage(MacShortcut.key) private var shortcutOverrides = ""
+
+    var body: some View {
+        let shortcut = MacShortcut.label("toggle_delivery", encoded: shortcutOverrides)
+        let label = host.defaultDelivery == .steer ? Text("composer.steer") : Text("composer.queue")
+        let hint = Text("menu.toggle_delivery") + Text(verbatim: shortcut.isEmpty ? "" : " (\(shortcut))")
+        return Button(action: host.toggleDelivery) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.left.arrow.right").font(.system(size: 11, weight: .medium))
+                label.font(.system(size: 12.5))
+            }
+            .foregroundStyle(VeilTheme.composerSecondaryText)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HoverHighlightStyle())
+        .fixedSize()
+        .disabled(!host.isConnected || host.changingDelivery)
+        .help(hint + Text(verbatim: "\n") + Text("settings.delivery.desc"))
+        .accessibilityLabel(Text("menu.toggle_delivery"))
+        .accessibilityValue(label)
+        .accessibilityIdentifier("composer.toggleDelivery")
+    }
+}

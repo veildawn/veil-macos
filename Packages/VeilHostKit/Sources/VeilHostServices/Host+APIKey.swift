@@ -26,10 +26,16 @@ extension HostContext {
             return try await saveCustomProvider(request, record: record, driver: driver, target: modelProvider, key: trimmed)
         }
         switch support {
-        case .environmentVariable:
+        case .environmentVariable(let envVar):
             guard modelProvider.isEmpty else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
             }
+            var candidateEnv = try await library.variables(record)
+            candidateEnv[envVar] = trimmed
+            try await driver.prepareAPIKey(trimmed, context: ProbeContext(
+                instanceID: id, environment: candidateEnv,
+                executablePath: driver.descriptor.locateExecutable(override: record.executablePath, environment: candidateEnv),
+                processObserver: observer))
             try await library.setAPIKey(trimmed, for: id)
             _ = try await submit(.setInstanceAuthMode(id: id, authMode: .apiKey), commandID: commandID, origin: origin)
         case let .vendorCLILogin(_, loginArguments, _):
@@ -72,12 +78,20 @@ extension HostContext {
 
         let modelProvider = request.modelProvider.trimmingCharacters(in: .whitespacesAndNewlines)
         switch support {
-        case .environmentVariable:
+        case .environmentVariable(let envVar):
             guard modelProvider.isEmpty else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
             }
             try await library.removeAPIKey(for: id)
             _ = try await submit(.setInstanceAuthMode(id: id, authMode: .vendorCLI), commandID: commandID, origin: origin)
+            var vendorRecord = record
+            vendorRecord.authMode = .vendorCLI
+            var cleanEnv = (try? await library.variables(vendorRecord)) ?? [:]
+            cleanEnv.removeValue(forKey: envVar)
+            await driver.didRemoveAPIKey(ProbeContext(
+                instanceID: id, environment: cleanEnv,
+                executablePath: driver.descriptor.locateExecutable(override: record.executablePath, environment: cleanEnv),
+                processObserver: observer))
         case let .vendorCLILogin(_, _, logoutArguments):
             guard modelProvider.isEmpty else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])

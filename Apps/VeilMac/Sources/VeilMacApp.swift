@@ -120,6 +120,8 @@ struct VeilMacApp: App {
                     .keyboardShortcut(MacShortcut.value("title", encoded: shortcutOverrides))
                 Button("menu.find") { WindowRegistry.key?.openFind() }
                     .keyboardShortcut(MacShortcut.value("find", encoded: shortcutOverrides))
+                Button("menu.toggle_delivery", action: host.toggleDelivery)
+                    .keyboardShortcut(MacShortcut.value("toggle_delivery", encoded: shortcutOverrides))
             }
             CommandGroup(after: .help) {
                 Button("guide.whatsNew") { WindowRegistry.key?.showingWhatsNew = true }

@@ -756,6 +756,9 @@ extension DecisionContext {
             thread.statusError = error
         } else if case .preparing = thread.workspace {
             status = .preparing
+        } else if state.waitsForReset(thread) {
+            status = .limited
+            thread.statusError = thread.lastTurnID.flatMap { state.turns[$0]?.error }
         } else if let first = thread.queuedTurnIDs.first.flatMap({ state.turns[$0] }) {
             if let blocked = first.blockedBy {
                 status = .cannotRun

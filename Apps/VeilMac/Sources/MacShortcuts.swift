@@ -5,7 +5,7 @@ enum MacShortcut {
     static let key = "veil.menu.shortcuts"
     static let defaults = [
         "home": "⇧⌘H",
-        "new_thread": "⌘N", "new_window": "⇧⌘N", "title": "⌘K", "find": "⌘F",
+        "new_thread": "⌘N", "new_window": "⇧⌘N", "title": "⌘K", "find": "⌘F", "toggle_delivery": "⌥⌘S",
         "toggle_sidebar": "⌃⌘S", "toggle_panel": "⌥⌘I", "toggle_terminal": "⌃\u{60}",
         "board": "⇧⌘B", "scheduled": "⇧⌘T", "toggle_split": "⌘\\"
     ]

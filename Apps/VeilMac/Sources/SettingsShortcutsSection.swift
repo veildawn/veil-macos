@@ -74,6 +74,7 @@ struct SettingsShortcutsSection: View {
                         ])
                         group("settings.shortcuts.group.app", icon: "app", [
                             .init(id: "find", titleKey: "menu.find"),
+                            .init(id: "toggle_delivery", titleKey: "menu.toggle_delivery"),
                             .init(id: "settings", titleKey: "rail.settings"),
                         ])
                     }

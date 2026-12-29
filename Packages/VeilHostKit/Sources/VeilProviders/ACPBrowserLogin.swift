@@ -1,6 +1,7 @@
 import Foundation
 import VeilEngine
 import VeilProtocol
+import VeilSystem
 
 /// An explicit setup action, separate from cached credentials used during
 /// session startup. Only a built-in route may initiate an interactive login.
@@ -21,9 +22,40 @@ struct ACPBrowserLogin: Sendable {
 }
 
 extension ACPDriver {
+    public func prepareAPIKey(_ key: String, context: ProbeContext) async throws {
+        try await profile.extensions.prepareAPIKey?(key, context)
+    }
+
+    public func didRemoveAPIKey(_ context: ProbeContext) async {
+        await profile.extensions.onAPIKeyRemoved?(context)
+    }
+
     public func prepareSetupLaunch(_ request: SetupLaunchRequest) throws -> PreparedSetupLaunch {
-        guard request.kind == .login, let login = profile.browserLogin else {
-            return try request.standardLaunch()
+        guard request.kind == .login else { return try request.standardLaunch() }
+        guard let login = profile.browserLogin else {
+            guard let postLogin = profile.extensions.postLoginArguments, !postLogin.isEmpty else {
+                return try request.standardLaunch()
+            }
+            var clean = request
+            if case let .environmentVariable(key) = profile.apiKeySupport {
+                clean.environment.removeValue(forKey: key)
+            }
+            for variable in profile.apiKeyEnvironment.keys { clean.environment.removeValue(forKey: variable) }
+            let base = try clean.standardLaunch()
+            let executable = base.executable
+            let environment = base.environment
+            let home = environment["HOME"]
+            let driverKind = kind
+            return PreparedSetupLaunch(executable: executable, arguments: base.arguments,
+                                       environment: environment, versionArguments: base.versionArguments,
+                                       login: base.login, retention: base, onAsyncComplete: { code in
+                guard code == 0 else { return }
+                let result = try await CommandRunner.run(executable, postLogin, environment: environment,
+                                                         directory: home, timeout: .seconds(90))
+                guard result.succeeded, !result.timedOut else {
+                    throw DomainError(VPErrorCode.providerProcessExited, ["driver": driverKind, "reason": "post_login"])
+                }
+            })
         }
         let method = try login.method(for: request.loginTarget)
         guard request.isolated, request.environment["VEIL_AGENT_INSTANCE"] == request.instanceID.rawValue,

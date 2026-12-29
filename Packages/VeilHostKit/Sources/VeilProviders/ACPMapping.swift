@@ -55,6 +55,7 @@ enum ACPMapping {
             return value != nil && value != .null ? value : capabilities?[snake]
         }
         var features = ACPFeatures()
+        features.initializeMetadata = initialize["_meta"]
         features.steering = initialize["_meta"]?["steering"]?["supported"]?.bool == true
         features.midTurnPrompts = capabilities?["_meta"]?["cognition.ai/midTurnPrompts"]?.bool == true
         features.metadata = capabilities?["_meta"]
