@@ -5,21 +5,73 @@ private extension EnvironmentValues {
     @Entry var quotaCardTilt: CGPoint? = nil
 }
 
+private struct QuotaCardScrollKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+struct QuotaCardViewport<Content: View>: View {
+    let active: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+                .scrollIndicatorsFlash(onAppear: active)
+                .preference(key: QuotaCardScrollKey.self, value: active)
+        }
+    }
+}
+
 /// Rotate the visible card, never the full scrolling document or the pointer's reference frame.
-struct QuotaCardSurface: ViewModifier {
+struct QuotaCardSurface<Back: View>: ViewModifier {
     let foil: Color
+    let showingBack: Bool
+    @ViewBuilder let back: Back
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var size: CGSize = .zero
     @State private var tilt: CGPoint?
+    @State private var scrollable = false
+    private let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
     func body(content: Content) -> some View {
+        // The front sets the size. Both sides keep their scroll position across turns.
+        face(content, reverse: false)
+            .modifier(QuotaCardTurn(animatableData: showingBack ? 1 : 0) {
+                face(back, reverse: true)
+            })
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.46), value: showingBack)
+            .environment(\.quotaCardTilt, tilt)
+            // AppKit loses wheel events under a perspective transform. Keep the light moving.
+            .onPreferenceChange(QuotaCardScrollKey.self) { scrollable = $0 }
+            .modifier(QuotaCardPerspective(tilt: scrollable ? .zero : tilt ?? .zero))
+            .offset(y: tilt == nil ? 0 : -1)
+            .contentShape(shape)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .onContinuousHover { phase in
+                guard !reduceMotion, size.width > 0, size.height > 0 else { return }
+                switch phase {
+                case let .active(point):
+                    let x = min(1, max(-1, 2 * point.x / size.width - 1))
+                    let y = min(1, max(-1, 2 * point.y / size.height - 1))
+                    withAnimation(.smooth(duration: 0.16)) { tilt = CGPoint(x: x, y: y) }
+                case .ended:
+                    withAnimation(.smooth(duration: 0.3)) { tilt = nil }
+                }
+            }
+            .onChange(of: reduceMotion) { tilt = nil }
+            .onDisappear { tilt = nil }
+    }
+
+    private func face(_ content: some View, reverse: Bool) -> some View {
         let direction = tilt ?? .zero
         let lifted = tilt != nil
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let rim = LinearGradient(colors: [.white.opacity(0.6), .clear, foil.opacity(0.42)],
                                  startPoint: .topLeading, endPoint: .bottomTrailing)
-        content
-            .environment(\.quotaCardTilt, tilt)
+        return content
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(rim, lineWidth: 0.9)
@@ -39,23 +91,25 @@ struct QuotaCardSurface: ViewModifier {
                     .shadow(color: .black.opacity(lifted ? 0.28 : 0.16), radius: lifted ? 6 : 3,
                             x: -direction.x * 3, y: lifted ? 5 : 2)
             }
-            .modifier(QuotaCardPerspective(tilt: direction))
-            .offset(y: lifted ? -1 : 0)
-            .contentShape(shape)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .onContinuousHover { phase in
-                guard !reduceMotion, size.width > 0, size.height > 0 else { return }
-                switch phase {
-                case let .active(point):
-                    let x = min(1, max(-1, 2 * point.x / size.width - 1))
-                    let y = min(1, max(-1, 2 * point.y / size.height - 1))
-                    withAnimation(.smooth(duration: 0.16)) { tilt = CGPoint(x: x, y: y) }
-                case .ended:
-                    withAnimation(.smooth(duration: 0.3)) { tilt = nil }
-                }
-            }
-            .onChange(of: reduceMotion) { tilt = nil }
-            .onDisappear { tilt = nil }
+            .allowsHitTesting(showingBack == reverse)
+            .accessibilityHidden(showingBack != reverse)
+    }
+}
+
+/// Switch at the edge, including when a second click reverses a turn in flight.
+private struct QuotaCardTurn<Back: View>: ViewModifier, Animatable {
+    var animatableData: Double
+    @ViewBuilder let back: Back
+
+    func body(content: Content) -> some View {
+        let reverse = animatableData >= 0.5
+        // A half-degree shy of edge-on leaves a thin, visible cut edge.
+        let angle = (animatableData - (reverse ? 1 : 0)) * 179
+        content
+            .opacity(reverse ? 0 : 1)
+            .overlay { back.opacity(reverse ? 1 : 0) }
+            .rotation3DEffect(.degrees(angle), axis: (0, 1, 0), perspective: 0.24)
+            .scaleEffect(1 - 0.12 * sin(animatableData * .pi))
     }
 }
 
@@ -140,6 +194,20 @@ struct QuotaCardStock: View {
         }
         .overlay(alignment: .top) { QuotaCardReflection(foil: foil) }
         .accessibilityHidden(true)
+    }
+
+    var reverse: some View {
+        LinearGradient(colors: [dye.opacity(0.46), .clear, .black.opacity(0.32)],
+                       startPoint: .topTrailing, endPoint: .bottomLeading)
+            .background(ink)
+            .overlay {
+                Canvas { context, size in
+                    context.translateBy(x: size.width - 22, y: size.height + 12)
+                    context.stroke(engraving, with: .color(foil.opacity(0.18)), lineWidth: 0.55)
+                }
+            }
+            .overlay(alignment: .top) { QuotaCardReflection(foil: foil) }
+            .accessibilityHidden(true)
     }
 
     private var inlay: Path {

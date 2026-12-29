@@ -7,6 +7,7 @@ struct ComposerQuotaButton: View {
     @Environment(HostStore.self) private var host
     let provider: VPProviderInstance
     @State private var showing = false
+    @State private var showingBack = false
 
     var body: some View {
         if let record = host.usage.record(for: provider), record.failure == nil,
@@ -14,7 +15,10 @@ struct ComposerQuotaButton: View {
             let window = account.usage.min { UsageMetrics.remainingPercent($0) < UsageMetrics.remainingPercent($1) }
             let remaining = window.map(UsageMetrics.remainingPercent)
             let label = summary(account, remaining: remaining)
-            Button { showing.toggle() } label: {
+            Button {
+                showingBack = false
+                showing.toggle()
+            } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "creditcard").font(.system(size: 13))
                     ViewThatFits(in: .horizontal) {
@@ -52,10 +56,22 @@ struct ComposerQuotaButton: View {
                             Text("composer.context.updated \(date.formatted(date: .omitted, time: .shortened))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                        let action = showingBack ? Text("composer.quota.show_front") : Text("composer.quota.show_back")
+                        Button { showingBack.toggle() } label: {
+                            Image(systemName: "rectangle.landscape.rotate")
+                                .frame(width: 24, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(HoverHighlightStyle())
+                        .keyboardShortcut(.space, modifiers: [])
+                        .accessibilityIdentifier("composer.quota.flip")
+                        .accessibilityLabel(action)
+                        .help(action)
                     }
                     TimelineView(.periodic(from: .now, by: 60)) { context in
-                        ComposerQuotaCard(provider: provider, account: account, now: context.date)
+                        ComposerQuotaCard(provider: provider, account: account, now: context.date, showingBack: showingBack)
                             .frame(maxHeight: 360)
+                            .onTapGesture { showingBack.toggle() }
                     }
                 }
                 .padding(14)

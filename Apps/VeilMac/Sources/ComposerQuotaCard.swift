@@ -16,6 +16,7 @@ struct ComposerQuotaCard: View {
     let provider: VPProviderInstance
     let account: VPAccountInfo
     let now: Date
+    let showingBack: Bool
 
     private var name: String { VeilLabels.instance(provider) }
 
@@ -24,13 +25,112 @@ struct ComposerQuotaCard: View {
 
     var body: some View {
         let stock = QuotaCardStock(account: account)
-        let face = details(accent: stock.foil).background { stock }
-        ViewThatFits(in: .vertical) {
-            face
-            ScrollView { face }
-                .scrollIndicatorsFlash(onAppear: true)
+        QuotaCardViewport(active: !showingBack) {
+            details(accent: stock.foil).background { stock }
         }
-        .modifier(QuotaCardSurface(foil: stock.foil))
+        .modifier(QuotaCardSurface(foil: stock.foil, showingBack: showingBack) {
+            reverse(stock: stock)
+        })
+    }
+
+    private func reverse(stock: QuotaCardStock) -> some View {
+        let breakdown = VStack(alignment: .leading, spacing: 12) {
+            if account.usage.isEmpty { holder }
+            ForEach(account.usage.indices, id: \.self) { index in
+                if index > 0 { Rectangle().fill(.white.opacity(0.16)).frame(height: 0.5) }
+                usageBreakdown(account.usage[index], foil: stock.foil)
+            }
+            balance(tint: stock.foil)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .monospacedDigit()
+        .padding(17)
+        .fixedSize(horizontal: false, vertical: true)
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(verbatim: name).font(.system(size: 13, weight: .bold))
+                Spacer(minLength: 0)
+                subtitle
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 17)
+            .frame(height: 34)
+            .background(LinearGradient(colors: [.black, .black.opacity(0.65), .black],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+            .padding(.top, 14)
+            .accessibilityElement(children: .combine)
+            QuotaCardViewport(active: showingBack) { breakdown }
+                .frame(maxHeight: .infinity)
+        }
+        .foregroundStyle(.white)
+        .background { stock.reverse }
+    }
+
+    private func usageBreakdown(_ window: VPUsageWindow, foil: Color) -> some View {
+        let used = UsageMetrics.usedPercent(window)
+        let tint = used >= 100 ? Self.danger : used >= 85 ? Self.caution : foil
+        let reset = Date(timeIntervalSince1970: Double(window.resetsAtMs) / 1000)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                let period = Text(verbatim: VeilLabels.usagePeriod(window)).fontWeight(.semibold)
+                if reset > now, let elapsed = UsageMetrics.cycleElapsedPercent(window, now: now) {
+                    let cycle = Text("usage.pace.elapsed \(UsageMetrics.formatPercent(elapsed, maxFractionDigits: 0))")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.78))
+                    periodLabel(period, detail: cycle)
+                } else {
+                    period
+                }
+                Spacer(minLength: 4)
+                Text("usage.used \(UsageMetrics.formatPercent(used, maxFractionDigits: 2))")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .fixedSize()
+            }
+            let hasUsedAmount = !window.usedAmount.isEmpty
+            let amount = hasUsedAmount ? window.usedAmount : window.remainingAmount
+            if !amount.isEmpty {
+                let ratio = [amount, window.limitAmount].filter { !$0.isEmpty }.joined(separator: " / ")
+                let formatted = VeilLabels.creditAmount(ratio)
+                if hasUsedAmount {
+                    Text("usage.used \(formatted)")
+                } else {
+                    Text("usage.remaining \(formatted)")
+                }
+            }
+            ForEach(window.details.indices, id: \.self) { index in
+                let detail = window.details[index]
+                HStack {
+                    Text(verbatim: VeilLabels.creditPool(detail.label))
+                    Spacer()
+                    if account.layout == .creditVault {
+                        Text("usage.remaining \(VeilLabels.creditAmount(detail.value))")
+                    } else {
+                        Text(verbatim: detail.value)
+                    }
+                }
+            }
+            if window.resetsAtMs > 0 {
+                let timestamp = reset.formatted(.dateTime.month().day().hour().minute())
+                Label("usage.resets \(timestamp)", systemImage: "clock")
+                    .foregroundStyle(reset <= now ? Self.caution : .white.opacity(0.82))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func balance(tint: Color) -> some View {
+        if account.hasCredits {
+            HStack(alignment: .firstTextBaseline) {
+                Text("usage.balance")
+                Spacer()
+                Text(verbatim: VeilLabels.creditBalance(account.credits))
+                    .font(.system(size: account.usage.isEmpty ? 21 : 14, weight: .semibold))
+                    .foregroundStyle(UsageMetrics.isZeroBalance(account.credits) ? Self.danger : tint)
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private func details(accent: Color) -> some View {
@@ -38,16 +138,7 @@ struct ComposerQuotaCard: View {
             issuer
             holder
             VStack(alignment: .leading, spacing: 10) {
-                if account.hasCredits {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("usage.balance")
-                        Spacer()
-                        Text(verbatim: VeilLabels.creditBalance(account.credits))
-                            .font(.system(size: account.usage.isEmpty ? 21 : 14, weight: .semibold))
-                            .foregroundStyle(UsageMetrics.isZeroBalance(account.credits) ? Self.danger : .white)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+                balance(tint: .white)
                 ForEach(account.usage.indices, id: \.self) { index in
                     windowRow(account.usage[index], accent: accent)
                 }
@@ -144,6 +235,20 @@ struct ComposerQuotaCard: View {
         }
     }
 
+    private func periodLabel(_ period: Text, detail: Text) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                period
+                detail
+            }
+            .fixedSize()
+            VStack(alignment: .leading, spacing: 3) {
+                period
+                detail
+            }
+        }
+    }
+
     private func windowRow(_ window: VPUsageWindow, accent: Color) -> some View {
         let remaining = UsageMetrics.remainingPercent(window)
         let tint = remaining == 0 ? Self.danger : remaining <= 15 ? Self.caution : Color.white
@@ -156,17 +261,7 @@ struct ComposerQuotaCard: View {
                     let reset = (date <= now ? Text(verbatim: formatted) : Text("usage.resets \(formatted)"))
                         .font(.system(size: 11))
                         .foregroundStyle(date <= now ? Self.caution : .white.opacity(0.8))
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: 7) {
-                            period
-                            reset
-                        }
-                        .fixedSize()
-                        VStack(alignment: .leading, spacing: 3) {
-                            period
-                            reset
-                        }
-                    }
+                    periodLabel(period, detail: reset)
                 } else {
                     period
                 }
