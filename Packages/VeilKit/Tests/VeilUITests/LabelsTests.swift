@@ -232,6 +232,14 @@ import VeilProtocol
         #expect(overMinute.contains("1") && overMinute.contains("15"))
     }
 
+    @Test func knownEffortsAreLocalized() {
+        for level in ["default", "none", "off", "on", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"] {
+            let label = VeilLabels.effort(level)
+            #expect(!label.isEmpty && label != level && !label.hasPrefix("effort."), "Expected localization for effort.\(level)")
+        }
+        #expect(VeilLabels.effort("custom_level") == "custom_level")
+    }
+
     @Test(arguments: ["veil-test/vendor/model", #"["veil-test","vendor/model"]"#])
     func effortNamesAreScopedToTheSelectedModel(_ id: String) {
         let model = VPModelInfo.with {
