@@ -355,6 +355,9 @@ public struct SessionRequest: Sendable {
     /// Skill packages that this process must discover at startup.
     package var startupSkillIDs: [String] = []
     package var installedVersion: SemanticVersion?
+    /// Lowercased slash command names already advertised by this instance in an
+    /// earlier harvest or live session.
+    package var advertisedSlashCommands: Set<String> = []
     public var compactWindow: UInt32?
     /// Metadata for the selected model when known at session-open time.
     public var selectedModel: ModelInfo?

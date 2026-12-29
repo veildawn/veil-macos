@@ -41,6 +41,98 @@ import VeilProtocol
         #expect(prompts.first?["params"] == ["sessionId": "s", "prompt": [["type": "text", "text": "/compact"]]])
     }
 
+    @Test func antigravityCompactFallsBackWhenSessionOmitsCommands() async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentCapabilities": ["sessionCapabilities": ["resume": [:]]]],
+            "session/resume": ["sessionId": "s"],
+            "session/prompt": ["stopReason": "end_turn"],
+        ])
+        defer { server.finish() }
+        let rpc = JSONRPCConnection(input: server.toClient, writer: { server.receive($0) }, includeVersion: true)
+        let selection = ModelSelection(instance: .make())
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: selection.instance, workspacePath: "/w",
+                                     selection: selection, runtimeMode: .supervised,
+                                     resumeNativeSessionID: "s", environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: .antigravity, request: request)
+        try await session.compact()
+        for await event in session.events {
+            if case .turnCompleted = event.event { break }
+        }
+        session.handle(.notification(method: "session/update", params: ["sessionId": "s", "update": [
+            "sessionUpdate": "available_commands_update", "availableCommands": []
+        ]]))
+        await #expect(throws: ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": "antigravity"])) {
+            try await session.compact()
+        }
+        await session.close()
+        let prompts = server.requests.withLock { $0.filter { $0["method"] == "session/prompt" } }
+        #expect(prompts.count == 1)
+        #expect(prompts.first?["params"] == ["sessionId": "s", "prompt": [["type": "text", "text": "/compact"]]])
+    }
+
+    @Test func compactFallsBackToAdvertisedInstanceCommandsWhenSessionOmitsUpdate() async throws {
+        let grokServer = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1],
+            "session/new": ["sessionId": "s"],
+            "session/prompt": ["stopReason": "end_turn"],
+        ])
+        defer { grokServer.finish() }
+        let grokRPC = JSONRPCConnection(input: grokServer.toClient, writer: { grokServer.receive($0) }, includeVersion: true)
+        let grokSelection = ModelSelection(instance: .make())
+        var grokRequest = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: grokSelection.instance, workspacePath: "/w",
+                                         selection: grokSelection, runtimeMode: .supervised, environment: [:])
+        grokRequest.advertisedSlashCommands = ["compact"]
+        let grokSession = try await ACPSession.open(rpc: grokRPC, process: nil, profile: .grok, request: grokRequest)
+        try await grokSession.compact()
+        for await event in grokSession.events {
+            if case .turnCompleted = event.event { break }
+        }
+        await grokSession.close()
+        let grokPrompts = grokServer.requests.withLock { $0.filter { $0["method"] == "session/prompt" } }
+        #expect(grokPrompts.count == 1)
+        #expect(grokPrompts.first?["params"] == ["sessionId": "s", "prompt": [["type": "text", "text": "/compact"]]])
+
+        let kiroServer = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1],
+            "session/new": ["sessionId": "s"],
+        ])
+        defer { kiroServer.finish() }
+        let kiroRPC = JSONRPCConnection(input: kiroServer.toClient, writer: { kiroServer.receive($0) }, includeVersion: true)
+        let kiroSelection = ModelSelection(instance: .make())
+        var kiroRequest = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: kiroSelection.instance, workspacePath: "/w",
+                                         selection: kiroSelection, runtimeMode: .supervised, environment: [:])
+        kiroRequest.advertisedSlashCommands = ["compact"]
+        let kiroSession = try await ACPSession.open(rpc: kiroRPC, process: nil, profile: .kiro, request: kiroRequest)
+        await #expect(throws: ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": "kiro"])) {
+            try await kiroSession.compact()
+        }
+        await kiroSession.close()
+        #expect(kiroServer.requests.withLock { $0.filter { $0["method"] == "session/prompt" } }.isEmpty)
+    }
+
+    @Test func compactReportsSessionLostWhenClosedDuringCommandWait() async throws {
+        let server = ScriptedACPServer(answers: [
+            "initialize": ["protocolVersion": 1, "agentCapabilities": ["sessionCapabilities": ["resume": [:]]]],
+            "session/resume": ["sessionId": "s"],
+        ])
+        defer { server.finish() }
+        let rpc = JSONRPCConnection(input: server.toClient, writer: { server.receive($0) }, includeVersion: true)
+        let selection = ModelSelection(instance: .make())
+        let request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: selection.instance, workspacePath: "/w",
+                                     selection: selection, runtimeMode: .supervised,
+                                     resumeNativeSessionID: "s", environment: [:])
+        let session = try await ACPSession.open(rpc: rpc, process: nil, profile: .antigravity, request: request)
+        let closer = Task {
+            try await Task.sleep(for: .milliseconds(40))
+            await session.close()
+        }
+        defer { closer.cancel() }
+        await #expect(throws: ProviderFailure(VPErrorCode.providerSessionLost)) {
+            try await session.compact()
+        }
+        try await closer.value
+    }
+
     @Test func grokKeepsNativeToolKindsFromFirstUpdate() throws {
         let shell: JSONValue = [
             "toolCallId": "shell", "title": "run_terminal_command",

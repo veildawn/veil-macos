@@ -20,6 +20,7 @@ final class ACPSession: ProviderSession {
     private let builtinTools: Set<String>
     private let collaborationTools: Set<String>
     let accountDefault: String?
+    private let advertisedSlashCommands: Set<String>
     let catalogSnapshot: ACPExtensions.CatalogSnapshot?
 
     struct Pending {
@@ -152,6 +153,7 @@ final class ACPSession: ProviderSession {
         builtinTools = features.httpMCP || endpoint?.stdioServer != nil ? endpoint?.builtinTools ?? [] : []
         collaborationTools = builtinTools.intersection(endpoint?.collaborationTools ?? [])
         accountDefault = request.defaultModelID
+        advertisedSlashCommands = Set(request.advertisedSlashCommands.map { $0.lowercased() })
         self.catalogSnapshot = catalogSnapshot
         instanceID = request.instanceID
         workspace = request.workspacePath
@@ -255,7 +257,7 @@ final class ACPSession: ProviderSession {
             state.earlyOptions = nil
             if let earlyCmd = state.earlyCommands, earlyCmd.session == id {
                 let parsed = ACPMapping.slashCommands(earlyCmd.raw)
-                state.commands = Set(parsed.map(\.name))
+                state.commands = Set(parsed.map { $0.name.lowercased() })
                 if !parsed.isEmpty { state.advertisedCommands = parsed }
             }
             state.earlyCommands = nil
@@ -350,7 +352,16 @@ final class ACPSession: ProviderSession {
             try await Task.sleep(for: .milliseconds(25))
         }
         try Task.checkCancellation()
-        guard state.withLock({ !$0.closed && $0.commands?.contains("compact") == true }) else {
+        let (closed, advertised) = state.withLock { ($0.closed, $0.commands) }
+        guard !rpc.isClosed, !closed else { throw ProviderFailure(VPErrorCode.providerSessionLost) }
+        let canCompact: Bool
+        if let advertised {
+            canCompact = advertised.contains("compact")
+        } else {
+            canCompact = profile.extensions.compactMethod == nil
+                && (advertisedSlashCommands.contains("compact") || profile.extensions.fallbackSlashCompact)
+        }
+        guard canCompact else {
             throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind])
         }
         let params: JSONValue = ["sessionId": sessionID, "prompt": [["type": "text", "text": "/compact"]]]
@@ -829,7 +840,7 @@ final class ACPSession: ProviderSession {
             let parsed = ACPMapping.slashCommands(update["availableCommands"])
             let names = parsed.map(\.name)
             let shouldPublish = state.withLock { state -> [SlashCommandInfo]? in
-                state.commands = Set(names)
+                state.commands = Set(names.map { $0.lowercased() })
                 guard !parsed.isEmpty else { return nil }
                 if state.opened {
                     guard state.publishedCommands != parsed else { return nil }
