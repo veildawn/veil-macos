@@ -16,7 +16,7 @@ public struct CodexDriver: ProviderDriver {
                                                  supportsSkillReload: true,
                                                  homeDirectories: [".codex"],
                                                  homePathVariables: ["CODEX_HOME": ".codex"])
-    public static let descriptor = DriverDescriptor(cli: cli, sharesSessionProcess: true, receivesBuiltinMCP: true,
+    public static let descriptor = DriverDescriptor(cli: cli, readOnlyRoles: .native, sharesSessionProcess: true, receivesBuiltinMCP: true,
                                                   isolation: isolation,
                                                   apiKeySupport: .vendorCLILogin(envLabel: "OPENAI_API_KEY",
                                                                                  loginArguments: ["login", "--with-api-key"],

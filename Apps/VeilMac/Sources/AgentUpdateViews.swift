@@ -36,7 +36,6 @@ extension AgentSetupProgress.Stage {
         case .checking: key = "update.checking"
         case .downloading: key = install ? "install.downloading" : "update.downloading"
         case .installing: return Text(verbatim: VeilLabels.installingAgent(isInstall: install))
-        case .authorizing: key = "install.authorizing"
         case .input: key = install ? "install.input" : "update.input"
         case .verifying: key = "setup.phase.verifying"
         case .succeeded: key = install ? "install.succeeded" : "update.succeeded"
@@ -104,7 +103,6 @@ extension SetupStore {
     func statusTitle(_ stage: AgentSetupProgress.Stage) -> Text {
         if startFailed { return isInstall ? Text("install.notConfirmed") : Text("update.notConfirmed") }
         if cancelling { return isInstall ? Text("install.cancelling") : Text("update.cancelling") }
-        if isInstall && flow?.stepAction == .login && stage == .failed { return Text("install.loginFailed") }
         return stage.title(install: isInstall)
     }
 }
@@ -189,18 +187,12 @@ struct SetupTaskDetails: View {
     let provider: VPProviderInstance
     let setup: SetupStore
     let stage: AgentSetupProgress.Stage
-    private struct Retry: Identifiable {
-        let id = UUID()
-        let plan: VPSetupPlan
-        let target: String
-    }
-    @State private var retry: Retry?
+    @State private var retry: PlanBox?
     @State private var noPlan = false
     @State private var confirmStop = false
     private var stopTitle: LocalizedStringKey { setup.isInstall ? "install.stop" : "update.stop" }
     private var help: LocalizedStringKey {
         if stage == .input { return setup.isInstall ? "install.respond" : "update.respond" }
-        if stage == .authorizing { return "install.authorizationHelp" }
         return setup.isInstall ? "install.background" : "update.backgroundHelp"
     }
     @State private var refreshing = false
@@ -249,7 +241,7 @@ struct SetupTaskDetails: View {
                     }
                     if let reported = setup.progress.reportedVersion {
                         SetupReportedVersion(version: reported, isInstall: setup.isInstall)
-                    } else if stage != .authorizing {
+                    } else {
                         Text("install.versionPending").font(.callout).foregroundStyle(.secondary)
                     }
                 } else {
@@ -286,27 +278,26 @@ struct SetupTaskDetails: View {
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: stage) { noPlan = false }
         .sheet(item: $retry) { item in
-            SetupConfirmSheet(provider: provider, plan: item.plan, loginTarget: item.target) {
-                Task { await host.startSetup(instance: provider.id, action: item.plan.action, loginTarget: item.target) }
+            SetupConfirmSheet(provider: provider, plan: item.plan) {
+                Task { await host.startSetup(instance: provider.id, action: item.plan.action) }
             }
         }
     }
 
     /// Never rerun a saved command. Re-plan against the post-exit probe,
-    /// including a possible switch from install to login or manual update.
+    /// keeping retries limited to the original action.
     private func reviewRetry() {
-        let target = setup.isInstall ? setup.loginTarget : ""
         let updating = !setup.isInstall
         refreshing = true
         Task {
             defer { refreshing = false }
-            guard let plan = await host.setupPlan(instance: provider.id, loginTarget: target, forUpdate: updating),
+            guard let plan = await host.setupPlan(instance: provider.id, forUpdate: updating),
                   !setup.isRunning, plan.canRetry(after: updating ? .update : .install) else {
                 noPlan = true
                 return
             }
             noPlan = false
-            retry = Retry(plan: plan, target: target)
+            retry = PlanBox(plan: plan)
         }
     }
 

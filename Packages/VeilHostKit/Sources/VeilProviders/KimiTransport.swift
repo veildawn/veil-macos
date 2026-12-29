@@ -48,7 +48,12 @@ final class KimiTransport: Sendable {
         let path = request.environment["KIMI_CODE_HOME"] ?? boundary.appendingPathComponent(".kimi-code").path
         let root = try IsolatedStorage.resolvePath(path, inside: boundary, isolated: isolated)
         let fm = FileManager.default
-        let home = fm.temporaryDirectory.appendingPathComponent("veil-kimi-" + UUID().uuidString)
+        let temporary: URL
+        switch request.fileAccess {
+        case .standard: temporary = fm.temporaryDirectory
+        case .readOnly: temporary = boundary
+        }
+        let home = temporary.appendingPathComponent("veil-kimi-" + UUID().uuidString)
         try fm.createDirectory(at: home, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
             for name in ["database", "sessions", "locks", "workspaces", "file-history", "credentials", "oauth", "config.toml",
@@ -76,7 +81,7 @@ final class KimiTransport: Sendable {
         var env = request.environment
         if let home { env["KIMI_CODE_HOME"] = home.path }
         return try await launch(path, environment: env, directory: request.workspacePath, owner: request.sessionID.rawValue,
-                                observer: request.processObserver, home: home)
+                                observer: request.processObserver, home: home, fileAccess: request.fileAccess)
     }
 
     /// ACP lists aliases from config.toml. Let Kimi update the instance's
@@ -96,10 +101,10 @@ final class KimiTransport: Sendable {
     }
 
     private static func launch(_ path: String, environment: [String: String], directory: String, owner: String,
-                               observer: (any ProcessObserver)?, home: URL?) async throws -> KimiTransport {
+                               observer: (any ProcessObserver)?, home: URL?, fileAccess: SessionFileAccess = .standard) async throws -> KimiTransport {
         do {
-            let process = try ChildProcess(executable: path, arguments: ["web", "--json", "--port", "0"],
-                                           environment: environment, directory: directory)
+            let process = try fileAccess.launch(executable: path, arguments: ["web", "--json", "--port", "0"],
+                                                environment: environment, directory: directory)
             observer?.started(process.stamp, kind: "kimi", owner: owner)
             let reporter = ProcessExitReporter(observer: observer, stamp: process.stamp)
             StderrTailBuffer().drain(process.stderr)

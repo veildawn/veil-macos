@@ -9,6 +9,9 @@ import VeilEngine
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_KIMI"] != nil))
     func kimi() async throws { try await exercise(kimi: true) }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_KIMI"] != nil))
+    func kimiReadOnlyRole() async throws { try await exercise(kimi: true, readOnly: true) }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_DSH"] != nil))
     func dsh() async throws { try await exercise(kimi: false) }
 
@@ -19,7 +22,7 @@ import VeilEngine
                        ProcessInfo.processInfo.environment["VEIL_TEST_VIDEO"] != nil))
     func kimiVideo() async throws { try await exercise(kimi: true, video: true) }
 
-    private func exercise(kimi: Bool, vision: Bool = false, video: Bool = false) async throws {
+    private func exercise(kimi: Bool, vision: Bool = false, video: Bool = false, readOnly: Bool = false) async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -109,6 +112,12 @@ import VeilEngine
         }
         var request = SessionRequest(threadID: .make(), sessionID: .make(), instanceID: instance, workspacePath: root.path,
                                      selection: selection, runtimeMode: .supervised, environment: env, executablePath: path)
+        if readOnly {
+            let project = root.appendingPathComponent("project")
+            try fm.createDirectory(at: project, withIntermediateDirectories: false)
+            request.workspacePath = project.path
+            request.fileAccess = try SessionFileAccess(workspace: project.path, instanceRoot: root, socketDirectory: nil)
+        }
         if kimi {
             request.externalMCP = [.init(name: "example", transport: .http(url: url + "/mcp", headers: [:]))]
         }

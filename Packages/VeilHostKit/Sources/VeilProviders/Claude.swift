@@ -18,7 +18,7 @@ public struct ClaudeDriver: ProviderDriver {
                                                  homePathVariables: ["CLAUDE_CONFIG_DIR": ".claude"],
                                                  staticVariables: ["DISABLE_AUTOUPDATER": "1",
                                                                    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"])
-    public static let descriptor = DriverDescriptor(cli: cli, receivesBuiltinMCP: true,
+    public static let descriptor = DriverDescriptor(cli: cli, readOnlyRoles: .sandbox, receivesBuiltinMCP: true,
                                                   supportsCatalogHarvest: true,
                                                   harvestsSlashCommands: true,
                                                   isolation: isolation,
@@ -177,7 +177,7 @@ public struct ClaudeDriver: ProviderDriver {
 
         let process: ChildProcess
         do {
-            process = try ChildProcess(executable: path, arguments: arguments, environment: launch.environment, directory: request.workspacePath)
+            process = try request.fileAccess.launch(executable: path, arguments: arguments, environment: launch.environment, directory: request.workspacePath)
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "spawn"])
         }

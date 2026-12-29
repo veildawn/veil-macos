@@ -63,7 +63,6 @@ enum AppServerAgent: String, Sendable {
             resume: true, steer: true, imageInput: true, usageReporting: true, compaction: true,
             accountUsage: true, nativeSubagents: true, modelSwitchInSession: true,
             systemInstructions: true, rollback: true)
-        capabilities.supervisedReadOnly = true
         capabilities.structuredSkillInput = true
         if self == .trae {
             capabilities.accountLoginTargets = ["personal": "TRAE Personal", "enterprise": "TRAE Enterprise"]

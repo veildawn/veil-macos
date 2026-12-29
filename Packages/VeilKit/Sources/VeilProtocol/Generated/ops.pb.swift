@@ -370,7 +370,7 @@ public nonisolated enum VPSetupAction: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
 
-  /// Install, then the official login: one continuous flow.
+  /// Install and verify the CLI. Login requires a separate request.
   case install // = 1
   case login // = 2
   case update // = 3

@@ -27,7 +27,7 @@ public struct ZCodeDriver: ProviderDriver {
                                                  ],
                                                  staticVariables: ["ZCODE_CREDENTIALS_FILE": ""],
                                                  usesShortSocketTempDir: true)
-    public static let descriptor = DriverDescriptor(cli: cli, supportsPassiveLoginCheck: false, requiresSessionForLogin: true,
+    public static let descriptor = DriverDescriptor(cli: cli, readOnlyRoles: .sandbox, supportsPassiveLoginCheck: false, requiresSessionForLogin: true,
                                                   sharesSessionProcess: true, receivesBuiltinMCP: true,
                                                   supportsCatalogHarvest: true,
                                                   harvestsSlashCommands: true,
@@ -237,7 +237,7 @@ final class ZCodeAppServer: PooledServer, Sendable {
         let arguments = try runtime?.accountArguments(resume: request.resumeNativeSessionID) ?? installation.serverArguments
         let process: ChildProcess
         do {
-            process = try ChildProcess(executable: installation.helper, arguments: arguments,
+            process = try settings.fileAccess.launch(executable: installation.helper, arguments: arguments,
                                        environment: environment, directory: settings.directory)
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": "zcode", "reason": "spawn"])

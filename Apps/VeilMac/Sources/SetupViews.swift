@@ -277,7 +277,7 @@ struct AccountLoginButtons: View {
             Button {
                 Task {
                     guard let plan = await host.setupPlan(instance: provider.id, loginTarget: target),
-                          plan.action == (provider.state == .notInstalled ? .install : .login) else { return }
+                          plan.action == .login else { return }
                     beforePresent()
                     window.providerSetup = .login(provider, target, plan)
                 }
@@ -345,7 +345,7 @@ struct SetupConfirmSheet: View {
                 Text(provider.installSource == .versionManager ? "update.pinned" : "update.manualHelp")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
             }
-            if plan.includesLogin {
+            if plan.action == .login {
                 Label("setup.confirm.no_credentials", systemImage: "lock.shield").font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -389,7 +389,6 @@ struct SetupConfirmSheet: View {
         case .login: return String(localized: "setup.confirm.explain.login \(name)")
         case .update: return String(localized: "setup.confirm.explain.update \(name)")
         default:
-            if plan.includesLogin { return String(localized: "install.withLogin") }
             if plan.skipsLaunchAfterInstall { return String(localized: "install.piOnly") }
             return String(localized: "install.only")
         }
@@ -509,7 +508,7 @@ extension VPSetupFlow {
 }
 
 /// "Set up all" in Onboarding step 2 (ONB-01 §5.3, C8): previews every official
-/// install/login command and download domain before starting each agent's own
+/// install/update command and download domain before starting each agent's own
 /// visible terminal flow on its card.
 struct SetupAllSheet: View {
     @Environment(HostStore.self) private var host
@@ -563,12 +562,6 @@ struct SetupAllSheet: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
-                    if automaticRows.contains(where: { $0.plan.includesLogin }) {
-                        Label("setup.confirm.no_credentials", systemImage: "lock.shield")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity)
@@ -603,7 +596,7 @@ struct SetupAllSheet: View {
                 }
             }
             if plan.action == .install {
-                Text(plan.includesLogin ? "install.withLogin" : "install.only").font(.callout).foregroundStyle(.secondary)
+                Text(plan.skipsLaunchAfterInstall ? "install.piOnly" : "install.only").font(.callout).foregroundStyle(.secondary)
             } else if plan.action == .update {
                 UpdateVersions(current: provider.updateFromVersion, checked: provider.checkedUpdateVersion, manual: manual)
             }
@@ -620,9 +613,8 @@ struct SetupAllSheet: View {
 
     private func actionTitle(_ action: VPSetupAction) -> LocalizedStringKey {
         switch action {
-        case .login: "setup.action.log_in"
         case .update: "setup.action.update"
-        default: "setup.action.set_up"
+        default: "setup.confirm.run.install"
         }
     }
 
@@ -631,7 +623,7 @@ struct SetupAllSheet: View {
         var manual: [(VPProviderInstance, VPSetupPlan)] = []
         for provider in providers {
             guard let plan = await host.setupPlan(instance: provider.id),
-                  [.install, .login, .update].contains(plan.action) else { continue }
+                  [.install, .update].contains(plan.action) else { continue }
             if plan.manual {
                 manual.append((provider, plan))
             } else {

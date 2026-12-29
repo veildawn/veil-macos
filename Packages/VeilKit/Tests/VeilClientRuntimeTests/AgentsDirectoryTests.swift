@@ -215,7 +215,7 @@ private func makeProvider(_ id: String, driver: String, displayName: String = ""
         #expect(downgraded.runtimeMode == .supervised)
     }
 
-    @Test func setupAllCandidatesDeduplicatesBinaryInstallsAndSkipsReadyOrRunning() {
+    @Test func setupAllDeduplicatesInstallsAndSkipsSignInAndRunningAgents() {
         var pi = makeProvider("pin_pi", driver: "pi", state: .notLoggedIn)
         pi.capabilities.loginTargetKind = .modelProvider
         let providers = [
@@ -227,13 +227,13 @@ private func makeProvider(_ id: String, driver: String, displayName: String = ""
             makeProvider("pin_claude_2", driver: "claude", state: .notLoggedIn),
             makeProvider("pin_agy", driver: "antigravity", state: .versionTooLow),
             makeProvider("pin_kiro", driver: "kiro", state: .ready),
-            makeProvider("pin_grok", driver: "grok", state: .notLoggedIn),
+            makeProvider("pin_grok", driver: "grok", state: .notInstalled),
             pi,
         ]
         var adjusted = providers
         adjusted[1].state = .unsupported
 
         let candidates = AgentsDirectory.setupAllCandidates(from: adjusted, runningIDs: ["pin_grok"])
-        #expect(candidates.map(\.id) == ["pin_codex_1", "pin_claude_1", "pin_claude_2", "pin_agy"])
+        #expect(candidates.map(\.id) == ["pin_codex_1", "pin_agy"])
     }
 }

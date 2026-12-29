@@ -6,7 +6,7 @@ import VeilProviders
 import VeilSystem
 import VeilToolchain
 
-/// Agent setup flows on the host (§7.8): install → login → verify, one flow
+/// Agent setup flows on the host (§7.8): one action and verification
 /// per agent instance. Commands come only from the manifest. Logins use
 /// a private terminal or a driver protocol. Installation and updates use the login shell.
 /// Login completion is detected only by passive probes, never by reading the
@@ -79,9 +79,8 @@ actor SetupFlows {
         }
         if !target.isEmpty {
             guard record.capabilities.accountLoginTargets[target] != nil,
-                  record.state.isRunnable || record.state == .notLoggedIn || record.state == .notInstalled,
-                  let plan = SetupPlanner.login(entry, target: target, installFirst: record.state == .notInstalled,
-                                                installedVersion: record.version) else {
+                  record.state.isRunnable || record.state == .notLoggedIn,
+                  let plan = SetupPlanner.login(entry, target: target, installedVersion: record.version) else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "login_target"])
             }
             return plan
@@ -98,7 +97,7 @@ actor SetupFlows {
     // MARK: Control
 
     func start(_ id: InstanceID, action: SetupAction, loginTarget: String = "") async throws {
-        guard loginTarget.isEmpty || action == .login || action == .install else {
+        guard loginTarget.isEmpty || action == .login else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "login_target"])
         }
         if starting.contains(id) || (flows[id].map { [.running, .verifying].contains($0.state.phase) } ?? false) {
@@ -328,11 +327,6 @@ actor SetupFlows {
         var authMode: AuthMode?
         for (index, step) in plan.steps.enumerated() {
             guard flows[id]?.cancelled == false else { return await finish(id, phase: .cancelled) }
-            if step.action == .login, index > 0, flows[id]?.state.loginTarget.isEmpty == true {
-                // The installer may leave the agent logged in already.
-                await hooks.refreshEnvironment()
-                if await hooks.probe(id, .passive)?.isRunnable == true { break }
-            }
             if step.action == .login, let started = flows[id]?.state.startedAtMs {
                 flows[id]?.login = LoginInteraction()
                 flows[id]?.deadline = loginDeadline(id, started: started, timeout: hooks.loginTimeout)
@@ -429,10 +423,8 @@ actor SetupFlows {
         await hooks.refreshEnvironment()
         let target = flows[id]?.state.stepAction == .login ? flows[id]?.state.loginTarget : nil
         let state = await hooks.probe(id, .refresh(loginTarget: target, authMode: authMode))
-        // An install-only plan (Pi/OpenCode) ends at a detected CLI. A plan
-        // that actually requested login still requires authenticated readiness.
-        let installOnly = plan.action == .install && plan.steps.map(\.action) == [.install]
-        let allowsSignedOut = installOnly || plan.action == .configure || plan.action == .update
+        // A detected CLI can be signed out until the user explicitly starts login.
+        let allowsSignedOut = plan.action != .login
         if state?.isRunnable == true || (allowsSignedOut && state == .notLoggedIn) {
             await finish(id, phase: .succeeded, probed: true)
         } else {

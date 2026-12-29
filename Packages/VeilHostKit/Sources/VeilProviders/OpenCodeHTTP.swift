@@ -337,6 +337,7 @@ final class OpenCodeServerProcess: Sendable {
         directory: String,
         owner: String,
         observer: (any ProcessObserver)?,
+        fileAccess: SessionFileAccess = .standard,
         startupTimeout: Duration = .seconds(30)
     ) async throws -> OpenCodeServerProcess {
         let port = try allocateLoopbackPort()
@@ -350,7 +351,7 @@ final class OpenCodeServerProcess: Sendable {
 
         let process: ChildProcess
         do {
-            process = try ChildProcess(
+            process = try fileAccess.launch(
                 executable: executable,
                 arguments: ["serve", "--hostname=127.0.0.1", "--port=\(port)"],
                 environment: launchEnv,

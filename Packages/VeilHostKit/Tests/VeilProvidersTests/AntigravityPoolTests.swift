@@ -121,6 +121,12 @@ private final class TestAntigravityPooledServer: PooledServer, Sendable {
             }
             #expect(serverA === serverASibling)
             #expect(serverA !== serverB)
+            sibling.fileAccess = .readOnly(workspace: first.workspacePath, instance: "/isolated", temporary: "/isolated/tmp")
+            let restricted = try await pool.server(instance: sibling.instanceID, stamp: "agy@1", revision: 1,
+                                                   settings: AntigravityServer.launchSettings(for: sibling)) {
+                TestAntigravityPooledServer()
+            }
+            #expect(serverA !== restricted)
         } catch {
             await pool.close(instance: instanceID)
             throw error

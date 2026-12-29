@@ -4,7 +4,7 @@ import VeilProtocol
 /// The catalog, updater and final host probe are separate sources of truth.
 public struct AgentSetupProgress: Sendable, Equatable {
     public enum Stage: Sendable, Equatable {
-        case starting, running, homebrew, checking, downloading, installing, authorizing, input, verifying
+        case starting, running, homebrew, checking, downloading, installing, input, verifying
         case succeeded, failed, cancelled
     }
 
@@ -49,10 +49,9 @@ public struct AgentSetupProgress: Sendable, Equatable {
         guard flow.action == .update || flow.action == .install else { return nil }
         switch flow.phase {
         case .running:
-            if flow.showsTerminalInput, !flow.promptID.isEmpty, (hasVisiblePromptRow || flow.stepAction == .login),
+            if flow.showsTerminalInput, !flow.promptID.isEmpty, hasVisiblePromptRow,
                [.terminal, .line, .confirm].contains(flow.interaction) { return .input }
             if flow.step == 0 { return .starting }
-            if flow.stepAction == .login { return .authorizing }
             return activity
         case .verifying: return .verifying
         case .succeeded: return .succeeded
@@ -115,9 +114,7 @@ public struct AgentSetupProgress: Sendable, Equatable {
         if recipe == .nativeUpgrade, !hasVisiblePromptRow {
             hasVisiblePromptRow = screen.lastLines(4).contains { $0.contains("Continue with current version") }
         }
-        // An install can switch to an interactive login. Its output is
-        // never evidence of another package version or download.
-        guard !dynamic, event.flow.stepAction != .login else { return }
+        guard !dynamic else { return }
         let newlines = event.output.lazy.filter { $0 == 10 }.count
         var lines = Array(screen.lastLines(newlines + 1).dropLast())
         let partial = screen.updateLine
@@ -191,17 +188,10 @@ public struct AgentSetupProgress: Sendable, Equatable {
 
 extension VPSetupPlan {
     public func canRetry(after previous: VPSetupAction) -> Bool {
-        switch previous {
-        case .install: action == .install || action == .login
-        case .update: action == .update
-        default: false
-        }
+        (previous == .install || previous == .update) && action == previous
     }
 
     public var skipsLaunchAfterInstall: Bool {
         action == .install && commands.first == AgentSetupRecipe.singleKeyInstall.rawValue
     }
-
-    /// The planner emits one installer followed by an optional login.
-    public var includesLogin: Bool { action == .login || (action == .install && commands.count > 1) }
 }

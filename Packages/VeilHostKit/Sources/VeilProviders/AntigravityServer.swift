@@ -35,7 +35,7 @@ final class AntigravityServer: PooledServer, Sendable {
                        request: SessionRequest) async throws -> AntigravityServer {
         let process: ChildProcess
         do {
-            process = try ChildProcess(executable: path, arguments: profile.arguments,
+            process = try settings.fileAccess.launch(executable: path, arguments: profile.arguments,
                                        environment: settings.environment, directory: settings.directory)
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": profile.kind, "reason": "spawn"])

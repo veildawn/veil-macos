@@ -75,6 +75,8 @@ public struct DriverDescriptor: Sendable, Equatable {
     public var supportsPassiveLoginCheck: Bool
     /// The executable probe only checks installation. A session must confirm authentication.
     public var requiresSessionForLogin: Bool
+    public enum ReadOnlyRoles: Sendable { case unsupported, native, sandbox }
+    public var readOnlyRoles: ReadOnlyRoles
     public var sharesSessionProcess: Bool
     public var receivesBuiltinMCP: Bool
     public var supportsCatalogHarvest: Bool
@@ -97,7 +99,7 @@ public struct DriverDescriptor: Sendable, Equatable {
     /// instead of replacing the instance's sole account.
     public var additiveLogin: Bool
 
-    public init(cli: DriverCLI? = nil, isSynthetic: Bool = false, isPlaceholder: Bool = false,
+    public init(cli: DriverCLI? = nil, readOnlyRoles: ReadOnlyRoles = .unsupported, isSynthetic: Bool = false, isPlaceholder: Bool = false,
                 supportsPassiveLoginCheck: Bool = true, requiresSessionForLogin: Bool = false,
                 sharesSessionProcess: Bool = false, receivesBuiltinMCP: Bool = false,
                 supportsCatalogHarvest: Bool = false, refreshesCatalogSources: Bool = false,
@@ -110,6 +112,7 @@ public struct DriverDescriptor: Sendable, Equatable {
                 supportsCustomModelProviders: Bool = false,
                 exclusiveProviderAPI: String? = nil,
                 additiveLogin: Bool = false) {
+        self.readOnlyRoles = readOnlyRoles
         self.isSynthetic = isSynthetic
         self.isPlaceholder = isPlaceholder
         self.supportsPassiveLoginCheck = supportsPassiveLoginCheck
@@ -315,6 +318,7 @@ public protocol ProcessObserver: Sendable {
 }
 
 public struct SessionRequest: Sendable {
+    package var fileAccess: SessionFileAccess = .standard
     public var threadID: ThreadID
     public var sessionID: SessionID
     public var instanceID: InstanceID

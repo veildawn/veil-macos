@@ -286,7 +286,7 @@ public struct ACPProfile: Sendable {
 
     var descriptor: DriverDescriptor {
         let multiProvider = loginTargetKind == .modelProvider
-        var descriptor = DriverDescriptor(cli: cli, supportsPassiveLoginCheck: loginCheck != nil,
+        var descriptor = DriverDescriptor(cli: cli, readOnlyRoles: .sandbox, supportsPassiveLoginCheck: loginCheck != nil,
                                           requiresSessionForLogin: loginCheck == nil && !multiProvider,
                                           sharesSessionProcess: transport.sharesSessionProcess,
                                           receivesBuiltinMCP: true, supportsCatalogHarvest: true,
@@ -333,10 +333,11 @@ public struct ACPDriver: ProviderDriver {
         self.startup = profile.transport.startupRefresh.map(ACPStartup.init)
     }
 
-    func launchACP(_ path: String, instance: InstanceID, environment: [String: String], directory: String) async throws -> ACPStartup.Launch {
+    func launchACP(_ path: String, instance: InstanceID, environment: [String: String], directory: String,
+                   fileAccess: SessionFileAccess = .standard) async throws -> ACPStartup.Launch {
         @Sendable func spawn() throws -> ChildProcess {
             do {
-                return try ChildProcess(executable: path, arguments: profile.arguments, environment: environment, directory: directory)
+                return try fileAccess.launch(executable: path, arguments: profile.arguments, environment: environment, directory: directory)
             } catch {
                 throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "spawn"])
             }
@@ -393,7 +394,8 @@ public struct ACPDriver: ProviderDriver {
         }
         if let session = try await runtime?.open(path, profile, request) { return session }
         let environment = profile.extensions.sessionEnvironment(request.instanceID, request.environment)
-        let launch = try await launchACP(path, instance: request.instanceID, environment: environment, directory: request.workspacePath)
+        let launch = try await launchACP(path, instance: request.instanceID, environment: environment, directory: request.workspacePath,
+                                         fileAccess: request.fileAccess)
         let process = launch.process
         request.processObserver?.started(process.stamp, kind: kind, owner: request.sessionID.rawValue)
         let stderrTail = StderrTailBuffer()

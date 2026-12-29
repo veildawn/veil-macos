@@ -158,7 +158,7 @@ extension InstallOwnership {
         #expect(SetupPlanner.login(codex, target: "bigmodel") == nil)
     }
 
-    @Test func kimiRegionIsExplicitInBothLoginAndInstallPlans() throws {
+    @Test func kimiRegionIsExplicitAtLogin() throws {
         let entry = try #require(ProviderManifest.entry(for: "kimi"))
         // Older clients leave the region choice to Kimi's native login.
         #expect(SetupPlanner.plan(entry: entry, need: .notLoggedIn, executablePath: nil)?.commands == ["kimi login"])
@@ -169,27 +169,21 @@ extension InstallOwnership {
             #expect(login.steps.first?.executable == "kimi")
             #expect(login.steps.first?.arguments == ["login", "--region", region])
             #expect(login.steps.first?.viaShell == false)
-            let install = try #require(SetupPlanner.login(entry, target: region, installFirst: true))
-            #expect(install.action == .install)
-            #expect(install.commands == [entry.installCommand] + login.commands)
-            #expect(install.steps.last == login.steps.first)
-            #expect(install.domains == entry.installDomains)
         }
         for target in ["bigmodel", "cn", "global --other"] {
             #expect(SetupPlanner.login(entry, target: target) == nil)
-            #expect(SetupPlanner.login(entry, target: target, installFirst: true) == nil)
         }
     }
 
     @Test(arguments: ProviderManifest.builtIn)
     func packageRoutes(_ entry: ManifestEntry) throws {
         let install = try #require(SetupPlanner.plan(entry: entry, need: .notInstalled, executablePath: nil))
-        #expect(install.commands == [entry.installCommand] + [entry.loginCommand].compactMap { $0 })
+        #expect(install.commands == [entry.installCommand])
         #expect(install.domains == entry.installDomains)
-        #expect((install.steps.count == 1) == (entry.loginCommand == nil))
+        #expect(install.steps.map(\.action) == [.install])
         for (target, command) in entry.loginVariants ?? [:] {
-            let selected = try #require(SetupPlanner.login(entry, target: target, installFirst: true))
-            #expect(selected.commands == [entry.installCommand, command])
+            let selected = try #require(SetupPlanner.login(entry, target: target))
+            #expect(selected.commands == [command])
             #expect(selected.steps.last?.acceptsTerminalInput == entry.loginAcceptsTerminalInput)
         }
         let manual = try #require(SetupPlanner.plan(entry: entry, need: .outdated,
@@ -221,12 +215,15 @@ extension InstallOwnership {
         } else { #expect(managed.manual) }
     }
 
-    @Test func installIsFollowedByTheOfficialLogin() throws {
+    @Test func installAndLoginAreSeparatePlans() throws {
         let plan = try #require(SetupPlanner.plan(entry: codex, need: .notInstalled, executablePath: nil))
         #expect(plan.action == .install)
-        #expect(plan.commands == [codex.installCommand, "codex login"])
+        #expect(plan.commands == [codex.installCommand])
         #expect(plan.steps.first?.viaShell == true && plan.steps.first?.arguments == ["-c", codex.installCommand])
-        #expect(plan.steps.last?.executable == "codex" && plan.steps.last?.arguments == ["login"])
+        let login = try #require(SetupPlanner.plan(entry: codex, need: .notLoggedIn, executablePath: nil))
+        #expect(login.action == .login)
+        #expect(login.commands == ["codex login"])
+        #expect(login.steps.first?.executable == "codex" && login.steps.first?.arguments == ["login"])
         #expect(plan.domains == codex.installDomains)
         #expect(SetupPlanner.plan(entry: codex, need: .nothing, executablePath: nil) == nil)
     }
@@ -341,7 +338,8 @@ extension InstallOwnership {
         #expect(ReleaseSource.sources["grok"]?.format == .text)
         let installer = "curl -fsSL https://x.ai/cli/unified/install.sh | bash"
         let install = try #require(SetupPlanner.plan(entry: entry, need: .notInstalled, executablePath: nil))
-        #expect(install.commands == [installer, "grok --no-auto-update login"])
+        #expect(install.commands == [installer])
+        #expect(SetupPlanner.plan(entry: entry, need: .notLoggedIn, executablePath: nil)?.commands == ["grok --no-auto-update login"])
         #expect(install.domains == ["x.ai", "storage.googleapis.com"])
 
         let path = NSHomeDirectory() + "/grok-" + UUID().uuidString
@@ -404,13 +402,12 @@ extension InstallOwnership {
 
         let install = try #require(SetupPlanner.plan(entry: entry, need: .notInstalled, executablePath: nil))
         #expect(install.action == .install)
-        #expect(install.commands == [entry.installCommand, "devin --process-model in-process auth login"])
-        #expect(install.steps.last?.executable == "devin")
-        #expect(install.steps.last?.arguments == ["--process-model", "in-process", "auth", "login"])
+        #expect(install.commands == [entry.installCommand])
         #expect(install.domains == ["cli.devin.ai", "static.devin.ai"])
 
         let login = try #require(SetupPlanner.plan(entry: entry, need: .notLoggedIn, executablePath: nil))
         #expect(login.action == .login)
+        #expect(login.steps.first?.executable == "devin")
         #expect(login.steps.first?.arguments == ["--process-model", "in-process", "auth", "login"])
 
         // Standalone install under HOME auto-updates via `devin update`.

@@ -453,7 +453,9 @@ extension DecisionContext {
         // I18N-08: also include the host reply language preference when configured.
         // A member's own instructions are read by the host when it opens the session (MA-50).
         let instructions = [
-            MediaPresentation.instructions,
+            turn.role?.readOnly == true
+                ? "This workspace is read-only. Inspect files and report findings without creating, editing or deleting files."
+                : MediaPresentation.instructions,
             thread.workspaceMode == .main && isGit && thread.chat?.kind != .group ? BranchGuard.instructions : nil,
             config.replyLanguage.systemInstruction,
             turn.role?.instructions ?? (thread.workMode == .orchestrated && !turn.isRouted ? thread.orchestrationPrompt : nil),

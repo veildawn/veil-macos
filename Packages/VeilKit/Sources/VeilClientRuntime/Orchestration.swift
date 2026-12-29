@@ -1,5 +1,11 @@
 import VeilProtocol
 
+public extension VPProviderInstance {
+    var supportsReadOnlyRoles: Bool {
+        capabilities.supervisedReadOnly && capabilities.permissionModes.contains(.supervised)
+    }
+}
+
 public enum OrchestrationOverrides {
     public static func changes(from state: VPOrchestratorState, to value: VPOrchestratorProfile) -> VPOrchestratorProfile {
         let old = state.effective
@@ -33,7 +39,7 @@ public enum OrchestrationRecommendations {
             [.http, .stdio].contains($0.capabilities.mcp) && $0.capabilities.permissionModes.contains(.supervised)
                 && ModelCatalog.model(of: AgentsDirectory.defaultSelection(for: $0), in: $0)?.excludesExternalMcp != true
         }) else { return nil }
-        let read = ready.first { $0.capabilities.supervisedReadOnly && $0.capabilities.permissionModes.contains(.supervised) }
+        let read = ready.first(where: \.supportsReadOnlyRoles)
         let utility = ready.first { $0.capabilities.toolFreeGeneration }
         let edit = ready.first { $0.capabilities.permissionModes.contains(.autoAcceptEdits) } ?? primary
         func pick(_ target: VPProviderInstance) -> VPModelSelection {
@@ -57,13 +63,22 @@ public enum OrchestrationRecommendations {
             $0.maxFanout = strategy == .saving ? 2 : 4
             $0.maxSeconds = 1800
             $0.maxTokens = strategy == .saving ? 50_000 : 200_000
-            $0.roles = policies.map { id, policy in
+            $0.roles = policies.compactMap { id, policy in
+                // Never recommend a read-only assignment that dispatch would reject.
+                let target: VPProviderInstance
+                switch policy {
+                case .readOnly:
+                    guard let read else { return nil }
+                    target = read
+                case .toolFree: target = utility ?? primary
+                default: target = edit
+                }
                 let restricted = policy == .readOnly || policy == .toolFree
                 return .with {
                     $0.id = id
                     $0.name = roleNames[id] ?? id
                     $0.workspace = policy
-                    $0.selection = pick(policy == .toolFree ? (utility ?? primary) : restricted ? (read ?? primary) : edit)
+                    $0.selection = pick(target)
                     $0.ceiling = restricted || !edit.capabilities.permissionModes.contains(.autoAcceptEdits) ? .supervised : .autoAcceptEdits
                     $0.maxConcurrent = policy == .readOnly && strategy != .saving ? 2 : 1
                 }
@@ -81,6 +96,7 @@ public enum OrchestrationRecommendations {
     public static func resolvedFallback(for role: VPRoleProfile, providers: [VPProviderInstance]) -> VPModelSelection? {
         for candidate in role.fallbacks {
             guard let provider = providers.first(where: { $0.id == candidate.instanceID && $0.isReady }) else { continue }
+            guard role.workspace != .readOnly || provider.supportsReadOnlyRoles else { continue }
             if !candidate.model.isEmpty {
                 guard provider.models.contains(where: { $0.id == candidate.model && !$0.hidden }) else { continue }
             }

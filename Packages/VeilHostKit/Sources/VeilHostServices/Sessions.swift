@@ -141,6 +141,7 @@ actor SessionManager {
         let threadID: ThreadID
         let instanceID: InstanceID
         let driver: String
+        let readOnlyWorkspace: String?
         let configuration: AgentLibrary.SessionConfiguration
         var skillGeneration: UUID?
         let compactWindow: UInt32?
@@ -325,6 +326,21 @@ actor SessionManager {
                                      environment: launch.environment,
                                      executablePath: record.executablePath, processObserver: observer,
                                      traceDirectory: (launch.servers.isEmpty && compatSpecs.isEmpty) ? traceDirectory : nil)
+        if effect.readOnlyRole == true {
+            guard effect.runtimeMode == .supervised, record.capabilities.supervisedReadOnly == true,
+                  record.capabilities.permissionModes.contains(.supervised) else {
+                throw ProviderFailure(VPErrorCode.providerUnsupportedMode)
+            }
+            switch driver.descriptor.readOnlyRoles {
+            case .unsupported: throw ProviderFailure(VPErrorCode.providerUnsupportedMode)
+            case .native: break
+            case .sandbox:
+                let environment = library.environment
+                let shortTemp = driver.descriptor.isolation?.usesShortSocketTempDir == true
+                request.fileAccess = try SessionFileAccess(workspace: effect.workspacePath, instanceRoot: environment.root(record.id),
+                                                           socketDirectory: shortTemp ? environment.socketDirectory(record.id) : nil)
+            }
+        }
         request.diagnostics = diagnostics
         request.externalMCP = launch.servers
         request.environmentRevision = launch.configuration.environmentRevision
@@ -451,7 +467,8 @@ actor SessionManager {
             }
             await self?.ended(sessionID, tracker: tracker, error: exitError)
         }
-        let entry = Live(session: session, threadID: threadID, instanceID: effect.instanceID, driver: effect.driver, configuration: launch.configuration,
+        let entry = Live(session: session, threadID: threadID, instanceID: effect.instanceID, driver: effect.driver,
+                         readOnlyWorkspace: effect.readOnlyRole == true ? effect.workspacePath : nil, configuration: launch.configuration,
                          skillGeneration: launch.skillGeneration, compactWindow: record.preferences.compactWindow, mcpTokens: issuedTokens,
                          usesStdioMCP: request.hasStdioMCP || (session.capabilities.mcp == .stdio && !issuedTokens.isEmpty),
                          toolScope: toolScope, tracker: tracker, reader: reader)
@@ -544,6 +561,9 @@ actor SessionManager {
             }
             guard !postEnsure.modeUnavailable else { return unavailableMode(effect) }
             let launchMode = postEnsure.runtimeMode ?? effectiveEffect.runtimeMode
+            // Also check cached and concurrently opened sessions before delivering input.
+            guard entry.readOnlyWorkspace == (effect.readOnlyRole == true ? effect.workspacePath : nil),
+                  effect.readOnlyRole != true || launchMode == .supervised else { return unavailableMode(effect) }
             if launchMode != effectiveEffect.runtimeMode {
                 try? await entry.session.setRuntimeMode(launchMode)
             }

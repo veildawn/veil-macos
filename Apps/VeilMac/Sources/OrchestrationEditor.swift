@@ -348,7 +348,7 @@ private struct RoleEditor: View {
     let providers: [VPProviderInstance]
     var body: some View {
         TextField("orchestration.name", text: $role.name)
-        RoleTargetPicker(selection: $role.selection, providers: providers)
+        RoleTargetPicker(selection: $role.selection, providers: providers, readOnly: role.workspace == .readOnly)
         Picker("orchestration.workspace", selection: $role.workspace) {
             Text("orchestration.read").tag(VPRoleWorkspace.readOnly)
             Text("orchestration.shared").tag(VPRoleWorkspace.shared)
@@ -356,7 +356,8 @@ private struct RoleEditor: View {
             Text("orchestration.tool_free").tag(VPRoleWorkspace.toolFree)
         }
         if role.workspace == .readOnly {
-            if providers.first(where: { $0.id == role.selection.instanceID })?.capabilities.supervisedReadOnly != true {
+            if providers.first(where: { $0.id == role.selection.instanceID })?.supportsReadOnlyRoles != true,
+               OrchestrationRecommendations.resolvedFallback(for: role, providers: providers) == nil {
                 Text("orchestration.read_unavailable").foregroundStyle(.orange)
             }
         } else if role.workspace == .toolFree {
@@ -379,7 +380,7 @@ private struct RoleEditor: View {
         ForEach(role.fallbacks.indices, id: \.self) { i in
             HStack {
                 Text(verbatim: "\(i + 1)").monospacedDigit()
-                RoleTargetPicker(selection: $role.fallbacks[i], providers: providers)
+                RoleTargetPicker(selection: $role.fallbacks[i], providers: providers, readOnly: role.workspace == .readOnly)
                 Button { role.fallbacks.remove(at: i) } label: { Image(systemName: "minus.circle") }
                     .help(Text("orchestration.remove"))
             }
@@ -393,6 +394,7 @@ private struct RoleEditor: View {
 struct RoleTargetPicker: View {
     @Binding var selection: VPModelSelection
     let providers: [VPProviderInstance]
+    var readOnly = false
     var provider: VPProviderInstance? { providers.first { $0.id == selection.instanceID } }
 
     var body: some View {
@@ -401,9 +403,12 @@ struct RoleTargetPicker: View {
                 if let next = providers.first(where: { $0.id == id }) { selection = AgentsDirectory.defaultSelection(for: next) }
             })) {
                 if provider == nil { Text(verbatim: selection.instanceID).tag(selection.instanceID) }
-                ForEach(providers, id: \.id) { p in Text(verbatim: VeilLabels.instance(p)).tag(p.id) }
+                ForEach(providers, id: \.id) { p in
+                    Text(verbatim: VeilLabels.instance(p)).tag(p.id)
+                        .disabled(readOnly && !p.supportsReadOnlyRoles)
+                }
             }
-            if let provider {
+            if let provider, !readOnly || provider.supportsReadOnlyRoles {
                 Picker("orchestration.model", selection: Binding(get: { selection.model }, set: { id in
                     let model = provider.models.first { $0.id == id }
                     selection = ModelCatalog.choose(model, of: provider, from: selection)

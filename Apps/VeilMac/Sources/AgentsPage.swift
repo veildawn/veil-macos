@@ -536,7 +536,7 @@ struct AgentCard: View {
     }
 
     @ViewBuilder private var action: some View {
-        if let next, next == .logIn || next == .setUp, !provider.usesModelProviders, !provider.capabilities.accountLoginTargets.isEmpty {
+        if let next, next == .logIn, !provider.usesModelProviders, !provider.capabilities.accountLoginTargets.isEmpty {
             Menu(next.title) { AccountLoginButtons(provider: provider) }
                 .fixedSize()
         } else if setup.loginProgress?.active == true {

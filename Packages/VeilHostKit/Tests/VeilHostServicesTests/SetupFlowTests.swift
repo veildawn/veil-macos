@@ -182,7 +182,15 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
             esac
             echo '{"jsonrpc":"2.0","id":2,"result":{"_meta":{"account":"PRIVATE_LOGIN"}}}' ;;
           *session*new*)
-            if env | grep -q '^CODEBUDDY_API_KEY='; then region=key; else region=$(cat "$CODEBUDDY_AUTH_FILE_PATH"); fi
+            if env | grep -q '^CODEBUDDY_API_KEY='; then
+              region=key
+            elif [ -s "$CODEBUDDY_AUTH_FILE_PATH" ]; then
+              region=$(cat "$CODEBUDDY_AUTH_FILE_PATH")
+            else
+              echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}'
+              read -r request
+              exit 0
+            fi
             printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"w","models":{"availableModels":[{"modelId":"%s"}]}}}\n' "$region"
             echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"w","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}}}' ;;
           *) exit 1 ;;
@@ -200,10 +208,15 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
             test "$2" = --region
             echo "$3" > "$KIMI_CODE_HOME/test-region" ;;
           acp)
-            region=$(cat "$KIMI_CODE_HOME/test-region")
             read -r request
             echo '{"id":1,"result":{"protocolVersion":1}}'
             read -r request
+            if [ ! -s "$KIMI_CODE_HOME/test-region" ]; then
+              echo '{"id":2,"error":{"code":-32000,"message":"Authentication required"}}'
+              read -r request
+              exit 0
+            fi
+            region=$(cat "$KIMI_CODE_HOME/test-region")
             printf '{"id":2,"result":{"models":{"availableModels":[{"modelId":"%s"}]}}}\\n' "$region"
             read -r request ;;
           *) exit 1 ;;
@@ -238,12 +251,30 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
             let _: VPEmpty = try await client.call(.providerSetupStart, VPProviderSetupStartRequest.with {
                 $0.instanceID = instance.id
                 $0.action = .install
-                $0.loginTarget = "global --other"
+                $0.loginTarget = "global"
             })
         }
 
-        for (target, action) in [("global", VPSetupAction.install), ("mainland-cn", .login)] {
-            if browser && action == .login {
+        let _: VPEmpty = try await client.call(.providerSetupStart, VPProviderSetupStartRequest.with {
+            $0.instanceID = instance.id
+            $0.action = .install
+        })
+        let (install, _) = try await follow(client, instance.id, until: { [.failed, .succeeded].contains($0.phase) })
+        try #require(install.phase == .succeeded)
+        #expect(install.command == entry.installCommand)
+        #expect(install.steps == 1 && install.stepAction == .install)
+        let installed = try #require((try await client.call(.providerList) as VPProviderListResponse).providers.first)
+        #expect(installed.state == .notLoggedIn)
+
+        await #expect(throws: VPRemoteError(code: VPErrorCode.invalidArgument, args: ["field": "login_target"])) {
+            let _: VPEmpty = try await client.call(.providerSetupStart, VPProviderSetupStartRequest.with {
+                $0.instanceID = instance.id
+                $0.action = .login
+                $0.loginTarget = "global --other"
+            })
+        }
+        for target in ["global", "mainland-cn"] {
+            if browser && target == "mainland-cn" {
                 let keyed: VPProviderUpdateResponse = try await client.call(.providerAPIKeyPut, VPProviderAPIKeyPutRequest.with {
                     $0.instanceID = instance.id
                     $0.apiKey = "fixture-temporary"
@@ -254,9 +285,9 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
                 $0.instanceID = instance.id
                 $0.loginTarget = target
             })
-            try #require(plan.plan.action == action)
+            try #require(plan.plan.action == .login)
             let login = try #require(entry.loginVariants?[target])
-            try #require(plan.plan.commands == (action == .install ? [entry.installCommand, login] : [login]))
+            try #require(plan.plan.commands == [login])
             // Progress is live only. Consume the initial snapshot (which can
             // still be the previous region's success) before starting the CLI.
             let stream = client.subscribe(.providerSetupSubscribe, VPProviderSetupSubscribeRequest.with { $0.instanceID = instance.id })
@@ -265,7 +296,7 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
             try #require(try VPProviderSetupUpdate(serializedBytes: initial.payload).reset)
             let _: VPEmpty = try await client.call(.providerSetupStart, VPProviderSetupStartRequest.with {
                 $0.instanceID = instance.id
-                $0.action = action
+                $0.action = .login
                 $0.loginTarget = target
             })
             let updates = try await follow(stream.items, into: [VPProviderSetupUpdate](), timeout: .seconds(15), apply: { updates, item in
@@ -282,10 +313,7 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
             let flow = try #require(steps.last)
             try #require(flow.phase == .succeeded)
             #expect(flow.command == login)
-            #expect(steps.contains { $0.phase == .running && $0.action == action && $0.step == (action == .install ? 2 : 1) && $0.hasAcceptsInput && !$0.acceptsInput })
-            if action == .install {
-                #expect(steps.contains { $0.phase == .running && $0.action == .install && $0.step == 1 && $0.hasAcceptsInput && $0.acceptsInput })
-            }
+            #expect(steps.contains { $0.phase == .running && $0.action == .login && $0.step == 1 && $0.hasAcceptsInput && !$0.acceptsInput })
             let updated = try #require((try await client.call(.providerList) as VPProviderListResponse).providers.first)
             #expect(updated.isReady)
             #expect(updated.authMode == .vendorCli)
@@ -392,7 +420,7 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
         for attempt in 1...2 {
             let plan: VPProviderSetupPlanResponse = try await client.call(.providerSetupPlan, .with { $0.instanceID = id })
             #expect(plan.plan.commands == [command])
-            #expect(!plan.plan.includesLogin)
+            #expect(plan.plan.canRetry(after: .install))
             let _: VPEmpty = try await client.call(.providerSetupStart, .with { $0.instanceID = id; $0.action = .install })
             let (flow, log) = try await follow(client, id, until: { [.failed, .succeeded].contains($0.phase) })
             let after: VPProviderListResponse = try await client.call(.providerList)
@@ -421,6 +449,9 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
         let list: VPProviderListResponse = try await client.call(.providerList)
         let id = try #require(list.providers.first { $0.driver == "fake" }?.id)
         let _: VPEmpty = try await client.call(.providerSetupStart, .with { $0.instanceID = id; $0.action = .install })
+        let (install, _) = try await follow(client, id, until: { [.failed, .succeeded].contains($0.phase) })
+        try #require(install.phase == .succeeded)
+        let _: VPEmpty = try await client.call(.providerSetupStart, .with { $0.instanceID = id; $0.action = .login })
         let (flow, _) = try await follow(client, id, until: { [.failed, .succeeded].contains($0.phase) })
         #expect(flow.phase == .failed)
         #expect(flow.error.code == VPErrorCode.setupNotReady)
@@ -428,11 +459,11 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
         let next: VPProviderSetupPlanResponse = try await client.call(.providerSetupPlan, .with { $0.instanceID = id })
         #expect(next.plan.action == .login)
         #expect(next.plan.commands.count == 1)
-        #expect(next.plan.canRetry(after: .install))
+        #expect(!next.plan.canRetry(after: .install))
         #expect(!next.plan.canRetry(after: .update))
     }
 
-    @Test func installThenLoginAsOneFlow() async throws {
+    @Test func installWaitsForExplicitLogin() async throws {
         let fixture = SetupFixture()
         let host = try await fixture.start(login: "echo 'Open https://example.com/device then press Enter'\nread line\ntouch \(fixture.directory)/logged-in")
         defer { Task { await host.shutdown() } }
@@ -443,7 +474,7 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
 
         let plan: VPProviderSetupPlanResponse = try await client.call(.providerSetupPlan, VPProviderSetupPlanRequest.with { $0.instanceID = instance.id })
         #expect(plan.plan.action == .install)
-        #expect(plan.plan.commands == ["echo Installing fake; touch \(fixture.directory)/installed", "\(fixture.directory)/login.sh"])
+        #expect(plan.plan.commands == ["echo Installing fake; touch \(fixture.directory)/installed"])
         #expect(plan.plan.domains == ["example.com"])
         #expect(!plan.plan.manual)
 
@@ -452,6 +483,17 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
             let _: VPEmpty = try await client.call(.providerSetupStart, VPProviderSetupStartRequest.with { $0.instanceID = instance.id; $0.action = .update })
         }
         let _: VPEmpty = try await client.call(.providerSetupStart, VPProviderSetupStartRequest.with { $0.instanceID = instance.id; $0.action = .install })
+        let (install, log) = try await follow(client, instance.id, until: { [.succeeded, .failed, .cancelled].contains($0.phase) })
+        try #require(install.phase == .succeeded)
+        #expect(install.steps == 1 && install.stepAction == .install)
+        #expect(log.contains("Installing fake"))
+        let installed: VPProviderListResponse = try await client.call(.providerList)
+        #expect(installed.providers.first { $0.id == instance.id }?.state == .notLoggedIn)
+
+        let login: VPProviderSetupPlanResponse = try await client.call(.providerSetupPlan, .with { $0.instanceID = instance.id })
+        #expect(login.plan.action == .login)
+        #expect(login.plan.commands == ["\(fixture.directory)/login.sh"])
+        let _: VPEmpty = try await client.call(.providerSetupStart, .with { $0.instanceID = instance.id; $0.action = .login })
         let (flow, output) = try await follow(client, instance.id, onUpdate: { update in
             // The user presses Enter in the visible terminal.
             if update.login.kind == .enter && !update.flow.promptID.isEmpty {
@@ -463,8 +505,8 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
             }
         }, until: { [.succeeded, .failed, .cancelled].contains($0.phase) })
         #expect(flow.phase == .succeeded)
-        #expect(flow.steps == 2 && flow.step == 2)
-        #expect(output.contains("Installing fake"))
+        #expect(flow.steps == 1 && flow.stepAction == .login)
+        #expect(!output.contains("Installing fake"))
         #expect(!output.contains("https://example.com/device"))
 
         let after: VPProviderListResponse = try await client.call(.providerList)

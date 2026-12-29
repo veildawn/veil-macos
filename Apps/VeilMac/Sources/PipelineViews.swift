@@ -230,7 +230,8 @@ struct PipelineLauncher: View {
                         LabeledContent {
                             RoleTargetPicker(selection: Binding(get: { overrides[role.id] ?? role.selection },
                                                                 set: { overrides[role.id] = $0 }),
-                                             providers: ModelCatalog.ordered(host.shell.providers.values.filter(\.isReady)))
+                                             providers: ModelCatalog.ordered(host.shell.providers.values.filter(\.isReady)),
+                                             readOnly: role.workspace == .readOnly)
                         } label: { Text(verbatim: PipelineLabel.text(role.id)) }
                     }
                     if roles.count != keys.count { Text("pipeline.need_roles").foregroundStyle(.orange) }

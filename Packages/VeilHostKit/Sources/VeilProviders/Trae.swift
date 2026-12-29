@@ -10,7 +10,7 @@ public struct TraeDriver: ProviderDriver {
     public static let isolation = AgentIsolation(cli.minimumVersion.description, ".trae/skills",
                                                 supportsSkillReload: true, homeDirectories: [".trae", ".trae/cli"],
                                                 homePathVariables: ["TRAE_HOME": ".trae", "TRAECLI_HOME": ".trae/cli"])
-    public static let descriptor = DriverDescriptor(cli: cli, sharesSessionProcess: true, receivesBuiltinMCP: true,
+    public static let descriptor = DriverDescriptor(cli: cli, readOnlyRoles: .native, sharesSessionProcess: true, receivesBuiltinMCP: true,
                                                    isolation: isolation, supportsCustomModelProviders: true,
                                                    exclusiveProviderAPI: "openai-responses")
         .withPolicy(.init(steeringMedia: .sampledVideo, rollback: .nativeID,

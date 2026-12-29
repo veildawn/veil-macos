@@ -51,6 +51,33 @@ import VeilProtocol
         #expect(changed.roles == [value.roles[1]])
     }
 
+    @Test func recommendationsAndFallbacksRequireEnforcedReadOnlySupervision() throws {
+        var primary = VPProviderInstance.with {
+            $0.id = "primary"
+            $0.state = .ready
+            $0.capabilities.mcp = .http
+            $0.capabilities.permissionModes = [.autoAcceptEdits]
+            $0.capabilities.supervisedReadOnly = true
+        }
+        var unprotected = primary
+        unprotected.id = "unprotected"
+        unprotected.capabilities.permissionModes = [.supervised]
+        unprotected.capabilities.supervisedReadOnly = false
+        let unavailable = try #require(OrchestrationRecommendations.profile(.balanced, name: "a",
+            providers: [primary, unprotected], roleNames: [:]))
+        #expect(!unavailable.roles.contains { $0.workspace == .readOnly })
+        #expect(!unavailable.roles.contains { ["explore", "plan", "review"].contains($0.id) })
+        var role = VPRoleProfile.with {
+            $0.workspace = .readOnly
+            $0.fallbacks = [.with { $0.instanceID = unprotected.id }, .with { $0.instanceID = primary.id }]
+        }
+        #expect(OrchestrationRecommendations.resolvedFallback(for: role, providers: [primary, unprotected]) == nil)
+        primary.capabilities.permissionModes.append(.supervised)
+        #expect(OrchestrationRecommendations.resolvedFallback(for: role, providers: [primary, unprotected]) == role.fallbacks[1])
+        role.workspace = .shared
+        #expect(OrchestrationRecommendations.resolvedFallback(for: role, providers: [primary, unprotected]) == role.fallbacks[0])
+    }
+
     @MainActor @Test func draftRestoresOnlyOneRouteAndFreezesRetry() throws {
         let draft = ThreadDraftModel()
         draft.roleID = "plan"

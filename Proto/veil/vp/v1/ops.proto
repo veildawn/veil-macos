@@ -883,7 +883,7 @@ message SettingsPutRequest {
 // the host derives the command from the manifest. Local clients only (§12.4).
 enum SetupAction {
   SETUP_ACTION_UNSPECIFIED = 0;
-  // Install, then the official login: one continuous flow.
+  // Install and verify the CLI. Login requires a separate request.
   SETUP_ACTION_INSTALL = 1;
   SETUP_ACTION_LOGIN = 2;
   SETUP_ACTION_UPDATE = 3;

@@ -24,7 +24,6 @@ public struct SetupStep: Codable, Sendable, Equatable {
 /// The single next thing to do for an agent (§5.4), from the manifest only.
 public struct SetupPlan: Codable, Sendable, Equatable {
     public var action: SetupAction
-    /// Install is followed by the official login, as one continuous flow.
     public var steps: [SetupStep]
     /// Where downloads come from, shown before anything runs.
     public var domains: [String]
@@ -41,7 +40,8 @@ public enum SetupPlanner {
                             fileManager: FileManager = .default) -> SetupPlan? {
         switch need {
         case .notInstalled:
-            return installation(entry, login: entry.loginCommand.flatMap { command(.login, $0, acceptsTerminalInput: entry.loginAcceptsTerminalInput) })
+            return SetupPlan(action: .install, steps: [installer(entry, action: .install)], domains: entry.installDomains,
+                             documentID: entry.documentID, manual: false)
         case .notLoggedIn:
             guard let login = entry.loginCommand.flatMap({ command(.login, $0, acceptsTerminalInput: entry.loginAcceptsTerminalInput) }) else { return nil }
             return SetupPlan(action: .login, steps: [login], domains: [], documentID: entry.documentID, manual: false)
@@ -63,19 +63,10 @@ public enum SetupPlanner {
                   arguments: ["-c", entry.installCommand], viaShell: true, acceptsTerminalInput: true)
     }
 
-    private static func installation(_ entry: ManifestEntry, login: SetupStep?) -> SetupPlan {
-        let install = installer(entry, action: .install)
-        return SetupPlan(action: .install, steps: [install] + (login.map { [$0] } ?? []), domains: entry.installDomains,
-                         documentID: entry.documentID, manual: false)
-    }
-
-    /// An explicit account choice applies to the login step of a fresh install
-    /// as well as to an existing installation, including one already in use.
-    /// Never splice a client string into the command.
-    public static func login(_ entry: ManifestEntry, target: String, installFirst: Bool = false, installedVersion: String? = nil) -> SetupPlan? {
+    /// Resolve an explicit account choice from the manifest only.
+    public static func login(_ entry: ManifestEntry, target: String, installedVersion: String? = nil) -> SetupPlan? {
         guard let literal = entry.loginCommand(for: target, installedVersion: installedVersion),
               let step = command(.login, literal, acceptsTerminalInput: entry.loginAcceptsTerminalInput) else { return nil }
-        if installFirst { return installation(entry, login: step) }
         return SetupPlan(action: .login, steps: [step], domains: [], documentID: entry.documentID, manual: false)
     }
 

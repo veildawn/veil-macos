@@ -72,12 +72,14 @@ extension ProviderDriver {
 /// Process-wide launch settings must be independent of the first thread.
 /// Different trace policies must never share a writer with a credentialed session.
 struct AppServerLaunch: Sendable {
+    let fileAccess: SessionFileAccess
     let startupSkillIDs: [String]
     let environment: [String: String]
     let traceDirectory: String?
     let workspace: String?
 
     init(_ request: SessionRequest, workspace: String? = nil) {
+        fileAccess = request.fileAccess
         startupSkillIDs = request.startupSkillIDs
         self.workspace = workspace
         var environment = request.environment
@@ -104,6 +106,7 @@ actor AppServerPool<Server: PooledServer> {
         var startupSkillIDs: [String]
         // Do not retain credentials from the launch environment in the pool.
         var workspace: String?
+        var fileAccess: SessionFileAccess
         var environmentDigest: SHA256.Digest
         var traceDirectory: String?
     }
@@ -134,7 +137,7 @@ actor AppServerPool<Server: PooledServer> {
                 launch: @Sendable @escaping () async throws -> Server) async throws -> Server {
         let bytes = try JSONSerialization.data(withJSONObject: settings.environment, options: [.sortedKeys])
         let key = Key(instance: instance, stamp: stamp, revision: revision, startupSkillIDs: settings.startupSkillIDs, workspace: settings.workspace,
-                      environmentDigest: SHA256.hash(data: bytes), traceDirectory: settings.traceDirectory)
+                      fileAccess: settings.fileAccess, environmentDigest: SHA256.hash(data: bytes), traceDirectory: settings.traceDirectory)
         servers = servers.filter { !$0.value.isClosed }
         let epoch = closeEpochs[instance, default: 0]
         if let existing = servers[key], !existing.isClosed { return existing }

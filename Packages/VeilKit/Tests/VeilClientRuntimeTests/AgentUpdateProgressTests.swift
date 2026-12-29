@@ -213,7 +213,7 @@ extension AgentUpdateProgressTests {
         event.flow.action = .install
         event.flow.stepAction = .install
         event.flow.command = "brew install --cask zcode"
-        event.flow.steps = 2
+        event.flow.steps = 1
         event.reset = true
         event.output = Data("⠖ Cask zcode (4.2.1) ### Downloading 1MB/2MB".utf8)
         var progress = AgentSetupProgress()
@@ -223,19 +223,18 @@ extension AgentUpdateProgressTests {
         #expect(progress.transfer?.fraction == 0.5)
         #expect(progress.reportedVersion == "4.2.1")
         #expect(AgentSetupProgress.elapsed(for: event.flow, at: Date(timeIntervalSince1970: 1_760_000_072)) == .seconds(72))
+        event.flow.phase = .succeeded
+        #expect(progress.stage(for: event.flow) == .succeeded)
+
+        event.flow.action = .login
+        event.flow.phase = .running
         event.flow.stepAction = .login
-        event.flow.step = 2
         event.flow.command = "zcode login zai"
         event.output = Data("\r\nDownloading profile 9.9.9".utf8)
         progress.receive(event, screen: &screen)
         #expect(screen.text.isEmpty)
-        #expect(progress.stage(for: event.flow) == .authorizing)
+        #expect(progress.stage(for: event.flow) == nil)
         #expect(progress.reportedVersion == "4.2.1")
-        event.flow.promptID = "test"
-        event.flow.interaction = .confirm
-        #expect(progress.stage(for: event.flow) == .input)
-        event.flow.phase = .cancelled
-        #expect(progress.stage(for: event.flow) == .cancelled)
     }
 
     @Test func noVersionInferredFromInstallerOrNpmDiagnostics() {

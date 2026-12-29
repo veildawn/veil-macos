@@ -381,6 +381,28 @@ import VeilProviders
         await host.shutdown()
     }
 
+    @Test func kimiReadOnlyRolesResolveForEveryModelAndRemainSupervised() throws {
+        let id = InstanceID.make()
+        let record = InstanceRecord(id: id, driver: "kimi", authMode: .vendorCLI, state: .ready,
+                                    capabilities: ACPProfile.kimi.capabilities,
+                                    models: [.init(id: "k3.2-flash", isDefault: true), .init(id: "k3.1-pro")])
+        let provider = VPMap.instance(record)
+        #expect(provider.supportsReadOnlyRoles)
+        let profile = try #require(OrchestrationRecommendations.profile(.balanced, name: "test",
+            providers: [provider], roleNames: [:]))
+        let resolver = RoleResolver(instances: [id: record], now: Date())
+        let readers = profile.roles.filter { $0.workspace == .readOnly }
+        #expect(readers.map(\.id) == ["explore", "plan", "review"])
+        for var role in readers {
+            for model in ["", "k3.2-flash", "k3.1-pro"] {
+                role.selection.model = model
+                let assignment = try resolver.resolve(role, parent: .fullAccess)
+                #expect(assignment.readOnly)
+                #expect(try assignment.allowedMode(on: record, parent: .fullAccess) == .supervised)
+            }
+        }
+    }
+
     @Test func unavailableTargetDoesNotUseUnlistedOrSameVendorAccount() throws {
         let a = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0bd")
         let b = InstanceID("pin_01jf3q6z9ve2s8x4tqk5m7c0be")

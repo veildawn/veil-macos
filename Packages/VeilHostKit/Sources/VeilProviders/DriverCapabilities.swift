@@ -10,6 +10,13 @@ extension DriverDescriptor {
                       nativeSubagents: Bool, modelSwitchInSession: Bool, systemInstructions: Bool = false,
                       rollback: Bool = false) -> Capabilities {
         var result = Capabilities(permissionModes: Set(nativeModes.keys).union(clientModes))
+        if result.permissionModes.contains(.supervised) {
+            switch readOnlyRoles {
+            case .native: result.supervisedReadOnly = true
+            case .sandbox: result.supervisedReadOnly = SessionFileAccess.available
+            case .unsupported: break
+            }
+        }
         result.modeSupport = fallbacks.mapValues { RuntimeModeSupport(fallback: $0) }
         for mode in result.permissionModes {
             result.modeSupport[mode] = RuntimeModeSupport(nativeID: nativeModes[mode])

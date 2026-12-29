@@ -34342,76 +34342,6 @@
         }
       }
     },
-    "install.authorizationHelp" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Complete the official sign-in. Reopen details to continue if you close this window."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "公式のログインを完了してください。閉じてもインストールの詳細から続行できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "공식 로그인을 완료하세요. 창을 닫아도 설치 세부 정보에서 계속할 수 있습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请完成官方登录。关闭窗口后，可重新打开安装详情继续。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請完成官方登錄。關閉窗口後，可重新打開安裝詳情繼續。"
-          }
-        }
-      }
-    },
-    "install.authorizing" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waiting for sign-in…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ログイン待ち…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "로그인 대기 중…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等待登录…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等待登錄…"
-          }
-        }
-      }
-    },
     "install.background" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34727,41 +34657,6 @@
         }
       }
     },
-    "install.loginFailed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sign-in not completed"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "インストール後のログイン未完了"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설치 후 로그인 미완료"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安装后的登录未完成"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安裝後的登錄未完成"
-          }
-        }
-      }
-    },
     "install.notConfirmed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34803,31 +34698,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil will only run the installer. After installation, connect a model provider if needed."
+            "value" : "Veil will only run the installer. You can sign in or configure a model provider afterward."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "インストールのみ実行します。完了後に必要なモデルプロバイダーに接続してください。"
+            "value" : "Veil はインストールコマンドのみを実行します。インストール後にログインまたはモデルプロバイダの設定ができます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "설치 명령만 실행합니다. 설치 후 필요한 모델 제공업체를 연결하세요."
+            "value" : "Veil은 설치 명령만 실행합니다. 설치 후 로그인하거나 모델 제공업체를 설정할 수 있습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil 只运行安装命令。安装后，可在账号配置中连接模型提供商。"
+            "value" : "Veil 只运行安装命令。安装后，你可以手动登录或配置模型提供商。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veil 只運行安裝命令。安裝後，可在賬號配置中連接模型提供商。"
+            "value" : "Veil 只執行安裝指令。安裝後，你可以手動登入或設定模型供應商。"
           }
         }
       }
@@ -35318,41 +35213,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "版本待檢測"
-          }
-        }
-      }
-    },
-    "install.withLogin" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install, then sign in if needed."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "インストール後、必要に応じてログインします。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설치 후 필요하면 로그인합니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安装后，如有需要将启动官方登录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安裝後，如有需要將啓動官方登錄。"
           }
         }
       }
@@ -96782,41 +96642,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下載來源：%@"
-          }
-        }
-      }
-    },
-    "setup.confirm.explain.install %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This is the official installer from %@. Veil runs it in a terminal you can watch and type into, without administrator rights, then starts the official login."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "これは %@ が提供する公式インストーラーです。Veil は管理者権限を使わずに、内容を確認・入力できるターミナル内でこれを実行し、完了後に公式ログインを開始します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@에서 제공하는 공식 설치 프로그램입니다. Veil은 관리자 권한 없이 사용자가 직접 보고 입력할 수 있는 터미널에서 이를 실행한 뒤 공식 로그인을 시작합니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这是 %@ 官方提供的安装方式。Veil 会在一个你能看到、也能输入的终端里运行它，不使用管理员权限，装好后接着启动官方登录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這是 %@ 官方提供的安裝方式。Veil 會在一個你能看到、也能輸入的終端里運行它，不使用管理員權限，裝好後接著啓動官方登錄。"
           }
         }
       }

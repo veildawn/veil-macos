@@ -165,28 +165,16 @@ public enum AgentsDirectory {
     }
 
     /// Candidates eligible for "Set up all" in Onboarding step 2 (ONB-01 §5.3).
-    /// Preserves input order, skips synthetic/unsupported/already-runnable/running
-    /// instances, and deduplicates CLI installs or minimum-version updates by driver.
+    /// Install or update each CLI once. Sign-in is always an individual action.
     public static func setupAllCandidates(from providers: [VPProviderInstance],
                                           runningIDs: Set<String> = []) -> [VPProviderInstance] {
         var seenBinaryDrivers: Set<String> = []
         var result: [VPProviderInstance] = []
         for provider in providers {
-            guard !provider.isSynthetic,
-                  provider.state != .unsupported,
-                  !runningIDs.contains(provider.id) else {
-                continue
-            }
-            switch provider.state {
-            case .notInstalled, .versionTooLow:
-                guard seenBinaryDrivers.insert(provider.driver).inserted else { continue }
-                result.append(provider)
-            case .notLoggedIn:
-                guard provider.capabilities.loginTargetKind != .modelProvider else { continue }
-                result.append(provider)
-            default:
-                continue
-            }
+            guard !provider.isSynthetic, !runningIDs.contains(provider.id),
+                  provider.state == .notInstalled || provider.state == .versionTooLow,
+                  seenBinaryDrivers.insert(provider.driver).inserted else { continue }
+            result.append(provider)
         }
         return result
     }

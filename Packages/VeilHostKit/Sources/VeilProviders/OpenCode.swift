@@ -175,7 +175,8 @@ public struct OpenCodeDriver: ProviderDriver {
             environment: request.environment,
             directory: workspace,
             owner: request.sessionID.rawValue,
-            observer: request.processObserver
+            observer: request.processObserver,
+            fileAccess: request.fileAccess
         )
         let trace = ProtocolTrace.open(in: request.traceDirectory, diagnostics: request.diagnostics, driver: kind, owner: request.sessionID.rawValue)
         let session = OpenCodeSession(
