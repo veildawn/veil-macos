@@ -38,6 +38,34 @@ struct LoginInteractionTests {
         #expect(login.challenge.kind == .browser && !login.challenge.authorizationURL.isEmpty)
     }
 
+    @Test(arguments: [1, 512])
+    func grokMenuSurvivesStatusOutputOutsideTheMenu(_ chunk: Int) {
+        var login = LoginInteraction()
+        let status = Data("Checking for updates...\r\n".utf8)
+        let bytes = grokMenu(second: false) + status
+        for start in stride(from: 0, to: bytes.count, by: chunk) {
+            login.feed(bytes[start..<min(bytes.count, start + chunk)], driver: "grok", acceptsInput: true)
+        }
+        #expect(login.challenge.kind == .choice)
+        #expect(login.challenge.choices == LoginDestination.grokMethods)
+        #expect(login.challenge.selection == LoginDestination.grokMethods.first)
+    }
+
+    @Test func grokMenuWithStartupTextAndDifferentSpacing() {
+        var login = LoginInteraction()
+        let text = """
+        Starting…\u{1b}[1G\u{1b}[JChoose a sign-in method
+            Sign in with Grok Build
+        ▶   Sign in with Grok
+        Select ↑/↓  |  Continue Enter  |  Cancel Esc
+        """
+        login.feed(Data(text.utf8), driver: "grok", acceptsInput: true)
+        #expect(login.challenge.choices == LoginDestination.grokMethods)
+        #expect(login.challenge.selection == "Sign in with Grok")
+        login.feed(Data("\r\nChoose a sign-in method\r\n▶ Sign in with Grok Build".utf8), driver: "grok", acceptsInput: true)
+        #expect(login.challenge.selection.isEmpty && login.challenge.choices.isEmpty)
+    }
+
     @Test func grokUnknownOrPartialMenuDoesNotOfferBlindConfirmation() {
         var login = LoginInteraction()
         let menu = "Choose a sign-in method\n▶ Sign in with Grok Build\n  Sign in with Grok\n"
@@ -54,7 +82,7 @@ struct LoginInteractionTests {
 
     @Test func grokBuildUnifiedLoginUsesOnlyTheCursorSignInRoute() {
         let base = "https://cursor.com/api/auth/login?redirect_uri="
-        let destination = "%2FloginDeepControl%3Fchallenge%3Dsample%26uuid%3Dfixture%26mode%3Dlogin"
+        let destination = "%2FloginDeepControl%3Fchallenge%3Dsample%26uuid%3Dfixture%26mode%3Dlogin%26surface%3Dgrok-build"
         let link = base + destination + "&force_authkit=true"
         var login = LoginInteraction()
         login.feed(Data("Open this URL in a browser to sign in:\r\n\r\n  \(base)".utf8), driver: "grok", acceptsInput: true)

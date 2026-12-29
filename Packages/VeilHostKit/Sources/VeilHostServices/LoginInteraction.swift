@@ -47,7 +47,7 @@ struct LoginInteraction {
         if let code = Self.deviceCode(in: text) { challenge.deviceCode = code }
         if acceptsInput {
             if interaction == .grokMenu, challenge.authorizationURL.isEmpty, challenge.deviceCode.isEmpty,
-               let header = lines.lastIndex(of: "Choose a sign-in method") {
+               let header = lines.lastIndex(where: { $0.hasSuffix("Choose a sign-in method") }) {
                 challenge = Self.grokMenu(lines.suffix(from: header + 1))
                 return
             }
@@ -89,12 +89,15 @@ struct LoginInteraction {
         }
     }
 
-    // Grok 2 repaints the entire menu. Both names share a prefix, so wait for
-    // the footer and match both rows exactly before allowing confirmation.
+    // Grok repaints the whole menu. Status output can precede the header on
+    // the same line or follow the footer. Only confirm two known rows and
+    // one cursor, since the account names share a prefix.
     private static func grokMenu(_ rows: ArraySlice<String>) -> VPLoginChallenge {
         var result = VPLoginChallenge.with { $0.kind = .choice }
         let methods = LoginDestination.grokMethods
-        let lines = rows.filter { !$0.isEmpty }
+        let lines = rows.lazy.filter { !$0.isEmpty }.prefix(methods.count + 1).map {
+            $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
         guard lines.count == methods.count + 1, lines.last == "Select ↑/↓ | Continue Enter | Cancel Esc" else { return result }
         for selected in methods.indices {
             var expected = methods

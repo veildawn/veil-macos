@@ -91,6 +91,61 @@ private func follow(_ client: VPClient, _ instance: String, timeout: Duration = 
 }
 
 @Suite(.serialized) struct SetupFlowTests {
+    @Test(arguments: ["unknown", "menu", "browser"])
+    func grokOnlyTimesOutWhileWaitingForUsableOptions(_ scenario: String) async throws {
+        struct Observer: ProcessObserver {
+            func started(_ stamp: ProcessStamp, kind: String, owner: String) {}
+            func exited(_ stamp: ProcessStamp) {}
+        }
+        let directory = SetupFixture().directory
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let script = directory + "/grok"
+        try """
+        #!/bin/sh
+        test -t 0 && test -t 1 && test "$TERM" = xterm-256color || exit 1
+        case "\(scenario)" in
+          unknown) echo 'Choose a sign-in method'; echo '▶ Unknown method' ;;
+          menu)
+            echo 'Choose a sign-in method'
+            echo '▶ Sign in with Grok Build'
+            echo '  Sign in with Grok'
+            echo 'Select ↑/↓ | Continue Enter | Cancel Esc'
+            echo 'Checking for updates...' ;;
+          browser) echo 'Open this URL in a browser to sign in: https://accounts.x.ai/oauth2/authorize' ;;
+        esac
+        /bin/sleep 1
+        exit 1
+        """.write(toFile: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+        let record = InstanceRecord(id: .make(), driver: "grok", authMode: .vendorCLI, state: .notLoggedIn,
+                                    capabilities: Capabilities(), models: [])
+        let flows = SetupFlows(hooks: .init(
+            instance: { _ in record }, manifest: { ProviderManifest.entry(for: $0) }, environment: { [:] },
+            isolated: { _, _ in ["HOME": directory, "PATH": directory, "TERM": "dumb"] },
+            refreshEnvironment: {}, probe: { _, _ in .notLoggedIn }, mark: { _, _ in }, observer: Observer(),
+            loginTimeout: .seconds(3), grokMenuTimeout: .milliseconds(350)))
+        let stream = await flows.watch(record.id)
+        try await flows.start(record.id, action: .login)
+        // The CLI exits after the menu deadline but before the overall deadline.
+        var prompt = VPLoginChallenge()
+        for await update in stream {
+            if update.hasLogin { prompt = update.login }
+            if update.flow.phase == .failed {
+                #expect(update.flow.loginTimedOut == (scenario == "unknown"))
+                #expect(!update.flow.acceptsInput && update.flow.promptID.isEmpty)
+                break
+            }
+        }
+        if scenario == "browser" {
+            #expect(prompt.kind == .browser && !prompt.authorizationURL.isEmpty)
+        } else {
+            #expect(prompt.kind == .choice)
+            #expect(prompt.choices.isEmpty == (scenario == "unknown"))
+        }
+        await flows.cancelAll()
+    }
+
     @Test func kimiInstallAndRegionChangeRefreshTheIsolatedACPCatalog() async throws {
         try await checkRegionChanges(profile: .kimi, sites: ["mainland-cn": "kimi.com", "global": "kimi.ai"], browser: false)
     }

@@ -35,6 +35,7 @@ actor SetupFlows {
         var mark: @Sendable (InstanceID, ProviderSetupState) async -> Void
         var observer: any ProcessObserver
         var loginTimeout: Duration = .seconds(600)
+        var grokMenuTimeout: Duration = .seconds(15)
         var loginPollInterval: Duration = .seconds(3)
     }
 
@@ -48,6 +49,7 @@ actor SetupFlows {
         var loggedIn = false
         var login: LoginInteraction?
         var deadline: Task<Void, Never>?
+        var menuDeadline: Task<Void, Never>?
         var task: Task<Void, Never>?
     }
 
@@ -136,10 +138,32 @@ actor SetupFlows {
         flow.state.acceptsInput = false
         flow.state.promptID = ""
         flow.deadline?.cancel()
+        flow.menuDeadline?.cancel()
         flow.task?.cancel()
         flows[id] = flow
         broadcast(id, output: Data())
         await flow.process?.terminate(grace: .seconds(1))
+    }
+
+    private func loginDeadline(_ id: InstanceID, started: Int64, timeout: Duration) -> Task<Void, Never> {
+        Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            await self?.expire(id, started: started)
+        }
+    }
+
+    // Bound waiting for the initial menu and each arrow-key repaint, never
+    // the time the user spends choosing an account or authorizing in a browser.
+    private func updateMenuDeadline(_ id: InstanceID) {
+        guard let flow = flows[id], LoginDestination.interaction(for: flow.state.driver) == .grokMenu,
+              let challenge = flow.login?.challenge, flow.process?.exitStatus == nil else { return }
+        let waiting = challenge.kind == .preparing || (challenge.kind == .choice && challenge.selection.isEmpty)
+        if waiting && flow.menuDeadline == nil {
+            flows[id]?.menuDeadline = loginDeadline(id, started: flow.state.startedAtMs, timeout: hooks.grokMenuTimeout)
+        } else if !waiting {
+            flow.menuDeadline?.cancel()
+            flows[id]?.menuDeadline = nil
+        }
     }
 
     private func expire(_ id: InstanceID, started: Int64) async {
@@ -159,6 +183,7 @@ actor SetupFlows {
                !login.challenge.choices.contains(login.challenge.selection), data != Data([27]) { return }
             if data.count > 1 && data.first != 27 { flow.process?.suppressEcho() }
             flows[id]?.login?.answered(data)
+            updateMenuDeadline(id)
             change(id) { $0.promptID = UUID().uuidString }
             flow.process?.write(data)
             return
@@ -190,6 +215,7 @@ actor SetupFlows {
         if let flow = flows.removeValue(forKey: id) {
             flow.task?.cancel()
             flow.deadline?.cancel()
+            flow.menuDeadline?.cancel()
             if let process = flow.process {
                 await process.terminate()
             }
@@ -258,6 +284,7 @@ actor SetupFlows {
             let previous = flows[id]?.login?.challenge
             flows[id]?.login?.feed(chunk, driver: state.driver, acceptsInput: state.acceptsInput)
             if previous != flows[id]?.login?.challenge {
+                updateMenuDeadline(id)
                 if state.acceptsInput { flows[id]?.state.promptID = UUID().uuidString }
                 broadcast(id, output: Data())
             }
@@ -308,10 +335,7 @@ actor SetupFlows {
             }
             if step.action == .login, let started = flows[id]?.state.startedAtMs {
                 flows[id]?.login = LoginInteraction()
-                flows[id]?.deadline = Task { [weak self, timeout = hooks.loginTimeout] in
-                    do { try await Task.sleep(for: timeout) } catch { return }
-                    await self?.expire(id, started: started)
-                }
+                flows[id]?.deadline = loginDeadline(id, started: started, timeout: hooks.loginTimeout)
             }
             change(id) {
                 $0.stepAction = VPMap.action(step.action)
@@ -422,6 +446,7 @@ actor SetupFlows {
         flows[id]?.process = process
 
         if step.action == .login && step.acceptsTerminalInput {
+            updateMenuDeadline(id)
             change(id) { $0.promptID = UUID().uuidString }
         }
 
@@ -435,6 +460,7 @@ actor SetupFlows {
             }
         }
         let code = await process.wait()
+        flows[id]?.menuDeadline?.cancel()
         let drainDeadline = Task {
             try? await Task.sleep(for: .seconds(2))
             drainTask.cancel()
@@ -454,6 +480,7 @@ actor SetupFlows {
             if await hooks.probe(id, .passive)?.isRunnable == true {
                 guard !Task.isCancelled, flows[id]?.process === process, flows[id]?.cancelled == false else { return }
                 flows[id]?.loggedIn = true
+                flows[id]?.menuDeadline?.cancel()
                 flows[id]?.login = nil
                 change(id) { $0.phase = .verifying; $0.acceptsInput = false; $0.promptID = "" }
                 // Some login commands linger after success; they are no longer needed.
