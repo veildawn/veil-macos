@@ -19,12 +19,21 @@ struct ComposerQuotaCard: View {
 
     private var name: String { VeilLabels.instance(provider) }
 
-    static let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
     private static let danger = Color(red: 1, green: 0.66, blue: 0.64)
     private static let caution = Color(red: 1, green: 0.83, blue: 0.52)
 
     var body: some View {
         let stock = QuotaCardStock(account: account)
+        let face = details(accent: stock.foil).background { stock }
+        ViewThatFits(in: .vertical) {
+            face
+            ScrollView { face }
+                .scrollIndicatorsFlash(onAppear: true)
+        }
+        .modifier(QuotaCardSurface(foil: stock.foil))
+    }
+
+    private func details(accent: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             issuer
             holder
@@ -40,7 +49,7 @@ struct ComposerQuotaCard: View {
                     .accessibilityElement(children: .combine)
                 }
                 ForEach(account.usage.indices, id: \.self) { index in
-                    windowRow(account.usage[index], accent: stock.foil)
+                    windowRow(account.usage[index], accent: accent)
                 }
             }
             .font(.system(size: 12, weight: .medium))
@@ -51,13 +60,6 @@ struct ComposerQuotaCard: View {
         .padding(17)
         .foregroundStyle(.white)
         .fixedSize(horizontal: false, vertical: true)
-        .background { stock }
-        .clipShape(Self.shape)
-        .overlay {
-            let rim = LinearGradient(colors: [.white.opacity(0.45), .clear, .white.opacity(0.2)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing)
-            Self.shape.strokeBorder(rim, lineWidth: 0.8)
-        }
     }
 
     private var issuer: some View {
@@ -95,6 +97,7 @@ struct ComposerQuotaCard: View {
             AgentLogo(provider.driver, size: 44)
                 .foregroundStyle(.black)
                 .shadow(color: .white.opacity(0.65), radius: 0, y: 0.5)
+                .modifier(QuotaCardRelief(depth: 2.4))
                 .padding(.trailing, 5)
         }
         .accessibilityElement(children: .combine)

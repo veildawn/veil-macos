@@ -1,6 +1,98 @@
 import SwiftUI
 import VeilProtocol
 
+private extension EnvironmentValues {
+    @Entry var quotaCardTilt: CGPoint? = nil
+}
+
+/// Rotate the visible card, never the full scrolling document or the pointer's reference frame.
+struct QuotaCardSurface: ViewModifier {
+    let foil: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var size: CGSize = .zero
+    @State private var tilt: CGPoint?
+
+    func body(content: Content) -> some View {
+        let direction = tilt ?? .zero
+        let lifted = tilt != nil
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let rim = LinearGradient(colors: [.white.opacity(0.6), .clear, foil.opacity(0.42)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing)
+        content
+            .environment(\.quotaCardTilt, tilt)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(rim, lineWidth: 0.9)
+                    .allowsHitTesting(false)
+                shape.strokeBorder(.white.opacity(lifted ? 0.8 : 0), lineWidth: 1.2)
+                    .mask {
+                        RadialGradient(colors: [.white, .clear], center: .center, startRadius: 0, endRadius: 140)
+                            .offset(x: direction.x * size.width / 2, y: direction.y * size.height / 2)
+                    }
+                    .allowsHitTesting(false)
+            }
+            .background {
+                // A thin cut edge and a separate, softer shadow under the raised card.
+                shape.fill(.black)
+                    .overlay { shape.fill(foil.opacity(0.28)) }
+                    .offset(x: direction.x * 1.6, y: 1.6 + direction.y * 1.4)
+                    .shadow(color: .black.opacity(lifted ? 0.28 : 0.16), radius: lifted ? 6 : 3,
+                            x: -direction.x * 3, y: lifted ? 5 : 2)
+            }
+            .modifier(QuotaCardPerspective(tilt: direction))
+            .offset(y: lifted ? -1 : 0)
+            .contentShape(shape)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .onContinuousHover { phase in
+                guard !reduceMotion, size.width > 0, size.height > 0 else { return }
+                switch phase {
+                case let .active(point):
+                    let x = min(1, max(-1, 2 * point.x / size.width - 1))
+                    let y = min(1, max(-1, 2 * point.y / size.height - 1))
+                    withAnimation(.smooth(duration: 0.16)) { tilt = CGPoint(x: x, y: y) }
+                case .ended:
+                    withAnimation(.smooth(duration: 0.3)) { tilt = nil }
+                }
+            }
+            .onChange(of: reduceMotion) { tilt = nil }
+            .onDisappear { tilt = nil }
+    }
+}
+
+/// Compose both rotations in one projection to avoid resampling the small type twice.
+private struct QuotaCardPerspective: GeometryEffect {
+    var tilt: CGPoint
+    var animatableData: CGPoint.AnimatableData {
+        get { tilt.animatableData }
+        set { tilt.animatableData = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let x = size.width / 2, y = size.height / 2
+        // Taller cards have less room to tip toward the popover title.
+        let radians = CGFloat.pi / 180 * min(1, 240 / max(size.height, 1))
+        var transform = CATransform3DIdentity
+        transform.m34 = -1 / max(680, size.height * 3)
+        transform = CATransform3DRotate(transform, tilt.y * 8 * radians, 1, 0, 0)
+        transform = CATransform3DRotate(transform, -tilt.x * 9 * radians, 0, 1, 0)
+        transform = CATransform3DTranslate(transform, -x, -y, 0)
+        return ProjectionTransform(CATransform3DConcat(transform, CATransform3DMakeTranslation(x, y, 0)))
+    }
+}
+
+/// Only the raised details sit above the plane of the printed account data.
+struct QuotaCardRelief: ViewModifier {
+    let depth: CGFloat
+    @Environment(\.quotaCardTilt) private var tilt
+
+    func body(content: Content) -> some View {
+        let direction = tilt ?? .zero
+        content
+            .shadow(color: .black.opacity(0.24), radius: depth * 0.6, y: depth * 0.7)
+            .offset(x: -direction.x * depth, y: -direction.y * depth)
+    }
+}
+
 /// Keep the illuminated portion behind the logo, even when there are many usage windows.
 struct QuotaCardStock: View {
     private let layout: VPAccountInfo.UsageLayout
@@ -46,6 +138,7 @@ struct QuotaCardStock: View {
             context.stroke(engraving, with: .linearGradient(reflection, startPoint: CGPoint(x: -124, y: -18),
                                                            endPoint: CGPoint(x: 36, y: 60)), lineWidth: 0.48)
         }
+        .overlay(alignment: .top) { QuotaCardReflection(foil: foil) }
         .accessibilityHidden(true)
     }
 
@@ -95,7 +188,37 @@ struct QuotaCardStock: View {
     }
 }
 
+/// Move the light independently of the engraved paths. Keep it beneath all printed data.
+private struct QuotaCardReflection: View {
+    let foil: Color
+    @Environment(\.quotaCardTilt) private var tilt
+
+    var body: some View {
+        let direction = tilt ?? .zero
+        GeometryReader { proxy in
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0),
+                .init(color: foil.opacity(0.08), location: 0.28),
+                .init(color: .white.opacity(0.17), location: 0.47),
+                .init(color: foil.opacity(0.06), location: 0.57),
+                .init(color: .clear, location: 1)
+            ], startPoint: .init(x: 0.27, y: 0.4), endPoint: .init(x: 0.73, y: 0.6))
+            .offset(x: direction.x * proxy.size.width / 2 + direction.y * 40)
+            .mask(LinearGradient(colors: [.white, .white.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom))
+            RadialGradient(colors: [.white.opacity(0.5), .clear], center: .center, startRadius: 0, endRadius: 68)
+                .frame(width: 136, height: 136)
+                .position(x: proxy.size.width - 58, y: 40)
+                .offset(x: direction.x * 46, y: direction.y * 32)
+        }
+        .frame(height: 300)
+        .opacity(tilt == nil ? 0 : 1)
+        .allowsHitTesting(false)
+    }
+}
+
 struct QuotaCardChip: View {
+    @Environment(\.quotaCardTilt) private var tilt
+
     var body: some View {
         Canvas { context, _ in
             let metal = Gradient(colors: [
@@ -131,6 +254,17 @@ struct QuotaCardChip: View {
             }
         }
         .frame(width: 57, height: 26)
+        .overlay(alignment: .leading) {
+            let direction = tilt ?? .zero
+            LinearGradient(colors: [.clear, .white.opacity(0.8), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 14, height: 42)
+                .rotationEffect(.degrees(28))
+                .offset(x: 10 + direction.x * 16 + direction.y * 7)
+                .frame(width: 34, height: 26, alignment: .leading)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .opacity(tilt == nil ? 0 : 0.8)
+        }
+        .modifier(QuotaCardRelief(depth: 1.1))
         .accessibilityHidden(true)
     }
 }

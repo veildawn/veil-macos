@@ -54,14 +54,8 @@ struct ComposerQuotaButton: View {
                         }
                     }
                     TimelineView(.periodic(from: .now, by: 60)) { context in
-                        let card = ComposerQuotaCard(provider: provider, account: account, now: context.date)
-                        ViewThatFits(in: .vertical) {
-                            card
-                            ScrollView { card }
-                                .clipShape(ComposerQuotaCard.shape)
-                                .scrollIndicatorsFlash(onAppear: true)
-                        }
-                        .frame(maxHeight: 360)
+                        ComposerQuotaCard(provider: provider, account: account, now: context.date)
+                            .frame(maxHeight: 360)
                     }
                 }
                 .padding(14)
