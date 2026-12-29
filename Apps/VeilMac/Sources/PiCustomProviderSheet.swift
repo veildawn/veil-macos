@@ -269,28 +269,12 @@ struct PiCustomProviderSheet: View {
             if !option.hasCustom {
                 GridRow {
                     Text("providers.custom.preset")
-                    Picker("providers.custom.preset", selection: $presetTag) {
-                        Section("providers.custom.preset.codingPlans") {
-                            ForEach(ModelProviderPreset.codingPlans.filter { $0.supports(requiredAPI) }) { preset in
-                                Text(verbatim: preset.name).tag(preset.slug)
-                            }
-                        }
-                        Section("providers.custom.preset.modelAPIs") {
-                            ForEach(modelAPIs) { preset in
-                                Text(verbatim: preset.name).tag(preset.slug)
-                            }
-                        }
-                        Section("providers.custom.preset.platforms") {
-                            ForEach(ModelProviderPreset.platforms.filter { $0.supports(requiredAPI) }) { preset in
-                                Text(verbatim: preset.name).tag(preset.slug)
-                            }
-                        }
-                        Divider()
-                        Text("providers.custom.preset.custom").tag(ModelProviderPreset.customTag)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ModelProviderPresetPicker(
+                        selection: $presetTag,
+                        plans: ModelProviderPreset.codingPlans.filter { $0.supports(requiredAPI) },
+                        modelAPIs: modelAPIs,
+                        platforms: ModelProviderPreset.platforms.filter { $0.supports(requiredAPI) }
+                    )
                 }
             }
             GridRow {

@@ -58,7 +58,9 @@ struct ModelProviderIcon: View {
             ["vercel"], ["opencode"], ["cloudflare"], ["hunyuan", "tencent"],
             ["cerebras"], ["baseten"], ["antling"], ["poe"], ["gitlab"],
             ["baidu", "ernie", "qianfan"], ["sensenova", "sensetime"],
-            ["volcengine", "volces", "ark", "bytedance"], ["ai21"]
+            ["volcengine", "volces", "ark", "bytedance", "doubaocoding"], ["ai21"],
+            ["huawei"], ["spark", "iflytek"], ["jdcloud"], ["ctyun"], ["cucloud"],
+            ["scnet"], ["mthreads"], ["ucloud"], ["infini"], ["qiniu"]
         ]
         return Dictionary(uniqueKeysWithValues: groups.flatMap { group in
             group.map { ($0, group[0]) }

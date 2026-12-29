@@ -130,13 +130,14 @@ struct PickerSearchField: NSViewRepresentable {
     let submit: () -> Void
     let cancel: () -> Void
     /// ⌘ and a digit; returns whether a row was there.
-    let shortcut: (Int) -> Bool
+    var shortcut: (Int) -> Bool = { _ in false }
+    var placeholder = String(localized: "picker.search")
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSTextField {
         let field = FocusingTextField()
-        field.placeholderString = String(localized: "picker.search")
+        field.placeholderString = placeholder
         field.font = .systemFont(ofSize: 13)
         field.isBordered = false
         field.isBezeled = false
