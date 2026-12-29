@@ -1,8 +1,8 @@
 import Foundation
 import VeilEngine
 
-/// The selector is the authority on eligibility, ordering and names. The CLI
-/// stores pricing lines and load support separately from its ACP response.
+/// ACP supplies model choices and prices. The CLI stores membership rules,
+/// free/paid routing pairs and load support in its product configuration.
 enum WorkBuddyCatalog {
     /// ACP has used both "x0.29 credits" and "0.29x". Reject descriptions,
     /// ranges and prices with currency units instead of extracting a number.
@@ -15,34 +15,87 @@ enum WorkBuddyCatalog {
         return value
     }
 
-    static func snapshot(environment: [String: String]) -> ACPExtensions.CatalogSnapshot {
+    enum Membership: Int {
+        case free = 1, standard, advanced, flagship
+
+        init?(_ value: String?) {
+            switch value?.lowercased() {
+            case "free", "youth", "trial", "free plan": self = .free
+            case "standard", "standard-tier", "pro", "pro plan", "pro plan subscription": self = .standard
+            case "advanced": self = .advanced
+            case "flagship": self = .flagship
+            default: return nil
+            }
+        }
+    }
+
+    // A tier applies to all of its model IDs. Only the highest-priority
+    // rule for each ID wins, with the first rule breaking ties.
+    static func eligible(_ models: [ModelInfo], rules: JSONValue?, membership: Membership) -> [ModelInfo] {
+        var tiers: [String: JSONValue] = [:]
+        for rule in rules?.array ?? [] where rule["id"]?.string != nil {
+            for id in rule["modelIds"]?.array?.compactMap(\.string) ?? [] {
+                if let prior = tiers[id], (prior["priority"]?.int ?? 0) >= (rule["priority"]?.int ?? 0) { continue }
+                tiers[id] = rule
+            }
+        }
+        var result = models.filter { model in
+            guard !model.id.hasPrefix("custom-"), let rule = tiers[model.id],
+                  rule["enabled"] != false, rule["accessMode"] == "paywall",
+                  let required = Membership(rule["requiredUserType"]?.string) ?? Membership(rule["tier"]?.string) else { return true }
+            return membership.rawValue >= required.rawValue
+        }
+        if !result.isEmpty, models.contains(where: \.isDefault), !result.contains(where: \.isDefault) {
+            result[0].isDefault = true
+        }
+        return result
+    }
+
+    static func snapshot(environment: [String: String], membership: Membership? = nil) -> ACPExtensions.CatalogSnapshot {
         let home = try? IsolatedStorage.verifiedHome(in: environment)
         guard let home, environment["VEIL_AGENT_INSTANCE"] != nil,
               environment["CODEBUDDY_CONFIG_DIR"] == home.appendingPathComponent(".codebuddy").path else {
             return { normalize($0, features: nil) }
         }
         let region = environment["CODEBUDDY_INTERNET_ENVIRONMENT"]
-        let standardEndpoint = environment["CODEBUDDY_BASE_URL"] == nil && environment["ACC_PRODUCT_CONFIG_PATH"] == nil
+        let standardEndpoint = environment["CODEBUDDY_BASE_URL"] == nil &&
+            !environment.keys.contains(where: { $0.hasPrefix("ACC_PRODUCT_CONFIG") })
         return { models in
             // CodeBuddy Code 2.x local_storage keys for the resolved feature
             // switches and cloud_product_config_cache_v2, respectively.
             let features = read("4348632e75ae0692960c04ccaf0a17df", home: home)
-            var result = normalize(models, features: features)
-            guard standardEndpoint, let features,
+            guard standardEndpoint, features != nil || membership != nil,
                   let entries = read("21caf7919e993ca71d2c4f280574d575", home: home)?.array,
                   let product = entries.max(by: { ($0["storedAt"]?.int ?? 0) < ($1["storedAt"]?.int ?? 0) })?["data"],
                   let agent = product["agents"]?.array?.first(where: { $0["name"] == "cli" }),
-                  let ids = agent["models"]?.array?.compactMap(\.string) else { return result }
+                  let ids = agent["models"]?.array?.compactMap(\.string) else {
+                return normalize(models, features: features)
+            }
+            // The international CLI can publish a selector before it has
+            // written the resolved line table. Use the cloud table in that gap.
+            let hasLines = features?["productFeaturesConfig"]?["ModelRateLimitCap"]?["lines"]?.array != nil
+            var result = normalize(models, features: membership != nil && !hasLines ? product : features)
+            if let membership {
+                result = eligible(result, rules: product["modelTiers"], membership: membership)
+            }
             let offPeak = offPeakModels(product["modelPromotions"], at: .now)
             let mainland = region == "internal" || (region == nil &&
                 product["links"]?["helpLink"]?.string.flatMap { URL(string: $0)?.host } == "copilot.tencent.com")
-            let reportsLoad = mainland && features["productFeatures"]?["ModelBusyStatus"] == true &&
-                product["productFeatures"]?["ModelBusyStatus"] == true
+            let localBusy = features?["productFeatures"]?["ModelBusyStatus"]
+            let cloudBusy = product["productFeatures"]?["ModelBusyStatus"]
+            // International catalogs omit this switch even when /chat/busy
+            // is available. Respect an explicit opt-out on either side.
+            let reportsLoad = membership != nil
+                ? localBusy != false && cloudBusy != false
+                : mainland && localBusy == true && cloudBusy == true
             // Never send a workspace model, a custom provider, or the contents
             // of the CLI's general model registry to the public load endpoint.
             let published = Set(ids)
             for i in result.indices where published.contains(result[i].id) && !result[i].id.hasPrefix("custom-") {
-                if reportsLoad { result[i].reportsLoad = true }
+                if reportsLoad {
+                    result[i].reportsLoad = true
+                    if membership != nil { result[i].loadRegion = .international }
+                }
                 if offPeak.contains(result[i].id) { result[i].offPeakDiscount = true }
             }
             return result
@@ -128,12 +181,13 @@ enum WorkBuddyCatalog {
         } == true
     }
 
-    static func load(_ ids: [String], fetch: UsageHTTPFetch = UsageHTTP.live) async -> [String: String] {
+    static func load(_ ids: [String], region: ModelInfo.LoadRegion = .mainland, fetch: UsageHTTPFetch = UsageHTTP.live) async -> [String: String] {
+        let origin = region == .international ? "www.workbuddy.ai" : "copilot.tencent.com"
         var levels: [String: String] = [:]
         for start in stride(from: 0, to: ids.count, by: 50) {
             guard !Task.isCancelled else { return [:] }
             let batch = Array(ids[start..<min(start + 50, ids.count)])
-            var request = URLRequest(url: URL(string: "https://copilot.tencent.com/v2/chat/busy")!, timeoutInterval: 5)
+            var request = URLRequest(url: URL(string: "https://\(origin)/v2/chat/busy")!, timeoutInterval: 5)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try? JSONEncoder().encode(["models": batch])

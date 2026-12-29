@@ -746,6 +746,10 @@ public struct ModelInfo: Codable, Sendable, Equatable {
     public var offPeakDiscount: Bool?
     /// A load query is available for this model. Load itself is transient.
     public var reportsLoad: Bool?
+    /// Keep load queries on the service that published this model. Older
+    /// records with load reporting enabled only supported mainland China.
+    package enum LoadRegion: String, Codable, Sendable { case mainland, international }
+    package var loadRegion: LoadRegion?
 
     /// A processing tier besides the standard one; name and description are agent-authored.
     public struct ServiceTier: Codable, Sendable, Equatable {

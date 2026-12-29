@@ -27,8 +27,27 @@ extension ACPProfile {
             apiKeySupport: .environmentVariable("CODEBUDDY_API_KEY"))
         profile.browserLogin = login
         profile.apiKeyEnvironment = ["CODEBUDDY_INTERNET_ENVIRONMENT": "internal"]
-        profile.extensions.catalogSnapshot = WorkBuddyCatalog.snapshot
-        profile.extensions.modelLoad = { await WorkBuddyCatalog.load($0) }
+        // The international service selects a different catalog for CodeBuddy,
+        // the standalone CLI's default application name. Keep its own version.
+        profile.extensions.sessionEnvironment = { instance, env in
+            guard env["CLIENT_INFO_APPLICATION_NAME"] == nil,
+                  WorkBuddyAccountUsage.isInternational(instance, environment: env) else { return env }
+            var result = env
+            result["CLIENT_INFO_APPLICATION_NAME"] = "WorkBuddy"
+            return result
+        }
+        profile.extensions.catalogSnapshot = { instance, env in
+            let membership = await WorkBuddyAccountUsage.internationalMembership(instance, environment: env)
+            return WorkBuddyCatalog.snapshot(environment: env, membership: membership)
+        }
+        profile.extensions.modelLoad = { models in
+            var result: [String: String] = [:]
+            for (region, group) in Dictionary(grouping: models, by: { $0.loadRegion ?? .mainland }) {
+                let levels = await WorkBuddyCatalog.load(group.map(\.id), region: region)
+                result.merge(levels) { _, latest in latest }
+            }
+            return result
+        }
         profile.extensions.readModelMetadata = { entry, model in
             model.creditMultiplier = WorkBuddyCatalog.creditMultiplier(entry["_meta"]?["credits"])
             if model.creditMultiplier == 0 { model.freeAccess = .free }

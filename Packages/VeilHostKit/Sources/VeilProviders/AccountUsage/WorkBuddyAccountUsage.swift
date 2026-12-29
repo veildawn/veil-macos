@@ -5,14 +5,42 @@ import VeilProtocol
 /// Billing is independent of the ACP turn's token counts. The CLI owns login
 /// and renewal. A quota query only reads the current instance's session.
 enum WorkBuddyAccountUsage {
-    static func fetch(_ context: ProbeContext, httpFetch: UsageHTTPFetch = UsageHTTP.live) async throws -> AccountInfo? {
-        let env = context.environment
+    private struct Session {
+        let origin: String
+        let domain: String?
+        let account: JSONValue
+        let token: String
+        let uid: String
+    }
+
+    static func isInternational(_ instance: InstanceID, environment: [String: String]) -> Bool {
+        (try? session(instance, environment: environment))?.origin == "www.workbuddy.ai"
+    }
+
+    /// The selector carries the tier rules but not the user's subscription.
+    /// Use only the signed-in instance, and keep the tier for this ACP process.
+    static func internationalMembership(_ instance: InstanceID, environment: [String: String],
+                                        httpFetch: UsageHTTPFetch = UsageHTTP.live) async -> WorkBuddyCatalog.Membership? {
+        guard let login = try? session(instance, environment: environment), login.origin == "www.workbuddy.ai" else { return nil }
+        if let tier = WorkBuddyCatalog.Membership(login.account["user_type"]?.string ?? login.account["userType"]?.string) {
+            return tier
+        }
+        guard let root = try? await meter(login, timeout: 4, httpFetch: httpFetch),
+              let rows = root["data"]?["Response"]?["Data"]?["Accounts"]?.array else { return .free }
+        // Prefer the subscription SKU to a localized package name. Neither
+        // bonus credits nor the current balance determine model eligibility.
+        let plan = WorkBuddyCredits.subscriptionTier(rows) ?? WorkBuddyCredits.plan(rows, international: true)
+        return WorkBuddyCatalog.Membership(plan) ?? .free
+    }
+
+    private static func session(_ instance: InstanceID, environment env: [String: String]) throws -> Session? {
         guard env["CODEBUDDY_API_KEY", default: ""].isEmpty,
-              env["CODEBUDDY_BASE_URL"] == nil, env["ACC_PRODUCT_CONFIG_PATH"] == nil else { return nil }
+              env["CODEBUDDY_BASE_URL"] == nil,
+              !env.keys.contains(where: { $0.hasPrefix("ACC_PRODUCT_CONFIG") }) else { return nil }
         let home = try IsolatedStorage.verifiedHome(in: env)
         let config = home.appendingPathComponent(".codebuddy")
         let file = config.appendingPathComponent("auth/session.info")
-        guard env["VEIL_AGENT_INSTANCE"] == context.instanceID.rawValue, env["CODEBUDDY_CONFIG_DIR"] == config.path,
+        guard env["VEIL_AGENT_INSTANCE"] == instance.rawValue, env["CODEBUDDY_CONFIG_DIR"] == config.path,
               env["CODEBUDDY_AUTH_FILE_PATH"] == file.path else { throw ProviderFailure(VPErrorCode.isolationFailed) }
         try IsolatedStorage.verifyAncestors(file, inside: home, isolated: true)
         guard let data = try IsolatedStorage.readRegularFile(file, requirePrivateMode: true),
@@ -35,25 +63,14 @@ enum WorkBuddyAccountUsage {
             }
         default: throw UsageMapping.Failure.unavailable
         }
-        let enterprise = tenant(account, token: token)
-        let meter = enterprise == nil ? "get-user-resource" : "get-enterprise-user-usage"
-        var request = URLRequest(url: URL(string: "https://\(origin)/v2/billing/meter/\(meter)")!)
-        request.httpMethod = "POST"
-        request.httpBody = Data("{}".utf8)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("CLI/2.0.0 WorkBuddy/5.5.6", forHTTPHeaderField: "User-Agent")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(uid, forHTTPHeaderField: "X-User-Id")
-        request.setValue(domain ?? origin, forHTTPHeaderField: "X-Domain")
-        if let enterprise {
-            request.setValue(enterprise, forHTTPHeaderField: "X-Enterprise-Id")
-            request.setValue(enterprise, forHTTPHeaderField: "X-Tenant-Id")
-        }
-        let response = try await httpFetch(request)
-        if response.statusCode == 401 { throw ProviderFailure(VPErrorCode.providerNotLoggedIn) }
-        guard response.statusCode == 200 else { throw UsageMapping.Failure.unavailable }
-        var info = try UsageMapping.workBuddy(JSONValue.parse(response.data), international: origin == "www.workbuddy.ai")
+        return Session(origin: origin, domain: domain, account: account, token: token, uid: uid)
+    }
+
+    static func fetch(_ context: ProbeContext, httpFetch: UsageHTTPFetch = UsageHTTP.live) async throws -> AccountInfo? {
+        guard let session = try session(context.instanceID, environment: context.environment) else { return nil }
+        let root = try await meter(session, timeout: 15, httpFetch: httpFetch)
+        let account = session.account
+        var info = try UsageMapping.workBuddy(root, international: session.origin == "www.workbuddy.ai")
         // The current login also supplies the account type if billing only
         // returned promotional packages with no subscription SKU.
         if info.plan == nil {
@@ -67,9 +84,35 @@ enum WorkBuddyAccountUsage {
                 break
             }
         }
-        AccountIdentity.apply(to: &info, email: account["email"]?.string, username: account["nickname"]?.string, id: uid)
+        AccountIdentity.apply(to: &info, email: account["email"]?.string, username: account["nickname"]?.string, id: session.uid)
         info.workspaceName = account["enterpriseName"]?.string
         return info
+    }
+
+    private static func meter(_ session: Session, timeout: TimeInterval, httpFetch: UsageHTTPFetch) async throws -> JSONValue {
+        let account = session.account, origin = session.origin
+        let enterprise = tenant(account, token: session.token)
+        let meter = enterprise == nil ? "get-user-resource" : "get-enterprise-user-usage"
+        var request = URLRequest(url: URL(string: "https://\(origin)/v2/billing/meter/\(meter)")!)
+        request.timeoutInterval = timeout
+        request.httpMethod = "POST"
+        request.httpBody = Data("{}".utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("CLI/2.0.0 WorkBuddy/5.5.6", forHTTPHeaderField: "User-Agent")
+        request.setValue("Bearer \(session.token)", forHTTPHeaderField: "Authorization")
+        request.setValue(session.uid, forHTTPHeaderField: "X-User-Id")
+        request.setValue(session.domain ?? origin, forHTTPHeaderField: "X-Domain")
+        if let enterprise {
+            request.setValue(enterprise, forHTTPHeaderField: "X-Enterprise-Id")
+            request.setValue(enterprise, forHTTPHeaderField: "X-Tenant-Id")
+        }
+        let response = try await httpFetch(request)
+        if response.statusCode == 401 { throw ProviderFailure(VPErrorCode.providerNotLoggedIn) }
+        guard response.statusCode == 200 else { throw UsageMapping.Failure.unavailable }
+        let root = try JSONValue.parse(response.data)
+        if let code = root["code"]?.idString, code != "0" && code != "200" { throw UsageMapping.Failure.unavailable }
+        return root
     }
 
     private static func field(_ value: JSONValue?) -> String? {
@@ -198,6 +241,10 @@ private struct WorkBuddyCredits {
             }
             return "Free Plan"
         }
+        return subscriptionTier(rows)
+    }
+
+    static func subscriptionTier(_ rows: [JSONValue]) -> String? {
         // Package names change with campaigns. Rank the actual subscription SKUs.
         let tiers = [("027", "flagship"), ("026", "advanced"), ("023", "youth"),
                      ("002", "standard-tier"), ("003", "standard-tier"), ("005", "standard-tier"),

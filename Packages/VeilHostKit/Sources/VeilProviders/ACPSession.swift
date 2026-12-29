@@ -138,7 +138,7 @@ final class ACPSession: ProviderSession {
 
     init(rpc: JSONRPCConnection, process: ChildProcess?, profile: ACPProfile, features: ACPFeatures,
                  request: SessionRequest, stderrTail: StderrTailBuffer?, reportExit: @escaping @Sendable () -> Void,
-                 sharedServer: (any ACPSharedServer)? = nil) {
+                 sharedServer: (any ACPSharedServer)? = nil, catalogSnapshot: ACPExtensions.CatalogSnapshot? = nil) {
         self.rpc = rpc
         self.process = process
         self.sharedServer = sharedServer
@@ -148,7 +148,7 @@ final class ACPSession: ProviderSession {
         builtinTools = features.httpMCP || endpoint?.stdioServer != nil ? endpoint?.builtinTools ?? [] : []
         collaborationTools = builtinTools.intersection(endpoint?.collaborationTools ?? [])
         accountDefault = request.defaultModelID
-        catalogSnapshot = profile.extensions.catalogSnapshot?(request.environment)
+        self.catalogSnapshot = catalogSnapshot
         instanceID = request.instanceID
         workspace = request.workspacePath
         var negotiated = profile.capabilities
@@ -176,10 +176,11 @@ final class ACPSession: ProviderSession {
     static func open(rpc: JSONRPCConnection, process: ChildProcess?, profile: ACPProfile, request: SessionRequest,
                      stderrTail: StderrTailBuffer? = nil,
                      reportExit: @escaping @Sendable () -> Void = {}) async throws -> ACPSession {
+        async let snapshot = profile.extensions.catalogSnapshot?(request.instanceID, request.environment)
         let initialize = try await handshake(rpc: rpc, profile: profile, stderrTail: stderrTail)
         let session = ACPSession(rpc: rpc, process: process, profile: profile,
                                  features: ACPMapping.features(initialize), request: request,
-                                 stderrTail: stderrTail, reportExit: reportExit)
+                                 stderrTail: stderrTail, reportExit: reportExit, catalogSnapshot: await snapshot)
         try await session.begin(request: request, initialize: initialize)
         return session
     }

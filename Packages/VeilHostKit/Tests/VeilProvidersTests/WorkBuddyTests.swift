@@ -277,6 +277,12 @@ import VeilToolchain
             return (200, try response.serialized())
         }
         #expect(levels == ["a": "busy", "b": "congested", "e": "queued"])
+        let global = await WorkBuddyCatalog.load(["a"], region: .international) { request in
+            #expect(request.url?.absoluteString == "https://www.workbuddy.ai/v2/chat/busy")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            return (200, Data(#"{"code":0,"data":[{"model":"a","busy_level":"congested"}]}"#.utf8))
+        }
+        #expect(global == ["a": "congested"])
         let offline = await WorkBuddyCatalog.load(["a"]) { _ in (503, Data()) }
         #expect(offline.isEmpty)
     }

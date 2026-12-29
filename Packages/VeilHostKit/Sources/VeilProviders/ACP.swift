@@ -380,7 +380,8 @@ public struct ACPDriver: ProviderDriver {
         if let session = try await runtime?.open(path, profile, request) { return session }
         let process: ChildProcess
         do {
-            process = try ChildProcess(executable: path, arguments: profile.arguments, environment: request.environment, directory: request.workspacePath)
+            let environment = profile.extensions.sessionEnvironment(request.instanceID, request.environment)
+            process = try ChildProcess(executable: path, arguments: profile.arguments, environment: environment, directory: request.workspacePath)
         } catch {
             throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "spawn"])
         }
@@ -435,7 +436,7 @@ extension ACPDriver {
             return try await withManagedProcess(
                 executable: path,
                 arguments: profile.arguments,
-                environment: context.environment,
+                environment: profile.extensions.sessionEnvironment(context.instanceID, context.environment),
                 directory: context.workspacePath,
                 driver: kind,
                 owner: context.instanceID.rawValue,
@@ -599,10 +600,10 @@ extension ACPDriver {
         }
 
         var commands = await absorbed.commands
-        let snapshot = profile.extensions.catalogSnapshot?(environment)
+        async let snapshot = profile.extensions.catalogSnapshot?(instance, environment)
         // A cached selector can be followed by commands and only then by
         // the cloud selector. Legacy catalogs have no such update to await.
-        let waitsForSelector = snapshot != nil && ACPMapping.configOption(options, category: "model") != nil
+        let waitsForSelector = profile.extensions.catalogSnapshot != nil && ACPMapping.configOption(options, category: "model") != nil
         if commands.isEmpty || waitsForSelector, commandGrace > .zero {
             let deadline = ContinuousClock.now + (waitsForSelector ? max(commandGrace, .seconds(4)) : commandGrace)
             while ContinuousClock.now < deadline, !Task.isCancelled {
@@ -614,7 +615,7 @@ extension ACPDriver {
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
-        if let snapshot { catalog = snapshot(await absorbed.catalog(profile: profile)) }
+        if let resolve = await snapshot { catalog = resolve(await absorbed.catalog(profile: profile)) }
 
         // Agents that persist sessions would otherwise keep one empty session
         // per harvest; `delete` is best-effort since most predate the capability.

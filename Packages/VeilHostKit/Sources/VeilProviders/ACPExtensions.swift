@@ -9,7 +9,7 @@ package protocol ModelLoadReporting: Sendable {
 extension ACPDriver: ModelLoadReporting {
     package func modelLoad(for models: [ModelInfo]) async -> [String: String] {
         guard let load = profile.extensions.modelLoad else { return [:] }
-        return await load(models.filter { $0.reportsLoad == true }.map(\.id))
+        return await load(models.filter { $0.reportsLoad == true })
     }
 }
 
@@ -61,12 +61,14 @@ struct ACPExtensions: Sendable {
     var refusal = Refusal.standard
     var inputExcludesCachedTokens = false
     var compactMethod: (@Sendable (JSONValue?) -> String?)?
+    /// Catalog discovery and interactive sessions must select the same product.
+    var sessionEnvironment: @Sendable (InstanceID, [String: String]) -> [String: String] = { _, env in env }
     var readModelMetadata: (@Sendable (JSONValue, inout ModelInfo) -> Void)?
     /// A complete model selector may supersede the startup list. Bind any
     /// instance-specific metadata source without retaining the launch environment.
     typealias CatalogSnapshot = @Sendable ([ModelInfo]) -> [ModelInfo]
-    var catalogSnapshot: (@Sendable ([String: String]) -> CatalogSnapshot)?
-    var modelLoad: (@Sendable ([String]) async -> [String: String])?
+    var catalogSnapshot: (@Sendable (InstanceID, [String: String]) async -> CatalogSnapshot)?
+    var modelLoad: (@Sendable ([ModelInfo]) async -> [String: String])?
     var usageFromUpdate: (@Sendable (JSONValue) -> Usage?)?
     var sessionNotification: String?
     var rejectedWhileBusy: (@Sendable (JSONRPCConnection.RemoteError) -> Bool)?
