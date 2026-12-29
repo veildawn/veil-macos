@@ -1,9 +1,11 @@
 # 在另一台 Mac 恢复 Veil 更新签名密钥
 
-两台 Mac 使用同一 Apple 账户，并在「系统设置 → iCloud → 密码与钥匙串」开启「同步此 Mac」。仓库内的脚本需要 Xcode、XcodeGen 和 Veil 团队的 Apple Development 签名权限。请在仓库根目录运行命令。
+两台 Mac 使用同一 Apple 账户，并在「系统设置 → iCloud → 密码与钥匙串」开启「同步此 Mac」。恢复工具需要 Xcode、XcodeGen 和 Veil 团队的 Apple Development 签名权限。
 
-1. 原发版 Mac 上执行 `Scripts/sparkle-key.sh sync`。工具会先核对本机私钥和 `project.yml` 中的 `SUPublicEDKey`，再向 iCloud 钥匙串添加 Veil 专用条目。
-2. 新 Mac 上双击 `Scripts/restore-sparkle-key.command`，或执行 `Scripts/sparkle-key.sh restore`。恢复后自动校验。若未设置 `SPARKLE_PRIVATE_KEY` 且本地私钥文件不存在，`Scripts/prepare-release.sh` 也会尝试恢复。
-3. 在新 Mac 上执行 `Scripts/sparkle-key.sh check` 可再次核对。原机检查通过只表示本机存在匹配的可同步条目，无法证明新 Mac 已收到。
+1. 原发版 Mac 的登录钥匙串中已有 Veil 签名密钥时，在仓库根目录执行 `Scripts/sparkle-key.sh sync`。
+2. 新 Mac 拉取代码后，双击 `Scripts/restore-sparkle-key.command`，或执行 `Scripts/sparkle-key.sh restore`。工具会校验工程公钥，并把匹配的密钥从 iCloud 钥匙串恢复到登录钥匙串。首次签名时 macOS 可能提示授权 Sparkle 读取密钥。
+3. 在新 Mac 上执行 `Scripts/sparkle-key.sh check` 可再次核对两个条目。原机检查通过无法证明新 Mac 已收到同步条目。
 
-私钥恢复到 `~/.config/veil-release/ed25519`，权限为 `0600`，同目录的 `public-key-base64.txt` 记录公钥。已有文件相同就保留，冲突时停止。工具不生成新密钥，不访问 Sparkle 默认条目或 Conflux 访问组。不同公钥使用不同的同步条目，密钥轮换后请用对应版本的工具重新同步。不要把私钥放进仓库、发布包或 iCloud 云盘。
+本机 Sparkle 服务为 `https://sparkle-project.org`，账户为 `com.veildawn.veil`。同步工具使用独立的 `com.veildawn.veil.releasekey` 服务，按工程公钥区分同步条目。工具只添加缺少的条目，已有密钥不匹配时停止，不会生成或覆盖密钥。
+
+`Scripts/prepare-release.sh` 在本机缺少该账户时自动尝试恢复。签名工具直接从钥匙串读取私钥，不需要私钥文件或 iCloud 云盘。显式设置 `SPARKLE_PRIVATE_KEY` 时，脚本通过标准输入将密钥传给 Sparkle，跳过钥匙串恢复。

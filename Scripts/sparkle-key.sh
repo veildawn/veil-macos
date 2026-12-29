@@ -11,7 +11,7 @@ expected="$(awk -F'"' '/^[[:space:]]*SUPublicEDKey:/ {print $2}' "$root/project.
 umask 077
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp "$root"/Scripts/ReleaseKey/{project.yml,Key.entitlements,main.swift,LocalKey.swift} "$work/"
+cp "$root"/Scripts/ReleaseKey/{project.yml,Key.entitlements,main.swift} "$work/"
 cd "$work"
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 xcodegen generate

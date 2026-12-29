@@ -4,7 +4,7 @@ targets:
     type: application
     platform: macOS
     deploymentTarget: "14.0"
-    sources: [main.swift, LocalKey.swift]
+    sources: [main.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.veildawn.veil.releasekey
