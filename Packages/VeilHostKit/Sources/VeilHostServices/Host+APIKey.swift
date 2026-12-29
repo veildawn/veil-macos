@@ -78,20 +78,12 @@ extension HostContext {
 
         let modelProvider = request.modelProvider.trimmingCharacters(in: .whitespacesAndNewlines)
         switch support {
-        case .environmentVariable(let envVar):
+        case .environmentVariable:
             guard modelProvider.isEmpty else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
             }
-            try await library.removeAPIKey(for: id)
+            try await library.removeAPIKey(for: record, driver: driver)
             _ = try await submit(.setInstanceAuthMode(id: id, authMode: .vendorCLI), commandID: commandID, origin: origin)
-            var vendorRecord = record
-            vendorRecord.authMode = .vendorCLI
-            var cleanEnv = (try? await library.variables(vendorRecord)) ?? [:]
-            cleanEnv.removeValue(forKey: envVar)
-            await driver.didRemoveAPIKey(ProbeContext(
-                instanceID: id, environment: cleanEnv,
-                executablePath: driver.descriptor.locateExecutable(override: record.executablePath, environment: cleanEnv),
-                processObserver: observer))
         case let .vendorCLILogin(_, _, logoutArguments):
             guard modelProvider.isEmpty else {
                 throw DomainError(VPErrorCode.invalidArgument, ["field": "model_provider"])
@@ -403,5 +395,22 @@ extension HostContext {
         guard code == 0 else {
             throw DomainError(VPErrorCode.providerProcessExited, ["driver": driver, "reason": "exit \(code)"])
         }
+    }
+}
+
+extension AgentLibrary {
+    /// A failed native cleanup must leave the Keychain entry available for retry.
+    func removeAPIKey(for record: InstanceRecord, driver: any ProviderDriver) throws {
+        if let cleanup = driver.removeStoredAPIKey {
+            let env = try environment.make(record, isolation: driver.descriptor.isolation)
+            do {
+                try cleanup(ProbeContext(instanceID: record.id, environment: env))
+            } catch let failure as ProviderFailure {
+                throw failure.error
+            } catch {
+                throw DomainError(VPErrorCode.isolationFailed)
+            }
+        }
+        try removeAPIKey(for: record.id)
     }
 }

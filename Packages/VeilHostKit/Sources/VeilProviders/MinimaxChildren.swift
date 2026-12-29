@@ -20,10 +20,11 @@ struct MinimaxChildren: Sendable {
 
     private var entries: [String: Entry] = [:]
     private var aliases: [String: String] = [:]
+    private var callNames: [String: String] = [:]
     private var unboundMembers: [String: (member: JSONValue, sightings: Int)] = [:]
     private var nextSeq = 0
 
-    func owns(callID: String) -> Bool { aliases["c:\(callID)"] != nil }
+    func owns(callID: String) -> Bool { callNames[callID] != nil || aliases["c:\(callID)"] != nil }
 
     static func toolName(_ call: JSONValue) -> String? {
         guard call["_meta"]?["is_mcp_tool_call"]?.bool != true else { return nil }
@@ -32,18 +33,42 @@ struct MinimaxChildren: Sendable {
     }
 
     mutating func toolCall(call: JSONValue, turn: String, activeTurn: String?) -> (handled: Bool, changes: [SubagentChange]) {
-        guard let name = Self.toolName(call), let callID = call["toolCallId"]?.string, !callID.isEmpty else {
-            return (false, [])
-        }
+        guard let callID = call["toolCallId"]?.string, !callID.isEmpty else { return (false, []) }
+        pruneIfNeeded()
+        let explicitName = Self.toolName(call)
+        guard let name = explicitName ?? callNames[callID] else { return (false, []) }
         if name == "task" {
+            // Updates for an already-owned launch call may omit name/title (and rawInput).
+            if explicitName == nil {
+                guard aliases["c:\(callID)"] != nil else { return (false, []) }
+                return (true, launchTask(call: call, callID: callID, turn: turn, activeTurn: activeTurn))
+            }
             guard ACPSubagentFormat.minimax.isLaunch(call) else { return (false, []) }
+            callNames[callID] = "task"
             return (true, launchTask(call: call, callID: callID, turn: turn, activeTurn: activeTurn))
         }
         guard ["task_append", "task_output", "task_stop"].contains(name) else { return (false, []) }
         let taskID = call["rawInput"]?["task_id"]?.string ?? call["rawInput"]?["taskId"]?.string
+        // The initial frame may precede rawInput. Do not start an ordinary
+        // tool card whose completion will be consumed by the child tracker.
+        if taskID == nil, !owns(callID: callID), call["status"] == nil || call["status"] == "in_progress" || call["status"] == "pending" {
+            return (true, [])
+        }
         let key = (taskID.flatMap { aliases["t:\($0)"] }) ?? aliases["c:\(callID)"]
         guard let key, entries[key] != nil else { return (false, []) }
+        callNames[callID] = name
         return (true, auxiliary(name: name, call: call, key: key, turn: turn, activeTurn: activeTurn))
+    }
+
+    private mutating func pruneIfNeeded() {
+        guard entries.count > 256 else { return }
+        for (key, entry) in entries.sorted(by: { $0.value.seq < $1.value.seq }) where entries.count > 128 {
+            guard entry.emitted, entry.child.status != .inProgress else { continue }
+            entries.removeValue(forKey: key)
+        }
+        let live = Set(entries.keys)
+        aliases = aliases.filter { live.contains($0.value) }
+        callNames = callNames.filter { aliases["c:\($0.key)"] != nil }
     }
 
     private mutating func launchTask(call: JSONValue, callID: String, turn: String,
@@ -71,7 +96,6 @@ struct MinimaxChildren: Sendable {
             entry.sids.insert(sid)
         }
         if let taskID { aliases["t:\(taskID)"] = key }
-        if activeTurn != nil { entry.turn = turn }
 
         let previousInfo = entry.child.info
         let previousStatus = entry.child.status
@@ -90,9 +114,10 @@ struct MinimaxChildren: Sendable {
         let detailStatus = details?["status"]?.string?.lowercased()
         let finalText = Self.field(call, ["final_text", "finalText"])?.string
             ?? Self.tag("task_result", in: text)
-        let isBackgroundAck = text?.contains("<task_background") == true
-            || detailStatus == "async_launched"
-            || (status == "completed" && input?["run_in_background"]?.bool == true && finalText == nil)
+        let terminalDetail = ["failed", "error", "succeeded", "completed"].contains(detailStatus)
+        let isBackgroundAck = !terminalDetail && finalText == nil && (
+            text?.contains("<task_background") == true || detailStatus == "async_launched"
+            || (status == "completed" && input?["run_in_background"]?.bool == true))
         let errorText = Self.errorString(call) ?? Self.tag("task_error", in: text)
 
         if status == "failed" || (!isBackgroundAck && (detailStatus == "failed" || detailStatus == "error" || Self.tag("task_error", in: text) != nil)) {
@@ -133,6 +158,14 @@ struct MinimaxChildren: Sendable {
         if let callID = call["toolCallId"]?.string { aliases["c:\(callID)"] = key }
         let input = call["rawInput"]
         let text = Self.textOutput(call)
+        if name == "task_append" {
+            // An append is a new round only after the runtime admits it.
+            // A pending or refused request must not reopen a finished child.
+            let raw = call["rawOutput"]
+            let accepted = (raw?["details"] ?? raw)?["accepted"]?.bool
+            guard call["status"] == "completed", accepted != false,
+                  text?.contains("<task_append_error") != true else { return [] }
+        }
         let sid = Self.field(call, ["sub_session_id", "session_id"])?.string ?? Self.xmlAttribute("session_id", in: text)
         let taskID = Self.field(call, ["task_id"])?.string
         if let sid { aliases["s:\(sid)"] = key; entry.sids.insert(sid) }
@@ -140,12 +173,12 @@ struct MinimaxChildren: Sendable {
 
         let previousInfo = entry.child.info
         let previousStatus = entry.child.status
-        if activeTurn != nil { entry.turn = turn }
 
         switch name {
         case "task_append":
+            if activeTurn != nil { entry.turn = turn }
             entry.foregroundResultReceived = false
-            entry.launchToolFinished = false
+            entry.launchToolFinished = true
             if entry.child.status != .inProgress { entry.child.reopen() }
             if let briefing = input?["content"]?.string ?? input?["prompt"]?.string {
                 entry.child.activity(briefing)
@@ -154,7 +187,11 @@ struct MinimaxChildren: Sendable {
             entry.foregroundResultReceived = true
             if entry.child.status != .interrupted { entry.child.finish(.interrupted, result: nil) }
         default:
-            let detailStatus = Self.field(call, ["status"])?.string?.lowercased()
+            // Read the task status from the tool output, never from the ACP tool-call
+            // status (call["status"] becomes "completed" even for a still-running task).
+            let raw = call["rawOutput"]
+            let details = raw?["details"] ?? raw
+            let detailStatus = details?["status"]?.string?.lowercased()
             let finalText = Self.field(call, ["final_text", "finalText"])?.string
             if detailStatus == "failed" || detailStatus == "canceled" || detailStatus == "cancelled" || detailStatus == "lost" {
                 if entry.child.status != .failed { entry.child.finish(.failed, result: text ?? finalText) }
@@ -177,6 +214,7 @@ struct MinimaxChildren: Sendable {
     }
 
     mutating func receiveDelegationUpdate(_ params: JSONValue, activeTurn: String?) -> [SubagentChange] {
+        pruneIfNeeded()
         guard let members = params["snapshot"]?["members"]?.array else { return [] }
         var out: [SubagentChange] = []
         var present = Set<String>()
@@ -192,7 +230,7 @@ struct MinimaxChildren: Sendable {
                 continue
             }
 
-            if let key = matchUnboundTaskEntry(to: member) {
+            if let key = matchUnboundTaskEntry(to: member, activeTurn: activeTurn) {
                 aliases[sidAlias] = key
                 unboundMembers.removeValue(forKey: sid)
                 guard var entry = entries[key] else { continue }
@@ -228,8 +266,11 @@ struct MinimaxChildren: Sendable {
         return out
     }
 
-    private func matchUnboundTaskEntry(to member: JSONValue) -> String? {
-        let candidates = entries.values.filter { $0.launchToolSeen && $0.sids.isEmpty }.sorted { $0.seq < $1.seq }
+    private func matchUnboundTaskEntry(to member: JSONValue, activeTurn: String?) -> String? {
+        let candidates = entries.values.filter {
+            $0.launchToolSeen && $0.sids.isEmpty && !$0.launchToolFinished
+                && (activeTurn == nil || $0.turn == activeTurn)
+        }.sorted { $0.seq < $1.seq }
         guard !candidates.isEmpty else { return nil }
         let task = member["task"]?.string
         let agent = member["agentName"]?.string

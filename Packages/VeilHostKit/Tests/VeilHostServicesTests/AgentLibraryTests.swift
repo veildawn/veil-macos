@@ -58,6 +58,45 @@ private struct TestLibrary {
 }
 
 struct AgentLibraryTests {
+    @Test func minimaxRemovalClearsOnlyTheInstanceKeyAndCanRetry() async throws {
+        let t = try TestLibrary()
+        defer { t.clean() }
+        let record = InstanceRecord(id: .make(), driver: "minimax", authMode: .apiKey, state: .ready,
+                                    capabilities: .init(), models: [], version: "0.9.3")
+        let driver = try #require(t.drivers[record.driver])
+        try await t.library.setAPIKey("sk-example", for: record.id)
+        let env = try await t.library.variables(record)
+        let file = URL(fileURLWithPath: try #require(env["MINIMAX_DATA_DIR"])).appendingPathComponent("config.yaml")
+        let source = """
+        defaultModel: minimax_api/example
+        minimax_api:
+          apiKey: sk-example
+          modelContextLimits:
+            example: 4096
+        minimaxModelSource: minimax_api_key
+        custom_provider:
+          demo:
+            apiKey: keep-this
+        """
+        try source.write(to: file, atomically: true, encoding: .utf8)
+        let lock = file.appendingPathExtension("lock")
+        try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: false)
+        await #expect(throws: DomainError.self) { try await t.library.removeAPIKey(for: record, driver: driver) }
+        #expect(await t.library.hasAPIKey(for: record.id))
+        #expect(try String(contentsOf: file, encoding: .utf8) == source)
+        try FileManager.default.removeItem(at: lock)
+        try await t.library.removeAPIKey(for: record, driver: driver)
+        #expect(await !t.library.hasAPIKey(for: record.id))
+        let clean = try String(contentsOf: file, encoding: .utf8)
+        #expect(!clean.contains("sk-example"))
+        #expect(clean.contains("minimaxModelSource: token_plan"))
+        #expect(clean.contains("example: 4096"))
+        #expect(clean.contains("apiKey: keep-this"))
+        #expect(!FileManager.default.fileExists(atPath: lock.path))
+        try await t.library.removeAPIKey(for: record, driver: driver)
+        #expect(try String(contentsOf: file, encoding: .utf8) == clean)
+    }
+
     @Test func isolatedHomesWithoutGrantsForEveryAdapter() async throws {
         let t = try TestLibrary()
         defer { t.clean() }

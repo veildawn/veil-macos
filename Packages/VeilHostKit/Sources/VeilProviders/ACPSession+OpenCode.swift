@@ -29,18 +29,21 @@ extension ACPSession {
         return true
     }
 
-    /// Returns true when the tool call belongs to OpenCode's native `subagent`
-    /// tool and must not fall through to ordinary tool mapping or plans.
-    func handleChildToolCall(call: JSONValue, id: String, turn: String) -> Bool {
+    /// Only a known MiniMax call may complete outside a prompt. Never
+    /// start a new card or cache ordinary tool updates on a closed turn.
+    func handleChildToolCall(call: JSONValue, id: String, turn: String?) -> Bool {
         if profile.subagentFormat == .minimax {
             let outcome = state.withLock { state -> (Bool, [SubagentChange]) in
-                let result = state.minimaxChildren.toolCall(call: call, turn: turn, activeTurn: state.receivingTurn)
-                return (result.handled, result.changes)
+                let owned = state.minimaxChildren.owns(callID: id)
+                guard !state.closed, owned || turn != nil,
+                      let origin = turn ?? state.lastCompletedTurn else { return (false, []) }
+                let result = state.minimaxChildren.toolCall(call: call, turn: origin, activeTurn: state.receivingTurn)
+                return (owned || result.handled, result.changes)
             }
             emitSubagentChanges(outcome.1)
             return outcome.0
         }
-        guard profile.subagentFormat == .opencode else { return false }
+        guard let turn, profile.subagentFormat == .opencode else { return false }
         let isLaunch = state.withLock { $0.openCodeChildren.owns(callID: id) }
             || ACPSubagentFormat.opencode.isLaunch(call)
         guard isLaunch else { return false }

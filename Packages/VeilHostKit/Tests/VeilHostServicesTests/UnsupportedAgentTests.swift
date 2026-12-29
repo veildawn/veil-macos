@@ -12,7 +12,6 @@ import VeilTransport
 @Suite(.serialized) struct UnsupportedAgentTests {
     @Test func manifestAgentsWithoutAnAdapterAreListedButNeverRun() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("veil-unsupported-\(UUID().uuidString.prefix(8))").path
-        let socket = "/tmp/veil-unsupported-\(UUID().uuidString.prefix(8)).sock"
         let bin = "\(directory)/bin"
         try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
         try "#!/bin/sh\necho 'later 3.2.1'\n".write(toFile: "\(bin)/later", atomically: true, encoding: .utf8)
@@ -22,7 +21,7 @@ import VeilTransport
                           knownBadVersions: [], installCommand: "echo install", installDomains: ["example.com"], updateCommand: "\(driver) update",
                           loginCommand: "\(driver) login", documentID: "agents.\(driver)")
         }
-        var configuration = VeilHost.Configuration(dataDirectory: "\(directory)/data", socketPath: socket, worktreesRoot: "\(directory)/w",
+        var configuration = VeilHost.Configuration(dataDirectory: "\(directory)/data", socketPath: nil, worktreesRoot: "\(directory)/w",
                                                    scratchRoot: "\(directory)/s", drivers: [ReplayDriver()], resolveLoginShell: false,
                                                    appVersion: "test", probeOnStart: false)
         configuration.manifest = [entry("later", directories: [bin]), entry("absent", directories: [])]
@@ -30,7 +29,9 @@ import VeilTransport
         let host = try await VeilHost.start(configuration)
         defer { Task { await host.shutdown() } }
         try await host.probeProviders()
-        let client = VPClient(transport: try UnixSocketConnector.connect(path: socket))
+        let (server, app) = InMemoryTransport.pair()
+        host.serve(server)
+        let client = VPClient(transport: app)
         _ = try await client.handshake(kind: .cli, appVersion: "test")
 
         let list: VPProviderListResponse = try await client.call(.providerList)

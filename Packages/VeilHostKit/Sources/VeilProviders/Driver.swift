@@ -229,8 +229,8 @@ public protocol ProviderDriver: Sendable {
 
     /// Validates and prepares a candidate `.environmentVariable` key before it is committed.
     func prepareAPIKey(_ key: String, context: ProbeContext) async throws
-    /// Restores the instance's vendor-account credential source after an API key is removed.
-    func didRemoveAPIKey(_ context: ProbeContext) async
+    /// Clears a CLI-persisted copy before the host deletes its Keychain entry.
+    var removeStoredAPIKey: (@Sendable (ProbeContext) throws -> Void)? { get }
 
     /// PRV-09. A read-only lookup in the verified instance environment.
     /// A successful lookup can still return no limits for this account type.
@@ -271,7 +271,7 @@ extension ProviderDriver {
     }
 
     public func prepareAPIKey(_ key: String, context: ProbeContext) async throws {}
-    public func didRemoveAPIKey(_ context: ProbeContext) async {}
+    public var removeStoredAPIKey: (@Sendable (ProbeContext) throws -> Void)? { nil }
 
     public func accountUsage(_ context: ProbeContext) async throws -> AccountInfo? { nil }
     public func harvestCatalog(_ context: HarvestContext) async -> HarvestResult {

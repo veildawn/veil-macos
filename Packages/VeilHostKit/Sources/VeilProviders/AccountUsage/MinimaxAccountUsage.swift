@@ -9,27 +9,16 @@ import VeilSystem
 /// MiniMax origins and never follow redirects (via `UsageHTTP`).
 enum MinimaxAccountUsage {
     private static let clientID = "mcode-public"
-    private static let scope = "agent.default"
-    private static let audience = "agent-backend"
     private static let apiKeyEnv = "MCODE_PROVIDER_API_KEY"
 
     private enum AuthFailure: Error { case unauthorized }
 
     private struct OAuthContext {
         var accessToken: String
-        var refreshToken: String?
         var realUserID: String?
         var userEmail: String?
         var userName: String?
         var subUserName: String?
-    }
-
-    private struct StoredFile {
-        var url: URL
-        var payload: JSONValue
-        var key: String
-        var record: JSONValue
-        var localURL: URL
     }
 
     private struct PersonalWorkspace {
@@ -77,13 +66,15 @@ enum MinimaxAccountUsage {
         guard code == "cn" || code == "en" else { return }
         let dir = try dataDirectory(in: environment)
         let prefsDir = dir.data.appendingPathComponent("preferences", isDirectory: true)
+        try IsolatedStorage.verifyAncestors(prefsDir, inside: dir.home, isolated: dir.isolated)
         try FileManager.default.createDirectory(at: prefsDir, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         try IsolatedStorage.verifyAncestors(prefsDir, inside: dir.home, isolated: dir.isolated)
         let file = prefsDir.appendingPathComponent("mcode-region.json")
+        try IsolatedStorage.verifyAncestors(file, inside: dir.home, isolated: dir.isolated)
         var regions: [String: JSONValue] = [:]
         if let data = try IsolatedStorage.readRegularFile(file),
-           let existing = try? JSONValue.parse(data)["regions"]?.object {
+           let parsed = try? JSONValue.parse(data), let existing = parsed["regions"]?.object {
             regions = existing
         }
         regions["prod"] = .string(code)
@@ -102,7 +93,7 @@ enum MinimaxAccountUsage {
         return methods.isEmpty || methods.contains(candidate) ? candidate : nil
     }
 
-    // MARK: - API key verification (save-time, read-only)
+    // MARK: - API key verification (save-time)
 
     private enum KeyProbe { case valid, rejected, unreachable }
 
@@ -113,18 +104,17 @@ enum MinimaxAccountUsage {
         }
         let first = preferredRegionCode(environment: context.environment)
         let order = [first, first == "en" ? "cn" : "en"]
-        var sawRejected = false
         var sawUnreachable = false
         for code in order {
             switch await probeKey(key, code: code, httpFetch: httpFetch) {
             case .valid:
                 try savePreferredRegion(code, environment: context.environment)
                 return
-            case .rejected: sawRejected = true
+            case .rejected: continue
             case .unreachable: sawUnreachable = true
             }
         }
-        if sawRejected || !sawUnreachable {
+        if !sawUnreachable {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "api_key"])
         }
         throw DomainError(VPErrorCode.providerUsageNetwork, ["driver": "minimax"])
@@ -146,12 +136,13 @@ enum MinimaxAccountUsage {
                 if index == 0 { continue }
                 return .unreachable
             }
-            if response.statusCode == 200, response.data.count <= 1 << 20 {
-                if let root = try? JSONValue.parse(response.data) {
-                    if let code = root["base_resp"]?["status_code"]?.int, code != 0 { return .rejected }
-                    if root["error"] != nil, root["error"] != .null { return .rejected }
+            if response.statusCode == 200, response.data.count <= 1 << 20,
+               let root = try? JSONValue.parse(response.data) {
+                if let error = root["error"], !error.isNull { return .rejected }
+                if let base = root["base_resp"], base["status_code"]?.int != 0 { return .rejected }
+                if root["data"]?.array?.contains(where: { clean($0["id"]?.string) != nil }) == true {
+                    return .valid
                 }
-                return .valid
             }
             if response.statusCode == 401 || response.statusCode == 403 { return .rejected }
             if index == 0 { continue }
@@ -161,7 +152,7 @@ enum MinimaxAccountUsage {
 
     // MARK: - Subscription quota
 
-    static func fetch(_ context: ProbeContext, httpFetch: @escaping UsageHTTPFetch = UsageHTTP.live,
+    static func fetch(_ context: ProbeContext, httpFetch: UsageHTTPFetch = UsageHTTP.live,
                       now: @escaping @Sendable () -> Date = { Date() }) async throws -> AccountInfo? {
         if context.environment[apiKeyEnv]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
             let global = preferredRegionCode(environment: context.environment) == "en"
@@ -180,35 +171,15 @@ enum MinimaxAccountUsage {
 
         let code = preferredRegionCode(environment: context.environment)
         let dir = try dataDirectory(in: context.environment)
-        let oauth = try readOAuth(dir: dir, code: code)
-        guard let initialToken = oauth.accessToken, !initialToken.isEmpty else {
+        guard var auth = try readOAuth(dir: dir, code: code) else {
             throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": "minimax"])
         }
-
-        var auth = OAuthContext(accessToken: initialToken, refreshToken: oauth.refreshToken,
-                                realUserID: oauth.realUserID, userEmail: oauth.userEmail,
-                                userName: oauth.userName, subUserName: oauth.subUserName)
         do {
-            return try await fetchTokenPlan(code: code, auth: &auth, environment: context.environment,
-                                           httpFetch: httpFetch, now: now)
+            return try await fetchTokenPlan(code: code, auth: &auth, httpFetch: httpFetch, now: now)
         } catch AuthFailure.unauthorized {
-            guard let refreshToken = oauth.refreshToken, !refreshToken.isEmpty, let stored = oauth.stored else {
-                throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": "minimax"])
-            }
-            do {
-                let refreshed = try await Self.refreshToken(code: code, refreshToken: refreshToken,
-                                                       stored: stored, staleToken: auth.accessToken,
-                                                       httpFetch: httpFetch, now: now)
-                auth.accessToken = refreshed
-                return try await fetchTokenPlan(code: code, auth: &auth, environment: context.environment,
-                                               httpFetch: httpFetch, now: now)
-            } catch AuthFailure.unauthorized {
-                throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": "minimax"])
-            } catch is ProviderFailure {
-                throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": "minimax"])
-            } catch {
-                throw UsageMapping.Failure.unavailable
-            }
+            // accountUsage is a read-only contract: rotating mcode's refresh token here
+            // would desync auth.json from mcode's auth-state.json and revoke the live session.
+            throw ProviderFailure(VPErrorCode.providerNotLoggedIn, ["driver": "minimax"])
         } catch let error as ProviderFailure {
             throw error
         } catch {
@@ -216,65 +187,38 @@ enum MinimaxAccountUsage {
         }
     }
 
-    private struct OAuthRead {
-        var accessToken: String?
-        var refreshToken: String?
-        var realUserID: String?
-        var userEmail: String?
-        var userName: String?
-        var subUserName: String?
-        var stored: StoredFile?
-    }
+    /// Only the regional store binds a credential to a login generation.
+    /// local-runtime.auth.json has neither region nor generation and may outlive logout.
+    private static func readOAuth(dir: (data: URL, home: URL, isolated: Bool), code: String) throws -> OAuthContext? {
+        let authHome = dir.data.appendingPathComponent("auth", isDirectory: true)
+        let namespace = authHome.appendingPathComponent("prod/\(code)/\(clientID)", isDirectory: true)
+        func read(_ name: String) throws -> JSONValue? {
+            let url = namespace.appendingPathComponent(name)
+            try IsolatedStorage.verifyAncestors(url, inside: dir.home, isolated: dir.isolated)
+            guard let data = try IsolatedStorage.readRegularFile(url) else { return nil }
+            return try? JSONValue.parse(data)
+        }
+        let account = sha256Base64URL("\(authHome.path)\0\(clientID)")
+        let key = "com.minimax.mcode.oauth.prod.\(code)\0\(account)"
+        guard let state = try read("auth-state.json"),
+              state["schemaVersion"]?.int == 1 || state["schemaVersion"]?.int == 2,
+              state["status"]?.string == "authenticated", state["storeKind"]?.string == "file",
+              state["clientId"]?.string == clientID,
+              state["region"] == nil || state["region"]?.string == code,
+              state["buildEnv"] == nil || state["buildEnv"]?.string == "prod",
+              let generation = state["generation"]?.int, generation >= 0,
+              let payload = try read("auth.json"), payload["schemaVersion"]?.int == 1,
+              let record = payload["records"]?[key], record["clientId"]?.string == clientID,
+              record["generation"]?.int == generation,
+              let token = clean(record["accessToken"]?.string) else { return nil }
 
-    private static func readOAuth(dir: (data: URL, home: URL, isolated: Bool), code: String) throws -> OAuthRead {
-        var result = OAuthRead()
-        let localURL = dir.data.appendingPathComponent("local-runtime.auth.json")
-        try IsolatedStorage.verifyAncestors(localURL, inside: dir.home, isolated: dir.isolated)
-        if let data = try IsolatedStorage.readRegularFile(localURL),
-           let root = try? JSONValue.parse(data), root["version"]?.int == 1, let auth = root["auth"] {
-            result.accessToken = clean(auth["accessToken"]?.string)
-            result.realUserID = clean(auth["realUserID"]?.string)
-            result.userEmail = clean(auth["userEmail"]?.string)
-            result.userName = clean(auth["userName"]?.string)
-            result.subUserName = clean(auth["subUserName"]?.string)
-        }
-
-        let fileURL = dir.data.appendingPathComponent("auth/prod/\(code)/\(clientID)/auth.json")
-        try IsolatedStorage.verifyAncestors(fileURL, inside: dir.home, isolated: dir.isolated)
-        guard let data = try IsolatedStorage.readRegularFile(fileURL),
-              let payload = try? JSONValue.parse(data), payload["schemaVersion"]?.int == 1,
-              let records = payload["records"]?.object, !records.isEmpty else {
-            return result
-        }
-        let authHome = dir.data.appendingPathComponent("auth", isDirectory: true).path
-        let accountHash = sha256Base64URL("\(authHome)\0\(clientID)")
-        let service = "com.minimax.mcode.oauth.prod.\(code)"
-        let exactKey = "\(service)\0\(accountHash)"
-        let chosen: (String, JSONValue)?
-        if let exact = records[exactKey], exact["clientId"]?.string == clientID {
-            chosen = (exactKey, exact)
-        } else {
-            chosen = records.first { $0.value["clientId"]?.string == clientID }
-        }
-        guard let (key, record) = chosen, let fileAccess = clean(record["accessToken"]?.string) else { return result }
-        result.stored = StoredFile(url: fileURL, payload: payload, key: key, record: record, localURL: localURL)
-        if result.refreshToken == nil { result.refreshToken = clean(record["refreshToken"]?.string) }
-        // Prefer the runtime's current lease; if the file store holds a strictly newer
-        // unexpired lease than a known-expired snapshot, use the file store's token.
-        let nowMs = Date().timeIntervalSince1970 * 1000
-        let expiresAtMs = number(record["expiresAtMs"]) ?? 0
-        if result.accessToken == nil || (result.accessToken == fileAccess && expiresAtMs <= nowMs + 60_000) {
-            result.accessToken = fileAccess
-        }
-        if let claims = JWTClaims.decodePayload(from: fileAccess) {
-            if result.userEmail == nil { result.userEmail = clean(claims["email"]?.string) }
-            if result.realUserID == nil { result.realUserID = clean(claims["sub"]?.string ?? claims["user_id"]?.string) }
-        }
-        return result
+        let claims = JWTClaims.decodePayload(from: token)
+        return OAuthContext(accessToken: token,
+                            realUserID: clean(claims?["sub"]?.string ?? claims?["user_id"]?.string),
+                            userEmail: clean(claims?["email"]?.string))
     }
 
     private static func fetchTokenPlan(code: String, auth: inout OAuthContext,
-                                       environment: [String: String],
                                        httpFetch: UsageHTTPFetch, now: () -> Date) async throws -> AccountInfo? {
         if auth.realUserID == nil || (auth.userEmail == nil && auth.userName == nil && auth.subUserName == nil) {
             let identity = try await matrix(code: code, path: "/v1/api/user/info", payload: nil,
@@ -317,17 +261,16 @@ enum MinimaxAccountUsage {
     private static func matrix(code: String, path: String, payload: [String: JSONValue]?,
                                auth: inout OAuthContext, httpFetch: UsageHTTPFetch,
                                now: () -> Date, timeZone: TimeZone = .current) async throws -> JSONValue {
-        let origin = code == "en" ? "https://agent.minimax.io" : "https://agent.minimax.cn"
-        let region = code == "en" ? "en" : "cn"
+        let origin = code == "en" ? "https://code.minimax.io" : "https://code.minimax.cn"
         let language = code == "en" ? "en" : "zh"
         let nowMs = Int64(now().timeIntervalSince1970 * 1000)
         let tzOffset = timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000))
         let queryItems: [(String, String)] = [
-            ("device_platform", "web"), ("biz_id", "3"), ("app_id", "3001"), ("version_code", "22201"),
+            ("device_platform", "mcode"), ("biz_id", "3"), ("app_id", "3001"), ("version_code", "22201"),
             ("unix", String(nowMs)), ("timezone_offset", String(tzOffset)),
             ("sys_language", language), ("lang", language), ("device_id", "0"),
-            ("user_id", auth.realUserID ?? "0"), ("client", "desktop"),
-            ("region", region), ("is_desktop", "1"),
+            ("os_name", "darwin"), ("browser_name", "mcode"),
+            ("user_id", auth.realUserID ?? "0"), ("client", "mcode"),
         ]
         let query = queryItems.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
         guard let url = URL(string: "\(origin)\(path)?\(query)") else { throw UsageMapping.Failure.unavailable }
@@ -381,7 +324,7 @@ enum MinimaxAccountUsage {
     private static func remains(code: String, token: String, groupId: String,
                                 httpFetch: UsageHTTPFetch) async throws -> JSONValue {
         let origin = code == "en" ? "https://platform.minimax.io" : "https://www.minimaxi.com"
-        guard let url = URL(string: "\(origin)/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=desktop") else {
+        guard let url = URL(string: "\(origin)/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=mcode") else {
             throw UsageMapping.Failure.unavailable
         }
         var request = URLRequest(url: url, timeoutInterval: 12)
@@ -405,109 +348,30 @@ enum MinimaxAccountUsage {
         return root
     }
 
-    // MARK: - OAuth refresh (single-flight per credential file)
-
-    private actor RefreshCoordinator {
-        static let shared = RefreshCoordinator()
-        private var inFlight: [String: Task<String, any Error>] = [:]
-
-        func refresh(key: String, _ work: @escaping @Sendable () async throws -> String) async throws -> String {
-            if let existing = inFlight[key] { return try await existing.value }
-            let task = Task { try await work() }
-            inFlight[key] = task
-            defer { inFlight[key] = nil }
-            return try await task.value
-        }
-    }
-
-    private static func refreshToken(code: String, refreshToken: String, stored: StoredFile,
-                                     staleToken: String, httpFetch: @escaping UsageHTTPFetch,
-                                     now: @escaping @Sendable () -> Date) async throws -> String {
-        let key = stored.url.standardizedFileURL.path + "|" + code
-        return try await RefreshCoordinator.shared.refresh(key: key) {
-            if let data = try? IsolatedStorage.readRegularFile(stored.url),
-               let fresh = try? JSONValue.parse(data),
-               let freshRecord = fresh["records"]?[stored.key],
-               let diskToken = clean(freshRecord["accessToken"]?.string), diskToken != staleToken,
-               (number(freshRecord["expiresAtMs"]) ?? 0) > now().timeIntervalSince1970 * 1000 + 60_000 {
-                return diskToken
-            }
-            let host = code == "en" ? "account.minimax.io" : "account.minimax.cn"
-            guard let url = URL(string: "https://\(host)/oauth2/token") else { throw UsageMapping.Failure.unavailable }
-            let form = [
-                "grant_type=refresh_token",
-                "refresh_token=\(encodeForm(refreshToken))",
-                "client_id=\(clientID)",
-                "scope=\(encodeForm(scope))",
-                "audience=\(audience)",
-            ].joined(separator: "&")
-            var request = URLRequest(url: url, timeoutInterval: 15)
-            request.httpMethod = "POST"
-            request.httpBody = Data(form.utf8)
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            request.setValue("MiniMaxCode", forHTTPHeaderField: "User-Agent")
-
-            let response: (statusCode: Int, data: Data)
-            do { response = try await httpFetch(request) }
-            catch { throw UsageMapping.Failure.unavailable }
-            guard response.statusCode == 200, response.data.count <= 512 << 10,
-                  let body = try? JSONValue.parse(response.data), body["error"] == nil || body["error"] == .null else {
-                if response.statusCode == 400 || response.statusCode == 401 || response.statusCode == 403 {
-                    throw AuthFailure.unauthorized
-                }
-                throw UsageMapping.Failure.unavailable
-            }
-            guard let access = clean(body["access_token"]?.string),
-                  let expiresIn = number(body["expires_in"]), expiresIn > 0 else {
-                throw AuthFailure.unauthorized
-            }
-            if let tokenType = body["token_type"]?.string, tokenType.lowercased() != "bearer" {
-                throw UsageMapping.Failure.unavailable
-            }
-            let nextRefresh = clean(body["refresh_token"]?.string) ?? refreshToken
-            var record = stored.record.object ?? [:]
-            record["accessToken"] = .string(access)
-            record["refreshToken"] = .string(nextRefresh)
-            record["tokenType"] = .string("Bearer")
-            record["clientId"] = .string(clientID)
-            record["scopes"] = record["scopes"] ?? .array([.string(scope)])
-            record["audience"] = record["audience"] ?? .string(audience)
-            record["schemaVersion"] = record["schemaVersion"] ?? 1
-            record["expiresAtMs"] = .int(Int64(now().timeIntervalSince1970 * 1000 + expiresIn * 1000))
-            record["generation"] = .int((record["generation"]?.int ?? 0) + 1)
-            var records = stored.payload["records"]?.object ?? [:]
-            records[stored.key] = .object(record)
-            var payload = stored.payload.object ?? [:]
-            payload["schemaVersion"] = 1
-            payload["records"] = .object(records)
-            try IsolatedStorage.writePrivateFile(try JSONValue.object(payload).serialized(), to: stored.url)
-
-            if let data = try? IsolatedStorage.readRegularFile(stored.localURL),
-               var local = try? JSONValue.parse(data).object,
-               local["version"]?.int == 1, var inner = local["auth"]?.object {
-                inner["accessToken"] = .string(access)
-                local["auth"] = .object(inner)
-                local["updatedAtMs"] = .int(Int64(now().timeIntervalSince1970 * 1000))
-                try? IsolatedStorage.writePrivateFile(try JSONValue.object(local).serialized(), to: stored.localURL)
-            }
-            return access
-        }
-    }
-
     // MARK: - Response projection
 
     private static func personalWorkspace(_ body: JSONValue) -> PersonalWorkspace? {
-        let data = body["data"] ?? body
-        guard let rows = data["workspaces"]?.array else { return nil }
+        let data = body["data"]
+        let rows = body["workspaces"]?.array ?? data?["workspaces"]?.array ?? []
         for item in rows where item["workspace_type"]?.int == 0 {
-            if let id = item["workspace_id"], !id.isNull {
+            if let id = workspaceID(item["workspace_id"]) {
                 let m = membership(item)
                 return PersonalWorkspace(id: id, hasTokenPlan: m.hasTokenPlan, groupId: m.groupId,
                                          tier: m.tier, subscriptionType: m.subscriptionType)
             }
         }
         return nil
+    }
+
+    private static func workspaceID(_ value: JSONValue?) -> JSONValue? {
+        switch value {
+        case .int(let n) where n >= 0: return value
+        case .double(let n) where n.isFinite && n >= 0: return value
+        case .string(let s):
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : .string(trimmed)
+        default: return nil
+        }
     }
 
     private static func membership(_ value: JSONValue) -> (hasTokenPlan: Bool?, groupId: String?, tier: String?, subscriptionType: String?) {
@@ -601,11 +465,6 @@ enum MinimaxAccountUsage {
     /// JS `encodeURIComponent` leaves exactly these characters unescaped.
     private static func encodeURIComponent(_ text: String) -> String {
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
-        return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
-    }
-
-    private static func encodeForm(_ text: String) -> String {
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
         return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
     }
 }

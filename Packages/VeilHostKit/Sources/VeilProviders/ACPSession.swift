@@ -740,7 +740,13 @@ final class ACPSession: ProviderSession {
             }
             emit(.textDelta(nativeItemID: item, kind: thought ? .reasoning : .assistantMessage, text: text), turn: turn)
         case let kind? where kind == "tool_call" || kind == "tool_call_update":
-            guard let turn, let id = update["toolCallId"]?.string else { return }
+            guard let id = update["toolCallId"]?.string else { return }
+            guard let turn else {
+                if kind == "tool_call_update" {
+                    _ = handleChildToolCall(call: update, id: id, turn: nil)
+                }
+                return
+            }
             if let filter = profile.extensions.tools.ignore {
                 let ignore = state.withLock { state -> Bool in
                     if filter(update) {

@@ -1,7 +1,7 @@
+import Darwin
 import Foundation
 import VeilEngine
 import VeilProtocol
-import VeilSystem
 
 extension ACPProfile {
     /// `mcode acp` (MiniMax Code 0.9.3+): stdio ACP with permission modes in
@@ -37,9 +37,7 @@ extension ACPProfile {
         profile.extensions.prepareAPIKey = { key, context in
             try await MinimaxAccountUsage.prepareAPIKey(key, context: context)
         }
-        profile.extensions.onAPIKeyRemoved = { context in
-            await ACPMinimaxSupport.switchToTokenPlan(context)
-        }
+        profile.extensions.removeStoredAPIKey = ACPMinimaxSupport.removeStoredAPIKey
         profile.extensions.readModelMetadata = ACPMinimaxSupport.readModelMetadata
         profile.extensions.permissions.userInput = .init(
             request: ACPMinimaxSupport.userInputRequest,
@@ -61,15 +59,70 @@ extension ACPProfile {
 }
 
 enum ACPMinimaxSupport {
-    static func switchToTokenPlan(_ context: ProbeContext) async {
-        var env = context.environment
-        env.removeValue(forKey: "MCODE_PROVIDER_API_KEY")
-        let path = context.executablePath.flatMap { $0.isEmpty ? nil : $0 }
-            ?? ExecutableLocator.find("mcode", path: env["PATH"],
-                                      extraDirectories: ACPProfile.minimax.defaultDirectories)
-        guard let path else { return }
-        _ = try? await CommandRunner.run(path, ["provider", "use", "token-plan"],
-                                         environment: env, directory: env["HOME"], timeout: .seconds(90))
+    /// mcode authenticate saves the key in config.yaml. "provider use token-plan"
+    /// alone switches the source but leaves the key on disk. Use mcode's lock
+    /// directory and replace both settings in one private, atomic write.
+    static func removeStoredAPIKey(_ context: ProbeContext) throws {
+        guard context.environment["VEIL_AGENT_INSTANCE"] == context.instanceID.rawValue else {
+            throw ProviderFailure(VPErrorCode.isolationFailed)
+        }
+        let dir = try MinimaxAccountUsage.dataDirectory(in: context.environment)
+        let file = dir.data.appendingPathComponent("config.yaml")
+        try IsolatedStorage.verifyAncestors(file, inside: dir.home, isolated: true)
+        let lock = file.appendingPathExtension("lock")
+        try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { _ = rmdir(lock.path) }
+        guard let data = try IsolatedStorage.readRegularFile(file) else { return }
+        guard let source = String(data: data, encoding: .utf8) else {
+            throw ProviderFailure(VPErrorCode.isolationFailed)
+        }
+        let clean = try removingKey(from: source)
+        if clean != source { try IsolatedStorage.writePrivateFile(Data(clean.utf8), to: file) }
+    }
+
+    /// Edit only mcode's block mapping. Reject unfamiliar representations of
+    /// the secret instead of silently leaving it behind or rewriting other providers.
+    private static func removingKey(from source: String) throws -> String {
+        let failure = ProviderFailure(VPErrorCode.isolationFailed)
+        let newline = source.contains("\r\n") ? "\r\n" : "\n"
+        var lines = source.components(separatedBy: newline)
+        var inAPI = false
+        var rootIndent: Int?
+        var keyIndent: Int?
+        var removedIndent: Int?
+        for i in lines.indices {
+            let line = lines[i]
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.isEmpty || text.hasPrefix("#") { continue }
+            let indent = line.prefix(while: { $0 == " " }).count
+            if let removedIndent, indent > removedIndent { throw failure }
+            removedIndent = nil
+            if rootIndent == nil { rootIndent = indent }
+            if indent == rootIndent {
+                let field = text.prefix(while: { $0 != ":" }).trimmingCharacters(in: .whitespaces)
+                inAPI = field == "minimax_api"
+                keyIndent = nil
+                if inAPI {
+                    let rest = text.drop(while: { $0 != ":" }).dropFirst().trimmingCharacters(in: .whitespaces)
+                    guard rest.isEmpty || rest.hasPrefix("#") || rest == "{}" else { throw failure }
+                } else if field == "minimaxModelSource" {
+                    lines[i] = String(line.prefix(indent)) + "minimaxModelSource: token_plan"
+                } else if field.contains("minimax_api") || field.contains("minimaxModelSource") || field.hasPrefix("{") || field == "<<" {
+                    throw failure
+                }
+            } else if inAPI {
+                if keyIndent == nil { keyIndent = indent }
+                guard indent == keyIndent else { continue }
+                if text.hasPrefix("apiKey:") {
+                    lines[i] = ""
+                    removedIndent = indent
+                } else if text.contains("apiKey") || text.hasPrefix("<<:") {
+                    throw failure
+                }
+            }
+        }
+        return lines.joined(separator: newline)
     }
 
     static func readModelMetadata(entry: JSONValue, model: inout ModelInfo) {
@@ -115,11 +168,9 @@ enum ACPMinimaxSupport {
         let toolCallID = params["toolCall"]?["toolCallId"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? native
         var choices: [QuestionRecord.Option] = []
         for option in parsed.options {
-            guard let id = option["optionId"]?.string, id != parsed.cancelID else { continue }
-            let name = option["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let label = name.isEmpty ? String(id.suffix(min(id.count, 60))) : name
-            let bounded = label.count > 240 ? String(label.prefix(237)) + "..." : label
-            choices.append(QuestionRecord.Option(label: bounded))
+            guard let id = option["optionId"]?.string, id != parsed.cancelID,
+                  let label = choiceLabel(for: option) else { continue }
+            choices.append(QuestionRecord.Option(label: label))
         }
         guard !choices.isEmpty else { return nil }
         let rawTitle = params["toolCall"]?["title"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -146,12 +197,21 @@ enum ACPMinimaxSupport {
         let chosen = decision.answers.first?.values.first ?? decision.optionID ?? decision.feedback
         if let chosen, !chosen.isEmpty {
             for option in options where option["optionId"]?.string != cancelID {
-                if option["optionId"]?.string == chosen || option["name"]?.string == chosen,
+                if option["optionId"]?.string == chosen || choiceLabel(for: option) == chosen,
                    let id = option["optionId"]?.string {
                     return ["outcome": ["outcome": "selected", "optionId": .string(id)]]
                 }
             }
         }
         return cancelled()
+    }
+
+    /// Single source of truth for the label shown in the question card so the
+    /// answer maps back to the exact optionId (trim and length cap included).
+    private static func choiceLabel(for option: JSONValue) -> String? {
+        guard let id = option["optionId"]?.string, !id.isEmpty else { return nil }
+        let name = option["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let label = name.isEmpty ? String(id.suffix(min(id.count, 60))) : name
+        return label.count > 240 ? String(label.prefix(237)) + "..." : label
     }
 }

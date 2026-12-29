@@ -28,6 +28,23 @@ extension ACPProfile {
 }
 
 extension ACPSession {
+    /// Only pre-delivery refusals may be re-sent as a follow-up turn. mcode can throw
+    /// -32602 AFTER runtime.steer already admitted the input (activated a new turn or
+    /// landed on a different turn), so those must be reported as unconfirmed.
+    static func minimaxSteerError(_ error: JSONRPCConnection.RemoteError) -> Error {
+        let postDeliveryMessages: Set<String> = [
+            "Steering cannot activate a new Turn for an ACP prompt.",
+            "The steer result did not match the active ACP prompt Turn.",
+        ]
+        if error.code == -32602, postDeliveryMessages.contains(error.message) {
+            return SteeringError.unconfirmed
+        }
+        if error.code == -32602 || error.data?["code"]?.string == "local_session_busy" {
+            return ProviderFailure(VPErrorCode.threadNotRunning)
+        }
+        return error
+    }
+
     func steer(_ input: TurnInput) async throws {
         try await steer(input, issued: input)
     }
@@ -55,10 +72,7 @@ extension ACPSession {
                 guard result["mode"]?.string == "steered" else { throw SteeringError.unconfirmed }
                 return
             } catch let error as JSONRPCConnection.RemoteError {
-                if error.code == -32602 || error.data?["code"]?.string == "local_session_busy" {
-                    throw ProviderFailure(VPErrorCode.threadNotRunning)
-                }
-                throw error
+                throw Self.minimaxSteerError(error)
             }
         case .injection:
             let result = try await rpc.request("_session/steering", params(), timeout: .seconds(10))

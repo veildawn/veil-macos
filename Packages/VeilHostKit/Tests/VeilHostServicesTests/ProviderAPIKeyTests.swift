@@ -113,12 +113,11 @@ private final class StdinCLIAPIKeyMockDriver: ProviderDriver, @unchecked Sendabl
         let dir = FileManager.default.temporaryDirectory
             .resolvingSymlinksInPath()
             .appendingPathComponent("veil-apikey-env-\(UUID().uuidString.prefix(8))").path
-        let socket = "/tmp/veil-apikey-env-\(UUID().uuidString.prefix(8)).sock"
         let vault = InMemorySecretVault()
         let driver = EnvAPIKeyMockDriver()
         let config = VeilHost.Configuration(
             dataDirectory: dir,
-            socketPath: socket,
+            socketPath: nil,
             worktreesRoot: "\(dir)/worktrees",
             scratchRoot: "\(dir)/scratch",
             drivers: [driver],
@@ -132,7 +131,9 @@ private final class StdinCLIAPIKeyMockDriver: ProviderDriver, @unchecked Sendabl
         defer { Task { await host.shutdown() } }
         try await host.probeProviders()
 
-        let client = VPClient(transport: try UnixSocketConnector.connect(path: socket))
+        let (server, app) = InMemoryTransport.pair()
+        host.serve(server)
+        let client = VPClient(transport: app)
         _ = try await client.handshake(kind: .cli, appVersion: "test")
         defer { client.close() }
 
@@ -209,11 +210,10 @@ private final class StdinCLIAPIKeyMockDriver: ProviderDriver, @unchecked Sendabl
         try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptPath)
 
-        let socket = "/tmp/veil-apikey-cli-\(UUID().uuidString.prefix(8)).sock"
         let vault = InMemorySecretVault()
         var config = VeilHost.Configuration(
             dataDirectory: "\(dir)/data",
-            socketPath: socket,
+            socketPath: nil,
             worktreesRoot: "\(dir)/worktrees",
             scratchRoot: "\(dir)/scratch",
             drivers: [StdinCLIAPIKeyMockDriver(cliPath: scriptPath)],
@@ -226,7 +226,9 @@ private final class StdinCLIAPIKeyMockDriver: ProviderDriver, @unchecked Sendabl
         defer { Task { await host.shutdown() } }
         try await host.probeProviders()
 
-        let client = VPClient(transport: try UnixSocketConnector.connect(path: socket))
+        let (server, app) = InMemoryTransport.pair()
+        host.serve(server)
+        let client = VPClient(transport: app)
         _ = try await client.handshake(kind: .cli, appVersion: "test")
         defer { client.close() }
 

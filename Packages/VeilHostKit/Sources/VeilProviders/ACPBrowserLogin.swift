@@ -26,8 +26,8 @@ extension ACPDriver {
         try await profile.extensions.prepareAPIKey?(key, context)
     }
 
-    public func didRemoveAPIKey(_ context: ProbeContext) async {
-        await profile.extensions.onAPIKeyRemoved?(context)
+    public var removeStoredAPIKey: (@Sendable (ProbeContext) throws -> Void)? {
+        profile.extensions.removeStoredAPIKey
     }
 
     public func prepareSetupLaunch(_ request: SetupLaunchRequest) throws -> PreparedSetupLaunch {
