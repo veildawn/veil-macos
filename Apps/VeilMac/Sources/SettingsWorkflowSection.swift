@@ -68,8 +68,8 @@ struct SettingsWorkflowSection: View {
                             next.defaultDelivery = delivery
                             save(next)
                         })) {
-                            Text("composer.steer").tag(VPDelivery.steer)
                             Text("composer.queue").tag(VPDelivery.queue)
+                            Text("composer.steer").tag(VPDelivery.steer)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)

@@ -368,6 +368,20 @@ message TurnCancelQueuedRequest {
   bool steer = 3;
 }
 
+// Move relative to the live queue. NEXT promotes a turn without interrupting work.
+enum QueueMove {
+  QUEUE_MOVE_UNSPECIFIED = 0;
+  QUEUE_MOVE_UP = 1;
+  QUEUE_MOVE_DOWN = 2;
+  QUEUE_MOVE_NEXT = 3;
+}
+
+message TurnReorderQueuedRequest {
+  string thread_id = 1;
+  string turn_id = 2;
+  QueueMove move = 3;
+}
+
 // request.respond
 message RequestRespondRequest {
   string request_id = 1;
@@ -863,7 +877,7 @@ message HostSettings {
   // Read only. absent on older hosts, otherwise missing/downloading/ready/failed.
   optional string summary_model_state = 12;
   uint32 summary_model_percent = 13;
-  // Steer by default. Unspecified on write leaves the preference unchanged.
+  // Queue by default. Unspecified on write leaves the preference unchanged.
   Delivery default_delivery = 14;
   // Defaults to enabled. Absent on write preserves the host preference.
   optional bool auto_switch_account = 15;

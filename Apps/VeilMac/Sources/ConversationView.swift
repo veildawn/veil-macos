@@ -779,6 +779,9 @@ struct ThreadPageContent: View, Equatable {
                             QueuedTurnsStrip(
                                 items: queuedDisplayItems,
                                 canSteer: canSteerActiveTurn,
+                                onMove: { turnID, move in
+                                    Task { await host.reorderQueuedTurn(thread: store.threadID, turnID: turnID, move: move) }
+                                },
                                 onSteer: { turnID in
                                     Task { _ = await host.cancelQueuedTurn(thread: store.threadID, turnID: turnID, steer: true) }
                                 },
@@ -824,7 +827,7 @@ struct ThreadPageContent: View, Equatable {
                                  enabled: canStartMessage,
                                  changeMode: { mode in Task { await host.setSelection(thread: thread.id, runtimeMode: mode) } },
                                  changeSelection: { selection in choose(selection, for: thread) },
-                                 send: send, stop: stop) {
+                                 send: { send() }, sendQueued: { send(queue: true) }, stop: stop) {
                         if thread.hasContextUsage {
                             ContextUsageButton(usage: thread.contextUsage)
                         }
@@ -880,10 +883,12 @@ struct ThreadPageContent: View, Equatable {
         host.connection == .connected && !preparingRollback && host.draft(for: store.threadID).pending == nil
     }
 
-    private func send() {
+    private func send(queue: Bool = false) {
         guard canStartMessage else { return }
         let draft = host.draft(for: store.threadID)
-        let mode: VPDelivery = draft.roleID.isEmpty && draft.route == nil && canSteerActiveTurn && !pendingModelSwitch ? .automatic : .queue
+        let automatic = !queue && host.defaultDelivery == .steer && draft.roleID.isEmpty && draft.route == nil
+            && canSteerActiveTurn && !pendingModelSwitch
+        let mode: VPDelivery = automatic ? .automatic : .queue
         let memberID = chat?.mentionedMemberID(in: draft.text) ?? ""
         if let message = draft.beginSend(threadID: store.threadID, delivery: mode, memberID: memberID) {
             submit(message)

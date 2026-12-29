@@ -149,6 +149,8 @@ service Host {
   rpc TurnInterrupt(TurnInterruptRequest) returns (Empty);
   // @op turn.cancelQueued mutating
   rpc TurnCancelQueued(TurnCancelQueuedRequest) returns (Empty);
+  // @op turn.reorderQueued mutating
+  rpc TurnReorderQueued(TurnReorderQueuedRequest) returns (Empty);
   // @op request.respond mutating
   rpc RequestRespond(RequestRespondRequest) returns (Empty);
   // @op item.body

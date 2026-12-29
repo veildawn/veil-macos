@@ -219,6 +219,51 @@ private func replayInstance(_ client: VPClient) async throws -> String {
         client.close()
     }
 
+    @Test func followUpsQueueByDefaultAndMoveOverTheUnixSocket() async throws {
+        let fixture = Fixture()
+        let host = try await fixture.start()
+        defer { Task { await host.shutdown() } }
+        let client = try await fixture.client()
+        defer { client.close() }
+        let instance = try await replayInstance(client)
+        let created = try await client.call(.threadCreate, VPThreadCreateRequest.with {
+            $0.selection.instanceID = instance
+            $0.runtimeMode = .supervised
+            $0.initialMessage.text = "Wait for approval"
+        })
+        let id = created.threadID
+        let request = VPThreadSubscribeRequest.with { $0.threadID = id }
+        let stream = client.subscribe(.threadSubscribe, request)
+        let waiting = try await follow(stream.items, into: ThreadModel(), apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { !$0.openRequests.isEmpty })
+        var ids: [String] = []
+        for text in ["first", "second", "third"] {
+            let receipt = try await client.call(.turnSend, VPTurnSendRequest.with {
+                $0.threadID = id
+                $0.delivery = .automatic
+                $0.message.text = text
+            })
+            #expect(receipt.queued)
+            ids.append(receipt.turnID)
+        }
+        let path = DataDirectory(fixture.directory).path(DataDirectory.database)
+        #expect(try !EngineStore.isIdleForUpgrade(at: path))
+        let expected = [ids[2], ids[0], ids[1]]
+        try await client.reorderQueuedTurn(thread: id, turn: ids[2], move: .next)
+        let updates = client.subscribe(.threadSubscribe, request, resume: waiting.cursor)
+        let result = try await follow(updates.items, into: waiting, apply: { model, item in
+            model.apply(try VPThreadUpdate(serializedBytes: item.payload), seq: item.seq)
+        }, until: { $0.queuedTurns.map(\.id) == expected })
+        #expect(result.activeTurn?.id == created.turnID)
+        #expect(result.queuedTurns.map { $0.item?.text } == ["third", "first", "second"])
+        let saved = try #require(try host.context.store.thread(ThreadID(id)))
+        #expect(saved.queuedTurnIDs.map(\.rawValue) == expected)
+        await #expect(throws: VPRemoteError.self) {
+            try await client.reorderQueuedTurn(thread: id, turn: ids[0], move: .unspecified)
+        }
+    }
+
     @Test func turnWithApprovalOverTheUnixSocket() async throws {
         let fixture = Fixture()
         let host = try await fixture.start()
@@ -510,7 +555,7 @@ private func replayInstance(_ client: VPClient) async throws -> String {
         firstHost.context.browser?.accessStore.grant(kind: .browser, scope: scope)
 
         let defaults: VPHostSettings = try await client.call(.settingsGet)
-        #expect(defaults.defaultDelivery == .steer)
+        #expect(defaults.defaultDelivery == .queue)
         #expect(defaults.globalConcurrency == 8 && defaults.perProjectConcurrency == 4)
         #expect(defaults.browserAccess == .ask && defaults.deviceAccess == .ask)
         #expect(defaults.replyLanguage == .system)
@@ -524,7 +569,7 @@ private func replayInstance(_ client: VPClient) async throws -> String {
 
         let updated: VPHostSettings = try await client.call(.settingsPut, VPSettingsPutRequest.with {
             $0.settings = .with {
-                $0.defaultDelivery = .queue
+                $0.defaultDelivery = .steer
                 $0.globalConcurrency = 3
                 $0.perProjectConcurrency = 2
                 $0.browserAccess = .allow
@@ -552,7 +597,7 @@ private func replayInstance(_ client: VPClient) async throws -> String {
         defer { Task { await host.shutdown() } }
         let again = try await fixture.client()
         let restored: VPHostSettings = try await again.call(.settingsGet)
-        #expect(restored.defaultDelivery == .queue)
+        #expect(restored.defaultDelivery == .steer)
         #expect(restored.globalConcurrency == 3 && restored.perProjectConcurrency == 2)
         #expect(restored.browserAccess == .allow && restored.deviceAccess == .deny)
         #expect(restored.replyLanguage == .zhHans)

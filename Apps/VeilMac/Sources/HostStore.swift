@@ -15,7 +15,7 @@ import VeilUI
 /// state from here; user intents become VP calls. Nothing else touches the host.
 @MainActor @Observable
 final class HostStore {
-    private(set) var defaultDelivery: VPDelivery = .steer
+    private(set) var defaultDelivery: VPDelivery = .queue
     enum Connection: Equatable { case connecting, connected, unreachable }
 
     private(set) var connectionError: VPVeilError?
@@ -604,6 +604,10 @@ final class HostStore {
     func interrupt(thread: String) async {
         stoppedAt[thread] = Date()
         await perform { try await $0.interrupt(thread: thread) }
+    }
+
+    func reorderQueuedTurn(thread: String, turnID: String, move: VPQueueMove) async {
+        await perform { try await $0.reorderQueuedTurn(thread: thread, turn: turnID, move: move) }
     }
 
     @discardableResult

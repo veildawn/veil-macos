@@ -41,6 +41,42 @@ extension DecisionContext {
         put(thread)
     }
 
+    mutating func reorderQueuedTurn(_ threadID: ThreadID, turnID: TurnID, move: QueueMove) throws {
+        var thread = try thread(threadID)
+        guard let turn = state.turns[turnID], turn.threadID == threadID else {
+            throw DomainError(VPErrorCode.invalidArgument, ["field": "turn_id"])
+        }
+        guard turn.status == .queued, let index = thread.queuedTurnIDs.firstIndex(of: turnID) else {
+            throw DomainError(VPErrorCode.threadBusy, ["thread": threadID.rawValue])
+        }
+        let target = switch move {
+        case .up: max(0, index - 1)
+        case .down: min(thread.queuedTurnIDs.count - 1, index + 1)
+        case .next: 0
+        }
+        if target != index {
+            // Handoffs, checkpoints and clients use turn ordinals as execution order.
+            // Rotate only the pending slots, preserving gaps left by cancellations.
+            let range = min(index, target)...max(index, target)
+            let slots = try thread.queuedTurnIDs[range].map { id -> UInt32 in
+                guard let queued = state.turns[id], queued.status == .queued, queued.threadID == threadID else {
+                    throw DomainError(VPErrorCode.threadBusy, ["thread": threadID.rawValue])
+                }
+                return queued.ordinal
+            }
+            thread.queuedTurnIDs.remove(at: index)
+            thread.queuedTurnIDs.insert(turnID, at: target)
+            for (id, ordinal) in zip(thread.queuedTurnIDs[range], slots) {
+                guard var queued = state.turns[id] else { throw DomainError(VPErrorCode.hostInternal) }
+                queued.ordinal = ordinal
+                put(queued)
+            }
+            put(thread)
+        }
+        // A new head may be runnable even if the previous one was blocked.
+        schedule()
+    }
+
     /// The steer did not reach the agent. Its timeline item already says the
     /// message was sent, so it becomes the input of a follow-up turn for the
     /// same agent, like declined-request feedback that cannot be steered in.

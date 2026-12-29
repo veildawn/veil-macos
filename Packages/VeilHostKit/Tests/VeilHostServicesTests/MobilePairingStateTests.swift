@@ -468,7 +468,7 @@ extension MobilePairingStateTests {
         let limited = try await connectPhone(to: host, scope: all)
         defer { local.close(); phone.close(); limited.close() }
         let catalog: VPProviderListResponse = try await phone.call(.providerList)
-        #expect(catalog.defaultDelivery == .steer)
+        #expect(catalog.defaultDelivery == .queue)
         let agent = try #require(catalog.providers.first { $0.driver == "replay" })
         #expect(agent.capabilities.modeSupport.map(\.mode) == agent.capabilities.permissionModes)
         let result: VPThreadCreateResponse = try await local.call(.threadCreate, VPThreadCreateRequest.with {
@@ -541,10 +541,10 @@ extension MobilePairingStateTests {
         defer { local.close(); phone.close() }
         let _: VPHostSettings = try await local.call(.settingsPut, VPSettingsPutRequest.with {
             $0.settings.summaryMode = "off"
-            $0.settings.defaultDelivery = .queue
+            $0.settings.defaultDelivery = .steer
         })
         let changed: VPProviderListResponse = try await phone.call(.providerList)
-        #expect(changed.defaultDelivery == .queue)
+        #expect(changed.defaultDelivery == .steer)
         let project: VPProjectAddResponse = try await local.call(.projectAdd, VPProjectAddRequest.with {
             $0.path = fixture.directory
         })

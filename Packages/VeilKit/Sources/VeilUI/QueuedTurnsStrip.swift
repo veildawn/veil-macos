@@ -1,4 +1,5 @@
 import SwiftUI
+import VeilProtocol
 
 /// Compact row data for a message waiting in the thread's execution queue.
 public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
@@ -34,17 +35,20 @@ public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
 public struct QueuedTurnsStrip: View {
     public let items: [QueuedTurnDisplay]
     public let canSteer: Bool
+    public let onMove: ((String, VPQueueMove) -> Void)?
     public var onSteer: ((String) -> Void)?
     public let onCancel: (String) -> Void
 
     public init(
         items: [QueuedTurnDisplay],
         canSteer: Bool = false,
+        onMove: ((String, VPQueueMove) -> Void)? = nil,
         onSteer: ((String) -> Void)? = nil,
         onCancel: @escaping (String) -> Void
     ) {
         self.items = items
         self.canSteer = canSteer
+        self.onMove = onMove
         self.onSteer = onSteer
         self.onCancel = onCancel
     }
@@ -100,7 +104,7 @@ public struct QueuedTurnsStrip: View {
             ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
                 QueuedTurnRowView(index: idx + 1, item: item,
                                   canSteer: canSteer && !item.isCompaction && item.steerable,
-                                  onSteer: onSteer, onCancel: onCancel)
+                                  count: items.count, onMove: onMove, onSteer: onSteer, onCancel: onCancel)
             }
         }
     }
@@ -110,10 +114,25 @@ private struct QueuedTurnRowView: View {
     let index: Int
     let item: QueuedTurnDisplay
     let canSteer: Bool
+    let count: Int
+    let onMove: ((String, VPQueueMove) -> Void)?
     let onSteer: ((String) -> Void)?
     let onCancel: (String) -> Void
 
     @State private var cancelHovered = false
+
+    private func moveButton(_ move: VPQueueMove, icon: String, label: Text, disabled: Bool) -> some View {
+        Button { onMove?(item.id, move) } label: {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(disabled)
+        .accessibilityLabel(label)
+        .help(label)
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -154,6 +173,14 @@ private struct QueuedTurnRowView: View {
 
             if let routeLabel = item.routeLabel, !routeLabel.isEmpty {
                 RequestSourcePill(label: routeLabel).frame(maxWidth: 126)
+            }
+
+            if count > 1, onMove != nil {
+                HStack(spacing: 1) {
+                    moveButton(.up, icon: "chevron.up", label: Text("queue.action.up", bundle: .module), disabled: index == 1)
+                    moveButton(.down, icon: "chevron.down", label: Text("queue.action.down", bundle: .module), disabled: index == count)
+                    moveButton(.next, icon: "play.fill", label: Text("queue.action.next", bundle: .module), disabled: index == 1)
+                }
             }
 
             if canSteer, let onSteer {

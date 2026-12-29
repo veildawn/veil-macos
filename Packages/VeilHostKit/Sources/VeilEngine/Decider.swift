@@ -252,6 +252,8 @@ struct DecisionContext {
             cancelDelegation(threadID)
             stopChildren(of: threadID)
             try interrupt(threadID)
+        case let .reorderQueuedTurn(threadID, turnID, move):
+            try reorderQueuedTurn(threadID, turnID: turnID, move: move)
         case let .cancelQueuedTurn(threadID, turnID, steer):
             try cancelQueuedTurn(threadID, turnID: turnID, steer: steer)
         case let .respondToRequest(requestID, decision):

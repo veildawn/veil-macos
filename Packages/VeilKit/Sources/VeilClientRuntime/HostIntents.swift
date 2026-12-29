@@ -19,6 +19,14 @@ extension VPClient {
         let _: VPEmpty = try await call(.turnInterrupt, VPTurnInterruptRequest.with { $0.threadID = thread })
     }
 
+    public func reorderQueuedTurn(thread: String, turn: String, move: VPQueueMove) async throws {
+        let _: VPEmpty = try await call(.turnReorderQueued, VPTurnReorderQueuedRequest.with {
+            $0.threadID = thread
+            $0.turnID = turn
+            $0.move = move
+        })
+    }
+
     /// Withdraws a queued turn (or a pending steer) before it starts.
     public func cancelQueuedTurn(thread: String, turn: String, steer: Bool = false) async throws {
         let _: VPEmpty = try await call(.turnCancelQueued, VPTurnCancelQueuedRequest.with {

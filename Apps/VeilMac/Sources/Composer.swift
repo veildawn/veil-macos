@@ -88,6 +88,7 @@ struct ComposerCard<Accessory: View>: View {
     let changeMode: (VPRuntimeMode) -> Void
     let changeSelection: (VPModelSelection) -> Void
     let send: () -> Void
+    var sendQueued: (() -> Void)? = nil
     var sendBackground: (() -> Void)? = nil
     let stop: () -> Void
     /// Creation-context member assignee & `@member` picker support (MAC-16).
@@ -311,6 +312,10 @@ struct ComposerCard<Accessory: View>: View {
         } picker: {
             if chat == nil { modelButton }
         } send: {
+            if let sendQueued, wantsSteer, canSteer, canSend {
+                Button("composer.queue", action: sendQueued)
+                    .buttonStyle(SecondaryCapsuleStyle())
+            }
             sendButton
         }
     }
@@ -521,7 +526,7 @@ struct ComposerCard<Accessory: View>: View {
             && draft.trimmingCharacters(in: .whitespacesAndNewlines) != "/compact"
     }
 
-    private var wantsSteer: Bool { usesDefaultDelivery && host.defaultDelivery != .queue }
+    private var wantsSteer: Bool { usesDefaultDelivery && host.defaultDelivery == .steer }
 
     private var attachmentProvider: VPProviderInstance? {
         wantsSteer && canSteer ? activeProvider ?? effectiveProvider : effectiveProvider
@@ -536,8 +541,9 @@ struct ComposerCard<Accessory: View>: View {
     private var showsStop: Bool { canStop ?? running }
     private var isStopButton: Bool { showsStop && !canSend && attachments.isEmpty && draft.isEmpty }
     private var customSendLabel: String? {
-        guard let sendLabel, !sendLabel.isEmpty else { return nil }
-        return sendLabel
+        if let sendLabel, !sendLabel.isEmpty { return sendLabel }
+        guard inThread, running else { return nil }
+        return wantsSteer && canSteer ? String(localized: "composer.steer") : String(localized: "composer.queue")
     }
 
     @ViewBuilder private var sendButton: some View {

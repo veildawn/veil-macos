@@ -307,6 +307,36 @@ import VeilProtocol
         #expect(delivered.answers.first?.values == ["super-secret-123"])
     }
 
+    @Test func reorderPendingTurnsPreservesActiveTurnAndExecutionOrdinals() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (thread, first) = try h.createThread(project: project)
+        let active = try #require(first)
+        try h.agent(thread, active, .sessionReady(nativeSessionID: "session"), .turnStarted(nativeTurnID: nil))
+        for text in ["A", "B", "C"] {
+            try h.run(.sendMessage(threadID: thread, message: MessageInput(text: text), delivery: .queue, route: nil))
+        }
+        let fifo = h.thread(thread).queuedTurnIDs
+        try #require(fifo.count == 3)
+        let a = fifo[0], b = fifo[1], c = fifo[2]
+        try h.run(.reorderQueuedTurn(threadID: thread, turnID: a, move: .down))
+        #expect(h.thread(thread).queuedTurnIDs == [b, a, c])
+        try h.run(.reorderQueuedTurn(threadID: thread, turnID: a, move: .up))
+        #expect(h.thread(thread).queuedTurnIDs == fifo)
+        try h.run(.reorderQueuedTurn(threadID: thread, turnID: c, move: .next))
+        #expect(h.thread(thread).activeTurnID == active)
+        #expect(h.thread(thread).queuedTurnIDs == [c, a, b])
+        #expect([c, a, b].map { h.turn($0).ordinal } == [2, 3, 4])
+        try h.agent(thread, active, .turnCompleted(.completed))
+        #expect(h.thread(thread).activeTurnID == c)
+        #expect(throws: DomainError.self) {
+            try h.run(.reorderQueuedTurn(threadID: thread, turnID: c, move: .down))
+        }
+        try h.agent(thread, c, .turnStarted(nativeTurnID: nil), .turnCompleted(.completed))
+        #expect(h.thread(thread).activeTurnID == a)
+        #expect(h.thread(thread).queuedTurnIDs == [b])
+    }
+
     @Test func cancellingBlockedQueuedHeadSchedulesNextQueuedTurnAndArchiveSettlesHandoff() throws {
         var h = Harness(codexState: .notInstalled)
         // Add a ready instance as well.

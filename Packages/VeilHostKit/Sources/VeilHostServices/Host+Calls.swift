@@ -27,7 +27,7 @@ extension HostContext {
     static let deliveryKey = "host.default_delivery"
 
     var defaultDelivery: VPDelivery {
-        (try? store.setting(Self.deliveryKey, as: Int.self)) == VPDelivery.queue.rawValue ? .queue : .steer
+        (try? store.setting(Self.deliveryKey, as: Int.self)) == VPDelivery.steer.rawValue ? .steer : .queue
     }
 
     func settings() async -> VPHostSettings {

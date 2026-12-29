@@ -121,6 +121,49 @@ public nonisolated enum VPDelivery: SwiftProtobuf.Enum, Swift.CaseIterable {
 
 }
 
+/// Move relative to the live queue. NEXT promotes a turn without interrupting work.
+public nonisolated enum VPQueueMove: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case up // = 1
+  case down // = 2
+  case next // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .up
+    case 2: self = .down
+    case 3: self = .next
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .up: return 1
+    case .down: return 2
+    case .next: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [VPQueueMove] = [
+    .unspecified,
+    .up,
+    .down,
+    .next,
+  ]
+
+}
+
 /// diff.read (§9.4): one view of the changes in a thread's workspace, by file
 /// and hunk. Bodies beyond the budget are omitted; ask again with `path`.
 public nonisolated enum VPDiffSource: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -1794,6 +1837,22 @@ public nonisolated struct VPTurnCancelQueuedRequest: Sendable {
   public init() {}
 }
 
+public nonisolated struct VPTurnReorderQueuedRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var threadID: String = String()
+
+  public var turnID: String = String()
+
+  public var move: VPQueueMove = .unspecified
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// request.respond
 public nonisolated struct VPRequestRespondRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -2915,7 +2974,7 @@ public nonisolated struct VPHostSettings: @unchecked Sendable {
     set {_uniqueStorage()._summaryModelPercent = newValue}
   }
 
-  /// Steer by default. Unspecified on write leaves the preference unchanged.
+  /// Queue by default. Unspecified on write leaves the preference unchanged.
   public var defaultDelivery: VPDelivery {
     get {_storage._defaultDelivery}
     set {_uniqueStorage()._defaultDelivery = newValue}
@@ -4626,6 +4685,10 @@ nonisolated extension VPSleepPolicy: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension VPDelivery: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DELIVERY_UNSPECIFIED\0\u{1}DELIVERY_QUEUE\0\u{1}DELIVERY_STEER\0\u{1}DELIVERY_AUTOMATIC\0")
+}
+
+nonisolated extension VPQueueMove: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0QUEUE_MOVE_UNSPECIFIED\0\u{1}QUEUE_MOVE_UP\0\u{1}QUEUE_MOVE_DOWN\0\u{1}QUEUE_MOVE_NEXT\0")
 }
 
 nonisolated extension VPDiffSource: SwiftProtobuf._ProtoNameProviding {
@@ -6923,6 +6986,46 @@ nonisolated extension VPTurnCancelQueuedRequest: SwiftProtobuf.Message, SwiftPro
     if lhs.threadID != rhs.threadID {return false}
     if lhs.turnID != rhs.turnID {return false}
     if lhs.steer != rhs.steer {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPTurnReorderQueuedRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TurnReorderQueuedRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{3}turn_id\0\u{1}move\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.turnID) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.move) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.threadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.threadID, fieldNumber: 1)
+    }
+    if !self.turnID.isEmpty {
+      try visitor.visitSingularStringField(value: self.turnID, fieldNumber: 2)
+    }
+    if self.move != .unspecified {
+      try visitor.visitSingularEnumField(value: self.move, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPTurnReorderQueuedRequest, rhs: VPTurnReorderQueuedRequest) -> Bool {
+    if lhs.threadID != rhs.threadID {return false}
+    if lhs.turnID != rhs.turnID {return false}
+    if lhs.move != rhs.move {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

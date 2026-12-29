@@ -26,6 +26,7 @@ extension HostContext {
         routes.on(.blobPut) { host, request, call in try await host.handleBlobPut(request, call) }
         routes.on(.turnSend) { host, request, call in try await host.handleTurnSend(request, call) }
         routes.on(.turnInterrupt) { host, request, call in try await host.handleTurnInterrupt(request, call) }
+        routes.on(.turnReorderQueued) { host, request, call in try await host.handleTurnReorderQueued(request, call) }
         routes.on(.turnCancelQueued) { host, request, call in try await host.handleTurnCancelQueued(request, call) }
         routes.on(.requestRespond) { host, request, call in try await host.handleRequestRespond(request, call) }
         routes.on(.itemBody) { host, request, call in try await host.handleItemBody(request, call) }
@@ -302,6 +303,20 @@ extension HostContext {
 
     func handleTurnInterrupt(_ request: VPTurnInterruptRequest, _ call: CallContext) async throws -> VPEmpty {
         _ = try await submit(.interruptTurn(threadID: try Self.id(request.threadID, "thread_id")), commandID: call.commandID, origin: .local)
+        return VPEmpty()
+    }
+
+    func handleTurnReorderQueued(_ request: VPTurnReorderQueuedRequest, _ call: CallContext) async throws -> VPEmpty {
+        let move: QueueMove
+        switch request.move {
+        case .up: move = .up
+        case .down: move = .down
+        case .next: move = .next
+        default: throw DomainError(VPErrorCode.invalidArgument, ["field": "move"])
+        }
+        _ = try await submit(.reorderQueuedTurn(threadID: try Self.id(request.threadID, "thread_id"),
+                                                turnID: try Self.id(request.turnID, "turn_id"), move: move),
+                             commandID: call.commandID, origin: .local)
         return VPEmpty()
     }
 

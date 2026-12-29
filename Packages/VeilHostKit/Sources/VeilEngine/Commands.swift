@@ -57,6 +57,10 @@ public struct MessageInput: Codable, Sendable, Equatable {
     }
 }
 
+public enum QueueMove: Sendable {
+    case up, down, next
+}
+
 public enum Delivery: String, Codable, Sendable {
     case queue, steer
     /// The host prefers steering. Recheck the target when applying the command.
@@ -188,6 +192,7 @@ public enum Command: Sendable {
     case chat(ChatCommand)
     case sendMessage(threadID: ThreadID, message: MessageInput, delivery: Delivery, route: ModelSelection?)
     case interruptTurn(threadID: ThreadID)
+    case reorderQueuedTurn(threadID: ThreadID, turnID: TurnID, move: QueueMove)
     case cancelQueuedTurn(threadID: ThreadID, turnID: TurnID, steer: Bool)
     case respondToRequest(requestID: RequestID, decision: RequestDecision)
     case setLifecycle(threadID: ThreadID, lifecycle: ThreadLifecycle?, pinned: Bool?)
@@ -277,7 +282,8 @@ public enum Command: Sendable {
     var references: References {
         switch self {
         case let .respondToRequest(requestID, _), let .decisionDelivered(requestID, _): References(requests: [requestID])
-        case let .cancelQueuedTurn(threadID, turnID, _): References(turns: [turnID], tasksByThread: [threadID])
+        case let .cancelQueuedTurn(threadID, turnID, _), let .reorderQueuedTurn(threadID, turnID, _):
+            References(turns: [turnID], tasksByThread: [threadID])
         case let .chat(.proposalAnswer(_, itemID, _, _)), let .handoffDelivered(itemID, _, _): References(items: [itemID])
         case let .checkpointCaptured(threadID, turnID, _, _, _, _, _, _, _), let .workspaceAccessFailed(threadID, turnID, _),
              let .workspaceCheckpointFailed(threadID, turnID, _), let .updateLiveChangeStats(threadID, turnID, _),
