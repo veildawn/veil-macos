@@ -11,6 +11,10 @@ if [[ $count != auto && ! $count =~ ^[0-4]$ ]]; then
   echo "VEIL_DELTA_COUNT must be auto or 0–4" >&2
   exit 2
 fi
+# Restore only a missing file, once before the two signing jobs start.
+if [[ -z ${SPARKLE_PRIVATE_KEY:-} && ! -e "$HOME/.config/veil-release/ed25519" ]]; then
+  Scripts/sparkle-key.sh restore
+fi
 Scripts/setup-sparkle.sh
 previous=""
 if [[ $count != 0 ]]; then

@@ -1,0 +1,20 @@
+name: VeilReleaseKey
+targets:
+  VeilReleaseKey:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources: [main.swift, LocalKey.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.veildawn.veil.releasekey
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "Apple Development"
+        DEVELOPMENT_TEAM: XLH6BHWSX2
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_ENTITLEMENTS: Key.entitlements
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        ENABLE_DEBUG_DYLIB: NO
+        INFOPLIST_KEY_LSBackgroundOnly: YES
