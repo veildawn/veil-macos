@@ -210,7 +210,12 @@ extension InstallOwnership {
         let managed = try #require(SetupPlanner.plan(entry: entry, need: .outdated, executablePath: prefix.appendingPathComponent(entry.executable).path))
         if let package = entry.npmPackage {
             #expect(!managed.manual)
-            #expect(managed.commands == ["\(npm) install -g \(package)@latest"])
+            var arguments = ["install", "-g", "\(package)@latest"]
+            if entry.driver == "minimax" {
+                arguments += ["--ignore-scripts=false", "--include=optional", "--allow-scripts=@minimax-ai/code,better-sqlite3"]
+            }
+            #expect(managed.commands == [([npm] + arguments).joined(separator: " ")])
+            #expect(managed.steps.first?.arguments == arguments)
             #expect(managed.domains.contains("registry.npmjs.org"))
         } else { #expect(managed.manual) }
     }
