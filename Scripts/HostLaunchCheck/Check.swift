@@ -17,8 +17,7 @@ struct HostLaunchCheck {
         startup.prepareOnLaunch()
 
         func handshake(_ launcher: HostLauncher.Startup) async throws -> VPHostInfo {
-            let connection = try await launcher.connect(at: socket)
-            let (client, info) = try await HostLauncher.openClient(connection, appVersion: version)
+            let (client, info) = try await launcher.connectClient(at: socket, appVersion: version)
             client.close()
             precondition(info.appVersion == version)
             return info
@@ -43,10 +42,30 @@ struct HostLaunchCheck {
         let stale = HostLauncher.Startup(item: .init(enabled: { true }, installed: true, refresh: {
             repairs.withLock { $0 += 1 }
         }))
+        // The outgoing agent can keep accepting connections during unregister.
+        let outgoing = try UnixSocketListener(path: socket)
+        let updating = HostLauncher.Startup(item: .init(enabled: { true }, installed: true, refresh: {
+            try await Task.sleep(for: .milliseconds(150))
+            repairs.withLock { $0 += 1 }
+        }), idle: { true })
+        UserDefaults.standard.set("42", forKey: "VeilPendingHostUpdate")
+        updating.prepareOnLaunch()
+        let updated = try await updating.connect(at: socket)
+        precondition(repairs.withLock { $0 } == 1, "Connected to outgoing agent during update")
+        updated.close()
+        outgoing.close()
+        repairs.withLock { $0 = 0 }
+
+        let busy = HostLauncher.Startup(item: .init(enabled: { true }, installed: true, refresh: {
+            preconditionFailure("Busy agent was replaced")
+        }), idle: { false })
+        let manual = HostLauncher.Startup(item: .init(enabled: { true }, installed: true, refresh: {
+            repairs.withLock { $0 += 1 }
+        }), idle: { true })
         let legacy = try UnixSocketListener(path: socket)
         let responder = Task {
             var incoming = legacy.connections.makeAsyncIterator()
-            for _ in 0..<2 {
+            for _ in 0..<6 {
                 guard let peer = await incoming.next() else { preconditionFailure() }
                 var requests = peer.inbound.makeAsyncIterator()
                 guard let request = try await requests.next(), case .hello = request.kind else { preconditionFailure() }
@@ -59,14 +78,19 @@ struct HostLaunchCheck {
                 peer.close()
             }
         }
-        do {
-            _ = try await handshake(stale)
-            preconditionFailure("Incompatible listener was accepted")
-        } catch VPClient.Failure.handshakeRejected(let error) {
-            precondition(error.code == VPErrorCode.protocolUnsupportedVersion)
+        // Leave the old listener in place after refresh. Retry once, then
+        // present the error without repeatedly unregistering on backoff.
+        for launcher in [busy, manual, manual] {
+            do {
+                _ = try await handshake(launcher)
+                preconditionFailure("Incompatible listener was accepted")
+            } catch VPClient.Failure.handshakeRejected(let error) {
+                precondition(error.code == VPErrorCode.protocolUnsupportedVersion)
+            }
         }
-        precondition(repairs.withLock { $0 } == 0)
-        try await stale.restartIncompatibleLoginItem()
+        precondition(repairs.withLock { $0 } == 1)
+        repairs.withLock { $0 = 0 }
+        try await manual.restartIncompatibleLoginItem()
         try await responder.value
         legacy.close()
         precondition(repairs.withLock { $0 } == 1)
@@ -79,6 +103,32 @@ struct HostLaunchCheck {
         precondition(repairs.withLock { $0 } == 0)
         await HostLauncher.stopSessionHost(forQuit: false)
         precondition(HostLauncher.isHostAbsent(at: socket))
+        // The previous launch created an idle database. Exercise the bundled
+        // read-only check and reconnect to the new host without a Sparkle flag.
+        let old = try UnixSocketListener(path: socket)
+        let replacing = HostLauncher.Startup(item: .init(enabled: { true }, installed: true, refresh: {
+            old.close()
+            repairs.withLock { $0 += 1 }
+        }))
+        let reject = Task {
+            var incoming = old.connections.makeAsyncIterator()
+            guard let peer = await incoming.next() else { preconditionFailure() }
+            var requests = peer.inbound.makeAsyncIterator()
+            guard let request = try await requests.next(), case .hello = request.kind else { preconditionFailure() }
+            peer.send(.with {
+                $0.hello = .with {
+                    $0.kind = .host
+                    $0.error = VPVeilError(code: VPErrorCode.protocolUnsupportedVersion)
+                }
+            })
+            peer.close()
+        }
+        _ = try await handshake(replacing)
+        try await reject.value
+        precondition(repairs.withLock { $0 } == 1)
+        await HostLauncher.stopSessionHost(forQuit: false)
+        repairs.withLock { $0 = 0 }
+
         // A listener arriving during the grace period belongs to launchd.
         // The app must neither refresh its job nor stop it on session cleanup.
         let external = Process()

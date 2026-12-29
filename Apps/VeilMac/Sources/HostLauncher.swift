@@ -56,6 +56,29 @@ enum HostLauncher {
         UserDefaults.standard.set(version, forKey: pendingUpdate)
     }
 
+    // Ask the bundled host to inspect its own storage, even when the running
+    // version rejects hello. Any failure leaves the decision with the user.
+    private static func idleForUpgrade() async -> Bool {
+        let probe = Process()
+        probe.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/veild")
+        probe.arguments = ["--check-upgrade-idle"]
+        probe.standardInput = FileHandle.nullDevice
+        probe.standardOutput = FileHandle.nullDevice
+        probe.standardError = FileHandle.nullDevice
+        do {
+            try probe.run()
+            let deadline = ContinuousClock.now + .seconds(2)
+            while probe.isRunning && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            guard !probe.isRunning else { probe.terminate(); return false }
+            return probe.terminationReason == .exit && probe.terminationStatus == 0
+        } catch {
+            if probe.isRunning { probe.terminate() }
+            return false
+        }
+    }
+
     struct LoginItem: Sendable {
         let enabled: @Sendable () -> Bool
         let installed: Bool
@@ -78,19 +101,34 @@ enum HostLauncher {
         private var repair: Task<Void, Never>?
         private var nextRepair: ContinuousClock.Instant?
         private var repairFailed = false
+        private var replacementDeadline: ContinuousClock.Instant?
         private var registering = false
+        private var attemptedReplacement = false
+        private let idle: @Sendable () async -> Bool
 
-        init(item: LoginItem) { self.item = item }
+        init(item: LoginItem, idle: @escaping @Sendable () async -> Bool = HostLauncher.idleForUpgrade) {
+            self.item = item
+            self.idle = idle
+        }
 
         private func startRepair(socket: String, afterUpdate: Bool) {
             guard repair == nil, item.installed, item.enabled(),
                   nextRepair.map({ $0 <= .now }) ?? true else { return }
+            if afterUpdate {
+                guard !attemptedReplacement else { return }
+                attemptedReplacement = true
+            }
             nextRepair = .now + .seconds(10)
             repairFailed = false
+            replacementDeadline = afterUpdate ? .now + .seconds(5) : nil
             repair = Task {
-                defer { repair = nil }
+                defer {
+                    replacementDeadline = nil
+                    repair = nil
+                }
                 do {
                     try Task.checkCancellation()
+                    if afterUpdate, !(await idle()) { return }
                     guard !registering, item.enabled(), afterUpdate || isHostAbsent(at: socket) else { return }
                     try await item.refresh()
                     if afterUpdate { UserDefaults.standard.removeObject(forKey: pendingUpdate) }
@@ -144,15 +182,21 @@ enum HostLauncher {
             guard isStandardEnvironment, socket == LocalEndpoint.socketPath() else {
                 return try UnixSocketConnector.connect(path: socket)
             }
+            // The outgoing job can still accept hello during unregister. Keep a
+            // bounded wait so a stalled system callback cannot block fallback.
+            let updating = replacementDeadline != nil
+            while let deadline = replacementDeadline, deadline > .now {
+                try await Task.sleep(for: .milliseconds(25))
+            }
             guard !registering else { throw TransportError.system("connect", EAGAIN) }
             if repair == nil, let live = try listener(socket) { return live }
             if repair != nil || item.enabled() {
-                if repair == nil {
+                if repair == nil && !updating {
                     // Give a naturally starting agent priority before changing registration.
                     if let live = try await waitForListener(socket, for: .milliseconds(600)) { return live }
                     startRepair(socket: socket, afterUpdate: false)
                 }
-                if repair != nil,
+                if repair != nil || updating,
                    let live = try await waitForListener(socket, for: .milliseconds(900), duringRepair: true) {
                     return live
                 }
@@ -166,6 +210,25 @@ enum HostLauncher {
                 throw TransportError.system("connect", ETIMEDOUT)
             }
             return live
+        }
+
+        /// A manual replacement has no Sparkle marker. A rejected hello is
+        /// sufficient to try the same bounded repair once on the default socket.
+        func connectClient(at socket: String, appVersion: String) async throws -> (VPClient, VPHostInfo) {
+            let connection = try await connect(at: socket)
+            do {
+                return try await openClient(connection, appVersion: appVersion)
+            } catch VPClient.Failure.handshakeRejected(let detail)
+                where detail.code == VPErrorCode.protocolUnsupportedVersion {
+                let mismatch = VPClient.Failure.handshakeRejected(detail)
+                guard socket == LocalEndpoint.socketPath(), canRestartLoginItem, !attemptedReplacement else {
+                    throw mismatch
+                }
+                startRepair(socket: socket, afterUpdate: true)
+                guard replacementDeadline != nil else { throw mismatch }
+                let replacement = try await connect(at: socket)
+                return try await openClient(replacement, appVersion: appVersion)
+            }
         }
 
         var canRestartLoginItem: Bool {

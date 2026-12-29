@@ -288,8 +288,7 @@ final class HostStore {
 
     private func connect() async throws -> (VPClient, VPHostInfo) {
         if connection != .connected { connection = .connecting }
-        let transport = try await HostLauncher.startup.connect(at: socketPath)
-        let (client, info) = try await HostLauncher.openClient(transport, appVersion: appVersion)
+        let (client, info) = try await HostLauncher.startup.connectClient(at: socketPath, appVersion: appVersion)
         hostName = info.hostName
         hostVersion = info.appVersion
         self.client = client

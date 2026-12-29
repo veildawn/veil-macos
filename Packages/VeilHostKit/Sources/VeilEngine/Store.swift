@@ -49,6 +49,24 @@ public final class EngineStore: Sendable {
         }
     }
 
+    /// An incompatible process cannot answer VP calls. Inspect its committed
+    /// work in one read-only snapshot, without opening a writer or migrating.
+    public static func isIdleForUpgrade(at path: String) throws -> Bool {
+        var configuration = Configuration()
+        configuration.readonly = true
+        let queue = try DatabaseQueue(path: path, configuration: configuration)
+        return try queue.read { db in
+            guard try Int32.fetchOne(db, sql: "PRAGMA user_version") == formatVersion else { return false }
+            return try Bool.fetchOne(db, sql: """
+                SELECT NOT EXISTS (SELECT 1 FROM turn WHERE status NOT IN ('completed', 'interrupted', 'failed', 'limited'))
+                   AND NOT EXISTS (SELECT 1 FROM request WHERE status = 'open')
+                   AND NOT EXISTS (SELECT 1 FROM outbox)
+                   AND NOT EXISTS (SELECT 1 FROM browser_page WHERE status = 'open')
+                   AND NOT EXISTS (SELECT 1 FROM process_record WHERE kind IN ('setup', 'terminal'))
+                """) == true
+        }
+    }
+
     /// Inspects an existing database file without modifying it (HOST-08).
     public static func verifyFormatCompatibility(at path: String) throws {
         let fm = FileManager.default

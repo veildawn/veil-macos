@@ -494,6 +494,11 @@ struct HostUnavailableView: View {
                 } description: {
                     if incompatibleHost {
                         Text("host.version.detail")
+                        if let args = host.connectionError?.args, let client = args["client"], let server = args["host"] {
+                            Text("host.version.fingerprints \(client) \(server)")
+                                .font(.caption.monospaced())
+                                .textSelection(.enabled)
+                        }
                     } else if let failure = host.connectionError, failure.code != VPErrorCode.connectionClosed {
                         Text(verbatim: ErrorText.describe(failure))
                     } else { Text("host.unreachable.message") }

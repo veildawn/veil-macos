@@ -17,7 +17,7 @@ for library in "$source"/Frameworks/libswift*.dylib; do
 done
 # Release startup must not depend on the development fingerprint.
 # Run once with the normal resource and once without it.
-echo '{"CFBundleIdentifier":"local.veil.launch-check","CFBundleExecutable":"Check","CFBundlePackageType":"APPL"}' |
+echo '{"CFBundleVersion":"42","CFBundleIdentifier":"local.veil.launch-check","CFBundleExecutable":"Check","CFBundlePackageType":"APPL"}' |
   plutil -convert xml1 -o "$app/Info.plist" -
 swiftc -swift-version 6 -parse-as-library -I "$products" \
   Apps/VeilMac/Sources/HostLauncher.swift Scripts/HostLaunchCheck/Check.swift \

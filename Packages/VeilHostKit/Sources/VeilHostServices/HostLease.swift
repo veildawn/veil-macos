@@ -2,6 +2,15 @@ import Darwin
 import Foundation
 import os
 import VeilSystem
+import VeilEngine
+import VeilTransport
+
+extension VeilHost {
+    public static func isIdleForUpgrade() -> Bool {
+        let path = DataDirectory(LocalEndpoint.dataDirectory).path(DataDirectory.database)
+        return (try? EngineStore.isIdleForUpgrade(at: path)) == true
+    }
+}
 
 /// The lock follows this descriptor, not a pid file. Never unlink it while a
 /// successor might be waiting, and never pass it through exec to a provider.

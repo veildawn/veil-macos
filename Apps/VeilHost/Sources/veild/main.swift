@@ -8,6 +8,11 @@ import VeilProviders
 // veild: the host daemon (§3.1). It has no user interface and prints no
 // user-facing text; clients render everything from codes (§19.1).
 
+// A one-shot upgrade check must not acquire the lease or start another host.
+if CommandLine.arguments.dropFirst().elementsEqual(["--check-upgrade-idle"]) {
+    exit(VeilHost.isIdleForUpgrade() ? 0 : 1)
+}
+
 // A simulator worker is tied to its parent's pipes and one booted UDID.
 if CommandLine.arguments.dropFirst().first == "--simulator-bridge" {
     guard CommandLine.arguments.count == 3, let id = UUID(uuidString: CommandLine.arguments[2]) else { exit(64) }
