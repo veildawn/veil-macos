@@ -66,6 +66,10 @@ struct ACPExtensions: Sendable {
     var checklist = Checklist.standard
     var refusal = Refusal.standard
     var inputExcludesCachedTokens = false
+    /// Allow falling back to bare `/compact` when `available_commands_update`
+    /// never arrives on a session (e.g. a degraded `session/resume`). An
+    /// explicit command list that omits `compact` is still respected.
+    var fallbackSlashCompact = false
     var compactMethod: (@Sendable (JSONValue?) -> String?)?
     /// Catalog discovery and interactive sessions must select the same product.
     var sessionEnvironment: @Sendable (InstanceID, [String: String]) -> [String: String] = { _, env in env }
@@ -87,7 +91,8 @@ struct ACPExtensions: Sendable {
     static let antigravity = Self(
         permissions: .init(userInput: .init(request: ACPAntigravitySupport.userInputRequest,
                                             response: ACPAntigravitySupport.userInputResponse)),
-        checklist: .standaloneSteps, refusal: .rateLimit, inputExcludesCachedTokens: true)
+        checklist: .standaloneSteps, refusal: .rateLimit, inputExcludesCachedTokens: true,
+        fallbackSlashCompact: true)
     static let kiro = Self(
         policy: .init(steeringMedia: .reference, quota: .init(scope: .all, includeBonus: true)),
         permissions: .init(request: ACPKiroSupport.approvalRequest, allow: ACPKiroSupport.canAutoApprove),

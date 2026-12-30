@@ -783,6 +783,8 @@ extension DecisionContext {
             session.lastSyncedTurnOrdinal = turn.ordinal
             session.lastSyncedOrdinal = max(session.lastSyncedOrdinal, thread.nextItemOrdinal - 1)
             put(session)
+        } else {
+            preserveSyncAcrossUnrunCompaction(in: thread, turn: turn)
         }
         if let sessionID = turn.sessionID, state.liveSessions.contains(sessionID) {
             state.sessionLastActivity[sessionID] = now

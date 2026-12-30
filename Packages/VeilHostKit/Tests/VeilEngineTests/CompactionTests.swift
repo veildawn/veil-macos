@@ -251,5 +251,107 @@ private func compactingInstance() -> InstanceRecord {
         #expect(state.turns[followUpTurn]?.status == .starting)
         #expect(state.threads[threadID]?.activeTurnID == followUpTurn)
         #expect(state.threads[threadID]?.queuedTurnIDs.isEmpty == true)
+        #expect(state.turns[followUpTurn]?.handoffItemID == nil)
+        #expect(!state.items.values.contains { $0.turnID == followUpTurn && $0.notice?.code == "context.sync" })
+    }
+
+    @Test func failedCompactionDoesNotTriggerContextSyncOnNextTurn() throws {
+        var h = Harness()
+        h.state.instances[agy] = compactingInstance()
+        let project = try h.addProject(git: false)
+        let (thread, first) = try h.createThread(project: project, instance: agy)
+        let turn1 = try #require(first)
+        try h.agent(thread, turn1, .sessionReady(nativeSessionID: "native-1"),
+                    .turnStarted(nativeTurnID: "n1"), .turnCompleted(.completed))
+        _ = h.takeOutbox()
+
+        let sentCompact1 = try h.run(.sendMessage(threadID: thread, message: .init(text: "/compact"), delivery: .queue, route: nil))
+        guard case let .sent(compact1, _, _) = sentCompact1.result else { Issue.record("not sent"); return }
+        _ = h.takeOutbox()
+        try h.run(.turnStartFailed(turnID: compact1,
+                                   error: DomainError(VPErrorCode.turnCompactionUnsupported, ["driver": "antigravity"]),
+                                   sessionIsLive: true), origin: .system)
+
+        let sentCompact2 = try h.run(.sendMessage(threadID: thread, message: .init(text: "/compact"), delivery: .queue, route: nil))
+        guard case let .sent(compact2, _, _) = sentCompact2.result else { Issue.record("not sent"); return }
+        #expect(h.turn(compact2).handoffDeferred == nil)
+        #expect(!h.state.items.values.contains { $0.turnID == compact2 && $0.notice?.code == "context.sync" })
+        _ = h.takeOutbox()
+        try h.run(.turnStartFailed(turnID: compact2,
+                                   error: DomainError(VPErrorCode.turnCompactionUnsupported, ["driver": "antigravity"]),
+                                   sessionIsLive: true), origin: .system)
+
+        let sentNext = try h.run(.sendMessage(threadID: thread, message: .init(text: "Continue"), delivery: .queue, route: nil))
+        guard case let .sent(nextTurn, _, _) = sentNext.result else { Issue.record("not sent"); return }
+        #expect(!h.state.items.values.contains { $0.turnID == nextTurn && $0.notice?.code == "context.sync" })
+        let start = try #require(h.takeOutbox().compactMap { effect -> StartTurnEffect? in
+            guard case let .startTurn(value) = effect else { return nil }
+            return value
+        }.last)
+        #expect(start.handoff == nil)
+    }
+
+    @Test func failedCompactionPreservesExistingHandoffGap() throws {
+        var h = Harness()
+        h.state.instances[agy] = compactingInstance()
+        let project = try h.addProject(git: false)
+        let (thread, first) = try h.createThread(project: project, instance: agy)
+        let turn1 = try #require(first)
+        try h.agent(thread, turn1, .sessionReady(nativeSessionID: "agy-1"),
+                    .turnStarted(nativeTurnID: "n1"), .turnCompleted(.completed))
+
+        try h.run(.setSelection(threadID: thread, selection: ModelSelection(instance: h.codex), runtimeMode: nil, workMode: nil))
+        let sentCodex = try h.run(.sendMessage(threadID: thread, message: .init(text: "Step two"), delivery: .queue, route: nil))
+        guard case let .sent(turn2, _, _) = sentCodex.result else { Issue.record("not sent"); return }
+        try h.agent(thread, turn2, .sessionReady(nativeSessionID: "codex-1"),
+                    .turnStarted(nativeTurnID: "n2"), .turnCompleted(.completed))
+
+        try h.run(.setSelection(threadID: thread, selection: ModelSelection(instance: agy), runtimeMode: nil, workMode: nil))
+        let sentCompact = try h.run(.sendMessage(threadID: thread, message: .init(text: "/compact"), delivery: .queue, route: nil))
+        guard case let .sent(compact, _, _) = sentCompact.result else { Issue.record("not sent"); return }
+        #expect(h.turn(compact).handoffDeferred == true)
+        _ = h.takeOutbox()
+        try h.run(.turnStartFailed(turnID: compact,
+                                   error: DomainError(VPErrorCode.turnCompactionUnsupported, ["driver": "antigravity"]),
+                                   sessionIsLive: true), origin: .system)
+
+        let sentNext = try h.run(.sendMessage(threadID: thread, message: .init(text: "Continue"), delivery: .queue, route: nil))
+        guard case .sent = sentNext.result else { Issue.record("not sent"); return }
+        let start = try #require(h.takeOutbox().compactMap { effect -> StartTurnEffect? in
+            guard case let .startTurn(value) = effect else { return nil }
+            return value
+        }.last)
+        let handoff = try #require(start.handoff)
+        #expect(handoff.afterTurnOrdinal == 1)
+    }
+
+    @Test func lostSessionCompactionStillHandsOffOnNextMessage() throws {
+        var h = Harness()
+        h.state.instances[agy] = compactingInstance()
+        let project = try h.addProject(git: false)
+        let (thread, first) = try h.createThread(project: project, instance: agy)
+        let turn1 = try #require(first)
+        try h.agent(thread, turn1, .sessionReady(nativeSessionID: "agy-1"),
+                    .turnStarted(nativeTurnID: "n1"), .turnCompleted(.completed))
+        let originalSession = h.session(of: turn1)
+
+        let sentCompact = try h.run(.sendMessage(threadID: thread, message: .init(text: "/compact"), delivery: .queue, route: nil))
+        guard case let .sent(compact, itemID, _) = sentCompact.result else { Issue.record("not sent"); return }
+        _ = h.takeOutbox()
+        try h.run(.turnStartFailed(turnID: compact,
+                                   error: DomainError(VPErrorCode.providerSessionLost, ["driver": "antigravity"]),
+                                   sessionIsLive: false,
+                                   restartInput: [TurnInput(itemID: itemID, text: "/compact")]), origin: .system)
+        #expect(h.state.sessions[originalSession]?.status == .closed)
+        #expect(h.state.sessions[originalSession]?.nativeSessionID == nil)
+
+        let sentNext = try h.run(.sendMessage(threadID: thread, message: .init(text: "Continue"), delivery: .queue, route: nil))
+        guard case .sent = sentNext.result else { Issue.record("not sent"); return }
+        let start = try #require(h.takeOutbox().compactMap { effect -> StartTurnEffect? in
+            guard case let .startTurn(value) = effect else { return nil }
+            return value
+        }.last)
+        let handoff = try #require(start.handoff)
+        #expect(!handoff.resumed)
     }
 }

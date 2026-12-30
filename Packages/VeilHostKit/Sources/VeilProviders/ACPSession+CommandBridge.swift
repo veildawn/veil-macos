@@ -3,6 +3,65 @@ import VeilEngine
 import VeilProtocol
 
 extension ACPSession {
+    func compact() async throws {
+        guard profile.compaction else { throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind]) }
+        guard !rpc.isClosed, !state.withLock(\.closed) else { throw ProviderFailure(VPErrorCode.providerSessionLost) }
+        guard state.withLock(\.turn) == nil else { throw ProviderFailure(VPErrorCode.threadBusy) }
+        let method = profile.extensions.compactMethod?(features.metadata)
+        if method != nil || profile.commandBridge {
+            return await runTurn(compaction: true) { [self] _, queued in
+                try await nativeCompaction(method: method, onQueued: queued)
+            }
+        }
+        // agy can advertise commands after session/new or session/resume replies.
+        // Match the catalog probe's grace period only when compaction needs it.
+        let deadline = ContinuousClock.now + .milliseconds(1500)
+        while state.withLock({ $0.commands == nil && !$0.closed }),
+              !rpc.isClosed, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try Task.checkCancellation()
+        let (closed, advertised) = state.withLock { ($0.closed, $0.commands) }
+        guard !rpc.isClosed, !closed else { throw ProviderFailure(VPErrorCode.providerSessionLost) }
+        let canCompact: Bool
+        if let advertised {
+            canCompact = advertised.contains("compact")
+        } else {
+            canCompact = profile.extensions.compactMethod == nil
+                && (advertisedSlashCommands.contains("compact") || profile.extensions.fallbackSlashCompact)
+        }
+        guard canCompact else {
+            throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind])
+        }
+        let params: JSONValue = ["sessionId": sessionID, "prompt": [["type": "text", "text": "/compact"]]]
+        await runPrompt(params, compaction: true)
+    }
+
+    private func nativeCompaction(method: String?, onQueued: @escaping @Sendable () -> Void) async throws -> TurnOutcome {
+        let result: JSONValue
+        do {
+            if let method {
+                result = try await rpc.request(method, ["sessionId": sessionID], timeout: .seconds(600),
+                                               orderedReply: true, onQueued: onQueued)
+            } else {
+                result = try await bridgeReplies.send(timeout: .seconds(600), timedOutError: {
+                    JSONRPCConnection.Failure.timedOut("_veil/compact")
+                }) { [self] seq in
+                    rpc.notify("_veil/compact", ["sessionId": sessionID, "seq": .int(seq)])
+                    onQueued()
+                    return true
+                }
+            }
+        } catch JSONRPCConnection.Failure.timedOut {
+            rpc.notify("session/cancel", ["sessionId": sessionID])
+            return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
+        }
+        if result["cancelled"] == true { return .interrupted }
+        if result["success"] == true { return .completed }
+        if result["empty"] == true { return .failed(DomainError(VPErrorCode.turnNothingToCompact)) }
+        return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
+    }
+
     /// DSH's ACP server forwards slash lines as plain prompt text. Native commands
     /// (excluding local/Veil skills, which DSH resolves on `session/prompt`) run
     /// through the Cordis plugin's `commands` registry instead.

@@ -105,4 +105,28 @@ extension DecisionContext {
             }
         }
     }
+
+    /// A compaction turn carries no conversation of its own; when it fails,
+    /// is interrupted, or is skipped ahead of a queued message, preserve sync
+    /// continuity for non-closed sessions already caught up to the prior turn.
+    mutating func preserveSyncAcrossUnrunCompaction(in thread: ThreadRecord, turn: TurnRecord) {
+        guard turn.compaction, turn.handoffDeferred != true, turn.ordinal > 1 else { return }
+        let cutoff = state.items.values.lazy.filter { $0.turnID == turn.id }.map(\.ordinal).max() ?? 0
+        let candidates: [SessionID] = if let sessionID = turn.sessionID {
+            [sessionID]
+        } else {
+            state.sessions.values
+                .filter { $0.threadID == thread.id && $0.status != .closed && $0.nativeSessionID != nil }
+                .map(\.id)
+                .sorted()
+        }
+        for id in candidates {
+            guard var session = state.sessions[id],
+                  session.status != .closed, session.nativeSessionID != nil,
+                  thread.seenTurns(session) == turn.ordinal - 1 else { continue }
+            session.lastSyncedTurnOrdinal = turn.ordinal
+            session.lastSyncedOrdinal = max(session.lastSyncedOrdinal, cutoff)
+            put(session)
+        }
+    }
 }

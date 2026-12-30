@@ -99,6 +99,7 @@ extension DecisionContext {
                 firstTurn.completedAt = now
                 firstTurn.pendingInput = []
                 put(firstTurn)
+                preserveSyncAcrossUnrunCompaction(in: thread, turn: firstTurn)
                 if let handoffID = firstTurn.handoffItemID, var item = state.items[handoffID], item.status == .inProgress {
                     item.status = .interrupted
                     item.updatedAt = now

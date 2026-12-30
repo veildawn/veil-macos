@@ -349,6 +349,7 @@ actor SessionManager {
         if record.capabilities.nativeCompactWindow == true { request.compactWindow = record.preferences.compactWindow }
         request.selectedModel = selected
         request.defaultModelID = record.models.first(where: \.isDefault)?.id
+        request.advertisedSlashCommands = Set(record.slashCommands.map { $0.name.lowercased() })
         request.environment["VEIL_THREAD_ID"] = effect.threadID.rawValue
         request.environment["VEIL_DRIVER"] = effect.driver
         if let model = effect.selection.model ?? request.defaultModelID {
