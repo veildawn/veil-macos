@@ -50,10 +50,17 @@ public final class ProtocolTrace: Sendable {
 
     private static func containsSecretMarker(_ line: Data) -> Bool {
         let text = String(decoding: line, as: UTF8.self).lowercased()
+        // WorkBuddy echoes answers on both channels. The final patch can also
+        // contain previous file contents that were never in the tool input.
+        if text.contains("codebuddy.ai"), text.contains("resolveinterruption") || text.contains("askuserquestion")
+            || (text.contains("requestchangesdiff") && text.contains("git_patch")) { return true }
+        if text.contains("steer"), text.contains("contentblocks") { return true }
+        // mcode forwards custom endpoint errors verbatim, including rejected keys.
+        if text.contains("byok provider custom_provider:"), text.contains("upstream error:") { return true }
         let markers = [
             "mcp_servers", "mcpservers", "authorization", "bearer ", "veil_mcp_token",
             "access_token", "refresh_token", "id_token", "api_key", "apikey",
-            "x-api-key", "credential", "secret", "password", "email",
+            "x-api-key", "custom_model_auth", "invalid api key", "credential", "secret", "password", "email",
         ]
         return markers.contains { text.contains($0) }
     }

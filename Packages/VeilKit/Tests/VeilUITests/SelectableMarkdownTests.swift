@@ -1,5 +1,6 @@
 import SwiftUI
 import Testing
+import VeilProtocol
 @testable import VeilUI
 
 @MainActor
@@ -64,6 +65,50 @@ import Testing
             if width == 480 && text == source { #expect(view.frame.height == initialHeight) }
             else { #expect(view.frame.height > initialHeight) }
         }
+    }
+
+    @Test func finishingAShortReplyKeepsTheReaderSelection() throws {
+        _ = NSApplication.shared
+        let positions = TimelineRowPositions()
+        let measurements = TimelineHistoryMeasurements()
+        func conversation(_ status: VPItemStatus) -> some View {
+            let items = (0..<24).map { i in
+                VPItem.with {
+                    $0.id = "row-\(i)"
+                    $0.turnID = "turn-\(i / 2)"
+                    $0.ordinal = UInt64(i + 1)
+                    $0.kind = i.isMultiple(of: 2) ? .userMessage : .assistantMessage
+                    $0.status = i == 23 ? status : .completed
+                    $0.text = "Message \(i)"
+                }
+            }
+            return ScrollView {
+                TimelineRowStack(TimelinePresentation(items), expandedTurns: [], spacing: 0, measurements: measurements) { row in
+                    if row.id == "row-23", case .assistant(let item) = row.value {
+                        SelectableMarkdown(value: AttributedString(item.text), size: 14, weight: .regular, muted: false)
+                            .trackTimelineRow(row, in: positions)
+                    } else {
+                        Color.clear.frame(height: 8)
+                    }
+                }.trackTimelineDocument(positions)
+            }
+        }
+        let host = NSHostingView(rootView: conversation(.inProgress))
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: 0, width: 540, height: 400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let text = try #require(findTextView(in: host))
+        let selection = NSRange(location: 1, length: 4)
+        window.makeFirstResponder(text)
+        text.setSelectedRange(selection)
+        host.rootView = conversation(.completed)
+        host.layoutSubtreeIfNeeded()
+        #expect(findTextView(in: host) === text)
+        #expect(window.firstResponder === text)
+        #expect(text.selectedRange() == selection)
     }
 
     @Test func copyPlainReplyAndWebLink() throws {
@@ -213,5 +258,148 @@ import Testing
         }
         #expect(badgeImages.count == 2)
         #expect(badgeImages[0] === badgeImages[1])
+    }
+
+    @Test func findRestoresInlineBackgroundsAcrossUnicodeAndLinkRuns() throws {
+        let view = MarkdownTextView()
+        let rich = InlineText.attributed("💬 检查 **Hello** `HELLO` [hello](https://example.org) 👩🏽‍💻 café", size: 14)
+        let markdown = SelectableMarkdown(value: rich, size: 14, weight: .regular, muted: false)
+        markdown.updateText(view, query: "")
+        let storage = try #require(view.textStorage)
+        view.frame = CGRect(x: 0, y: 0, width: 640, height: 100)
+        if let container = view.textContainer { view.layoutManager?.ensureLayout(for: container) }
+        let original = NSAttributedString(attributedString: storage)
+        let code = (view.string as NSString).range(of: "HELLO")
+        let name = (view.string as NSString).range(of: "hello")
+        #expect(storage.attribute(.backgroundColor, at: code.location, effectiveRange: nil) != nil)
+        view.setSelectedRange(name)
+        markdown.updateText(view, query: " hello ")
+        for word in ["Hello", "HELLO", "hello"] {
+            let index = (view.string as NSString).range(of: word).location
+            let color = storage.attribute(.backgroundColor, at: index, effectiveRange: nil) as? NSColor
+            #expect(color == NSColor.systemOrange.withAlphaComponent(0.55))
+        }
+        markdown.updateText(view, query: "CAFE\u{301}")
+        let accent = (view.string as NSString).range(of: "café")
+        #expect(storage.attribute(.backgroundColor, at: accent.location, effectiveRange: nil) != nil)
+        #expect(storage.attribute(.backgroundColor, at: name.location, effectiveRange: nil) == nil)
+        markdown.updateText(view, query: "missing")
+        #expect(storage.isEqual(to: original))
+        #expect(view.selectedRange() == name)
+        markdown.updateText(view, query: "Hello HELLO")
+        let combined = try #require(view.firstHighlight(for: "Hello HELLO"))
+        markdown.updateText(view, query: "HELLO")
+        let single = try #require(view.firstHighlight(for: "HELLO"))
+        #expect(combined.width > single.width * 1.5)
+        markdown.updateText(view, query: "")
+        #expect(view.firstHighlight(for: "") == nil)
+        #expect(storage.isEqual(to: original))
+        #expect(view.selectedRange() == name)
+    }
+
+    @Test func streamingCanCompleteAndThenRemoveAMatchAcrossAnAppendBoundary() throws {
+        let view = MarkdownTextView()
+        func update(_ text: String) {
+            SelectableMarkdown(code: text, highlighted: nil, wrap: false).updateText(view, query: "🙂next")
+        }
+        update("let a = 🙂ne")
+        let storage = try #require(view.textStorage)
+        #expect(storage.attribute(.backgroundColor, at: 8, effectiveRange: nil) == nil)
+        update("let a = 🙂next")
+        #expect(storage.attribute(.backgroundColor, at: 8, effectiveRange: nil) != nil)
+        update("let a = 🙂")
+        #expect(storage.attribute(.backgroundColor, at: 8, effectiveRange: nil) == nil)
+        #expect(view.string == "let a = 🙂")
+    }
+
+    @Test func streamingHighlightsAgreeWithAFreshScanAcrossLinesAndGraphemeChanges() throws {
+        let parts = ["let title = ", "tit", "le\n", "ca", "fe", "\u{301}", " TITLE", "\r", "\n", "🧑", "🏽", "\u{200d}", "💻",
+                     " title", "\n", "TITLE", " aaa", "a", "A", "a", "\n", "Café"]
+        for needle in ["tiTle", "e", "cafe\u{301}", "🧑🏽‍💻", "title\ntitle", "aa", "absent"] {
+            let view = MarkdownTextView()
+            var text = ""
+            for (i, part) in parts.enumerated() {
+                text += part
+                let block = SelectableMarkdown(code: text, highlighted: nil, wrap: false)
+                block.updateText(view, query: needle)
+                if i == 0 { view.setSelectedRange(NSRange(location: 0, length: 3)) }
+                let fresh = MarkdownTextView()
+                block.updateText(fresh, query: needle)
+                let expected = try #require(fresh.textStorage)
+                #expect(view.textStorage?.isEqual(to: expected) == true, "query \(needle), part \(i)")
+                #expect(view.selectedRange() == NSRange(location: 0, length: 3))
+            }
+            let block = SelectableMarkdown(code: text, highlighted: nil, wrap: false)
+            block.updateText(view, query: "")
+            #expect(view.textStorage?.isEqual(to: block.attributedText()) == true)
+        }
+    }
+
+    @Test func appendingStyledRunsAndChangingTheQueryRestoresAllPriorAttributes() throws {
+        let view = MarkdownTextView()
+        let prefix = "**Swift** and `Swift` [Swift](https://swift.org) text"
+        for (suffix, query) in [("", "swift"), (" Sw", "swift"), (" Swift", "swift"), (" Swift code", "code"),
+                                (" Swift code and `code`", ""), (" Swift code and `code`.", "swift")] {
+            let rich = InlineText.attributed(prefix + suffix, size: 14)
+            let markdown = SelectableMarkdown(value: rich, size: 14, weight: .regular, muted: false)
+            markdown.updateText(view, query: query)
+            let fresh = MarkdownTextView()
+            markdown.updateText(fresh, query: query)
+            let expected = try #require(fresh.textStorage)
+            #expect(view.textStorage?.isEqual(to: expected) == true)
+        }
+    }
+
+    @Test func reuseClearsTextLinksSelectionAndFormattingAcrossRows() throws {
+        _ = NSApplication.shared
+        MarkdownTextPool.clear()
+        defer { MarkdownTextPool.clear() }
+        let view = MarkdownTextView()
+        let source = InlineText.attributed("**old** [link](https://github.com/example/repo)", size: 14)
+        let previous = SelectableMarkdown(value: source, size: 14, weight: .semibold, muted: true)
+        previous.updateText(view, query: "old")
+        let original = view.string
+        #expect(original.contains("link"))
+        view.openLink = { _ in Issue.record("Link handler outlived its row") }
+        view.setSelectedRange(NSRange(location: 2, length: 0))
+        let host = SelectableMarkdown.TextHost(view)
+        SelectableMarkdown.dismantleNSView(host, coordinator: ())
+        #expect(view.superview == nil)
+        #expect(view.string.isEmpty)
+        #expect(view.selectedRange() == NSRange(location: 0, length: 0))
+        #expect(view.openLink == nil)
+        #expect(!view.tracksGitHub)
+        #expect(MarkdownTextPool.acquire(tracksWidth: false) == nil)
+        let reused = try #require(MarkdownTextPool.acquire(tracksWidth: true))
+        #expect(reused === view)
+        // An identical source must still populate the emptied text storage.
+        previous.updateText(reused, query: "old")
+        #expect(reused.string == original)
+        let next = SelectableMarkdown(value: AttributedString("新的内容"), size: 16, weight: .regular, muted: false)
+        next.updateText(reused, query: "")
+        #expect(reused.textStorage?.isEqual(to: next.attributedText()) == true)
+    }
+
+    @Test func selectionOversizeAndWrappingKeepTextViewsSeparate() throws {
+        _ = NSApplication.shared
+        MarkdownTextPool.clear()
+        defer { MarkdownTextPool.clear() }
+        let selected = MarkdownTextView()
+        selected.string = "copy"
+        selected.setSelectedRange(NSRange(location: 0, length: 3))
+        MarkdownTextPool.release(selected)
+        #expect(selected.string == "copy")
+        #expect(MarkdownTextPool.acquire(tracksWidth: true) == nil)
+        let large = MarkdownTextView()
+        large.string = String(repeating: "x", count: 8200)
+        MarkdownTextPool.release(large)
+        #expect(MarkdownTextPool.acquire(tracksWidth: true) == nil)
+        let code = MarkdownTextView(tracksWidth: false)
+        MarkdownTextPool.release(code)
+        #expect(MarkdownTextPool.acquire(tracksWidth: true) == nil)
+        #expect(MarkdownTextPool.acquire(tracksWidth: false) === code)
+        MarkdownTextPool.release(code)
+        MarkdownTextPool.clear()
+        #expect(MarkdownTextPool.acquire(tracksWidth: false) == nil)
     }
 }

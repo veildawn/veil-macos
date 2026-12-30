@@ -43,19 +43,19 @@ import VeilTransport
             try await Task.sleep(for: .seconds(10))
             return .init(action: .split, confidence: 1)
         }
-        #expect(await decisions.advice(for: id, context: context) { true } == nil)
+        #expect(await decisions.advice(for: id, context: context) { _ in true } == nil)
         #expect(calls.withLock { $0 } == 0)
         let local = try await decisions.update(.with { $0.mode = .local })
         #expect(!local.configured && local.effective == .local)
-        let hint = await decisions.advice(for: id, context: context) { true }
+        let hint = await decisions.advice(for: id, context: context) { _ in true }
         #expect(hint?.contains("Local rule") == true)
         #expect(calls.withLock { $0 } == 0)
         _ = try await decisions.update(.with { $0.mode = .assist; $0.apiKey = "example" })
-        #expect(await decisions.advice(for: id, context: context) { true } == nil)
-        #expect(await decisions.advice(for: id, context: context) { true } == nil)
+        #expect(await decisions.advice(for: id, context: context) { _ in true } == nil)
+        #expect(await decisions.advice(for: id, context: context) { _ in true } == nil)
         let polls = OSAllocatedUnfairLock(initialState: 0)
         let start = ContinuousClock.now
-        let value = await decisions.advice(for: id, context: context) {
+        let value = await decisions.advice(for: id, context: context) { _ in
             polls.withLock { $0 += 1; return $0 == 1 }
         }
         #expect(value == nil)
@@ -65,13 +65,45 @@ import VeilTransport
         #expect(try vault.listNames().isEmpty)
     }
 
+    @Test func aChangedSettingCancelsAnUnfinishedObservation() async throws {
+        let fixture = Fixture()
+        defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
+        let store = try EngineStore(path: fixture.directory + "/host.sqlite")
+        let call = OSAllocatedUnfairLock(initialState: (started: false, finished: false))
+        let decisions = ThreadDecisions(store: store, vault: InMemorySecretVault()) { _, _ in
+            call.withLock { $0.started = true }
+            defer { call.withLock { $0.finished = true } }
+            try await Task.sleep(for: .seconds(10))
+            return .init(action: .split, confidence: 1)
+        }
+        _ = try await decisions.update(.with { $0.mode = .observe; $0.apiKey = "example" })
+        let context = ThreadDecision(trigger: .user, goal: "Review", pendingChildren: 0, returnedFailure: false, hasChanges: false)
+        let deadline = ContinuousClock.now + .seconds(2)
+        let value = await decisions.advice(for: .make(), context: context, record: { _, _, _ in
+            Issue.record("An obsolete observation was recorded")
+        }) { _ in true }
+        #expect(value == nil)
+        while !call.withLock({ $0.started }) && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(call.withLock { $0.started && !$0.finished })
+        _ = try await decisions.update(.with { $0.mode = .primary; $0.apiKey = "" })
+        while !call.withLock({ $0.finished }) && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(call.withLock { $0.finished })
+        await decisions.stop()
+    }
+
     @Test(arguments: [VPDecisionMode.observe, .assist])
     func roleFreeThreadRunsThroughHost(mode: VPDecisionMode) async throws {
         let fixture = Fixture()
         defer { try? FileManager.default.removeItem(atPath: fixture.directory) }
         var config = fixture.configuration()
+        let replied = OSAllocatedUnfairLock(initialState: false)
         let provider: ThreadDecisions.Decide = { context, _ in
             #expect(context.trigger == .user)
+            // An observation completes only after the provider has answered.
+            // Waiting for it on the start lane would make this impossible.
+            if mode == .observe {
+                while !replied.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+            }
             return .init(action: .proceed, confidence: 0.92)
         }
         config.makeDecisions = { ThreadDecisions(store: $0, vault: InMemorySecretVault(), decide: provider) }
@@ -102,8 +134,17 @@ import VeilTransport
                 try await Task.sleep(for: .milliseconds(25))
             }
             let echo = try #require(messages.first { $0.item.kind == .assistantMessage })
+            replied.withLock { $0 = true }
             #expect(echo.text.contains("Jev suggestion") == (mode == .assist))
             #expect(messages.first { $0.item.kind == .userMessage }?.text == "Review this example")
+            if mode == .observe {
+                while ContinuousClock.now < deadline {
+                    if try await context.decisions.settings(created.threadID).lastAction == "proceed" { break }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                let turns = try context.store.turns(in: id)
+                #expect(turns.first?.decisions?.contains { $0.source == "observe" && $0.action == "proceed" } == true)
+            }
             let result = try await context.decisions.settings(created.threadID)
             #expect(result.mode == .inherit && result.effective == mode)
             #expect(result.lastAction == "proceed")
@@ -270,10 +311,10 @@ extension ThreadDecisionsTests {
                 $0.message.text = "Check this example"
             })
             let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-            var result = try await client.call(.threadProgressGet, scope)
+            var result = try await client.call(.threadProgressGet, .with { $0.threadID = scope.threadID })
             while ContinuousClock.now < deadline && !["met", "verified", "unverified", "blocked", "stalled", "repeatedFailure"].contains(result.phase) {
                 try await Task.sleep(for: .milliseconds(25))
-                result = try await client.call(.threadProgressGet, scope)
+                result = try await client.call(.threadProgressGet, .with { $0.threadID = scope.threadID })
             }
             let calls = try context.store.items(in: id, before: nil, limit: 16, maxTextBytes: 512).items.compactMap { $0.item.toolCall }
             #expect(calls.filter { $0.tool == "veil_goal_report" }.count == rounds)

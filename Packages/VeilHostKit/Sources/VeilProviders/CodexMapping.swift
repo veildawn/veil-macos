@@ -17,8 +17,15 @@ enum CodexMapping {
     /// Unified four-tier Codex realization: a read-only sandbox is what makes
     /// Supervised ask about writes; workspace-write accepts ordinary edits;
     /// Auto keeps the same sandbox but routes review to Codex's auto reviewer.
-    static func policy(_ mode: RuntimeMode) -> PermissionPolicy {
-        switch mode {
+    static func policy(_ mode: RuntimeMode, readOnlyRole: Bool = false) -> PermissionPolicy {
+        // An untrusted command approval may authorize an unsandboxed retry.
+        // Workers cannot receive such a grant. Keep reads in the native
+        // sandbox and let the engine reject every request to escalate.
+        if readOnlyRole {
+            return PermissionPolicy(approvalPolicy: "on-request", approval: "on-request", reviewer: "user",
+                                    sandbox: "read-only", sandboxPolicy: ["type": "readOnly", "networkAccess": false])
+        }
+        return switch mode {
         case .supervised:
             PermissionPolicy(approvalPolicy: "untrusted", approval: "untrusted", reviewer: "user", sandbox: "read-only", sandboxPolicy: ["type": "readOnly"])
         case .autoAcceptEdits:

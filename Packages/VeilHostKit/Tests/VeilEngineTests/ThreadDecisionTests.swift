@@ -57,9 +57,25 @@ extension ThreadDecisionTests {
                            returnedFailure: failed, hasChanges: false).localChoice
         }
         #expect(choice("并行验证", .user, 0, false) == .split)
+        #expect(choice("修复并发 bug", .user, 0, false) == .proceed)
+        #expect(choice("独立完成并行任务", .user, 0, false) == .proceed)
+        #expect(choice("Run in parallel without subagents", .user, 0, false) == .proceed)
         #expect(choice("不要委派，并行验证", .user, 0, false) == .proceed)
         #expect(choice("Review", .child, 1, false) == .wait)
         #expect(choice("Review", .child, 0, true) == .investigate)
         #expect(choice("Review", .child, 0, false) == .synthesize)
+    }
+
+    @Test func externalSuggestionsRespectOpenStepsAndVerificationFailures() {
+        var context = ThreadDecision(trigger: .child, goal: "Verify", pendingChildren: 0, returnedFailure: false, hasChanges: false)
+        context.unfinishedSteps = 1
+        #expect(context.resolve(.synthesize, confidence: 1).label == "unavailable")
+        #expect(context.localChoice == .investigate)
+        context.unfinishedSteps = 0
+        context.verificationFailures = 1
+        #expect(context.resolve(.synthesize, confidence: 1).label == "unavailable")
+        var retry = ThreadDecision(trigger: .continuation, goal: "Delegate", pendingChildren: 0, returnedFailure: false, hasChanges: false)
+        retry.verificationFailures = 1
+        #expect(retry.resolve(.split, confidence: 1).label == "unavailable")
     }
 }

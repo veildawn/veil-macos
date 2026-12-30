@@ -4,6 +4,22 @@ import VeilProtocol
 /// The sidebar filter shared by the Mac thread list.
 public enum SidebarFilter: String, CaseIterable, Sendable {
     case all, needsYou, running
+
+    func includes(_ thread: VPThreadSummary) -> Bool {
+        switch self {
+        case .all: true
+        case .needsYou: thread.group == .needsYou || thread.pendingRequests > 0
+        case .running: [.starting, .running, .queued, .preparing, .waitingApproval, .waitingAnswer].contains(thread.status)
+        }
+    }
+}
+
+extension VPThreadSummary {
+    var isHiddenSidebarChild: Bool {
+        pipelineTemplate.isEmpty && !roleID.isEmpty && !parentThreadID.isEmpty && !pinned
+    }
+
+    var isSidebarWaiting: Bool { group == .needsYou || (pinned && pendingRequests > 0) }
 }
 
 /// The thread rows of the Mac sidebar. Attention rows take priority; rows in
@@ -36,19 +52,14 @@ public struct SidebarPlan: Sendable, Equatable {
                 expandedProjects: Set<String>, searchMatches: Set<String> = [], recentLimit: Int = .max,
                 projectLimit: Int = .max, projectLimits: [String: Int] = [:], selectedThread: String? = nil,
                 title: (VPThreadSummary) -> String = { $0.title }) {
-        let needle = query.trimmingCharacters(in: .whitespaces)
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         // Team chats have a page of their own (MA-50).
-        visible = threads
-            .filter { !TeamPlan.isChat($0) }
-            .filter { $0.pipelineTemplate.isEmpty && !$0.roleID.isEmpty && !$0.parentThreadID.isEmpty ? !needle.isEmpty || filter != .all || $0.pinned : true }
-            .filter { thread in
-                switch filter {
-                case .all: true
-                case .needsYou: thread.group == .needsYou || thread.pendingRequests > 0
-                case .running: [.starting, .running, .queued, .preparing, .waitingApproval, .waitingAnswer].contains(thread.status)
-                }
-            }
-            .filter { needle.isEmpty || searchMatches.contains($0.id) || title($0).localizedCaseInsensitiveContains(needle) || $0.branch.localizedCaseInsensitiveContains(needle) }
+        visible = threads.filter { thread in
+            !TeamPlan.isChat(thread) && filter.includes(thread)
+                && (!needle.isEmpty || filter != .all || !thread.isHiddenSidebarChild)
+                && (needle.isEmpty || searchMatches.contains(thread.id) || title(thread).localizedCaseInsensitiveContains(needle)
+                    || thread.branch.localizedCaseInsensitiveContains(needle))
+        }
         // Read each sort key once. The generated getters are too slow to call from every comparison.
         let keys = visible.map { ($0.pinned ? 1 : 0, $0.createdAtMs, $0.id) }
         visible = visible.indices.sorted { keys[$0] > keys[$1] }.map { visible[$0] }
@@ -66,7 +77,7 @@ public struct SidebarPlan: Sendable, Equatable {
         // but the rows themselves stay in Recent (as do removed projects).
         for project in projects { self.projects[project.id] = ProjectRows() }
         for thread in visible {
-            if thread.group == .needsYou || (thread.pinned && thread.pendingRequests > 0) {
+            if thread.isSidebarWaiting {
                 waiting.append(thread)
                 continue
             }

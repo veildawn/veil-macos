@@ -1272,6 +1272,16 @@ public nonisolated struct VPThreadCreateRequest: @unchecked Sendable {
     set {_uniqueStorage()._baseBranch = newValue}
   }
 
+  /// Local Mac only. Applies before scheduling the first primary turn.
+  public var initialPolicy: VPThreadPolicy {
+    get {_storage._initialPolicy ?? VPThreadPolicy()}
+    set {_uniqueStorage()._initialPolicy = newValue}
+  }
+  /// Returns true if `initialPolicy` has been explicitly set.
+  public var hasInitialPolicy: Bool {_storage._initialPolicy != nil}
+  /// Clears the value of `initialPolicy`. Subsequent reads from it will return its default value.
+  public mutating func clearInitialPolicy() {_uniqueStorage()._initialPolicy = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5735,7 +5745,7 @@ nonisolated extension VPMessageInput: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 nonisolated extension VPThreadCreateRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ThreadCreateRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0\u{3}workspace_mode\0\u{3}work_mode\0\u{1}selection\0\u{3}runtime_mode\0\u{1}title\0\u{3}initial_message\0\u{3}role_id\0\u{3}initial_route\0\u{3}base_branch\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0\u{3}workspace_mode\0\u{3}work_mode\0\u{1}selection\0\u{3}runtime_mode\0\u{1}title\0\u{3}initial_message\0\u{3}role_id\0\u{3}initial_route\0\u{3}base_branch\0\u{3}initial_policy\0")
 
   fileprivate class _StorageClass {
     var _projectID: String = String()
@@ -5748,6 +5758,7 @@ nonisolated extension VPThreadCreateRequest: SwiftProtobuf.Message, SwiftProtobu
     var _roleID: String = String()
     var _initialRoute: VPModelSelection? = nil
     var _baseBranch: String = String()
+    var _initialPolicy: VPThreadPolicy? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5768,6 +5779,7 @@ nonisolated extension VPThreadCreateRequest: SwiftProtobuf.Message, SwiftProtobu
       _roleID = source._roleID
       _initialRoute = source._initialRoute
       _baseBranch = source._baseBranch
+      _initialPolicy = source._initialPolicy
     }
   }
 
@@ -5796,6 +5808,7 @@ nonisolated extension VPThreadCreateRequest: SwiftProtobuf.Message, SwiftProtobu
         case 8: try { try decoder.decodeSingularStringField(value: &_storage._roleID) }()
         case 9: try { try decoder.decodeSingularMessageField(value: &_storage._initialRoute) }()
         case 10: try { try decoder.decodeSingularStringField(value: &_storage._baseBranch) }()
+        case 11: try { try decoder.decodeSingularMessageField(value: &_storage._initialPolicy) }()
         default: break
         }
       }
@@ -5838,6 +5851,9 @@ nonisolated extension VPThreadCreateRequest: SwiftProtobuf.Message, SwiftProtobu
       if !_storage._baseBranch.isEmpty {
         try visitor.visitSingularStringField(value: _storage._baseBranch, fieldNumber: 10)
       }
+      try { if let v = _storage._initialPolicy {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5857,6 +5873,7 @@ nonisolated extension VPThreadCreateRequest: SwiftProtobuf.Message, SwiftProtobu
         if _storage._roleID != rhs_storage._roleID {return false}
         if _storage._initialRoute != rhs_storage._initialRoute {return false}
         if _storage._baseBranch != rhs_storage._baseBranch {return false}
+        if _storage._initialPolicy != rhs_storage._initialPolicy {return false}
         return true
       }
       if !storagesAreEqual {return false}

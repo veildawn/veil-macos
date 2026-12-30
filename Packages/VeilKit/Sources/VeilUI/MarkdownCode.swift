@@ -17,7 +17,7 @@ public struct CodeBlockView: View {
     let code: String
     private var file: String?
     @State private var wrap = false
-    @State private var copied = false
+    @State private var copyConfirmation: UUID?
     @State private var highlighted: Highlighted?
 
     public init(language: String?, code: String) {
@@ -49,34 +49,7 @@ public struct CodeBlockView: View {
         }
         let pending = canHighlight && colorized == nil ? key : nil
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 10, weight: .semibold))
-                if let file {
-                    Text(verbatim: HiddenControlVisuals.visualize(file))
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .help(Text(verbatim: file))
-                } else if let name = CodeLanguage.displayName(language) {
-                    Text(verbatim: name)
-                } else {
-                    Text("code.language.none", bundle: .module)
-                }
-                Spacer()
-                Button { wrap.toggle() } label: {
-                    Image(systemName: "arrow.right.to.line").foregroundStyle(wrap ? VeilTheme.accent : VeilTheme.secondaryText)
-                }
-                .help(Text("code.wrap", bundle: .module))
-                Button(action: copy) {
-                    Image(systemName: copied ? "checkmark" : "square.on.square")
-                }
-                .help(Text(copied ? "code.copied" : "code.copy", bundle: .module))
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(VeilTheme.secondaryText)
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
+            header
 
             if file != nil {
                 Divider()
@@ -106,32 +79,54 @@ public struct CodeBlockView: View {
         }
     }
 
-    private func codeBody(_ key: HighlightKey, highlighted: AttributedString?) -> some View {
-        // Keep one text storage and selection as the stream grows and changes color.
-        let text = SelectableMarkdown(code: key.code, highlighted: highlighted, wrap: wrap)
-        return Group {
-            if wrap {
-                text
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+    private var header: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .padding(.trailing, 4)
+                .accessibilityHidden(true)
+            if let file {
+                let label = HiddenControlVisuals.visualize(file)
+                Text(verbatim: label).truncationMode(.head).help(Text(verbatim: label))
+            } else if let name = CodeLanguage.displayName(language) {
+                Text(verbatim: HiddenControlVisuals.visualize(name))
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    text.fixedSize()
-                }
+                Text("code.language.none", bundle: .module)
             }
+            Spacer(minLength: 0)
+            Button { wrap.toggle() } label: {
+                Image(systemName: "arrow.right.to.line")
+                    .foregroundStyle(wrap ? VeilTheme.accent : VeilTheme.secondaryText)
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .help(Text("code.wrap", bundle: .module))
+            .accessibilityLabel(Text("code.wrap", bundle: .module))
+            .accessibilityAddTraits(wrap ? .isSelected : [])
+            let copied = copyConfirmation != nil
+            Button { VeilClipboard.copy(code, confirming: $copyConfirmation) } label: {
+                Image(systemName: copied ? "checkmark" : "square.on.square")
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .help(Text(copied ? "code.copied" : "code.copy", bundle: .module))
+            .accessibilityLabel(Text(copied ? "code.copied" : "code.copy", bundle: .module))
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
+        .lineLimit(1)
+        .buttonStyle(.plain)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(VeilTheme.secondaryText)
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .padding(.top, 2)
+        .frame(minHeight: 33)
     }
 
-    private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(code, forType: .string)
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
+    private func codeBody(_ key: HighlightKey, highlighted: AttributedString?) -> some View {
+        // Keep one text storage and selection as the stream grows and changes color.
+        SelectableMarkdown(code: key.code, highlighted: highlighted, wrap: wrap)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 12)
     }
 }
 

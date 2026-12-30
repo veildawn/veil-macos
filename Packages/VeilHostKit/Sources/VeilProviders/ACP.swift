@@ -295,6 +295,7 @@ public struct ACPProfile: Sendable {
                                           isolation: isolation, apiKeySupport: apiKeySupport,
                                           supportsCustomModelProviders: multiProvider, additiveLogin: multiProvider)
         descriptor.policy = extensions.policy
+        if let rollback = extensions.rollback { descriptor.policy.rollback = .tagged(rollback.boundary) }
         descriptor.apiKeyEnvironment = apiKeyEnvironment
         return descriptor
     }
@@ -306,7 +307,8 @@ public struct ACPProfile: Sendable {
             nativeModes: sessionModes, clientModes: clientModes, fallbacks: modeFallbacks,
             resume: resume, steer: steering != .unavailable, imageInput: imageInput,
             usageReporting: usageReporting, compaction: compaction, accountUsage: usageCommand != nil || usageFetcher != nil,
-            nativeSubagents: subagentFormat != nil, modelSwitchInSession: true, rollback: transport.rollback)
+            nativeSubagents: subagentFormat != nil, modelSwitchInSession: true, systemInstructions: transport.appendSystemPromptFlag != nil,
+            rollback: transport.rollback || extensions.rollback != nil)
         if capabilities.rollback { capabilities.rollbackStopsAtCompaction = true }
         capabilities.videoInput = videoInput
         capabilities.mcpInlineVideoResource = mcpInlineVideoResource
@@ -334,10 +336,14 @@ public struct ACPDriver: ProviderDriver {
     }
 
     func launchACP(_ path: String, instance: InstanceID, environment: [String: String], directory: String,
-                   fileAccess: SessionFileAccess = .standard) async throws -> ACPStartup.Launch {
+                   fileAccess: SessionFileAccess = .standard, systemInstructions: String? = nil) async throws -> ACPStartup.Launch {
         @Sendable func spawn() throws -> ChildProcess {
+            var arguments = profile.arguments
+            if let flag = profile.transport.appendSystemPromptFlag, let systemInstructions, !systemInstructions.isEmpty {
+                arguments += [flag, systemInstructions]
+            }
             do {
-                return try fileAccess.launch(executable: path, arguments: profile.arguments, environment: environment, directory: directory)
+                return try fileAccess.launch(executable: path, arguments: arguments, environment: environment, directory: directory)
             } catch {
                 throw ProviderFailure(VPErrorCode.providerProcessExited, ["driver": kind, "reason": "spawn"])
             }
@@ -395,7 +401,7 @@ public struct ACPDriver: ProviderDriver {
         if let session = try await runtime?.open(path, profile, request) { return session }
         let environment = profile.extensions.sessionEnvironment(request.instanceID, request.environment)
         let launch = try await launchACP(path, instance: request.instanceID, environment: environment, directory: request.workspacePath,
-                                         fileAccess: request.fileAccess)
+                                         fileAccess: request.fileAccess, systemInstructions: request.systemInstructions)
         let process = launch.process
         request.processObserver?.started(process.stamp, kind: kind, owner: request.sessionID.rawValue)
         let stderrTail = StderrTailBuffer()

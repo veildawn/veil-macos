@@ -82,6 +82,31 @@ import Testing
         #expect(board.string(forType: .string) == "First\nSecond")
     }
 
+    @Test func itemSeparatorsKeepLayoutWithoutExtendingCodeOrLinks() throws {
+        let url = "https://github.com/example/project/commit/abcd1234567890"
+        let source = "- Run `make test`\n- See [details](https://example.com/)\n- \(url)\n- Next"
+        let text = try #require(textViews(in: host(source)).first)
+        let storage = try #require(text.textStorage)
+        let string = storage.string as NSString
+        let code = string.range(of: "make test")
+        let link = string.range(of: "details")
+        try #require(code.location != NSNotFound && link.location != NSNotFound)
+        #expect(storage.attribute(.backgroundColor, at: code.location, effectiveRange: nil) != nil)
+        #expect(storage.attribute(.link, at: link.location, effectiveRange: nil) != nil)
+        for separator in [NSMaxRange(code), NSMaxRange(link)] {
+            let attributes = storage.attributes(at: separator, effectiveRange: nil)
+            #expect(attributes[.paragraphStyle] != nil)
+            #expect(attributes[.backgroundColor] == nil)
+            #expect(attributes[.link] == nil)
+            #expect(attributes[.toolTip] == nil)
+        }
+        text.setSelectedRange(NSRange(location: 0, length: storage.length))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        #expect(text.writeSelection(to: board, types: [.string]))
+        #expect(board.string(forType: .string) == "Run make test\nSee details\n\(url)\nNext")
+    }
+
     @Test func adjacentGroupsKeepTheItemRhythm() {
         let pitch = height(2) - height(1)
         // Ten items share a view; the eleventh starts the next one.
@@ -134,6 +159,54 @@ import Testing
         SelectableMarkdown(list: list("Item 0", "Item 1", "Item 2")).updateText(view, query: "")
         #expect((view.string as NSString).range(of: "Item 2").location != NSNotFound)
         #expect(view.selectedRange() == range)
+    }
+
+    @Test func streamedListAndParagraphTailsMatchFreshLayoutWithoutReplacingEarlierItems() throws {
+        let view = MarkdownTextView()
+        view.isEditable = false
+        let storage = try #require(view.textStorage)
+        func comparable(_ text: NSAttributedString) -> NSAttributedString {
+            // Each rendering makes new attachment objects for the markers.
+            let copy = NSMutableAttributedString(attributedString: text)
+            copy.removeAttribute(.attachment, range: NSRange(location: 0, length: copy.length))
+            return copy
+        }
+        func render(_ source: String, query: String = "正文") throws {
+            let blocks: [MarkdownListText.Block] = MarkdownParser.blocks(source).compactMap { block in
+                switch block {
+                case let .list(items): .list(items)
+                case let .paragraph(text): .paragraph(text)
+                case let .heading(level, title): .heading(level, title)
+                default: nil
+                }
+            }
+            let list = MarkdownListText(blocks: blocks, size: 14, muted: false, fileLinks: false)
+            let markdown = SelectableMarkdown(list: list)
+            markdown.updateText(view, query: query)
+            let fresh = MarkdownTextView()
+            fresh.isEditable = false
+            markdown.updateText(fresh, query: query)
+            let expected = try #require(fresh.textStorage)
+            #expect(comparable(storage).isEqual(to: comparable(expected)))
+            #expect(view.tracksGitHub == fresh.tracksGitHub)
+        }
+        let start = "- First\n- 正"
+        try render(start)
+        let marker = try #require(storage.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
+        let selected = NSRange(location: 1, length: 5)
+        view.setSelectedRange(selected)
+        let text = start + "文 **加粗**"
+        try render(text)
+        #expect(storage.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment === marker)
+        let extra = text + " 📝\n  - more\n\n### Title\n\n新段落"
+        try render(extra)
+        try render(extra + "，正文和 `code`", query: "code")
+        try render(extra + "，正文和 `code` [repo](https://github.com/example/project)", query: "")
+        #expect(storage.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment === marker)
+        #expect(view.selectedRange() == selected)
+        // A checked marker and a changed emphasis must invalidate the prefix.
+        try render("- [x] First\n- **正文**")
+        try render("- [ ] First\n- 正文\n- Last", query: "")
     }
 
     @Test func previewsAndLongItemsKeepOneViewPerItem() throws {

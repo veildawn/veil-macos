@@ -77,6 +77,9 @@ public struct StartTurnEffect: Codable, Sendable, Equatable {
     public var readOnlyRole: Bool?
     public var stageReport: Bool?
     package var decisionTrigger: ThreadDecision.Trigger?
+    /// These are engine-created result references, distinct from user mentions.
+    package enum WorkerResults: String, Codable, Sendable { case prerequisites, returns }
+    package var workerResults: WorkerResults?
     public var projectID: ProjectID? = nil
     /// The team member this turn belongs to (MA-50). The host reads the
     /// member's instructions and notes when it performs the effect.

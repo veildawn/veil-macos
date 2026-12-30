@@ -10,20 +10,36 @@ import VeilUI
 final class TeamSeen {
     static let shared = TeamSeen()
     private static let storageKey = "team.lastSeen"
-    private var seen: [String: Double]
+    @ObservationIgnored private var seen: [String: Double]
     private let defaults = UserDefaults.standard
 
     private init() {
         seen = defaults.dictionary(forKey: Self.storageKey) as? [String: Double] ?? [:]
     }
 
-    func lastSeen(_ chatID: String) -> Int64 {
-        Int64(((seen[chatID] ?? 0) * 1000).rounded())
+    // A row observes only its own receipt. The rail can read all receipts
+    // with one subscription, even when every conversation is up to date.
+    subscript(_ chatID: String) -> Int64 {
+        access(keyPath: \.[chatID])
+        return Self.milliseconds(seen[chatID])
+    }
+
+    var snapshot: (String) -> Int64 {
+        access(keyPath: \.snapshot)
+        return { [seen] in Self.milliseconds(seen[$0]) }
+    }
+
+    private static func milliseconds(_ seconds: Double?) -> Int64 {
+        Int64(((seconds ?? 0) * 1000).rounded())
     }
 
     func markSeen(_ chatID: String, through completion: Int64) {
-        guard completion > lastSeen(chatID) else { return }
-        seen[chatID] = Double(completion) / 1000
+        guard completion > self[chatID] else { return }
+        withMutation(keyPath: \.snapshot) {
+            withMutation(keyPath: \.[chatID]) {
+                seen[chatID] = Double(completion) / 1000
+            }
+        }
         defaults.set(seen, forKey: Self.storageKey)
     }
 }
@@ -42,7 +58,7 @@ struct ChatsPage: View {
     @State private var choosing = false
 
     private func openTask(_ threadID: String) {
-        guard let thread = host.shell.threads[threadID] else { return }
+        guard let thread = host.shell[thread: threadID] else { return }
         if !thread.parentThreadID.isEmpty {
             window.chatTasks[thread.parentThreadID] = threadID
         } else if let task = host.shell.task(forThread: threadID), task.hasSource, !task.source.chatID.isEmpty {
@@ -95,7 +111,7 @@ struct ChatsPage: View {
     private func workspace(_ chat: VPTeamChat) -> some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            let taskID = TeamPlan.visibleTask(window.chatTasks[chat.id], chatID: chat.id, threads: host.shell.threads, tasks: host.shell.tasks)
+            let taskID = host.shell.visibleTask(window.chatTasks[chat.id], in: chat.id)
             let split = taskID != nil
             let preferredListWidth = min(280, max(226, width * 0.226))
             let panelVisible = window.chatPanels[chat.id] ?? defaultPanelVisible(chat, width: width)
@@ -139,14 +155,12 @@ struct ChatsPage: View {
         #endif
         return width >= 1050 && (
             !host.shell.tasks(forChat: chat.id).isEmpty ||
-            host.shell.threads.values.contains {
-                $0.parentThreadID == chat.id && !$0.isQuestion && TeamPlan.taskColumn(of: $0) != nil
-            }
+            host.shell.hasTaskThreads(forChat: chat.id)
         )
     }
 
     private func conversation(_ chat: VPTeamChat, columns: WorkspaceColumns, panelVisible: Bool, showsNavigation: Bool) -> some View {
-        let taskID = TeamPlan.visibleTask(window.chatTasks[chat.id], chatID: chat.id, threads: host.shell.threads, tasks: host.shell.tasks)
+        let taskID = host.shell.visibleTask(window.chatTasks[chat.id], in: chat.id)
         return VStack(spacing: 0) {
             ChatHeader(chat: chat, showsNavigation: showsNavigation, showsDetails: panelVisible && taskID == nil) {
                 if taskID != nil {
@@ -156,7 +170,7 @@ struct ChatsPage: View {
                     window.chatPanels[chat.id] = !panelVisible
                 }
             }
-            if host.isConnected, host.shell.hasSnapshot, host.shell.threads[chat.id] == nil {
+            if host.isConnected, host.shell.hasSnapshot, !host.shell[containsThread: chat.id] {
                 Button("thread.action.reopen") {
                     Task { await host.setLifecycle(thread: chat.id, lifecycle: .active, recordUndo: false) }
                 }

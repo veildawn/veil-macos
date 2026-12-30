@@ -1837,6 +1837,12 @@ public nonisolated struct VPThreadSummary: @unchecked Sendable {
     set {_uniqueStorage()._forkThroughOrdinal = newValue}
   }
 
+  /// Direct tasks still owed to the lead, even between its own turns.
+  public var pendingDelegations: UInt32 {
+    get {_storage._pendingDelegations}
+    set {_uniqueStorage()._pendingDelegations = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4237,7 +4243,7 @@ nonisolated extension VPChangeStats: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ThreadSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}project_id\0\u{1}title\0\u{1}status\0\u{1}group\0\u{1}lifecycle\0\u{1}pinned\0\u{1}driver\0\u{1}selection\0\u{3}runtime_mode\0\u{3}work_mode\0\u{3}workspace_mode\0\u{3}pending_requests\0\u{3}change_stats\0\u{3}parent_thread_id\0\u{1}branch\0\u{3}workspace_path\0\u{3}status_error\0\u{3}created_at_ms\0\u{3}updated_at_ms\0\u{3}weak_attention\0\u{3}turn_started_at_ms\0\u{3}turn_completed_at_ms\0\u{3}context_usage\0\u{3}role_id\0\u{3}used_fallback\0\u{3}delegation_checkpoint\0\u{3}workspace_overlaps\0\u{3}overlap_scan_partial\0\u{3}pipeline_template\0\u{3}pipeline_status\0\u{3}pipeline_stage\0\u{3}restart_turn_id\0\u{3}completion_summary\0\u{3}limit_reset_at_ms\0\u{3}resume_on_reset\0\u{3}chat_kind\0\u{3}member_id\0\u{3}reset_ordinal\0\u{3}is_question\0\u{3}task_id\0\u{3}user_renamed\0\u{3}initial_prompt\0\u{3}rollback_session_id\0\u{1}settling\0\u{3}rollback_blocked_through\0\u{3}fork_through_ordinal\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}project_id\0\u{1}title\0\u{1}status\0\u{1}group\0\u{1}lifecycle\0\u{1}pinned\0\u{1}driver\0\u{1}selection\0\u{3}runtime_mode\0\u{3}work_mode\0\u{3}workspace_mode\0\u{3}pending_requests\0\u{3}change_stats\0\u{3}parent_thread_id\0\u{1}branch\0\u{3}workspace_path\0\u{3}status_error\0\u{3}created_at_ms\0\u{3}updated_at_ms\0\u{3}weak_attention\0\u{3}turn_started_at_ms\0\u{3}turn_completed_at_ms\0\u{3}context_usage\0\u{3}role_id\0\u{3}used_fallback\0\u{3}delegation_checkpoint\0\u{3}workspace_overlaps\0\u{3}overlap_scan_partial\0\u{3}pipeline_template\0\u{3}pipeline_status\0\u{3}pipeline_stage\0\u{3}restart_turn_id\0\u{3}completion_summary\0\u{3}limit_reset_at_ms\0\u{3}resume_on_reset\0\u{3}chat_kind\0\u{3}member_id\0\u{3}reset_ordinal\0\u{3}is_question\0\u{3}task_id\0\u{3}user_renamed\0\u{3}initial_prompt\0\u{3}rollback_session_id\0\u{1}settling\0\u{3}rollback_blocked_through\0\u{3}fork_through_ordinal\0\u{3}pending_delegations\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -4287,6 +4293,7 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
     var _settling: Bool = false
     var _rollbackBlockedThrough: UInt32 = 0
     var _forkThroughOrdinal: UInt64 = 0
+    var _pendingDelegations: UInt32 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4344,6 +4351,7 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
       _settling = source._settling
       _rollbackBlockedThrough = source._rollbackBlockedThrough
       _forkThroughOrdinal = source._forkThroughOrdinal
+      _pendingDelegations = source._pendingDelegations
     }
   }
 
@@ -4409,6 +4417,7 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
         case 45: try { try decoder.decodeSingularBoolField(value: &_storage._settling) }()
         case 46: try { try decoder.decodeSingularUInt32Field(value: &_storage._rollbackBlockedThrough) }()
         case 47: try { try decoder.decodeSingularUInt64Field(value: &_storage._forkThroughOrdinal) }()
+        case 48: try { try decoder.decodeSingularUInt32Field(value: &_storage._pendingDelegations) }()
         default: break
         }
       }
@@ -4562,6 +4571,9 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
       if _storage._forkThroughOrdinal != 0 {
         try visitor.visitSingularUInt64Field(value: _storage._forkThroughOrdinal, fieldNumber: 47)
       }
+      if _storage._pendingDelegations != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._pendingDelegations, fieldNumber: 48)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4618,6 +4630,7 @@ nonisolated extension VPThreadSummary: SwiftProtobuf.Message, SwiftProtobuf._Mes
         if _storage._settling != rhs_storage._settling {return false}
         if _storage._rollbackBlockedThrough != rhs_storage._rollbackBlockedThrough {return false}
         if _storage._forkThroughOrdinal != rhs_storage._forkThroughOrdinal {return false}
+        if _storage._pendingDelegations != rhs_storage._pendingDelegations {return false}
         return true
       }
       if !storagesAreEqual {return false}

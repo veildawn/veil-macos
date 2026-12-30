@@ -492,8 +492,9 @@ public struct UserMessageBubble: View {
     var onEditResend: (() -> Void)? = nil
     @Environment(\.timelineFindQuery) private var query
     @State private var expanded = false
-    @State private var copied = false
-    @State private var hovered = false
+    @State private var copyConfirmation: UUID?
+    private var copied: Bool { copyConfirmation != nil }
+    @State private var hovered: Bool?
 
     public init(_ item: VPItem, threadTitle: @escaping (String) -> String? = { _ in nil },
                 loadFullText: ((String) -> Void)? = nil,
@@ -606,7 +607,7 @@ public struct UserMessageBubble: View {
             .frame(maxWidth: 592, alignment: .trailing)
         }
         .contentShape(Rectangle())
-        .onHover { hovered = $0 }
+        .onHover { if $0 || hovered != nil { hovered = $0 } }
     }
 
     private var inlineCopy: Bool {
@@ -614,7 +615,13 @@ public struct UserMessageBubble: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 2) {
+        MessageActionBar(hovering: $hovered, placement: .user(twoButtons: hasText && onEditResend != nil), copied: copied) {
+            controls
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: MessageFooterIconButtonStyle.spacing) {
             accessory
             if let onEditResend {
                 Button(action: onEditResend) {
@@ -635,16 +642,10 @@ public struct UserMessageBubble: View {
                 .accessibilityLabel(Text(copied ? "message.copied" : "message.copy", bundle: .module))
             }
         }
-        .opacity(hovered || copied ? 1 : 0)
     }
 
     private func copyText() {
-        VeilClipboard.copy(InlineThreadReference.clipboardText(item.text, ids: item.threadRefs))
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
+        VeilClipboard.copy(InlineThreadReference.clipboardText(item.text, ids: item.threadRefs), confirming: $copyConfirmation)
     }
 }
 
@@ -771,7 +772,7 @@ public struct AssistantMessageView: View {
     private var messageActions: AssistantMessageFooter {
         AssistantMessageFooter(text: Self.displayText(item.text), meta: meta, onFork: onFork, onQuote: onQuote,
                                onOpenTurnDiff: onOpenTurnDiff, onRollbackTurn: onRollbackTurn,
-                               retryActions: retryActions)
+                               retryActions: retryActions, copyConfirmation: $copyConfirmation)
     }
 
     @Environment(\.veilFontScale) private var fontScale
@@ -795,8 +796,8 @@ public struct AssistantMessageView: View {
         }
     }
 
-    @State private var hovering = false
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var hovering: Bool?
+    @State private var copyConfirmation: UUID?
 
     private var message: some View {
         // Progress updates have only copy/quote. Keep these next to the text
@@ -812,7 +813,9 @@ public struct AssistantMessageView: View {
                 MarkdownView(Self.displayText(item.text)).equatable()
                     .fixedSize(horizontal: false, vertical: true)
                 if inline && hasActions {
-                    messageActions.fixedSize().opacity(hovering || voiceOver ? 1 : 0)
+                    MessageActionBar(hovering: $hovering, placement: .inline(quote: onQuote != nil), copied: copyConfirmation != nil) {
+                        messageActions.fixedSize()
+                    }
                 }
             }
             if item.textTruncated, let loadFullText {
@@ -824,13 +827,12 @@ public struct AssistantMessageView: View {
                 .buttonStyle(.plain)
             }
             if !inline, hasActions {
-                messageActions
+                MessageActionBar(hovering: $hovering, placement: .footer, copied: copyConfirmation != nil) { messageActions }
                     .padding(.top, 2)
-                    .opacity(hovering || voiceOver ? 1 : 0)
             }
         }
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onHover { if $0 || hovering != nil { hovering = $0 } }
     }
 }
 

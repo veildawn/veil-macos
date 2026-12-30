@@ -147,6 +147,22 @@ message ThreadPolicy {
 message ThreadPolicyPut {
   string thread_id = 1;
   ThreadPolicy policy = 2;
+  // Optional optimistic concurrency check against the rules the editor opened.
+  ThreadPolicy expected = 3;
+}
+// An exclusive event position, stable as newer decisions arrive.
+message ThreadDecisionCursor {
+  uint32 ordinal = 1;
+  uint32 index = 2;
+}
+message ThreadProgressRequest {
+  string thread_id = 1;
+  // Zero omits the history read. Absent uses the host page size.
+  optional uint32 history_limit = 2;
+  // When present, only history and the next cursor are returned.
+  ThreadDecisionCursor before = 3;
+  // Exclude settled jobs from older goals when only the current run is visible.
+  bool current_goal_only = 4;
 }
 message ThreadDecisionEvent {
   string turn_id = 1;
@@ -156,6 +172,8 @@ message ThreadDecisionEvent {
   string detail = 5;
   string source = 6;
   optional double confidence = 7;
+  uint32 index = 8;
+  string item_id = 9;
 }
 message ThreadProgress {
   ThreadPolicy policy = 1;
@@ -176,6 +194,17 @@ message ThreadProgress {
   bool check_passed = 16;
   repeated OrchestrationNode nodes = 17;
   repeated string remaining = 18;
+  ThreadDecisionCursor next_history = 19;
+  bool active = 20;
+  uint32 failed_check_count = 21;
+  // Command references only, never another copy of the command or its output.
+  repeated string failed_check_item_ids = 22;
+  repeated uint32 active_steps = 23;
+  // The last matching invocation, including a missing exit or workspace mismatch.
+  string required_check_item_id = 24;
+  string required_check_status = 25;
+  bool earlier_tasks = 26;
+  bool can_undo_goal = 27;
 }
 message OrchestrationNode {
   ThreadSummary thread = 1;
@@ -185,4 +214,8 @@ message OrchestrationNode {
   string source_turn_id = 5;
   string turn_id = 6;
   string checkpoint = 7;
+  // Frozen delivery, independent of subsequent work in the child's thread.
+  string outcome = 8;
+  bool reopened = 9;
+  bool earlier_goal = 10;
 }

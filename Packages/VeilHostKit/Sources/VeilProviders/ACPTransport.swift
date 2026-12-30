@@ -9,6 +9,8 @@ struct ACPTransport: Sendable {
     }
 
     var startupRefresh: ACPStartup.Prepare?
+    /// A dedicated CLI process can take session rules before ACP starts.
+    var appendSystemPromptFlag: String?
     var retryMissingCommands = true
     var sharesSessionProcess = false
     var requiresSessionProbe = false

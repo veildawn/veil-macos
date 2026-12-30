@@ -172,14 +172,14 @@ struct ChatTimelineTaskCard: View {
         if !taskID.isEmpty { return taskID }
         if !threadID.isEmpty {
             if let live = host.shell.task(forThread: threadID) { return live.id }
-            if let tid = host.shell.threads[threadID]?.taskID, !tid.isEmpty { return tid }
+            if let tid = host.shell[thread: threadID]?.taskID, !tid.isEmpty { return tid }
         }
         return ""
     }
 
     private var shellSummary: VPTaskSummary? {
         let id = resolvedTaskID
-        if !id.isEmpty, let active = host.shell.tasks[id] { return active }
+        if !id.isEmpty, let active = host.shell[task: id] { return active }
         if !threadID.isEmpty, let byThread = host.shell.task(forThread: threadID) { return byThread }
         return nil
     }
@@ -194,7 +194,7 @@ struct ChatTimelineTaskCard: View {
     }
 
     private var resolvedThread: VPThreadSummary? {
-        resolvedThreadID.isEmpty ? nil : host.shell.threads[resolvedThreadID]
+        resolvedThreadID.isEmpty ? nil : host.shell[thread: resolvedThreadID]
     }
 
     private var resolvedTitle: String {
@@ -264,7 +264,7 @@ struct ChatTimelineTaskCard: View {
                     }
                     if !summary.threadID.isEmpty {
                         Button("launch.open_thread") {
-                            if let openSplit, host.shell.threads[summary.threadID] != nil {
+                            if let openSplit, host.shell[thread: summary.threadID] != nil {
                                 openSplit(summary.threadID)
                             } else {
                                 window.go(.thread(summary.threadID))
@@ -314,7 +314,7 @@ struct ChatTimelineTaskCard: View {
                             }
                             if !resolvedThreadID.isEmpty {
                                 Button("launch.open_thread") {
-                                    if let openSplit, host.shell.threads[resolvedThreadID] != nil {
+                                    if let openSplit, host.shell[thread: resolvedThreadID] != nil {
                                         openSplit(resolvedThreadID)
                                     } else {
                                         window.go(.thread(resolvedThreadID))
@@ -375,14 +375,14 @@ struct ChatTaskDeliveredRow: View {
         if !taskID.isEmpty { return taskID }
         if !threadID.isEmpty {
             if let live = host.shell.task(forThread: threadID) { return live.id }
-            if let tid = host.shell.threads[threadID]?.taskID, !tid.isEmpty { return tid }
+            if let tid = host.shell[thread: threadID]?.taskID, !tid.isEmpty { return tid }
         }
         return ""
     }
 
     private var shellSummary: VPTaskSummary? {
         let id = resolvedTaskID
-        if !id.isEmpty, let active = host.shell.tasks[id] { return active }
+        if !id.isEmpty, let active = host.shell[task: id] { return active }
         if !threadID.isEmpty, let byThread = host.shell.task(forThread: threadID) { return byThread }
         return nil
     }
@@ -401,7 +401,7 @@ struct ChatTaskDeliveredRow: View {
     }
 
     private var resolvedThread: VPThreadSummary? {
-        resolvedThreadID.isEmpty ? nil : host.shell.threads[resolvedThreadID]
+        resolvedThreadID.isEmpty ? nil : host.shell[thread: resolvedThreadID]
     }
 
     private var title: String {
@@ -771,7 +771,7 @@ struct ChatTaskDeliveredRow: View {
 
             if !resolvedThreadID.isEmpty {
                 Button {
-                    if let openSplit, host.shell.threads[resolvedThreadID] != nil {
+                    if let openSplit, host.shell[thread: resolvedThreadID] != nil {
                         openSplit(resolvedThreadID)
                     } else {
                         window.go(.thread(resolvedThreadID))

@@ -97,6 +97,41 @@ struct ThreadPageHostTests {
         }
     }
 
+    private final class LayoutCounter<Content: View>: NSHostingView<Content> {
+        var passes = 0
+        override func layout() {
+            passes += 1
+            super.layout()
+        }
+    }
+
+    @Test func parkedWorkingHeadersDoNotContinuouslyScheduleWindowLayout() async throws {
+        _ = NSApplication.shared
+        func pages(_ selection: String?) -> some View {
+            ThreadPageHost(selection: selection, retain: { _ in true }) { _ in
+                WorkingHeaderRowView(startedAtMs: 1000)
+            }
+        }
+        let host = LayoutCounter(rootView: pages("A"))
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 440, height: 160),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        for id: String? in ["B", "C", "D", nil] {
+            try await Task.sleep(for: .milliseconds(40))
+            host.rootView = pages(id)
+            host.layoutSubtreeIfNeeded()
+        }
+        // Let the first elapsed-second deadline pass. System events may
+        // request a few layouts, but the parked timers must not spin.
+        try await Task.sleep(for: .milliseconds(1100))
+        host.passes = 0
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(host.passes < 12)
+    }
+
     @Test func shortPagePreservesLongPageAndBackgroundFollowing() async throws {
         let model = Model()
         let window = window(model)
@@ -280,6 +315,28 @@ struct ThreadPageHostTests {
         #expect(scroll.contentView.bounds.minY == 320)
         model.selection = nil
         try await waitUntil { model.active.isEmpty }
+        await ConversationMemory.releaseCaches()
+        try await waitUntil { model.mounted.isEmpty }
+    }
+
+    @Test func pressureAndNavigationInTheSameUpdateKeepOnlyTheNewSelection() async throws {
+        let model = Model()
+        let window = window(model)
+        defer { window.orderOut(nil) }
+        try await waitUntil { model.active == ["A"] }
+        model.selection = "B"
+        await ConversationMemory.releaseCaches()
+        try await waitUntil { model.active == ["B"] && model.mounted == ["B"] }
+
+        // Pressure on a single visible page must keep it eligible for reuse.
+        let scroll = try #require(model.scrolls["B"])
+        await ConversationMemory.releaseCaches()
+        window.contentView?.layoutSubtreeIfNeeded()
+        model.selection = "C"
+        try await waitUntil { model.active == ["C"] && model.mounted == ["B", "C"] }
+        #expect(model.scrolls["B"] === scroll)
+
+        model.selection = nil
         await ConversationMemory.releaseCaches()
         try await waitUntil { model.mounted.isEmpty }
     }

@@ -21,8 +21,8 @@
 
 1. **创建线程**　[宿主](../Packages/VeilHostKit/Sources/VeilHostServices/Host+Orchestration.swift)为编排模式解析主智能体、检查任务工具能力并写入编排提示。全局预设、项目配置、线程覆盖按作用范围合成。角色列表允许为空。
 2. **接收消息**　[发送入口](../Packages/VeilHostKit/Sources/VeilHostServices/Host+ThreadRoutes.swift)区分普通消息、单次角色、临时模型路由和引导。编排线程新建普通主回合时可以刷新编排提示。引导沿用当前回合。
-3. **决定怎么做**　[当前提示](../Packages/VeilHostKit/Sources/VeilHostServices/Orchestration.swift)引导主智能体自行完成小任务、并行处理独立工作、等待并汇总。是否拆分、何时委派，主要由主智能体在回合内判断。引擎负责校验和调度，启用 Jev 后，宿主可以在主回合启动前补充建议。
-4. **需要委派时**　主智能体调用 [veil_delegate_task](../Packages/VeilHostKit/Sources/VeilHostServices/HostTools+Delegation.swift)，可指定命名角色，也可给出实例和可选模型。后一条路径内部构造 explicit 执行配置。引擎检查当前回合资格、深度、并发和权限。通过后创建子线程，执行配置随本次派发固定。
+3. **决定怎么做**　[当前提示](../Packages/VeilHostKit/Sources/VeilHostServices/Orchestration.swift)引导主智能体自行完成小任务、并行处理独立工作、等待并汇总。是否拆分、何时委派，主要由主智能体在回合内判断。引擎负责校验和调度，启用 Jev 的辅助模式后，宿主可以在主回合启动前补充建议。
+4. **需要委派时**　主智能体调用 [veil_delegate_task](../Packages/VeilHostKit/Sources/VeilHostServices/HostTools+Delegation.swift)，可指定命名角色，也可给出实例和可选模型。按实例委派使用 explicit 执行配置。同一实例省略模型时沿用当前回合的模型和选项。Git 项目默认使用独立工作树，临时目录和非 Git 项目默认要求受限只读，确需写入时须明确指定 shared。具名角色仍使用各自的工作区限制。引擎检查当前回合资格、深度、并发和权限。通过后创建子线程，执行配置随本次派发固定。
 5. **子任务返回**　普通委派完成后，子线程通过带引用的消息唤醒父线程。父线程可继续、补充委派或汇总。返回状态用于防重，用户停止会取消相关子任务并清理已排队的自动回传。用户后续新需求仍能沿用同一条线程。
 
 ### 角色和编排如何组合
@@ -43,33 +43,43 @@
 
 ## 三、目标、验收与调度
 
-在编排线程标题菜单中打开「线程决策」。[线程面板](../Apps/VeilMac/Sources/ThreadProgressView.swift)通过 thread.progress 读取进度，thread.policy.put 修改本线程的执行规则。无需设置角色、连接 Jev 或保存 TypeSafe 密钥。
+新建对话选择「编排」后即可填写「执行规则」。[新建请求](../Packages/VeilKit/Sources/VeilClientRuntime/LaunchPlan.swift)把规则与第一条消息一并交给宿主，引擎先安装规则，再允许主回合启动。需要首轮单次角色或模型路由时，创建页会提示先移除冲突的规则。已有草稿、明确指定的模型或模式不会被稍后返回的默认预设覆盖。
+
+点击标题栏的「编排」或按 `⌃⌘O` 可切换[进度面板](../Apps/VeilMac/Sources/ThreadProgressView.swift)，也可按 `⌘K` 搜索「编排进度」。在右上角的更多操作中可复制进度摘要、修改编排决策或查看线程级预设。普通编排不要求配置角色、连接 Jev 或保存 TypeSafe 密钥。
 
 - **目标与变更**　[引擎](../Packages/VeilHostKit/Sources/VeilEngine/OrchestrationRun.swift)按顺序保存目标和补充要求。发送「新目标：…」或 “new goal: …” 替换目标，「补充：…」或 “add: …” 追加要求，「撤销上次目标修改」或 “undo goal change” 逐次撤销。撤销只恢复目标文本。补充沿用原计划，替换与撤销清空计划。每次修订均需重新验收。完成、未确认或停止后，未标明继续或补充的新请求会建立新目标。下一次主回合会获得用户设置的约束和验收条件。回滚清除当前目标，保留线程策略与累计用量和续跑次数。
-- **计划与结果**　主智能体更新计划，按返回结果重新安排步骤。引擎跟踪计划状态和常见检查命令的退出码。主智能体通过 veil_goal_report 报告已满足、未完成或受阻，并提供证据和剩余事项。没有报告时不能自动认定成功。尚有未完成步骤或失败检查时，已满足报告不能单独结束验收。报告属于智能体判断，命令识别使用启发式规则。
-- **指定命令验收**　未指定命令时，met 表示智能体报告完成。填写命令后，只有主回合中观察到完全一致的命令成功退出、未发现工作目录不符、报告已满足且没有其他缺口，才能进入 verified。引擎不会直接执行用户配置的命令。智能体提交报告时会立即收到 verification_gaps。文件修改、共享工作区子任务修改、应用补丁、集成、目标或验收条件变更会使旧证据失效。检查期间发生编辑时，迟到的成功结果无效。Git 检查点发现缺少对应文件事件的变更时，保守地要求重新验收。无法从未上报的文件活动或命令中推断结果。
+- **计划与结果**　主智能体更新计划，按返回结果重新安排步骤。引擎跟踪计划状态和常见检查命令的退出码。主智能体通过 veil_goal_report 报告已满足、未完成或受阻，并提供证据和剩余事项。没有报告时不能自动认定成功。尚有未完成步骤或失败检查时，已满足报告不能单独结束验收。报告属于智能体判断。普通检查根据可执行文件或构建工具的子命令识别，搜索 test 字样、读取 build.log 等操作不计入检查。待处理子任务和已排队但尚未审阅的回传分别给出 `pending_children` 和 `unreviewed_results`。
+- **指定命令验收**　未指定命令时，met 表示智能体报告完成。填写命令后，只有主回合中观察到完全一致的命令成功退出、未发现工作目录不符、报告已满足且没有其他缺口，才能进入 verified。[指定命令匹配](../Packages/VeilHostKit/Sources/VeilEngine/OrchestrationCheck.swift)允许服务商用系统 shell 的单个字面参数封装原命令，例如 `/bin/zsh -lc 'make check'`。额外的参数、命令和重定向均不能替代指定命令。重新执行时立即清除上次的通过状态，缺少退出码不能通过。指定检查并发运行时，每次都必须通过。若有失败或结果未知，需要在此之后重新执行，先前进程迟到的成功结果不能覆盖失败。引擎不会直接执行用户配置的命令。智能体提交报告时会立即收到 verification_gaps。文件修改、共享工作区子任务修改、应用补丁、集成、目标或验收条件变更会使旧证据失效。检查期间发生编辑或用户补充要求时，旧进程迟到的结果及工作目录更新均不能恢复通过状态。Git 检查点发现缺少对应文件事件的变更时，保守地要求重新验收。无法从未上报的文件活动或命令中推断结果。
 - **执行中调整**　开启续跑后，若同一批事件处理完仍有失败检查，主回合支持引导且没有停止、排队消息或待审批请求时，引擎最多发送一次调整建议。拒收提示不会产生用户消息或排队回合。
-- **依赖与调度**　普通委派可传 depends_on，引用同一父回合已创建的兄弟线程。只允许向已有任务建立依赖，前置任务全部完成并取得必要的检查点后才能启动，依赖失败逐级阻断并回传。[调度器](../Packages/VeilHostKit/Sources/VeilEngine/OrchestrationScheduling.swift)在同一编排线程的入队位置中优先启动实例负载较低的工作，保留原执行者和权限。独立分支对同一路径的写入串行，隔离工作区和只读任务仍可并行。同一来源的结果只合并到队尾匹配的待处理回合，各自保留线程引用。
-- **续跑和恢复**　自动续跑默认关闭，每条线程最多可设 16 次，实际启动时才计次。未完成项或检查失败可以触发新的主回合，主智能体根据剩余工作调整方法。排队时若收到用户消息、约束或验收条件发生变化，或用户关闭续跑，引擎会取消旧续跑。进程退出或会话丢失发生在服务商接收之前时，只有无附件、无引用、无执行迹象且通过检查点检查的普通文本请求才可在剩余次数内重试一次。停止、拒绝审批、结果不确定或报告受阻时不自动重做。用户可补充信息后发送新消息。已有用户消息、仍在等待的子任务和审批优先处理。
+- **依赖与调度**　普通委派可传 depends_on，引用同一父回合已创建的兄弟线程。只允许向已有任务建立依赖，前置任务全部完成并取得必要的检查点后，才创建依赖任务所需的工作树并启动。依赖失败逐级阻断并回传。前置结果会作为上下文提供，独立工作树的修改不会自动合并。[调度器](../Packages/VeilHostKit/Sources/VeilEngine/OrchestrationScheduling.swift)在同一编排线程的入队位置中优先启动实例负载较低的工作，保留原执行者和权限。独立分支对同一路径的写入串行，隔离工作区和只读任务仍可并行。按实例委派与具名角色都遵守全局、项目和编排线程的并发限制。具名角色另有角色并发上限。
+- **回传与证据**　同一父回合的只读任务成功后尽量一次汇总。仍有依赖任务等待消费的前置结果也可暂存。等待不占用执行名额，用户新消息优先于暂存的汇总，失败结果及时回传。主线程等待期间显示未回传的直接子任务数，只有自动汇总在排队时不会显示可删除的消息。主线程可在第一份结果回传前停止整组任务。汇总行会单独提示待处理的数量，展开可直接找到对应子任务。每批最多 32 个引用，按实际交付回合读取任务和最终答复，保留长答复的开头及结尾，标为不可信上下文。答复摘录共享 24 KiB，每份最多 8 KiB。手动引用线程仍使用原来的规则。
+- **只读执行**　Codex 只读角色在原生只读沙箱内运行命令，命令网络访问关闭。宿主拒绝提权，禁止只读角色继续委派。普通主线程的监督审批设置保持不变。
+- **续跑和恢复**　自动续跑默认关闭，每条线程最多可设 16 次，实际启动时才计次。未完成项或检查失败可以触发新的主回合，主智能体根据剩余工作调整方法。排队时若收到用户消息、约束或验收条件发生变化，或用户关闭续跑，引擎会取消旧续跑。进程退出或会话丢失发生在服务商接收之前时，只有无附件、无引用、无执行迹象且通过检查点检查的普通文本请求才可在剩余次数内重试一次。停止、拒绝审批、结果不确定或报告受阻时不自动重做。用户可补充信息后发送新消息。已有用户消息、仍在等待的子任务和审批优先处理。普通主回合在手动恢复、限额重置或账号接续后保留目标，重新接收证据，不消耗自动续跑次数。宿主重启时，已排队的子任务回传和依赖失败不会自行唤醒中断的主回合。手动恢复时一并带回这些证据，无需重做已完成的子任务。
 - **执行规则**　主线程与普通委派子任务共享并发名额，并发回合数设为 0 时沿用宿主限制。线程累计的 Token 和执行时间只用于展示。重叠执行时间只算一次，全部等待审批时暂停计时。Token 以服务商返回的输入和输出用量为准。普通线程按角色或实例委派的子任务，包括嵌套委派，不设时间和 Token 上限。[预设中的单次任务限制](../Packages/VeilHostKit/Sources/VeilEngine/DelegationBudgets.swift)仅用于团队任务与流水线阶段。委派深度、同时派发数量、角色并发和权限检查仍然生效。
 - **暂停自动续跑**　同一检查命令连续 3 个回合失败，或连续 2 次续跑未检测到进展时，在时间线和决策记录中提示原因。用户可以发消息继续。每个回合以同一命令的最终结果为准，未重新执行的检查不重复计失败。进展信号包括完成步骤数创新高、报告的剩余项数减少、检查首次通过或本回合检查点记录到文件变化。仅修改报告措辞不会重置计数。用户新输入、验收条件或约束变化、子任务回传会重新开始判断，保留累计续跑次数。
-- **记录**　「执行进展」展示目标、约束、计划、证据、用量。「任务关系」展示多层子任务、依赖、等待原因、来源回合、执行回合和检查点，点击标题可打开对应线程。「决策记录」按回合展示输入变化、计划更新、检查、智能体报告、外部建议和本地判断。回滚后的回合从历史中排除。
+- **概览**　可调整目标、核对验收证据，或从失败检查定位到原始命令和输出。命令尚未通过、缺少退出码、工作目录不一致会分别显示。调整目标和起草续跑都只填入空白输入框，不会代发。修改执行规则时会以打开编辑器时的规则为准检查并发修改，其他窗口的修改不会被静默覆盖。
+- **任务**　可按任务标题、角色、分支、模型和检查点查找，并按状态筛选。默认只读取当前目标的任务及仍未交付的工作。更换目标时以触发消息区分批次，同一回合内的目标变更也能识别。勾选「包含旧目标的任务」可载入以前的任务。重新打开子线程不会覆盖原交付的回合、结果或检查点。支持查看前置依赖和等待原因。点击任务右侧的分屏按钮，可以在保留主线程和筛选条件的同时切换对照的子任务。再次点击同一按钮关闭分屏。
+- **记录**　按回合展示输入变化、计划更新、检查结果、智能体报告、外部建议和本地判断。可搜索已载入的记录或勾选「仅异常」。指定命令目录不符、未返回退出码时会单独标明原因，并可定位到当时的命令。回滚后的回合从历史中排除。
+- **刷新与存储**　[客户端](../Packages/VeilKit/Sources/VeilClientRuntime/OrchestrationProgress.swift)仅在面板可见且已连接时订阅变化，同一面板串行读取并合并高频更新。执行期间如果事件稀疏，每 8 秒补查一次。概览和任务不读历史，记录默认每页 60 条，单页上限为 200 条。连续刷新最多保留两页加上手动载入的条数，更早的记录可以从列表末尾重新加载。离开旧目标视图时释放额外的任务列表。[宿主](../Packages/VeilHostKit/Sources/VeilHostServices/Host+ThreadProgress.swift)按回合序号和事件下标向前翻页，翻页不重复构造任务树。编辑规则使用 `thread.policy.put`，读取进度使用 `thread.progress`。协议指纹已更新，调试客户端应与同一构建的宿主配套使用。
 
 ## 四、决策策略与可选 Jev
 
 [策略接口](../Packages/VeilHostKit/Sources/VeilHostServices/ThreadDecisions.swift)接收脱敏后的决策上下文，返回候选动作和可选置信度。宿主内置 LocalThreadStrategy 和 JevStrategy，新增实现可在宿主构造时注入，沿用引擎的动作白名单与过期检查。本地规则优先处理失败回传、等待、汇总和显式并行需求，保留只读与禁止委派约束。策略不具备执行权限。
 
 - [宿主设置](../Packages/VeilHostKit/Sources/VeilHostServices/ThreadDecisions.swift)和线程覆盖通过 decision.get 与 decision.put 读取和保存。默认由主智能体判断。没有密钥时依然可以保存默认模式和线程策略。项目文件和角色预设不能开启联网。
-- 启用「仅记录建议」或「向主智能体提供建议」后，普通主回合、子任务回传和自动续跑可以请求建议。前者只记录结果，后者会把通过校验的建议附加到本轮输入。引导、停止或排队变化使旧建议失效。
+- 启用「仅记录建议」或「向主智能体提供建议」后，普通主回合、子任务回传和自动续跑可以请求建议。前者在后台记录建议，不阻塞回合启动。后者会把通过校验的建议附加到本轮输入。引导、停止、设置或排队变化使旧建议失效。
 - [决策输入](../Packages/VeilHostKit/Sources/VeilEngine/ThreadDecision.swift)仅包含本地提取的任务类别、子任务和未完成项计数、检查状态与剩余续跑次数。外部请求排除原始消息、代码、路径、执行指令和验收原文。中英文关键词用于生成类别，无法保证识别所有自然语言限制。
 - [Jev 适配器](../Packages/VeilHostKit/Sources/VeilProviders/Jev.swift)使用 [TypeSafe 的 choice 接口](https://api.typesafe.ai/openapi.json)在本地允许的动作中单选。超时约 3 秒，置信度低于 0.7 或返回无效时，主智能体自行判断。Jev 不能授予权限、批准操作、派发任务或宣告验收通过。
 
 ## 五、验证线程编排
 
-在仓库根目录运行 `swift test --filter 'VeilEngineTests.(OrchestrationRunTests|ThreadDecisionTests|DelegationTests)|VeilHostServicesTests.ThreadDecisionsTests'`。这组测试不需要 TypeSafe 密钥。
+在仓库根目录运行 `swift test --no-parallel --filter 'OrchestrationRunTests|ThreadDecisionTests|DelegationTests|ThreadDecisionsTests|OrchestrationTests|ThreadRefReaderTests|OrchestrationProgress|LaunchPlanTests|WorkspaceColumnsTests'`。这组测试不需要 TypeSafe 密钥。
 
+- [进度与规则集成测试](../Packages/VeilHostKit/Tests/VeilHostServicesTests/OrchestrationProgressTests.swift)覆盖首轮规则、验收失败后重试、跨页去重和多窗口冲突。[客户端测试](../Packages/VeilKit/Tests/VeilClientRuntimeTests/OrchestrationProgressTests.swift)覆盖高频刷新、按需加载、断线恢复与草稿保护。运行 `VEIL_PERF_BASELINE=1 swift test --no-parallel --filter EnginePerformanceBaselineTests/orchestrationDecisionHistoryPage` 可对比同一数据库中的全量与分页读取。
 - [宿主回放](../Packages/VeilHostKit/Tests/VeilHostServicesTests/ThreadDecisionsTests.swift)通过内存传输连接 Mac 客户端协议与临时宿主。在无角色、无密钥的线程中，分别验证续跑后通过验收、连续两次续跑无进展、同一检查连续三个回合失败。核对累计用量、续跑次数、决策记录和暂停提示，任何 Jev 请求都会使测试失败。
 - [调度测试](../Packages/VeilHostKit/Tests/VeilEngineTests/OrchestrationRunTests.swift)检查用户插话、停止、拒绝审批、重启、迟到的报告、重复的命令结果和排队时修改策略。[委派测试](../Packages/VeilHostKit/Tests/VeilEngineTests/DelegationTests.swift)检查主线程和子任务共享并发名额、累计用量和回传逻辑，并覆盖长时间、高用量的嵌套委派。
+- [性能基准](../Packages/VeilHostKit/Tests/VeilEngineTests/EnginePerformanceBaselineTests.swift)通过 `VEIL_PERF_BASELINE=1 swift test --no-parallel --filter orchestrationCostWithResidentHistory` 运行。保持相同的活动任务，比较驻留 1,000 和 10,000 条历史线程时的排队、派发、用量更新与收尾耗时。每条历史线程包含一个可恢复会话、上一回合的答复和审批记录。基准针对本地决策，不计服务商处理时间。
+- [Codex 实测](../Packages/VeilHostKit/Tests/VeilHostServicesTests/OrchestrationLiveTests.swift)默认关闭。设置 `VEIL_ORCHESTRATION_LIVE=1` 和 `VEIL_CODEX_INSTANCE`（本机已登录的实例 ID）后，运行 `swift test --no-parallel --filter OrchestrationLiveTests`。测试使用临时宿主和合成任务，通过原生 CLI 使用该实例的登录状态，会消耗服务商额度，并可能留下 CLI 会话记录。测试检查独立只读任务汇总、文件读取依赖和指定命令验收。
 - Jev 测试使用模拟响应，覆盖观察与辅助模式、输入字段、低置信度、错误和过期结果。线上准确率和置信度校准需要另行评估。
 
 ## 附录 · 独立的执行与流水线改进
@@ -105,7 +115,7 @@
 
 ### 协调成本与交付证据
 
-- **回传合并**　[普通编排与团队成员均支持排队合并](../Packages/VeilHostKit/Sources/VeilEngine/Delegation.swift)。保留每个子线程引用和失败状态。用户消息、审批、不同来源的回传互不合并，不等待最慢的子任务。
+- **回传合并**　[普通编排与团队成员均支持排队合并](../Packages/VeilHostKit/Sources/VeilEngine/Delegation.swift)。保留每个子线程引用和失败状态。用户消息、审批、不同来源的回传互不合并。普通编排的只读任务和前置结果按上文规则汇总。
 - **用量汇总**　按唯一回合累计用量，单列缺失数据，验证并行耗时和等待审批时的统计。线程总用量不参与派发决策。
 - **交付摘要**　在现有子智能体时间线和流水线结果页汇总负责人、改动文件、未解决意见、验证来源、退出码和对应检查点。复用[团队任务的证据分级](../Packages/VeilHostKit/Sources/VeilEngine/Task.swift)，区分智能体自述、命令记录和宿主验证。代码再次变更后把旧验证标为已过期。
 

@@ -7,6 +7,7 @@ enum MacShortcut {
         "home": "⇧⌘H",
         "new_thread": "⌘N", "new_window": "⇧⌘N", "title": "⌘K", "find": "⌘F", "toggle_delivery": "⌥⌘S",
         "toggle_sidebar": "⌃⌘S", "toggle_panel": "⌥⌘I", "toggle_terminal": "⌃\u{60}",
+        "toggle_orchestration": "⌃⌘O",
         "board": "⇧⌘B", "scheduled": "⇧⌘T", "toggle_split": "⌘\\"
     ]
 
@@ -15,7 +16,11 @@ enum MacShortcut {
     }
 
     static func label(_ id: String, encoded: String) -> String {
-        settings(encoded)[id] ?? defaults[id] ?? ""
+        let saved = settings(encoded)
+        if let assigned = saved[id] { return assigned }
+        guard let fallback = defaults[id] else { return "" }
+        // A newly introduced default must not take over an existing custom binding.
+        return saved.values.contains(fallback) ? "" : fallback
     }
 
     static func value(_ id: String, encoded: String) -> KeyboardShortcut? {
@@ -47,7 +52,7 @@ struct ShortcutPicker: View {
     var body: some View {
         let settings = MacShortcut.settings(encoded)
         let used = Set(MacShortcut.defaults.filter { $0.key != id }.flatMap { [settings[$0.key] ?? "", $0.value] })
-        let current = settings[id] ?? MacShortcut.defaults[id] ?? ""
+        let current = MacShortcut.label(id, encoded: encoded)
         Menu {
             Button("shortcut.default") { set(nil) }
             Button("shortcut.disable") { set("") }

@@ -24,7 +24,7 @@ struct TurnScrubber: View {
     let timeline: TimelinePresentation
     let positions: TimelineRowPositions
     let jump: (String) -> Void
-    @State private var hovered: Int?
+    @State private var hoveredID: String?
     @FocusState private var focused: Bool
 
     private var messages: [VPItem] { timeline.userMessages }
@@ -34,20 +34,36 @@ struct TurnScrubber: View {
             let scale = TimelineScale(count: messages.count, availableHeight: geometry.size.height)
             let visible = positions.visibleMessageIDs.compactMap { timeline.userMessageIndex(for: $0) }
             let current = visible.min()
-            let active = hovered.flatMap { messages.indices.contains($0) ? $0 : nil }
+            // Paging changes indices while the pointer or keyboard can remain still.
+            let active = hoveredID.flatMap { timeline.userMessageIndex(for: $0) }
             let selected = active.map { scale.mark(for: $0) }
             let top = (geometry.size.height - scale.height) / 2
             let highlighted = Set(visible.map { scale.mark(for: $0) })
-            TurnScrubberTrack(scale: scale, width: geometry.size.width, highlighted: highlighted, hovered: $hovered) { index in
+            let hover = Binding<Int?>(get: { active }, set: { select($0) })
+            TurnScrubberTrack(scale: scale, width: geometry.size.width, highlighted: highlighted, hovered: hover) { index in
                 if messages.indices.contains(index) { jump(messages[index].id) }
             }
             .focusable()
             .focused($focused)
-            .onChange(of: focused) { hovered = focused ? (current ?? 0) : nil }
-            .onKeyPress(.upArrow) { hovered = max(0, (active ?? current ?? 0) - 1); return .handled }
-            .onKeyPress(.downArrow) { hovered = min(messages.count - 1, (active ?? current ?? 0) + 1); return .handled }
-            .onKeyPress(.return) { if let active { jump(messages[active].id) }; return .handled }
-            .onKeyPress(.escape) { hovered = nil; focused = false; return .handled }
+            .onChange(of: focused) { select(focused ? (current ?? 0) : nil) }
+            .onKeyPress(.upArrow) {
+                select(max(0, (active ?? current ?? 0) - 1))
+                return .handled
+            }
+            .onKeyPress(.downArrow) {
+                select(min(messages.count - 1, (active ?? current ?? 0) + 1))
+                return .handled
+            }
+            .onKeyPress(.return) {
+                guard let active else { return .ignored }
+                jump(messages[active].id)
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                hoveredID = nil
+                focused = false
+                return .handled
+            }
             .accessibilityRepresentation {
                 ForEach(messages, id: \.id) { message in
                     Button { jump(message.id) } label: { Text(verbatim: String(message.text.prefix(120))) }
@@ -57,14 +73,11 @@ struct TurnScrubber: View {
 
             if let active, let selected {
                 let item = messages[active]
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(verbatim: preview(item.text.isEmpty ? item.attachments.first?.fileName ?? "" : item.text))
-                        .font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                    if let answer = timeline.answerPreview(after: item.id) {
-                        Text(verbatim: preview(answer)).font(.system(size: 12))
-                            .foregroundStyle(VeilTheme.secondaryText).lineLimit(3)
-                    }
-                }
+                TurnPreview(
+                    prompt: String((item.text.isEmpty ? item.attachments.first?.fileName ?? "" : item.text).prefix(480)),
+                    answer: timeline.answerPreview(after: item.id).map { String($0.prefix(480)) }
+                )
+                .equatable()
                 .frame(width: 282, alignment: .leading)
                 .padding(12)
                 .background(VeilTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
@@ -79,8 +92,28 @@ struct TurnScrubber: View {
         .padding(.vertical, 18)
     }
 
+    private func select(_ index: Int?) {
+        hoveredID = index.flatMap { messages.indices.contains($0) ? messages[$0].id : nil }
+    }
+}
+
+/// Parsing is limited to the displayed prefix, even as the full answer streams.
+private struct TurnPreview: View, Equatable {
+    let prompt: String
+    let answer: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(verbatim: preview(prompt)).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+            if let answer {
+                Text(verbatim: preview(answer)).font(.system(size: 12))
+                    .foregroundStyle(VeilTheme.secondaryText).lineLimit(3)
+            }
+        }
+    }
+
     private func preview(_ text: String) -> String {
-        let source = String(text.prefix(480)).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let source = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         return (try? AttributedString(markdown: source)).map { String($0.characters) } ?? source
     }
 }
@@ -132,7 +165,7 @@ private struct TurnScrubberTrack: View {
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { track($0.location) }
             .onEnded { event in
-                if !bounds.contains(event.location) { clearHover() }
+                guard bounds.contains(event.location) else { clearHover(); return }
                 jump(scale.index(at: event.location.y - 8))
             })
     }
@@ -343,6 +376,7 @@ struct ConversationRow: View, Equatable {
     let isActivityExpanded: Bool
     let isGit: Bool
     let canRollback: Bool
+    let canEdit: Bool
     let retryOptions: TurnRetryOptions?
     let canQuote: Bool
     /// Who said it, in a team chat (MA-50).
@@ -354,7 +388,8 @@ struct ConversationRow: View, Equatable {
     let openFileDiff: ((String) -> Void)?
     let openTurnDiff: ((String) -> Void)?
     let onRollbackTurn: ((String) -> Void)?
-    let onEditResend: ((VPItem) -> Void)?
+    let editResend: (VPItem) -> Void
+    private var onEditResend: ((VPItem) -> Void)? { canEdit ? editResend : nil }
     let onRetryTurn: ((String, VPModelSelection?) -> Void)?
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -368,7 +403,7 @@ struct ConversationRow: View, Equatable {
               lhs.isGit == rhs.isGit,
               lhs.canFork == rhs.canFork,
               lhs.canRollback == rhs.canRollback,
-              (lhs.onEditResend != nil) == (rhs.onEditResend != nil),
+              lhs.canEdit == rhs.canEdit,
               lhs.canQuote == rhs.canQuote,
               lhs.scheduleRevision == rhs.scheduleRevision,
               lhs.chat == rhs.chat,
@@ -441,7 +476,7 @@ struct ConversationRow: View, Equatable {
             turnActive: turnActive,
             isLiveTrailing: isLiveTrailing && turnActive,
             workspaceRoot: workspaceRoot,
-            threadTitle: { host.shell.threads[$0]?.title },
+            threadTitle: { host.shell[thread: $0]?.title },
             assistantMeta: isTerminalAssistant ? { meta(for: $0) } : nil,
             openFileDiff: openFileDiff,
             onOpenTurnDiff: isTerminalAssistant ? openTurnDiff : nil,
@@ -534,8 +569,13 @@ struct TimelineFindOverlay: View {
     let workspaceRoot: String?
     let revealRow: (String) -> Void
     let onClose: () -> Void
-    @State private var searchID: UUID?
-    @State private var stepAfterSearch: Int?
+    private struct Search: Equatable {
+        let id = UUID()
+        var debounce = false
+        var step: Int?
+    }
+
+    @State private var pending: Search?
     @State private var failed = false
 
     private var hasEarlier: Bool { store.hasMoreBefore || !store.searchablePreviews.isEmpty }
@@ -544,37 +584,63 @@ struct TimelineFindOverlay: View {
         VStack(alignment: .trailing, spacing: 4) {
             bar.id(focusRequest)
             if failed {
-                Button("conversation.search_earlier") { searchID = UUID() }
+                Button("conversation.search_earlier") { pending = Search() }
             }
         }
         .font(.system(size: 12))
-        .task(id: searchID) {
-            guard let id = searchID else { return }
-            defer { if searchID == id { searchID = nil; stepAfterSearch = nil } }
+        .onAppear {
+            // A page may have been hidden during the input delay.
+            if !find.query.isEmpty, find.highlightedQuery.isEmpty {
+                find.setQuery(find.query, presentation: store.timeline, workspaceRoot: workspaceRoot)
+            }
+        }
+        .onDisappear { pending = nil }
+        .task(id: pending) { [request = pending] in
+            guard let request, request == pending else { return }
+            defer { if pending == request { pending = nil } }
             failed = false
             let query = find.query
             let generation = store.snapshotGeneration
-            let step = stepAfterSearch
+            let epoch = viewport.navigationEpoch
+            let step = request.step
+            // A deliberate scroll, another jump or a hidden page takes priority
+            // over automatic navigation, including while the first scan runs.
+            @MainActor func shouldNavigate() -> Bool {
+                !Task.isCancelled && pending == request && find.isOpen && find.query == query
+                    && viewport.historyVisible && viewport.navigationEpoch == epoch
+                    && store.snapshotGeneration == generation
+            }
             if step == nil {
-                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-                if let match = await find.selectNewMatch(excluding: [], query: query) {
+                if request.debounce {
+                    do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                }
+                guard !Task.isCancelled, pending == request, find.isOpen, find.query == query else { return }
+                find.setQuery(query, presentation: store.timeline, workspaceRoot: workspaceRoot)
+                guard shouldNavigate() else { return }
+                if let match = await find.selectNewMatch(excluding: [], query: query, shouldSelect: shouldNavigate) {
                     revealRow(match)
                     return
                 }
             }
+            guard shouldNavigate() else { return }
             let known = Set(find.matches)
             let position = viewport.atBottom ? nil : viewport.readingAnchor
-            let epoch = viewport.navigationEpoch
             var paged = false
-            while !Task.isCancelled, find.query == query, store.snapshotGeneration == generation, hasEarlier {
+            while shouldNavigate(), hasEarlier {
                 if let preview = store.searchablePreviews.first {
-                    guard await store.ensureFullText(itemID: preview) != nil else { failed = !Task.isCancelled; return }
+                    guard await store.ensureFullText(itemID: preview) != nil else {
+                        if shouldNavigate() { failed = true }
+                        return
+                    }
                 } else {
-                    guard await store.loadEarlier(limit: 300) else { failed = !Task.isCancelled && hasEarlier; return }
+                    guard await store.loadEarlier(limit: 300, shouldApply: shouldNavigate) else {
+                        if shouldNavigate() { failed = hasEarlier }
+                        return
+                    }
                 }
-                guard !Task.isCancelled, searchID == id, store.snapshotGeneration == generation else { return }
+                guard shouldNavigate() else { return }
                 paged = true
-                if let match = await find.selectNewMatch(excluding: known, query: query) {
+                if let match = await find.selectNewMatch(excluding: known, query: query, shouldSelect: shouldNavigate) {
                     if step == 1 {
                         // Wrapping forward takes the oldest match, including pages not yet loaded.
                         continue
@@ -583,7 +649,7 @@ struct TimelineFindOverlay: View {
                     return
                 }
             }
-            guard !Task.isCancelled, searchID == id, store.snapshotGeneration == generation else { return }
+            guard shouldNavigate() else { return }
             if let step, let row = find.step(step == 1 ? -find.currentIndex : step) {
                 revealRow(row)
             } else if paged, let position,
@@ -594,10 +660,15 @@ struct TimelineFindOverlay: View {
     }
 
     private func move(_ step: Int) {
-        guard searchID == nil, !find.matches.isEmpty else { return }
+        // Return or ⌘G confirms the typed query immediately. Once scanning
+        // has begun, repeated keys must not restart it or skip the first hit.
+        if let pending {
+            if pending.debounce, find.highlightedQuery.isEmpty { self.pending = Search() }
+            return
+        }
+        guard !find.matches.isEmpty else { return }
         if hasEarlier && (step < 0 ? find.currentIndex == 0 : find.currentIndex == find.matches.count - 1) {
-            stepAfterSearch = step
-            searchID = UUID()
+            pending = Search(step: step)
         } else if let row = find.step(step) { revealRow(row) }
     }
 
@@ -606,16 +677,16 @@ struct TimelineFindOverlay: View {
             query: Binding(
                 get: { find.query },
                 set: { value in
-                    stepAfterSearch = nil
                     failed = false
-                    find.setQuery(value, presentation: store.timeline, workspaceRoot: workspaceRoot)
-                    searchID = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : UUID()
+                    find.editQuery(value)
+                    pending = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : Search(debounce: true)
                 }
             ),
             matchCount: find.matches.count,
             currentIndex: find.currentIndex,
-            searching: searchID != nil,
+            searching: pending != nil,
             hasEarlier: hasEarlier,
+            isComposing: { viewport.window?.hasMarkedText == true },
             onPrevious: { move(-1) },
             onNext: { move(1) },
             onClose: onClose

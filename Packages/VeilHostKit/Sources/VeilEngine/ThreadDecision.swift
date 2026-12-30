@@ -56,8 +56,10 @@ package struct ThreadDecision: Encodable, Equatable, Sendable {
             (.diagnosis, ["排查", "故障", "修复", "复现", "报错", "bug", "fix", "diagnose"]),
             (.review, ["审阅", "审核", "审查", "review", "audit"]),
             (.testing, ["验证", "测试", "test", "verify"]),
-            (.parallel, ["并行", "并发", "分工", "parallel", "delegate"]),
-            (.solo, ["不要委派", "不要并行", "不要分派", "不要用子", "自己做", "do not delegate", "don't delegate", "no subagents"]),
+            (.parallel, ["并行", "并发执行", "并发处理", "分工", "委派", "in parallel", "parallelize", "delegate"]),
+            (.solo, ["不要委派", "不委派", "禁止委派", "不要并行", "不要分派", "不要用子", "不使用子", "不要使用子", "自己做", "独立完成",
+                     "do not delegate", "don't delegate", "no delegation", "no subagents", "no sub-agents",
+                     "do not use subagents", "don't use subagents", "without subagents"]),
             (.multiStep, ["然后", "同时", "并且", "接着", "再", " and ", " then ", "\n"])
         ]
         var flags = rules.compactMap { feature, terms in terms.contains(where: text.contains) ? feature : nil }
@@ -69,8 +71,10 @@ package struct ThreadDecision: Encodable, Equatable, Sendable {
         var available: [Action] = [.primary, .proceed, .clarify]
         if trigger == .child {
             available += [.investigate]
-            if pendingChildren == 0 && !returnedFailure { available.append(.synthesize) }
-        } else if pendingChildren == 0 {
+            if pendingChildren == 0 && !returnedFailure && (verificationFailures ?? 0) == 0 && (unfinishedSteps ?? 0) == 0 {
+                available.append(.synthesize)
+            }
+        } else if pendingChildren == 0 && (verificationFailures ?? 0) == 0 {
             // A short follow-up like "continue" can still be subject to a prior constraint.
             let constraints = features + (previousFeatures ?? [])
             if !constraints.contains(.solo) && !constraints.contains(.analysisOnly) { available.append(.split) }
@@ -82,8 +86,8 @@ package struct ThreadDecision: Encodable, Equatable, Sendable {
     package var localChoice: Action {
         if trigger == .child && (returnedFailure || (verificationFailures ?? 0) > 0) { return .investigate }
         if actions.contains(.wait) { return .wait }
-        if actions.contains(.synthesize) { return (unfinishedSteps ?? 0) > 0 ? .investigate : .synthesize }
-        if actions.contains(.split), features.contains(.parallel), (verificationFailures ?? 0) == 0 { return .split }
+        if trigger == .child { return actions.contains(.synthesize) ? .synthesize : .investigate }
+        if actions.contains(.split), features.contains(.parallel) { return .split }
         return .proceed
     }
 
@@ -106,12 +110,21 @@ package struct ThreadDecision: Encodable, Equatable, Sendable {
 }
 
 extension DecisionContext {
-    func decisionTrigger(_ thread: ThreadRecord, _ turn: TurnRecord, _ inputs: [TurnInput]) -> ThreadDecision.Trigger? {
+    func decisionTrigger(_ thread: ThreadRecord, _ turn: TurnRecord, _ inputs: [TurnInput],
+                         previous: TurnRecord?) -> ThreadDecision.Trigger? {
         guard thread.supportsOrchestration, !turn.isRouted, turn.role == nil,
               !turn.compaction, let input = inputs.first, input.skillInput == nil,
               !Self.isSlashCommand(input.text), let item = state.items[input.itemID] else { return nil }
         if item.notice?.code == "orchestration.continue" { return .continuation }
         if item.notice?.code == "role.returned" { return .child }
+        if item.notice?.code == "turn.resumed" || item.notice?.code == "quota.continue" {
+            // Only recover an ordinary primary evaluation. A routed request,
+            // slash command or maintenance turn must not revive a prior goal.
+            guard let previous, previous.status == .limited || previous.status == .interrupted,
+                  previous.decisions?.isEmpty == false, !previous.isRouted, !previous.compaction,
+                  let run = thread.orchestration, !run.objective.isEmpty, !run.stopped else { return nil }
+            return .continuation
+        }
         return item.kind == .userMessage && item.notice == nil ? .user : nil
     }
 }

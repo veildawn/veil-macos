@@ -22,11 +22,6 @@ final class ACPSession: ProviderSession {
     let accountDefault: String?
     let catalogSnapshot: ACPExtensions.CatalogSnapshot?
 
-    struct Pending {
-        var id: JSONValue
-        var options: [JSONValue]
-        var respond: @Sendable ([JSONValue], RequestDecision) -> JSONValue = ACPMapping.permissionResult
-    }
     struct State {
         var sessionID = ""
         var turn: String?
@@ -38,6 +33,7 @@ final class ACPSession: ProviderSession {
         var tools: [String: [String: JSONValue]] = [:]
         var ignoredTools: Set<String> = []
         var commandOutputSnapshots: [String: String] = [:]
+        var turnUsage = ACPTurnUsage()
         var plans = ACPPlans()
         var turnActive = false
         // nil seals the turn to further prompts. Drain accepted requests in send order.
@@ -51,6 +47,7 @@ final class ACPSession: ProviderSession {
         var minimaxChildren = MinimaxChildren()
         var segment = 0
         var messageID: String?
+        var wireMessageID: String?
         var messageEndsBoundary = false
         var messageBacktickParity = false
         var messageEndsNewline = false
@@ -89,6 +86,7 @@ final class ACPSession: ProviderSession {
 
         mutating func resetMessageState() {
             messageID = nil
+            wireMessageID = nil
             messageEndsBoundary = false
             messageBacktickParity = false
             messageEndsNewline = false
@@ -189,27 +187,10 @@ final class ACPSession: ProviderSession {
         return session
     }
 
-    private func openSessionRequest(params: JSONValue, resumeNativeSessionID: String?) async throws -> JSONValue {
-        if let resume = resumeNativeSessionID {
-            var resumed = params.object ?? [:]
-            resumed["sessionId"] = .string(resume)
-            if features.resume {
-                return try await rpc.request("session/resume", .object(resumed), timeout: .seconds(120))
-            } else if features.load {
-                // Loading replays the history as updates; the timeline has it already.
-                state.withLock { $0.loading = true }
-                defer { state.withLock { $0.loading = false } }
-                return try await rpc.request("session/load", .object(resumed), timeout: .seconds(120))
-            } else {
-                throw ProviderFailure(VPErrorCode.providerSessionLost, ["driver": profile.kind])
-            }
-        }
-        return try await rpc.request("session/new", params, timeout: .seconds(120))
-    }
-
     func begin(request: SessionRequest, initialize: JSONValue) async throws {
         var params: [String: JSONValue] = ["cwd": .string(workspace), "mcpServers": .array(request.acpMCPServers(http: features.httpMCP))]
-        if let instructions = request.systemInstructions, features.systemPrompt {
+        let instructions = profile.transport.appendSystemPromptFlag == nil ? request.systemInstructions : nil
+        if let instructions, features.systemPrompt {
             params["systemPrompt"] = ["mode": "append", "content": [["type": "text", "text": .string(instructions)]]]
         }
         if sharedServer == nil {
@@ -224,11 +205,11 @@ final class ACPSession: ProviderSession {
                     result = try await openSessionRequest(params: .object(params), resumeNativeSessionID: request.resumeNativeSessionID)
                 } catch let retryError as JSONRPCConnection.RemoteError {
                     throw ProviderFailure(ACPMapping.setupFailure(retryError, driver: profile.kind, instance: instanceID,
-                                                                  attemptedResume: request.resumeNativeSessionID != nil))
+                                                                  resumeSessionID: request.resumeNativeSessionID))
                 }
             } else {
                 throw ProviderFailure(ACPMapping.setupFailure(error, driver: profile.kind, instance: instanceID,
-                                                              attemptedResume: request.resumeNativeSessionID != nil))
+                                                              resumeSessionID: request.resumeNativeSessionID))
             }
         }
         if sharedServer != nil, let expected = request.resumeNativeSessionID,
@@ -238,6 +219,7 @@ final class ACPSession: ProviderSession {
         guard let id = request.resumeNativeSessionID ?? result["sessionId"]?.string else {
             throw ProviderFailure(VPErrorCode.providerProtocolError, ["driver": profile.kind, "step": "session"])
         }
+        let restored = profile.extensions.restoresModelSelection && request.resumeNativeSessionID != nil
         state.withLock { state in
             state.sessionID = id
             state.legacyModeCurrent = result["modes"]?["currentModeId"]?.string
@@ -261,15 +243,20 @@ final class ACPSession: ProviderSession {
             state.earlyCommands = nil
             state.defaultModel = ACPMapping.configOption(state.configOptions, category: "model")?["currentValue"]?.string
                 ?? state.legacyModels?["currentModelId"]?.string
+            if restored, let accountDefault,
+               let selector = ACPMapping.configOption(state.configOptions, category: "model"),
+               ACPMapping.values(selector["options"]).contains(accountDefault) {
+                state.defaultModel = accountDefault
+            }
             state.defaultEffort = ACPMapping.thinking(state.configOptions)?["currentValue"]?.string
             // Without a native channel the first turn carries the instructions as annotated context (§7.2).
-            if let instructions = request.systemInstructions, !features.systemPrompt, request.resumeNativeSessionID == nil {
+            if let instructions, !features.systemPrompt, request.resumeNativeSessionID == nil {
                 state.instructionsPending = instructions
             }
         }
         continuation.yield(SessionEvent(.sessionReady(nativeSessionID: id)))
         if profile.commandBridge { rpc.notify("_veil/commandList", ["sessionId": .string(id)]) }
-        publishCatalog()
+        publishCatalog(observationOnly: restored)
         let initialCommands = state.withLock { state -> [SlashCommandInfo] in
             state.opened = true
             guard !state.advertisedCommands.isEmpty else { return [] }
@@ -295,25 +282,7 @@ final class ACPSession: ProviderSession {
     // MARK: Turns
 
     func startTurn(_ turn: TurnStart) async throws {
-        // Model first: the mode and thought-level options can depend on it.
-        if let deferred = profile.deferredSelection {
-            try await applyDeferredSelection(deferred, turn: turn)
-        } else {
-            let (defaultModel, defaultEffort, effortOverridden) = state.withLock { ($0.defaultModel, $0.defaultEffort, $0.effortOverridden) }
-            let targetModel = turn.selection.model.flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel
-            if let model = targetModel { try await applyModel(profile.modelRoutes.nativeID(model)) }
-            let requestedEffort = turn.selection.options[VPSelectionOption.effort]
-            if let effort = requestedEffort, !effort.isEmpty {
-                try await applyEffort(effort)
-                state.withLock { $0.effortOverridden = true }
-            } else if (requestedEffort == nil || requestedEffort?.isEmpty == true),
-                      effortOverridden, targetModel == defaultModel, let defaultEffort,
-                      let option = state.withLock({ ACPMapping.thinking($0.configOptions) }),
-                      ACPMapping.values(option["options"]).contains(defaultEffort) {
-                try await applyEffort(defaultEffort)
-                state.withLock { $0.effortOverridden = false }
-            }
-        }
+        try await applySelection(turn)
         try await applyMode(turn.runtimeMode)
         state.withLock { $0.runtimeMode = turn.runtimeMode }
         let instructions = state.withLock { state -> String? in
@@ -328,61 +297,12 @@ final class ACPSession: ProviderSession {
             return
         }
         let supportsImages = capabilities.imageInput && (features.imageAdvertised ?? true)
-        let params: JSONValue = ["sessionId": sessionID, "prompt": ACPMapping.prompt(turn.input, images: supportsImages, instructions: instructions)]
-        await runPrompt(params)
+        var params: [String: JSONValue] = ["sessionId": sessionID, "prompt": ACPMapping.prompt(turn.input, images: supportsImages, instructions: instructions)]
+        params["_meta"] = profile.extensions.turnDiff?.promptMetadata(features.metadata)
+        await runPrompt(.object(params))
     }
 
-    func compact() async throws {
-        guard profile.compaction else { throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind]) }
-        guard !rpc.isClosed, !state.withLock(\.closed) else { throw ProviderFailure(VPErrorCode.providerSessionLost) }
-        guard state.withLock(\.turn) == nil else { throw ProviderFailure(VPErrorCode.threadBusy) }
-        let method = profile.extensions.compactMethod?(features.metadata)
-        if method != nil || profile.commandBridge {
-            return await runTurn(compaction: true) { [self] _, queued in
-                try await nativeCompaction(method: method, onQueued: queued)
-            }
-        }
-        // agy can advertise commands after session/new or session/resume replies.
-        // Match the catalog probe's grace period only when compaction needs it.
-        let deadline = ContinuousClock.now + .milliseconds(1500)
-        while state.withLock({ $0.commands == nil && !$0.closed }),
-              !rpc.isClosed, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        try Task.checkCancellation()
-        guard state.withLock({ !$0.closed && $0.commands?.contains("compact") == true }) else {
-            throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind])
-        }
-        let params: JSONValue = ["sessionId": sessionID, "prompt": [["type": "text", "text": "/compact"]]]
-        await runPrompt(params, compaction: true)
-    }
-
-    private func nativeCompaction(method: String?, onQueued: @escaping @Sendable () -> Void) async throws -> TurnOutcome {
-        let result: JSONValue
-        do {
-            if let method {
-                result = try await rpc.request(method, ["sessionId": sessionID], timeout: .seconds(600),
-                                               orderedReply: true, onQueued: onQueued)
-            } else {
-                result = try await bridgeReplies.send(timeout: .seconds(600), timedOutError: {
-                    JSONRPCConnection.Failure.timedOut("_veil/compact")
-                }) { [self] seq in
-                    rpc.notify("_veil/compact", ["sessionId": sessionID, "seq": .int(seq)])
-                    onQueued()
-                    return true
-                }
-            }
-        } catch JSONRPCConnection.Failure.timedOut {
-            rpc.notify("session/cancel", ["sessionId": sessionID])
-            return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
-        }
-        if result["cancelled"] == true { return .interrupted }
-        if result["success"] == true { return .completed }
-        if result["empty"] == true { return .failed(DomainError(VPErrorCode.turnNothingToCompact)) }
-        return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
-    }
-
-    private func runPrompt(_ params: JSONValue, compaction: Bool = false) async {
+    func runPrompt(_ params: JSONValue, compaction: Bool = false) async {
         await runTurn(compaction: compaction) { [self] native, queued in
             let result = try await requestPrompt(params, turn: native, onQueued: queued)
             return promptOutcome(result, turn: native)
@@ -391,11 +311,12 @@ final class ACPSession: ProviderSession {
 
     /// Announce the turn, wait for the write so cancellation cannot overtake
     /// it, and settle only after receiving the agent's result.
-    private func runTurn(compaction: Bool = false,
+    func runTurn(compaction: Bool = false,
                          _ operation: @escaping @Sendable (String, @escaping @Sendable () -> Void) async throws -> TurnOutcome) async {
         let native = state.withLock { state -> String in
             state.followUps = []
             state.turnCount += 1
+            state.turnUsage = ACPTurnUsage()
             state.turn = "turn-\(state.turnCount)"
             state.compactionTurn = compaction ? state.turn : nil
             state.turnActive = false
@@ -423,7 +344,12 @@ final class ACPSession: ProviderSession {
                     outcome = .interrupted
                 } catch let error as JSONRPCConnection.RemoteError {
                     markQueued()
-                    outcome = ACPMapping.promptOutcome(error, driver: profile.kind, instance: instanceID)
+                    if let data = error.data { recordBoundary(data, failed: true, turn: native) }
+                    if let failure = profile.extensions.promptFailure?(error) {
+                        outcome = .failed(failure)
+                    } else {
+                        outcome = ACPMapping.promptOutcome(error, driver: profile.kind, instance: instanceID)
+                    }
                 } catch {
                     markQueued()
                     outcome = .failed(DomainError(VPErrorCode.providerProcessExited, ["driver": profile.kind]))
@@ -477,6 +403,7 @@ final class ACPSession: ProviderSession {
     }
 
     func promptOutcome(_ result: JSONValue, turn: String) -> TurnOutcome {
+        recordBoundary(result, failed: false, turn: turn)
         let usage = result["usage"] ?? result["_meta"]?["usage"]
         if let usage = ACPMapping.usage(usage, excludingCache: profile.extensions.inputExcludesCachedTokens) { emit(.usageUpdated(usage), turn: turn) }
         return ACPMapping.outcome(result["stopReason"]?.string, profile: profile)
@@ -540,24 +467,7 @@ final class ACPSession: ProviderSession {
             return
         }
         rpc.notify("session/cancel", ["sessionId": sessionID])
-        // The protocol asks clients to settle open permission requests on cancel.
-        let (pending, turn) = state.withLock { state -> ([(String, Pending)], String?) in
-            defer { state.pending = [:] }
-            return (Array(state.pending), state.turn)
-        }
-        for (native, request) in pending {
-            rpc.respond(id: request.id, result: ["outcome": ["outcome": "cancelled"]])
-            emit(.requestWithdrawn(nativeRequestID: native), turn: turn)
-        }
-    }
-
-    func respond(nativeRequestID: String, kind: RequestKind, decision: RequestDecision) async throws {
-        guard let pending = state.withLock({ $0.pending.removeValue(forKey: nativeRequestID) }) else { throw DecisionSendError.notPending }
-        let result = pending.respond(pending.options, decision)
-        guard rpc.writeResponse(id: pending.id, result: result) else { throw DecisionSendError.incompleteWrite }
-        if decision.kind == .cancel {
-            try? await interrupt()
-        }
+        cancelPendingRequests()
     }
 
     func close() async {
@@ -603,6 +513,12 @@ final class ACPSession: ProviderSession {
         case let .notification(method, params):
             if handleChildNotification(method, params) { return }
             if profile.commandBridge, handleBridgeNotification(method, params) { return }
+            if let diff = profile.extensions.turnDiff, method == diff.notification {
+                let (turn, calls) = state.withLock { ($0.receivingTurn, $0.tools) }
+                guard let turn, params["sessionId"] == sessionID, diff.promptMetadata(features.metadata) != nil else { return }
+                for item in diff.updates(params, calls, workspace) { emit(.itemUpdated(item), turn: turn) }
+                return
+            }
             if method == profile.modelMetadataUpdate {
                 // Process-scoped, without a sessionId. It can race session/new.
                 let publish = state.withLock { state in
@@ -695,11 +611,25 @@ final class ACPSession: ProviderSession {
     private func update(_ update: JSONValue) {
         let (turn, lastCompletedTurn) = state.withLock { ($0.receivingTurn, $0.lastCompletedTurn) }
         let accountingTurn = turn ?? lastCompletedTurn
+        if let signal = profile.extensions.sessionSignal?(update) {
+            guard let turn else { return }
+            switch signal {
+            case .ignore: return
+            case .retrying:
+                finishThought(turn: turn)
+                retrying(.upstreamRetry(), turn: turn)
+            case let .compaction(phase):
+                finishThought(turn: turn)
+                emit(.compaction(.init(phase)), turn: turn)
+            }
+            return
+        }
         if turn != nil { state.withLock { $0.turnActive = true } }
         switch update["sessionUpdate"]?.string {
         case let chunk? where chunk == "agent_message_chunk" || chunk == "agent_thought_chunk":
             guard let turn, let text = update["content"]?["text"]?.string, !text.isEmpty else { return }
             let thought = chunk == "agent_thought_chunk"
+            let wireID = update["messageId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
             if thought {
                 let closedMessageID = state.withLock { state -> String? in
                     guard state.turn == turn, state.messageID != nil, state.messageEndsBoundary else { return nil }
@@ -712,8 +642,10 @@ final class ACPSession: ProviderSession {
                 }
             } else {
                 let splitMessage = state.withLock { state in
-                    state.turn == turn && state.thoughtID != nil && state.messageID != nil
-                        && Self.startsNewParagraph(text, previousEndedNewline: state.messageEndsNewline)
+                    guard state.turn == turn, state.messageID != nil else { return false }
+                    // Steering can start a second reply without an intervening tool or thought.
+                    if let wireID, let previous = state.wireMessageID, wireID != previous { return true }
+                    return state.thoughtID != nil && Self.startsNewParagraph(text, previousEndedNewline: state.messageEndsNewline)
                 }
                 finishThought(turn: turn, continuingMessage: !splitMessage)
             }
@@ -733,6 +665,7 @@ final class ACPSession: ProviderSession {
                     id = "message-\(state.segment)"
                     state.messageID = id
                 }
+                if let wireID { state.wireMessageID = wireID }
                 state.messageEndsBoundary = Self.advanceMessageBoundary(with: text, backtickParity: &state.messageBacktickParity,
                                                                         endsNewline: &state.messageEndsNewline,
                                                                         previousBoundary: state.messageEndsBoundary)
@@ -799,7 +732,8 @@ final class ACPSession: ProviderSession {
             }
         case "usage_update":
             state.withLock { $0.busyWait }?.cancel()
-            if let usage = profile.extensions.usageFromUpdate?(update) {
+            if let report = profile.extensions.usageFromUpdate?(update),
+               let usage = state.withLock({ $0.turnUsage.record(report.usage, messageID: report.messageID) }) {
                 emit(.usageUpdated(usage), turn: accountingTurn)
             }
             // Session occupancy can arrive after session/prompt has returned.
@@ -869,8 +803,7 @@ final class ACPSession: ProviderSession {
         }
     }
 
-    /// xAI reports upstream retries as `retry_state` notifications while the
-    /// prompt is silent; without an item the turn looks stuck for minutes.
+    /// During a silent upstream retry, keep a single status item up to date.
     /// The error carries only codes and arguments; wording is the client's.
     private func retrying(_ error: DomainError, turn: String?) {
         let item = AgentItem(nativeID: "upstream-retry", kind: .error, status: .inProgress, error: error)
@@ -901,15 +834,18 @@ final class ACPSession: ProviderSession {
 
     /// Tool call updates carry only what changed; the item needs the whole call.
     private func merge(_ id: String, _ update: JSONValue) -> JSONValue? {
-        state.withLock { state -> JSONValue in
+        let (merged, previousContent) = state.withLock { state -> (JSONValue, JSONValue?) in
             var call = state.tools[id] ?? [:]
+            let previousContent = call["content"]
             for (key, value) in update.object ?? [:] where !value.isNull {
                 if Self.isEmptyMergeValue(value), call[key] != nil { continue }
                 call[key] = value
             }
             state.tools[id] = call
-            return .object(call)
+            return (.object(call), previousContent)
         }
+        guard let present = profile.extensions.tools.presentation else { return merged }
+        return present(merged, previousContent)
     }
 
     /// Combines any tracked call state with permission request details without mutating `state.tools`.
@@ -940,10 +876,27 @@ final class ACPSession: ProviderSession {
         }
         finishThought(turn: turn)
         let policy = profile.extensions.permissions
-        if let input = policy.userInput, let question = input.request(native, params) {
-            state.withLock { $0.pending[native] = Pending(id: id, options: options, respond: input.response) }
-            emit(.requestOpened(question), turn: turn)
-            return
+        switch policy.userInput {
+        case let .options(request, response):
+            if let question = request(native, params) {
+                state.withLock { $0.pending[native] = Pending(id: id, options: options, respond: response) }
+                emit(.requestOpened(question), turn: turn)
+                return
+            }
+        case let .interruption(request, _):
+            let tracked = toolCall["toolCallId"]?.string.flatMap { key in state.withLock { $0.tools[key].map(JSONValue.object) } }
+            do {
+                if let question = try request(native, params, tracked) {
+                    guard params["sessionId"] == sessionID else { throw DecisionSendError.notPending }
+                    state.withLock { $0.pending[native] = Pending(id: id, options: options, question: question) }
+                    emit(.requestOpened(question), turn: turn)
+                    return
+                }
+            } catch {
+                // A malformed question must not fall through to auto-approval.
+                return rpc.respond(id: id, result: ["outcome": ["outcome": "cancelled"]])
+            }
+        case nil: break
         }
         let call = toolCall["toolCallId"]?.string.flatMap { mergedPreview($0, toolCall) } ?? toolCall
         var request = policy.request?(native, params, call, workspace)

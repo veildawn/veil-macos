@@ -59,10 +59,7 @@ extension ACPSession {
         }
         switch profile.steering {
         case .workBuddy:
-            // CodeBuddy 2.192.0 handles session/steer without advertising it in initialize.
-            let result = try await rpc.request("session/steer", params(blocksKey: "contentBlocks"), timeout: .seconds(10))
-            guard let steered = result["steered"]?.bool else { throw SteeringError.unconfirmed }
-            guard steered else { throw ProviderFailure(VPErrorCode.threadNotRunning) }
+            try await WorkBuddyInteraction.steer(rpc, params: params(blocksKey: "contentBlocks"))
         case .minimax:
             let text = try ProviderMapping.textWithFiles([input])
             do {

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SwiftUI
 import VeilClientRuntime
@@ -333,9 +334,9 @@ import Testing
         }
     }
 
-    /// Scrolling a lazy timeline: every row the stack mounts is built and
-    /// measured on the frame it appears. Compare a real row against native
-    /// SwiftUI text to see how much of a slow frame is the AppKit text views.
+    /// Traverse the full document in both directions. Use distinct completed
+    /// replies so this includes mounting their actions and missing the Markdown
+    /// caches. Each sample is a programmatic scroll step, not a presented frame.
     @Test(.enabled(if: enabled)) @MainActor
     func timelineScrollFrames() throws {
         VeilScrollbars.install()
@@ -365,10 +366,10 @@ import Testing
         func spin(_ seconds: TimeInterval) {
             RunLoop.current.run(until: Date().addingTimeInterval(seconds))
         }
-        func scrollFrames(_ label: String, rows: Int, content: @escaping (TimelinePresentation.Row) -> AnyView) throws {
+        func scrollFrames(_ label: String, turns count: Int, content: @escaping (TimelinePresentation.Row) -> AnyView) throws {
             var items: [VPItem] = []
             var turns: [String: VPTurn] = [:]
-            for index in 0..<rows {
+            for index in 0..<count {
                 let turnID = "turn-\(index)"
                 turns[turnID] = .with { $0.id = turnID; $0.status = .completed; $0.ordinal = UInt32(index) }
                 items.append(VPItem.with {
@@ -377,7 +378,9 @@ import Testing
                 })
                 items.append(VPItem.with {
                     $0.id = "reply-\(index)"; $0.turnID = turnID; $0.ordinal = UInt64(index * 10 + 1)
-                    $0.kind = .assistantMessage; $0.text = reply
+                    $0.kind = .assistantMessage
+                    $0.status = .completed
+                    $0.text = "第 \(index) 轮记录。" + reply.replacingOccurrences(of: "for stop", with: "// #\(index)\nfor stop")
                 })
             }
             let timeline = TimelinePresentation(items, turns: turns)
@@ -385,9 +388,10 @@ import Testing
             let view = ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     TimelineRowStack(timeline, expandedTurns: [], spacing: 6) { row in
-                        content(row).trackTimelineRow(row.id, in: positions, isMessage: true)
+                        content(row).trackTimelineRow(row, in: positions)
+                    } trailing: {
+                        Color.clear.frame(height: 145).id("bottom")
                     }
-                    Color.clear.frame(height: 145)
                 }
                 .trackTimelineDocument(positions)
             }
@@ -405,43 +409,76 @@ import Testing
                 if document.frame.height > 0 { break }
             }
             spin(0.2)
-            // The run loop waits out the whole spin when it is idle, so a step
-            // measures at least that long. Subtract what an empty spin takes
-            // to get main-thread time, which the 8.3 ms frame budget of a
-            // 120 Hz display is held against.
-            let idle = (0..<20).map { _ -> Double in
-                let start = CFAbsoluteTimeGetCurrent()
-                spin(0.004)
-                return (CFAbsoluteTimeGetCurrent() - start) * 1000
-            }.sorted()[10]
-            // Ping-pong so the stack keeps mounting rows in both directions.
-            var frames: [Double] = []
-            var measured: [Double] = []
-            for step in 0..<1200 {
-                let phase = step % 200
-                let y = phase < 100 ? CGFloat(phase) * 60 : CGFloat(200 - phase) * 60
-                spin(0.004)
-                let start = CFAbsoluteTimeGetCurrent()
-                document.scroll(NSPoint(x: 0, y: y))
-                host.layoutSubtreeIfNeeded()
-                spin(0.004)
-                let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
-                measured.append(elapsed)
-                frames.append(max(0, elapsed - idle))
+            let clip = scroll.contentView
+            var cpu: [Double] = []
+            var wall: [Double] = []
+            var missingAnchors = 0
+            for direction in [CGFloat(1), -1] {
+                var atEdge = 0
+                // Use the current bounds each step. The height estimate
+                // changes as virtualized rows are measured.
+                for _ in 0..<(count * 40) {
+                    spin(0.001)
+                    autoreleasepool {
+                        let y = clip.bounds.minY + direction * 60
+                        let start = ContinuousClock.now
+                        let begin = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                        document.scroll(NSPoint(x: 0, y: y))
+                        host.layoutSubtreeIfNeeded()
+                        spin(0.002)
+                        host.layoutSubtreeIfNeeded()
+                        let elapsed = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - begin
+                        cpu.append(Double(elapsed) / 1e6)
+                        wall.append(Self.millis(start.duration(to: .now)))
+                    }
+                    if positions.readingAnchor == nil { missingAnchors += 1 }
+                    let distance = direction > 0 ? clip.documentRect.maxY - clip.bounds.maxY : clip.bounds.minY
+                    atEdge = distance <= 0.5 ? atEdge + 1 : 0
+                    if atEdge == 3 { break }
+                    if atEdge > 0 { spin(0.012) }
+                }
+                #expect(atEdge == 3)
+                spin(0.2)
             }
-            frames.sort()
-            measured.sort()
-            let mean = frames.reduce(0, +) / Double(frames.count)
-            print(String(format: "BASELINE scroll %@ height=%.0f idle=%.2fms main-thread mean=%.2fms p50=%.2fms p90=%.2fms p99=%.2fms over8.3ms=%d/%d over16.6ms=%d/%d | as measured p50=%.2fms p99=%.2fms over16.6ms=%d/%d",
-                         label, document.frame.height, idle, mean, Self.percentile(frames, 0.5),
-                         Self.percentile(frames, 0.9), Self.percentile(frames, 0.99),
-                         frames.filter { $0 > 8.3 }.count, frames.count,
-                         frames.filter { $0 > 16.6 }.count, frames.count,
-                         Self.percentile(measured, 0.5), Self.percentile(measured, 0.99),
-                         measured.filter { $0 > 16.6 }.count, measured.count))
+            cpu.sort()
+            wall.sort()
+            let mean = cpu.reduce(0, +) / Double(cpu.count)
+            print(String(format: "BASELINE scroll %@ turns=%d height=%.0f steps=%d missingAnchors=%d " +
+                         "main-thread mean=%.2fms p50=%.2fms p95=%.2fms p99=%.2fms over8.33ms=%d over16.67ms=%d " +
+                         "wall p50=%.2fms p99=%.2fms",
+                         label, count, document.frame.height, cpu.count, missingAnchors, mean,
+                         Self.percentile(cpu, 0.5), Self.percentile(cpu, 0.95), Self.percentile(cpu, 0.99),
+                         cpu.filter { $0 > 1000.0 / 120 }.count, cpu.filter { $0 > 1000.0 / 60 }.count,
+                         Self.percentile(wall, 0.5), Self.percentile(wall, 0.99)))
         }
-        try scrollFrames("full-row", rows: 400) { AnyView(TimelineRowView($0.unobservedValue, turnActive: false)) }
-        try scrollFrames("markdown", rows: 400) { _ in AnyView(MarkdownView(reply)) }
-        try scrollFrames("swiftui-text", rows: 400) { _ in AnyView(Text(verbatim: reply).font(.system(size: 14))) }
+        for count in [40, 400] {
+            try scrollFrames("full-row", turns: count) { row in
+                AnyView(TimelineRowView(
+                    row.unobservedValue, turnActive: false,
+                    assistantMeta: { item in
+                        .init(modelLabel: "Veil", timestampMs: 1_700_000_010_000, turnID: item.turnID,
+                              usage: .with { $0.inputTokens = 23_433; $0.outputTokens = 345 },
+                              changeStats: .with { $0.files = 3; $0.additions = 324; $0.deletions = 57 })
+                    },
+                    onOpenTurnDiff: { _ in }, onRollbackTurn: { _ in }, onFork: { _ in },
+                    onQuote: { _ in }, onEditResend: { _ in },
+                    retryActions: { _ in
+                        .init(canRetrySame: true, usesRollback: true, modelGroups: [], onRetry: {}, onRetryWithModel: nil)
+                    }
+                ))
+            }
+        }
+        for markdown in [true, false] {
+            try scrollFrames(markdown ? "markdown" : "swiftui-text", turns: 400) { row in
+                switch row.unobservedValue {
+                case .assistant(let item) where markdown:
+                    AnyView(MarkdownView(item.text))
+                case .assistant(let item), .user(let item):
+                    AnyView(Text(verbatim: item.text).font(.system(size: 14)))
+                default:
+                    AnyView(EmptyView())
+                }
+            }
+        }
     }
 }

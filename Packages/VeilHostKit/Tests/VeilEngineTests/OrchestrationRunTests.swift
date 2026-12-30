@@ -4,6 +4,95 @@ import VeilProtocol
 @testable import VeilEngine
 
 @Suite struct OrchestrationRunTests {
+    @Test func creationInstallsValidatedRulesBeforeStartingThePrimaryTurn() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        var spec = NewThread(projectID: project, workMode: .orchestrated, workspaceMode: .main,
+                             selection: .init(instance: h.codex), initialMessage: .init(text: "Fix the retries"))
+        var policy = OrchestrationPolicy()
+        policy.requiredCheck = "swift test"
+        policy.parallelism = 1
+        policy.constraints = "Keep the API stable"
+        spec.initialPolicy = policy
+        let count = h.state.threads.count
+        #expect(throws: DomainError.self) { try h.run(.createThread(spec), origin: .agent(.make())) }
+        spec.workMode = .direct
+        #expect(throws: DomainError.self) { try h.run(.createThread(spec)) }
+        spec.workMode = .orchestrated
+        spec.initialRoute = spec.selection
+        #expect(throws: DomainError.self) { try h.run(.createThread(spec)) }
+        spec.initialRoute = nil
+        spec.initialPolicy?.parallelism = 17
+        #expect(throws: DomainError.self) { try h.run(.createThread(spec)) }
+        spec.initialPolicy = policy
+        spec.initialPolicy?.requiredCheck = "swift test\nmake"
+        #expect(throws: DomainError.self) { try h.run(.createThread(spec)) }
+        spec.initialPolicy = policy
+        spec.initialPolicy?.acceptance = String(repeating: "测", count: 1366)
+        #expect(throws: DomainError.self) { try h.run(.createThread(spec)) }
+        #expect(h.state.threads.count == count)
+        spec.initialPolicy = policy
+        guard case let .thread(id, first?) = try h.run(.createThread(spec)).result else { throw CancellationError() }
+        #expect(h.thread(id).orchestration?.policy == policy)
+        try h.agent(id, first, .sessionReady(nativeSessionID: "start"), .turnStarted(nativeTurnID: nil))
+        try report(&h, id, first, .met)
+        try h.agent(id, first, .turnCompleted(.completed))
+        #expect(h.thread(id).orchestration?.phase == "incomplete")
+    }
+
+    @Test func failedCommandsKeepOnlyCurrentReferencesAndClearOnReplacement() throws {
+        var h = Harness()
+        let (id, turn) = try start(&h, limit: 0)
+        for (index, command) in ["swift test", "make check", "swift test"].enumerated() {
+            try h.agent(id, turn, .itemCompleted(.init(nativeID: "failure\(index)", kind: .command, status: .failed,
+                                                      command: .init(command: command, exitCode: 1))))
+        }
+        var run = try #require(h.thread(id).orchestration)
+        let links = try #require(h.turn(turn).decisions).compactMap(\.itemID)
+        #expect(links.count == 3)
+        #expect(run.failedChecks.count == 2)
+        let pending = try #require(run.failedCheckItems)
+        #expect(Set(pending.values) == Set(links.suffix(2)))
+        try h.agent(id, turn, .itemCompleted(.init(nativeID: "ok", kind: .command, status: .completed,
+                                                  command: .init(command: "swift test", exitCode: 0))))
+        run = try #require(h.thread(id).orchestration)
+        #expect(run.failedChecks.count == 1)
+        #expect(run.failedCheckItems?.values.first == links[1])
+        _ = run.receive("New goal: replace", steer: true)
+        #expect(run.failedCheckItems == nil && run.failedChecks.isEmpty)
+    }
+
+    @Test(arguments: ["继续当前目标", "繼續目前目標", "続行してください", "계속 진행하세요", "Continue the current goal"])
+    func localizedFollowUpPreservesStoppedGoal(_ text: String) {
+        var run = OrchestrationRun()
+        run.objective = "Keep this goal"
+        run.phase = "stopped"
+        #expect(run.receive(text, steer: false) == "appendGoal")
+        #expect(run.objective == "Keep this goal")
+        #expect(run.updates == [text])
+    }
+
+    @Test(arguments: [
+        ["Add:", "New goal:", "Undo goal change"],
+        ["补充：", "新目标：", "撤销上次目标修改"],
+        ["補充：", "新目標：", "撤銷上次目標修改"],
+        ["追加：", "新しい目標：", "前回の目標変更を取り消す"],
+        ["추가:", "새 목표:", "지난 목표 변경 취소"]
+    ])
+    func localizedRevisionCommandsPreserveGoalBoundaries(_ commands: [String]) {
+        var run = OrchestrationRun()
+        run.receive("First", steer: false)
+        run.phase = "verified"
+        #expect(run.receive(commands[0] + " A", steer: false) == "appendGoal")
+        #expect(run.objective == "First" && run.canUndoGoal)
+        #expect(run.receive(commands[1] + " Second", steer: false) == "replaceGoal")
+        #expect(run.objective == "Second" && run.updates.isEmpty)
+        #expect(run.receive(commands[2], steer: false) == "undoGoal")
+        #expect(run.objective == "First" && run.updates.count == 1)
+        #expect(run.receive(commands[2], steer: false) == "undoGoal")
+        #expect(run.objective == "First" && run.updates.isEmpty && !run.canUndoGoal)
+    }
+
     private func start(_ h: inout Harness, limit: Int = 1) throws -> (ThreadID, TurnID) {
         let project = try h.addProject(git: false)
         let spec = NewThread(projectID: project, workMode: .orchestrated, workspaceMode: .main,
@@ -142,6 +231,52 @@ extension OrchestrationRunTests {
         #expect(h.thread(id).orchestration?.remaining == ["More tests"])
         try h.agent(id, next, .turnCompleted(.completed))
         #expect(h.thread(id).orchestration?.phase == "unverified")
+    }
+
+    @Test(arguments: [true, false])
+    func resumedPrimaryKeepsGoalAndAcceptsFreshEvidence(restart: Bool) throws {
+        var h = Harness()
+        let (id, initial) = try start(&h, limit: 0)
+        try report(&h, id, initial, .met)
+        if restart {
+            try h.run(.recoverAfterRestart, origin: .system)
+            try h.run(.resumeAfterRestart(id, initial, "prior context"))
+        } else {
+            let reset = h.clock.addingTimeInterval(120)
+            try h.agent(id, initial, .turnCompleted(.limited(resetAt: reset)))
+            h.clock = reset
+            try h.run(.triggerDueResetResumes, origin: .system)
+        }
+        let next = try #require(h.thread(id).activeTurnID)
+        let run = try #require(h.thread(id).orchestration)
+        #expect(run.objective == "Complete the example")
+        #expect(run.updates.isEmpty && run.continuations == 0)
+        #expect(run.evaluating == next && run.evidence.isEmpty && run.report == nil)
+        try h.agent(id, next, .turnStarted(nativeTurnID: nil))
+        try report(&h, id, next, .met)
+        try h.agent(id, next, .turnCompleted(.completed))
+        #expect(h.thread(id).orchestration?.phase == "met")
+    }
+
+    @Test func quotaSwitchKeepsTheGoalAndRequiresNewEvidence() throws {
+        var h = Harness()
+        let (id, initial) = try start(&h, limit: 0)
+        var spare = try #require(h.state.instances[h.codex])
+        spare.id = .make()
+        spare.checkedAt = h.clock
+        spare.account = AccountInfo(kind: "chatgpt", usage: [.init(usedPercent: 5)])
+        h.state.instances[spare.id] = spare
+        try report(&h, id, initial, .met)
+        try h.agent(id, initial, .turnCompleted(.quotaExhausted(resetAt: h.clock.addingTimeInterval(600))))
+        let next = try #require(h.thread(id).activeTurnID)
+        #expect(h.turn(next).selection.instance == spare.id)
+        let run = try #require(h.thread(id).orchestration)
+        #expect(run.evaluating == next && run.objective == "Complete the example")
+        #expect(run.continuations == 0 && run.evidence.isEmpty && run.report == nil)
+        try h.agent(id, next, .turnStarted(nativeTurnID: nil))
+        try report(&h, id, next, .met)
+        try h.agent(id, next, .turnCompleted(.completed))
+        #expect(h.thread(id).orchestration?.phase == "met")
     }
 
     @Test func policyAndReportRequireAuthorizedWriters() throws {
@@ -289,7 +424,7 @@ extension OrchestrationRunTests {
         #expect(run.updates == ["Keep it local"])
     }
 
-    @Test(arguments: ["exact", "different", "edited", "overlap", "failed"])
+    @Test(arguments: ["exact", "different", "edited", "overlap", "failed", "lateMetadata", "steered"])
     func acceptanceRequiresFreshIndependentEvidence(_ condition: String) throws {
         var h = Harness()
         let (id, initial) = try start(&h, limit: 0)
@@ -309,13 +444,59 @@ extension OrchestrationRunTests {
         try h.agent(id, turn, .itemCompleted(.init(nativeID: "cmd", kind: .command, status: .completed,
                                                    command: .init(command: command, exitCode: condition == "failed" ? 1 : 0))))
         try report(&h, id, turn, .met)
-        if condition == "edited" {
-            try h.agent(id, turn, .itemCompleted(.init(nativeID: "edit", kind: .fileChange, status: .completed)))
+        if condition == "edited" || condition == "lateMetadata" || condition == "steered" {
+            if condition == "steered" {
+                try h.run(.sendMessage(threadID: id, message: .init(text: "Add the missing regression test"),
+                                       delivery: .steer, route: nil))
+            } else {
+                try h.agent(id, turn, .itemCompleted(.init(nativeID: "edit", kind: .fileChange, status: .completed)))
+            }
+            if condition != "edited" {
+                // Late enrichment of the old process is not a new execution.
+                let cwd = h.thread(id).workspace.path
+                try h.agent(id, turn, .itemCompleted(.init(nativeID: "cmd", kind: .command, status: .completed,
+                                                           command: .init(command: command, cwd: cwd, exitCode: 0))))
+            }
             #expect(h.thread(id).orchestration?.evidence == "")
             try report(&h, id, turn, .met)
         }
         try h.agent(id, turn, .turnCompleted(.completed))
         #expect(h.thread(id).orchestration?.phase == (condition == "exact" ? "verified" : "incomplete"))
+    }
+
+    @Test(arguments: ["failed", "unknown", "passed", "fresh"])
+    func overlappingChecksCannotHideAFailure(_ outcome: String) throws {
+        var h = Harness()
+        let (id, initial) = try start(&h, limit: 0)
+        try h.agent(id, initial, .turnCompleted(.completed))
+        var policy = OrchestrationPolicy()
+        policy.requiredCheck = "make acceptance"
+        try h.run(.orchestrationPolicy(id, policy))
+        try h.run(.sendMessage(threadID: id, message: .init(text: "Verify"), delivery: .queue, route: nil))
+        let turn = try #require(h.thread(id).activeTurnID)
+        func started(_ name: String) -> AgentEvent {
+            .itemStarted(.init(nativeID: name, kind: .command, status: .inProgress,
+                               command: .init(command: policy.requiredCheck)))
+        }
+        func finished(_ name: String, _ exit: Int32?) -> AgentEvent {
+            .itemCompleted(.init(nativeID: name, kind: .command, status: exit == 1 ? .failed : .completed,
+                                 command: .init(command: policy.requiredCheck, exitCode: exit)))
+        }
+        try h.agent(id, turn, .turnStarted(nativeTurnID: nil), started("earlier"), started("later"),
+                    finished("later", outcome == "unknown" ? nil : outcome == "passed" ? 0 : 1))
+        #expect(h.thread(id).orchestration?.checkPassed == false)
+        let last = try #require(h.thread(id).orchestration?.lastRequiredCheck)
+        #expect(h.state.items[last.itemID]?.nativeID == (outcome == "passed" ? "earlier" : "later"))
+        if outcome == "passed" { #expect(last.status == "running") }
+        if outcome == "unknown" { #expect(last.status == "missingExit") }
+        try h.agent(id, turn, finished("earlier", 0))
+        if outcome == "fresh" {
+            try h.agent(id, turn, started("retry"), finished("retry", 0))
+        }
+        try report(&h, id, turn, .met)
+        try h.agent(id, turn, .turnCompleted(.completed))
+        let expected = outcome == "fresh" || outcome == "passed" ? "verified" : "incomplete"
+        #expect(h.thread(id).orchestration?.phase == expected)
     }
 
     @Test func correctiveSteerIsBoundedAndNeverRequeued() throws {
@@ -334,6 +515,85 @@ extension OrchestrationRunTests {
         try h.run(.steerFailed(turnID: tid, input: hint), origin: .system)
         #expect(h.thread(id).queuedTurnIDs.isEmpty)
         #expect(h.thread(id).orchestration?.updates == [])
+    }
+
+    @Test(arguments: ["rg test", "cat build.log", "git show HEAD:verify", "echo 'swift test'", "ls scripts/test.sh",
+                      "test -f optional.json", "/bin/zsh -lc 'test -d .git'", "/usr/bin/test -x ./tool"])
+    func searchingForTestsIsNotRunningThem(_ line: String) throws {
+        var h = Harness()
+        let (id, turn) = try start(&h)
+        try report(&h, id, turn, .met)
+        try h.agent(id, turn, .itemCompleted(.init(nativeID: "read", kind: .command, status: .failed,
+                                                   command: .init(command: line, exitCode: 1))), .turnCompleted(.completed))
+        #expect(h.thread(id).orchestration?.phase == "met")
+        #expect(h.thread(id).activeTurnID == nil)
+    }
+
+    @Test func acceptanceAllowsOnlyTheExactShellArgument() {
+        // Canonically equivalent Swift strings can be different process arguments.
+        #expect(!OrchestrationCheck.matches("printf café", required: "printf cafe\u{301}"))
+        #expect(!OrchestrationCheck.matches("/bin/zsh -lc 'printf café'", required: "printf cafe\u{301}"))
+        let required = "make check"
+        #expect(OrchestrationCheck.matches("/bin/zsh -lc 'make check'", required: required))
+        #expect(OrchestrationCheck.matches(#"/bin/zsh -lc "swift test --filter 'Foo'""#, required: "swift test --filter 'Foo'"))
+        #expect(!OrchestrationCheck.matches(#"/bin/zsh -lc "echo $PATH""#, required: "echo $PATH"))
+        #expect(OrchestrationCheck.matches("/bin/sh -c make", required: "make"))
+        #expect(OrchestrationCheck.matches(#"/bin/bash -lc 'echo '\''ok'\'''"#, required: "echo 'ok'"))
+        for line in ["echo 'make check'", "/tmp/zsh -lc 'make check'", "/bin/zsh -lc make check",
+                     "/bin/zsh -lc 'make check' || true", "/bin/zsh -lc 'make check || true'",
+                     "/bin/zsh -lc 'make check' >/dev/null", "/bin/zsh -lc 'make check' extra",
+                     "/bin/zsh -lc 'make check;'", "/bin/zsh -lc 'make check'\ntrue"] {
+            #expect(!OrchestrationCheck.matches(line, required: required))
+        }
+    }
+
+    @Test(arguments: ["swift test --filter A", "make check", "npm run test:unit", "python3 -m pytest", "env CI=1 swift test",
+                      "/bin/zsh -lc 'xcodebuild -scheme Example test'", "./scripts/check-ci.sh", "./test", "git diff --check"])
+    func commonChecksStillBlockCompletionOnFailure(_ line: String) throws {
+        var h = Harness()
+        let (id, turn) = try start(&h, limit: 0)
+        try h.agent(id, turn, .itemCompleted(.init(nativeID: "check", kind: .command, status: .failed,
+                                                   command: .init(command: line, exitCode: 1))))
+        try report(&h, id, turn, .met)
+        try h.agent(id, turn, .turnCompleted(.completed))
+        #expect(h.thread(id).orchestration?.phase == "incomplete")
+    }
+
+    @Test(arguments: ["missingExit", "otherDirectory", "lateCompletion", "inProgress"])
+    func checkCannotReuseInvalidEvidence(_ condition: String) throws {
+        var h = Harness()
+        let (id, initial) = try start(&h, limit: 0)
+        try h.agent(id, initial, .turnCompleted(.completed))
+        var policy = OrchestrationPolicy()
+        policy.requiredCheck = "make acceptance"
+        try h.run(.orchestrationPolicy(id, policy))
+        try h.run(.sendMessage(threadID: id, message: .init(text: "Verify"), delivery: .queue, route: nil))
+        let next = try #require(h.thread(id).activeTurnID)
+        let check = policy.requiredCheck
+        try h.agent(id, next, .turnStarted(nativeTurnID: nil),
+                    .itemCompleted(.init(nativeID: "first", kind: .command, status: .completed,
+                                         command: .init(command: check, exitCode: 0))),
+                    .itemStarted(.init(nativeID: "again", kind: .command, status: .inProgress,
+                                       command: .init(command: check, cwd: condition == "otherDirectory" ? "/tmp" : nil))))
+        #expect(h.thread(id).orchestration?.checkPassed == false)
+        if condition == "lateCompletion" {
+            try h.agent(id, next, .itemCompleted(.init(nativeID: "edit", kind: .fileChange, status: .completed)),
+                        .itemCompleted(.init(nativeID: "again", kind: .command, status: .failed,
+                                             command: .init(command: check, exitCode: 1))))
+        }
+        if condition != "inProgress" {
+            try h.agent(id, next, .itemCompleted(.init(nativeID: "again", kind: .command, status: .completed,
+                                                       command: .init(command: check, exitCode: condition == "missingExit" ? nil : 0))))
+        }
+        if condition == "otherDirectory" || condition == "missingExit" {
+            let action = condition == "otherDirectory" ? "wrongWorkspace" : "missingExit"
+            let entry = try #require(h.turn(next).decisions?.last)
+            #expect(entry.action == action && entry.detail == check)
+            #expect(entry.itemID == h.thread(id).orchestration?.lastRequiredCheck?.itemID)
+        }
+        try report(&h, id, next, .met)
+        try h.agent(id, next, .turnCompleted(.completed))
+        #expect(h.thread(id).orchestration?.phase == "incomplete")
     }
 
     @Test(arguments: [true, false])

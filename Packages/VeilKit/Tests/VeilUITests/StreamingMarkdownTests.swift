@@ -65,6 +65,43 @@ import VeilProtocol
         #expect(board.string(forType: .string) == "First\n\nNext\n\nOne\nTwo\n\nLast")
     }
 
+    @Test(arguments: ["# Heading", "## Heading", "### Heading", "- One\n- **Two**", "1. One\n2. Two"])
+    func standaloneTextRunsKeepBlockHeight(_ source: String) throws {
+        let block = try #require(MarkdownParser.blocks(source).first)
+        let reference = MarkdownBlockView(block: block, fontSize: 14, muted: false)
+        let expected = NSHostingView(rootView: reference.frame(width: 480).fixedSize()).fittingSize.height
+        let height = NSHostingView(rootView: MarkdownView(source).frame(width: 480).fixedSize()).fittingSize.height
+        #expect(abs(height - expected) <= 1, "Expected \(expected) pt, got \(height) pt")
+    }
+
+    @Test(arguments: ["Select **this** phrase.", "## Select **this** heading", "- Select **this** item\n- Next item"])
+    func selectionSurvivesNewParagraphsListsAndLargerTextRuns(_ prefix: String) throws {
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: 0, width: 600, height: 540),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        var source = prefix
+        let host = NSHostingView(rootView: MarkdownView(source))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let original = try #require(textView(in: host))
+        let range = (original.string as NSString).range(of: "this")
+        try #require(range.location != NSNotFound)
+        try #require(window.makeFirstResponder(original))
+        original.setSelectedRange(range)
+        for block in ["A second paragraph.", String(repeating: "补充内容", count: 200),
+                      String(repeating: "后续说明", count: 200), "- First\n- Second", "Last"] {
+            source += "\n\n" + block
+            host.rootView = MarkdownView(source)
+            host.layoutSubtreeIfNeeded()
+            #expect(textView(in: host) === original)
+            #expect(window.firstResponder === original)
+            #expect(original.selectedRange() == range)
+            #expect((original.string as NSString).substring(with: range) == "this")
+        }
+        #expect(original.string.hasSuffix("Last"))
+    }
+
     @Test func liveTextStaysMountedAcrossBothRenderingThresholdsAndCompletion() async throws {
         func reply(_ source: String, finished: Bool = false) -> some View {
             let item = VPItem.with {
@@ -169,6 +206,22 @@ import VeilProtocol
         }
     }
 
+    @Test func codeHeaderKeepsOneLineInNarrowMessages() {
+        func height(_ language: String?, width: CGFloat) -> CGFloat {
+            let block = CodeBlockView(language: language, code: "let scene = 1")
+                .frame(width: width, alignment: .leading)
+                .fixedSize()
+            return NSHostingView(rootView: block).fittingSize.height
+        }
+        let reference = height("swift", width: 500)
+        let languages = [nil, "swift", String(repeating: "长标签", count: 50), String(repeating: "language", count: 55)]
+        for width: CGFloat in [120, 180, 280, 500] {
+            for language in languages {
+                #expect(abs(height(language, width: width) - reference) <= 1)
+            }
+        }
+    }
+
     // The shorter stream crosses 4 KiB while the reader has text selected.
     @Test(arguments: [227, 2400])
     func streamingCodeKeepsItsSelectionAndMeasuresOnlyActualLines(lines: Int) async throws {
@@ -197,6 +250,333 @@ import VeilProtocol
         host.rootView = block(code)
         try await settle { host.layoutSubtreeIfNeeded(); return view.string == code }
         #expect(view.frame.width < 200)
+    }
+
+    @Test func findRevealsTheSelectedRowsGlyphsAcrossBothScrollAxes() throws {
+        let positions = TimelineRowPositions()
+        let code = String(repeating: "下一行\n", count: 72) + String(repeating: "word ", count: 48) + "🔍 Needle"
+        let outer = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 280))
+        let host = NSHostingView(rootView: VStack {
+            SelectableMarkdown(code: "needle", highlighted: nil, wrap: false)
+                .trackTimelineRow("other", in: positions)
+            SelectableMarkdown(code: code, highlighted: nil, wrap: false)
+                .fixedSize(horizontal: false, vertical: true)
+                .trackTimelineRow("target", in: positions)
+            Color.clear.frame(height: 360)
+        }
+        .frame(width: 288)
+        .environment(\.timelineFindQuery, "needle"))
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
+        outer.documentView = host
+        let window = NSWindow(contentRect: outer.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = outer
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        func target(in node: NSView) -> MarkdownTextView? {
+            if let text = node as? MarkdownTextView, text.string == code { return text }
+            return node.subviews.lazy.compactMap { target(in: $0) }.first
+        }
+        let text = try #require(target(in: host))
+        let inner = try #require(text.enclosingScrollView)
+        try #require(inner !== outer)
+        let selection = NSRange(location: 0, length: 2)
+        text.setSelectedRange(selection)
+        let before = outer.contentView.bounds
+        #expect(!outer.revealTimelineHighlight(in: "target", query: "previous", bottomInset: 72))
+        #expect(!outer.revealTimelineHighlight(in: "missing", query: "needle", bottomInset: 72))
+        #expect(outer.contentView.bounds == before)
+        try #require(outer.revealTimelineHighlight(in: "target", query: "needle", bottomInset: 72))
+        let range = (code as NSString).range(of: "Needle")
+        let manager = try #require(text.layoutManager)
+        let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let container = try #require(text.textContainer)
+        let local = manager.boundingRect(forGlyphRange: glyphs, in: container)
+        let rect = text.convert(local, to: outer.contentView)
+        let bounds = outer.contentView.bounds
+        #expect(inner.contentView.bounds.minX > 0)
+        #expect(bounds.minY > before.minY)
+        #expect(rect.minY > bounds.minY + 48 && rect.maxY < bounds.maxY - 72)
+        #expect(rect.minX >= bounds.minX && rect.maxX <= bounds.maxX)
+        #expect(outer.revealTimelineHighlight(in: "target", query: "needle", bottomInset: 72))
+        #expect(outer.contentView.bounds == bounds)
+        #expect(text.selectedRange() == selection)
+    }
+
+    @Test func plainFindSkipsMissesAndPreservesTextAcrossAdjacentHits() throws {
+        let text = "👨‍💻 AaAA 🔎 a"
+        #expect(TimelineHighlight.highlightedText(text, query: "missing") == nil)
+        #expect(TimelineHighlight.highlightedText(text, query: " \n") == nil)
+        #expect(TimelineHighlight.ranges(in: text, query: "a").count == 5)
+        let rendered = try #require(TimelineHighlight.highlightedText(text, query: "a"))
+        #expect(String(rendered.characters) == text)
+        #expect(rendered.runs.compactMap { run in
+            run.backgroundColor == nil ? nil : String(rendered[run.range].characters)
+        } == ["AaAA", "a"])
+        #expect(rendered == TimelineHighlight.apply(to: AttributedString(text), query: "a"))
+    }
+
+    @Test func aHitInsideScrollableOutputIsVisibleInEveryEnclosingViewport() throws {
+        final class Document: NSView {
+            override var isFlipped: Bool { true }
+        }
+        let timeline = NSScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 340))
+        let history = Document(frame: CGRect(x: 0, y: 0, width: 320, height: 2000))
+        timeline.documentView = history
+        let details = NSScrollView(frame: CGRect(x: 12, y: 1000, width: 280, height: 160))
+        history.addSubview(details)
+        let commands = Document(frame: CGRect(x: 0, y: 0, width: 280, height: 1800))
+        details.documentView = commands
+        let output = NSScrollView(frame: CGRect(x: 8, y: 1400, width: 256, height: 100))
+        commands.addSubview(output)
+        let code = Document(frame: CGRect(x: 0, y: 0, width: 1900, height: 1200))
+        output.documentView = code
+        let marker = TimelineFindLocation.Marker(frame: CGRect(x: 1700, y: 1050, width: 12, height: 16))
+        marker.location = TimelineFindLocation(rowID: "command", query: "needle")
+        code.addSubview(marker)
+        let window = NSWindow(contentRect: timeline.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = timeline
+        window.orderBack(nil)
+        timeline.layoutSubtreeIfNeeded()
+
+        let scrolls = [output, details, timeline]
+        try #require(timeline.revealTimelineHighlight(in: "command", query: "needle", bottomInset: 80))
+        for scroll in scrolls {
+            let clip = scroll.contentView
+            #expect(clip.bounds.contains(marker.convert(marker.bounds, to: clip)))
+        }
+        let first = scrolls.map { $0.contentView.bounds }
+        #expect(timeline.revealTimelineHighlight(in: "command", query: "needle", bottomInset: 80))
+        #expect(scrolls.map { $0.contentView.bounds } == first)
+    }
+
+    @Test func findBarClearsFirstMessageWithoutMovingAReaderFartherDown() async throws {
+        weak var scroll: NSScrollView?
+        func history(_ open: Bool) -> some View {
+            ScrollView {
+                VStack(spacing: 0) {
+                    MarkdownView("First message")
+                    Color.clear.frame(height: 1500)
+                }
+                .timelineFindPadding(isOpen: open, top: 20) { scroll }
+                .veilTimelineScroller { scroll = $0 }
+            }
+        }
+        let host = NSHostingView(rootView: history(false))
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 440, height: 300),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        try await settle { host.layoutSubtreeIfNeeded(); return scroll != nil && self.textView(in: host) != nil }
+        let clip = try #require(scroll?.contentView)
+        let text = try #require(textView(in: host))
+        func top() -> CGFloat { text.convert(text.bounds, to: clip).minY - clip.bounds.minY }
+        let height = clip.documentRect.height
+        host.rootView = history(true)
+        try await settle { host.layoutSubtreeIfNeeded(); return top() >= 60 }
+        clip.scroll(to: NSPoint(x: 0, y: 600))
+        let before = top()
+        host.rootView = history(false)
+        try await settle { host.layoutSubtreeIfNeeded(); return clip.documentRect.height == height }
+        #expect(abs(top() - before) <= 1)
+        host.rootView = history(true)
+        try await settle { host.layoutSubtreeIfNeeded(); return clip.documentRect.height > height }
+        #expect(abs(top() - before) <= 1)
+    }
+
+    @Test func findUsesTheRenderedLineOfAWrappedPromptAndRemovesItOnClose() async throws {
+        let positions = TimelineRowPositions()
+        let text = String(repeating: "短\n", count: 90) + "🔍 Needle\n" + String(repeating: "短\n", count: 10)
+        let item = VPItem.with {
+            $0.id = "prompt"
+            $0.kind = .userMessage
+            $0.turnID = "turn"
+            $0.text = text
+        }
+        func prompt(_ query: String) -> some View {
+            ScrollView {
+                UserMessageBubble(item).trackTimelineRow(item.id, in: positions, isMessage: true)
+            }.environment(\.timelineFindQuery, query)
+        }
+        let host = NSHostingView(rootView: prompt(""))
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 420, height: 280),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        func scrollView(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap { scrollView($0) }.first
+        }
+        let scroll = try #require(scrollView(host))
+        let initial = scroll.contentView.documentRect.height
+        host.rootView = prompt("needle")
+        try await settle {
+            host.layoutSubtreeIfNeeded()
+            return scroll.revealTimelineHighlight(in: item.id, query: "needle", bottomInset: 56)
+                && scroll.contentView.bounds.minY > initial * 3
+        }
+        #expect(scroll.contentView.bounds.midY > scroll.contentView.documentRect.height * 0.8)
+        host.rootView = prompt("")
+        try await settle {
+            host.layoutSubtreeIfNeeded()
+            return !scroll.revealTimelineHighlight(in: item.id, query: "needle", bottomInset: 56)
+                && scroll.contentView.documentRect.height <= initial + 1
+        }
+    }
+
+    @Test func nestedMarkdownSearchHonorsCancellationAndUnicodeEquivalence() async throws {
+        let segment = MarkdownView.ProseSegment.block(.quote([
+            .table(header: ["Place"], rows: [["Paris"], ["Cafe\u{301}"]])
+        ]))
+        let query = MarkdownFindQuery(text: "CAFÉ")
+        let hit = try segment.containsMatch(query)
+        #expect(hit)
+        let cancelled = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try segment.containsMatch(query)
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+    }
+
+    @Test(arguments: ["list", "longItem", "table", "quote", "code"])
+    func findTracksEditsWithinAnExistingLazyBlock(kind: String) async throws {
+        let positions = TimelineRowPositions()
+        func message(_ target: Int) -> some View {
+            let lines = (0..<140).map { offset in
+                let text = offset == target ? "Needle" : "Normal"
+                switch kind {
+                case "list": return "- \(offset) \(text)"
+                case "longItem": return "- \(offset) \(text)" + (offset == 1 ? String(repeating: "x", count: 1060) : "")
+                case "table": return "| \(offset) | \(text) |"
+                case "quote": return "> ### \(offset) \(text)\n>"
+                default: return "~~~swift\n// \(offset) \(text)\n~~~\n"
+                }
+            }
+            let header = kind == "table" ? "| A | B |\n| --- | --- |\n" : ""
+            return ScrollView {
+                MarkdownView(header + lines.joined(separator: "\n"))
+                    .trackTimelineRow("reply", in: positions)
+            }.environment(\.timelineFindQuery, "needle")
+        }
+        func targetBlock(in node: NSView) -> TimelineFindLocation.Block? {
+            if let marker = node as? TimelineFindLocation.Marker { return marker.location?.block }
+            return node.subviews.lazy.compactMap { targetBlock(in: $0) }.first
+        }
+        let host = NSHostingView(rootView: message(30))
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 512, height: 320),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        let chunk = kind == "list" ? MarkdownListText.itemsPerView : kind == "table" ? 24 : 1
+        try await settle {
+            host.layoutSubtreeIfNeeded()
+            return targetBlock(in: host)?.index == 30 / chunk
+        }
+        let initial = try #require(targetBlock(in: host))
+        host.rootView = message(128)
+        try await settle {
+            host.layoutSubtreeIfNeeded()
+            return targetBlock(in: host)?.index == 128 / chunk
+        }
+        #expect(targetBlock(in: host)?.stack == initial.stack)
+    }
+
+    @Test func wideCodeRoutesWheelAndTrackpadMotionByGestureAxis() throws {
+        final class ConversationScroll: NSScrollView {
+            var events = 0
+            override func scrollWheel(with event: NSEvent) { events += 1 }
+        }
+        let outer = ConversationScroll(frame: NSRect(x: 0, y: 0, width: 240, height: 220))
+        let host = NSHostingView(rootView:
+            SelectableMarkdown(code: String(repeating: "let value = 1234 ", count: 12), highlighted: nil, wrap: false)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 180, alignment: .leading)
+                .frame(width: 240, height: 900)
+        )
+        host.frame = NSRect(x: 0, y: 0, width: 240, height: 900)
+        outer.documentView = host
+        let window = NSWindow(contentRect: outer.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = outer
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let scroll = try #require(textView(in: host)?.enclosingScrollView)
+        #expect(scroll !== outer)
+        func send(_ x: Int32, _ y: Int32, phase: NSEvent.Phase = [], momentum: CGMomentumScrollPhase = .none) throws {
+            let precise = !phase.isEmpty || momentum != .none
+            let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: precise ? .pixel : .line,
+                                             wheelCount: 2, wheel1: y, wheel2: x, wheel3: 0))
+            if precise {
+                wheel.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+                wheel.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum.rawValue))
+            }
+            scroll.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+        }
+        try send(0, -3)
+        #expect(outer.events == 1)
+        try send(-40, -1, phase: .began)
+        try send(-4, -10, phase: .changed)
+        try send(0, 0, phase: .ended)
+        try send(-3, -9, momentum: .begin)
+        try send(0, 0, momentum: .end)
+        #expect(scroll.contentView.bounds.minX == 47)
+        #expect(outer.events == 1)
+        try send(-1, -30, phase: .began)
+        try send(-8, -1, phase: .changed)
+        try send(0, 0, phase: .ended)
+        #expect(outer.events == 4)
+        #expect(scroll.contentView.bounds.minX == 47)
+        try send(100, 0)
+        #expect(scroll.contentView.bounds.minX == 0)
+    }
+
+    @Test func shortCodeOnlyCreatesAScrollerOnOverflowAndKeepsTheReadingSelection() throws {
+        let code = "let value = 1234  // abcdefghijklmnopqrstuvwxyz"
+        func block(width: CGFloat, wrap: Bool = false, suffix: String = "") -> some View {
+            SelectableMarkdown(code: code + suffix, highlighted: nil, wrap: wrap)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: width, alignment: .leading)
+        }
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 600, height: 240),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(rootView: block(width: 500))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(textView(in: host))
+        let width = view.frame.width
+        let height = view.frame.height
+        #expect(width > 200 && width < 500)
+        #expect(view.enclosingScrollView == nil)
+        let selection = NSRange(location: 4, length: 5)
+        view.setSelectedRange(selection)
+        host.rootView = block(width: 160)
+        host.layoutSubtreeIfNeeded()
+        let scroll = try #require(view.enclosingScrollView)
+        #expect(textView(in: host) === view && view.selectedRange() == selection)
+        #expect(view.frame.width == width && scroll.contentView.bounds.width == 160)
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: 74, y: 0))
+        host.rootView = block(width: 160, suffix: " repeated")
+        host.layoutSubtreeIfNeeded()
+        #expect(view.frame.width > width && clip.bounds.minX == 74)
+        #expect(view.selectedRange() == selection)
+        host.rootView = block(width: 160, wrap: true)
+        host.layoutSubtreeIfNeeded()
+        #expect(textView(in: host) === view && view.selectedRange() == selection)
+        #expect(view.frame.height > height && view.frame.width == 160)
+        #expect(clip.bounds.minX == 0)
+        host.rootView = block(width: 500)
+        host.layoutSubtreeIfNeeded()
+        #expect(view.window === window && view.frame.width == width && view.frame.height == height)
+        #expect(view.selectedRange() == selection)
     }
 
     @Test func codePreservesWhitespaceSelectionAndSearchWhenHighlightingArrives() throws {

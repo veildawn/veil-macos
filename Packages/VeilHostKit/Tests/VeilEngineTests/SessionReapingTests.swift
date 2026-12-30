@@ -27,7 +27,9 @@ import VeilProtocol
 
         // A pressure sweep includes pooled sessions but never loses a live-only conversation.
         h.state.instances[h.kiro]?.capabilities.resume = false
-        h.state.sessions[ids[3]]?.nativeSessionID = nil
+        var session = try #require(h.state.sessions[ids[3]])
+        session.nativeSessionID = nil
+        h.state.put(session: session)
         try h.run(.reapIdleSessions(activeCutoff: h.clock, parkedCutoff: h.clock, budget: .init(global: 0)), origin: .system)
         #expect(h.state.liveSessions == Set([ids[0], ids[2], ids[3]]))
         #expect(h.takeOutbox().count == 2)

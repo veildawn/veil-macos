@@ -412,6 +412,64 @@ private func codexInstance() -> InstanceRecord {
         #expect(abs(wal128K - wal4K) < 128 * 1024, "expected O(1) WAL independent of initial text (4K=\(wal4K), 128K=\(wal128K))")
     }
 
+    @Test func streamingKeepsHistoryHotUntilItsReferencesChange() throws {
+        var h = Harness()
+        let project = try h.addProject(git: false)
+        let (id, first) = try h.createThread(project: project)
+        let turn = try #require(first)
+        try h.agent(id, turn, .turnStarted(nativeTurnID: "turn"))
+        h.state.evictCold()
+        let before = h.state
+        h.events.removeAll()
+        try h.agent(id, turn, .textDelta(nativeItemID: "m", kind: .assistantMessage, text: "answer"),
+                    .itemCompleted(.init(nativeID: "m", kind: .assistantMessage, status: .completed, text: "answer")),
+                    .usageUpdated(.init(inputTokens: 16)))
+        #expect(!before.mayReleaseHistory(h.events))
+        var swept = h.state
+        swept.evictCold()
+        #expect(swept == h.state)
+
+        let streaming = h.state
+        h.events.removeAll()
+        try h.agent(id, turn, .turnCompleted(.completed))
+        #expect(streaming.mayReleaseHistory(h.events))
+    }
+
+    @Test func hydratedHistoryIsEvictedEvenAfterRejectedOrIgnoredCommands() async throws {
+        let (store, path) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let processor = try CommandProcessor(store: store, config: config, bootID: "boot", effects: nil, pruneIntervalCommits: 1)
+        try await processor.submit(.upsertInstances([codexInstance()]))
+        let project = try await processor.submit(.addProject(rootPath: "/tmp/p", name: "p", git: GitInfo(isRepository: false)), origin: .local)
+        guard case let .project(pid, _) = project.result else { throw CancellationError() }
+        let created = try await processor.submit(.createThread(.init(projectID: pid, workMode: .orchestrated, workspaceMode: .main,
+            selection: .init(instance: codex), initialMessage: .init(text: "First"))), origin: .local)
+        guard case let .thread(id, first?) = created.result else { throw CancellationError() }
+        func finish(_ turn: TurnID) async throws -> AgentEventEnvelope {
+            let session = try #require(await processor.read { $0.turns[turn]?.sessionID })
+            let end = AgentEventEnvelope(threadID: id, sessionID: session, turnID: turn, event: .turnCompleted(.completed))
+            try await processor.submit(.agentEvents([
+                .init(threadID: id, sessionID: session, turnID: turn, event: .turnStarted(nativeTurnID: nil)), end
+            ]))
+            return end
+        }
+        let late = try await finish(first)
+        let sent = try await processor.submit(.sendMessage(threadID: id, message: .init(text: "Second"), delivery: .queue, route: nil),
+                                              origin: .local)
+        guard case let .sent(second, _, _) = sent.result else { throw CancellationError() }
+        _ = try await finish(second)
+        #expect(await processor.read { $0.turns[first] == nil && $0.turns[second] != nil })
+        await #expect(throws: DomainError.self) {
+            try await processor.submit(.cancelQueuedTurn(threadID: id, turnID: first, steer: false), origin: .local)
+        }
+        #expect(await processor.read { $0.turns[first] != nil })
+        try await processor.submit(.updateLimits(globalConcurrency: 8, perProjectConcurrency: 4), origin: .local)
+        #expect(await processor.read { $0.turns[first] == nil })
+        try await processor.submit(.agentEvents([late]))
+        #expect(await processor.read { $0.turns[first] == nil && $0.turns[second] != nil })
+        #expect(try store.turns(in: id).count == 2)
+    }
+
     @Test func commandProcessorPrunesEventsAndReceiptsInBatchesAtRuntime() async throws {
         let (store, path) = try temporaryStore()
         defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }

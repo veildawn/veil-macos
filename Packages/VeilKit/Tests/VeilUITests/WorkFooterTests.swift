@@ -12,6 +12,25 @@ import VeilProtocol
         #expect(WorkingHeaderRowView(startedAtMs: 0).title(at: now) == VeilLabels.string("turn.working.plain"))
     }
 
+    @Test func waitingLeadShowsOutstandingDelegationsInsteadOfAnInternalQueue() {
+        let timeline = TimelinePresentation()
+        var lead = VPThreadSummary.with { $0.workMode = .orchestrated; $0.pendingDelegations = 3; $0.status = .idle }
+        func footer(waiting: Bool = false) -> BottomLiveStatus? {
+            timeline.workFooter(thread: lead, turn: nil, workspaceRoot: nil, awaitingUser: waiting,
+                                offline: false, activeSubagentCount: 0)?.status
+        }
+        #expect(footer() == .waitingSubagents(count: 3))
+        lead.status = .queued
+        lead.pendingDelegations = 2
+        #expect(footer() == .waitingSubagents(count: 2))
+        #expect(footer(waiting: true) == nil)
+        lead.pendingDelegations = 0
+        #expect(footer() == .queued)
+        lead.pendingDelegations = 1
+        lead.workMode = .direct
+        #expect(footer() == .queued)
+    }
+
     @Test func footerPersistsAcrossReplyAndTurnGaps() {
         let turn = VPTurn.with { $0.id = "turn" }
         let reply = VPItem.with {
@@ -179,8 +198,9 @@ import VeilProtocol
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 100),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
-        func view(_ status: BottomLiveStatus) -> some View {
+        func view(_ status: BottomLiveStatus, active: Bool = true) -> some View {
             BottomLiveStatusView(status)
+                .environment(\.isThreadPageActive, active)
                 .frame(width: 480, height: 100, alignment: .topLeading)
         }
         let host = NSHostingView(rootView: view(.queued))
@@ -207,6 +227,14 @@ import VeilProtocol
             let current = orbs(host)
             #expect(current.count == 1)
             #expect(current.first === original)
+            #expect(original.convert(original.bounds, to: host) == frame)
+        }
+        let preference = original.reduceMotion
+        for active in [false, true] {
+            host.rootView = view(.processing, active: active)
+            host.layoutSubtreeIfNeeded()
+            #expect(orbs(host).first === original)
+            #expect(original.reduceMotion == (!active || preference))
             #expect(original.convert(original.bounds, to: host) == frame)
         }
         host.rootView = view(.offline)

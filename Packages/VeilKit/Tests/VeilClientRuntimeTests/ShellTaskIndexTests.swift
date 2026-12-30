@@ -91,4 +91,88 @@ import VeilProtocol
         #expect(store.tasks(forChat: "chat_1").map(\.id) == ["tsk_2"])
         #expect(store.awaitingReviewCount == 1)
     }
+
+    @Test func badgeReadersOnlyFollowTheirOwnMessageAndTask() {
+        let store = ShellStore()
+        var task = makeTask(id: "active", stage: .inProgress, threadID: "thread", chatID: "chat", msgID: "question")
+        var other = makeTask(id: "other", stage: .todo, threadID: "other-thread", chatID: "elsewhere")
+        store.apply(.with { $0.snapshot.tasks = [task, other] }, seq: 1)
+
+        let message = watch { store.tasks(forSourceMessage: "question") }
+        let nextMessage = watch { store.tasks(forSourceMessage: "next") }
+        let unused = watch { store.tasks(forSourceMessage: "unrelated") }
+        let chat = watch { store.tasks(forChat: "chat") }
+        let delegated = watch { store.tasks(forChat: "parent") }
+        let row = watch { store[task: "active"] }
+        let bar = watch { store.task(forThread: "thread") }
+        let nextBar = watch { store.task(forThread: "new-thread") }
+        let count = watch { store.awaitingReviewCount }
+        other.updatedAtMs = 40
+        store.apply(.with { $0.delta.tasks = [other] }, seq: 2)
+        #expect(!message.raised && !chat.raised && !row.raised && !bar.raised && !count.raised)
+
+        let original = task
+        task.threadID = "new-thread"
+        task.source = .with { $0.kind = .delegation; $0.threadID = "parent"; $0.messageItemID = "next" }
+        task.stage = .awaitingReview
+        // A replay, then two edits in one delta whose final value is unchanged.
+        store.apply(.with { $0.delta.tasks = [task] }, seq: 2)
+        store.apply(.with { $0.delta.tasks = [task, original] }, seq: 3)
+        #expect(!message.raised && !nextMessage.raised && !row.raised && !bar.raised && !count.raised)
+
+        store.apply(.with { $0.delta.tasks = [task] }, seq: 4)
+        #expect(message.raised && nextMessage.raised && chat.raised && delegated.raised && !unused.raised)
+        #expect(row.raised && bar.raised && nextBar.raised && count.raised)
+        #expect(store.task(forThread: "thread") == nil)
+        #expect(store.tasks(forChat: "chat").isEmpty)
+        #expect(store.tasks(forChat: "parent") == [task])
+        #expect(store.tasks(forSourceMessage: "next") == [task])
+        let removal = watch { store.tasks(forSourceMessage: "next") }
+        store.apply(.with { $0.delta.inactiveTaskIds = ["active"] }, seq: 5)
+        #expect(removal.raised && !unused.raised)
+        #expect(store[task: "active"] == nil)
+        let reinsertion = watch { store[task: "active"] }
+        store.apply(.with { $0.snapshot.tasks = [task] }, seq: 6)
+        #expect(reinsertion.raised)
+        #expect(store[task: "active"] == task)
+    }
+
+    @Test func incrementalBadgeIndexesMatchFreshSnapshotsAfterEveryEdit() {
+        func example(_ n: Int, _ revision: Int) -> VPTaskSummary {
+            let key = n + revision
+            var task = makeTask(id: "t\(n)", stage: key % 3 == 0 ? .awaitingReview : .inProgress,
+                                threadID: key % 5 == 0 ? "" : "thr\(n)",
+                                chatID: "chat\(key % 4)", msgID: "m\(key % 9)",
+                                memberID: key % 6 == 0 ? "" : "p\(key % 7)",
+                                projectID: "prj\(key % 5)", parentID: key % 4 == 0 ? "" : "parent\(key % 3)")
+            task.updatedAtMs = Int64(key % 10)
+            task.archived = key % 11 == 0
+            if key % 8 == 0 { task.clearSource() }
+            if key % 7 == 0 { task.source = .with { $0.kind = .delegation; $0.threadID = "chat1" } }
+            return task
+        }
+        var live = ShellModel()
+        var reference = (0..<120).map { example($0, 0) }
+        live.apply(.with { $0.snapshot.tasks = reference }, seq: 1)
+        for n in 1...110 {
+            let slot = (n * 19) % 133
+            var updates = [example(slot, n)]
+            if n % 4 == 0 { updates.append(example((slot + 1) % 133, n)) }
+            if n % 8 == 0 { updates.append(example(slot, n + 1)) }
+            // Keep the established tie-break even for a temporarily shared thread.
+            if n == 65 { updates[0].threadID = reference[0].threadID }
+            let removed = n % 6 == 0 ? ["t\(slot)", "t\((slot + 2) % 133)"] : []
+            let seq = UInt64(n + 1)
+            live.apply(.with { $0.delta.tasks = updates; $0.delta.inactiveTaskIds = removed }, seq: seq)
+            for task in updates {
+                reference.removeAll { $0.id == task.id }
+                reference.append(task)
+            }
+            reference.removeAll { removed.contains($0.id) }
+            var fresh = ShellModel()
+            fresh.apply(.with { $0.snapshot.tasks = reference }, seq: seq)
+            #expect(live == fresh, "After delta \(n)")
+            #expect(live.awaitingReviewCount == reference.count { !$0.archived && $0.stage == .awaitingReview })
+        }
+    }
 }

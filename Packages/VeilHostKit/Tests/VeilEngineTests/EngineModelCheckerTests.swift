@@ -97,6 +97,9 @@ struct EngineModelCheckerTests {
             }
             guard node.trace.count < maxDepth else { continue }
 
+            var swept = node.state
+            swept.evictCold()
+            let clean = swept == node.state
             let candidates = enumeratedActions(state: node.state, projectID: projectID, instID: instID, rootThreadID: rootThreadID)
             for (actionLabel, origin, cmd) in candidates {
                 let nextClock = node.clock + 1
@@ -110,6 +113,15 @@ struct EngineModelCheckerTests {
                 }
 
                 let nextState = decision.state
+                // Starting from a clean projection, skipping the next sweep
+                // must produce the same state as performing it.
+                if clean && !node.state.mayReleaseHistory(decision.events) {
+                    var after = nextState
+                    after.evictCold()
+                    if after != nextState {
+                        recordViolation("INV-08: skipped a necessary eviction on \(actionLabel) after \(node.trace)")
+                    }
+                }
                 if let transitionErr = checkTransitionInvariants(prev: node, next: nextState, action: actionLabel, origin: origin) {
                     recordViolation("Engine transition invariant violation on \(actionLabel) after [\(node.trace.joined(separator: " -> "))]: \(transitionErr)")
                     continue
@@ -291,6 +303,24 @@ struct EngineModelCheckerTests {
     private func checkNodeInvariants(_ node: BFSNode) -> String? {
         let s = node.state
 
+        let rows = s.threads.values
+        if Set(s.openRequests.map(\.id)) != Set(s.requests.values.filter { $0.status == .open }.map(\.id)) ||
+           Set(s.inProgressItems.map(\.id)) != Set(s.items.values.filter { $0.status == .inProgress }.map(\.id)) {
+            return "Live work indexes disagree with request or item state"
+        }
+        if Set(s.queuedThreadIDs) != Set(rows.filter { !$0.queuedTurnIDs.isEmpty }.map(\.id)) ||
+           Set(s.busyThreadIDs) != Set(rows.filter { $0.activeTurnID != nil || $0.settlingTurnID != nil }.map(\.id)) ||
+           Set(s.pendingWorkerIDs) != Set(rows.filter { $0.delegation?.returned == false }.map(\.id)) {
+            return "Scheduling indexes disagree with thread state"
+        }
+        let pending = Dictionary(grouping: rows.filter { $0.delegation?.returned == false }, by: \.parentThreadID)
+        for row in rows {
+            let expected = Set((pending[row.id] ?? []).map(\.id))
+            if Set(s.pendingChildren(of: row.id)) != expected || s.pendingChildCount(of: row.id) != expected.count {
+                return "Parent's pending worker index disagrees with thread state"
+            }
+        }
+
         // INV-02: Concurrency bounds
         if s.activeTurnCount > s.config.globalConcurrency {
             return "INV-02: activeTurnCount \(s.activeTurnCount) > globalConcurrency \(s.config.globalConcurrency)"
@@ -305,6 +335,10 @@ struct EngineModelCheckerTests {
 
         // Thread-level invariants
         for t in s.threads.values {
+            if Set(s.sessions(for: t.id).map(\.id)) != Set(s.sessions.values.filter { $0.threadID == t.id }.map(\.id)) ||
+               Set(s.childThreads(of: t.id).map(\.id)) != Set(rows.filter { $0.parentThreadID == t.id }.map(\.id)) {
+                return "Session or child index disagrees with thread ownership"
+            }
             // INV-01: Single active turn & disjoint deduplicated queuedTurnIDs
             if let active = t.activeTurnID {
                 guard let turn = s.turns[active] else {
@@ -372,6 +406,9 @@ struct EngineModelCheckerTests {
         var evicted = s
         evicted.evictCold()
         for t in s.threads.values {
+            if Set(evicted.sessions(for: t.id).map(\.id)) != Set(evicted.sessions.values.filter { $0.threadID == t.id }.map(\.id)) {
+                return "INV-08: evictCold left an inconsistent session index"
+            }
             if let a = t.activeTurnID, evicted.turns[a] == nil { return "INV-08: evictCold dropped activeTurnID" }
             if let st = t.settlingTurnID, evicted.turns[st] == nil { return "INV-08: evictCold dropped settlingTurnID" }
             for q in t.queuedTurnIDs where evicted.turns[q] == nil { return "INV-08: evictCold dropped queuedTurnID" }

@@ -105,17 +105,15 @@ struct OrchestrationStore: Sendable {
     static let key = "orchestrator.presets.v1"
     static func key(_ id: ThreadID) -> String { "orchestrator.thread." + id.rawValue }
 
-    func read(thread: ThreadID? = nil, project: ProjectID? = nil, mode: RuntimeMode? = nil) throws -> VPOrchestratorState {
+    /// Loading the policy for an individual delegation does not need the
+    /// availability preview, prompt or fallback resolution of unrelated roles.
+    private func load(thread: ThreadID?, project: ProjectID?) throws -> VPOrchestratorState {
         var output = VPOrchestratorState()
         if let data = try store.setting(Self.key, as: Data.self) {
             output.settings = try VPOrchestratorSettings(serializedBytes: data)
         } else { output.settings.defaultMode = .direct }
-        let record = try thread.map { id in
-            guard let row = try store.thread(id) else { throw DomainError(VPErrorCode.threadNotFound) }
-            return row
-        }
         var profile = output.settings.presets.first { $0.name == output.settings.active } ?? VPOrchestratorProfile()
-        if let projectID = record?.projectID ?? project {
+        if let projectID = project {
             guard let project = try store.project(projectID) else { throw DomainError(VPErrorCode.projectNotFound) }
             let root = URL(fileURLWithPath: project.rootPath).resolvingSymlinksInPath()
             let url = root.appendingPathComponent(".veil/orchestrator.json")
@@ -135,6 +133,20 @@ struct OrchestrationStore: Sendable {
         }
         try resolver.validate(profile)
         output.effective = profile
+        return output
+    }
+
+    func effectiveProfile(thread: ThreadRecord) throws -> VPOrchestratorProfile {
+        try load(thread: thread.id, project: thread.projectID).effective
+    }
+
+    func read(thread: ThreadID? = nil, project: ProjectID? = nil, mode: RuntimeMode? = nil) throws -> VPOrchestratorState {
+        let record = try thread.map { id in
+            guard let row = try store.thread(id) else { throw DomainError(VPErrorCode.threadNotFound) }
+            return row
+        }
+        var output = try load(thread: thread, project: record?.projectID ?? project)
+        let profile = output.effective
         let cap = mode ?? record?.runtimeMode ?? .autoAcceptEdits
         let purposes = ["explore": "map unfamiliar code and dependencies", "plan": "design a plan before complex work",
                         "code": "implement focused changes in an isolated checkout", "review": "independently inspect changes and risks",
@@ -145,23 +157,24 @@ struct OrchestrationStore: Sendable {
                 let resolved = try resolver.resolve(role, parent: cap)
                 if resolved.fallback { output.issues[role.id] = "fallback" }
                 let purpose = purposes[role.id] ?? role.name
-                available.append(role.id + (purpose.isEmpty ? "" : " (\(purpose))"))
+                let workspace = resolved.readOnly ? "readOnly" : resolved.isolated ? "worktree" : "shared"
+                let detail = [purpose, workspace, "max \(resolved.concurrent)"].filter { !$0.isEmpty }
+                available.append(role.id + " (" + detail.joined(separator: ", ") + ")")
             } catch let error as DomainError { output.issues[role.id] = error.code }
         }
         let primaryID = record?.selection.instance.rawValue ?? profile.primary.instanceID
         let instanceHint = primaryID.isEmpty ? "" : " Current instance_id: " + primaryID + "."
         output.prompt = """
-        Veil orchestration v1. Available roles: \(available.isEmpty ? "none" : available.joined(separator: ", ")).
-        Use veil_delegate_task with task and either a configured role or instance_id (optional model).
-        No named role is required.\(instanceHint)
-        Explore unfamiliar code before changing it.
-        Before concluding an ordinary turn, call veil_goal_report with evidence against the latest user goal.
-        Use met only when all criteria are satisfied. Use incomplete for safe remaining work and blocked
-        for a missing decision, a risky retry or unavailable evidence. Never treat a report as permission.
-        Resolve verification_gaps before claiming success, or report what remains blocked.
-        Use depends_on with earlier sibling thread IDs for prerequisites in the same turn.
-        Parallelize independent work when permitted. Handle small tasks yourself. Finish your turn while waiting.
-        Results return automatically. Review and synthesize them. Never merge a child's changes without human approval.
+        Veil orchestration.\(instanceHint) Roles: \(available.isEmpty ? "none" : available.joined(separator: ", ")).
+        Handle small tasks directly. Inspect unfamiliar code before changing it. Respect user limits on delegation and edits.
+        When useful, dispatch independent tasks together via veil_delegate_task (up to \(profile.hasMaxFanout ? profile.maxFanout : 4) outstanding).
+        Give each a distinct scope, relevant constraints and requested evidence. Use role or instance_id (optional model).
+        Prefer workspace readOnly for inspection. Git worktrees are separate. depends_on passes earlier sibling results,
+        not their isolated changes. Never merge without human approval.
+        Finish the turn when waiting. Do not poll or reassign pending work. Results return automatically.
+        Review results for gaps and conflicts. Before your final answer call veil_goal_report with evidence for the latest goal.
+        Use met only after satisfying all criteria and resolving verification_gaps. Otherwise list remaining items:
+        incomplete for safe further work, blocked for missing decisions, unavailable evidence or unsafe retries.
         \(profile.instructions)
         """
         return output

@@ -24,14 +24,14 @@ struct TeamTaskPane: View {
     var selectTask: (String) -> Void
     var close: @MainActor @Sendable () -> Void
 
-    private var thread: VPThreadSummary? { host.shell.threads[threadID] }
+    private var thread: VPThreadSummary? { host.shell[thread: threadID] }
 
     private func taskPicker(_ current: VPThreadSummary) -> some View {
         let chatID = !current.parentThreadID.isEmpty
             ? current.parentThreadID
             : (host.shell.task(forThread: current.id)?.source.chatID ?? "")
-        let chatTasks = chatID.isEmpty ? [:] : TeamPlan.chatTasks(for: chatID, shell: host.shell.model)
-        let groups = TeamPlan.tasks(in: current.parentThreadID, threads: Array(host.shell.threads.values))
+        let chatTasks = chatID.isEmpty ? [:] : TeamPlan.chatTasks(for: chatID, active: host.shell.tasks(forChat: chatID))
+        let groups = TeamPlan.tasks(in: chatID, threads: host.shell.taskThreads(forChat: chatID))
         return Menu {
             if !chatTasks.isEmpty {
                 ForEach(TeamPlan.ChatTaskGroup.allCases, id: \.self) { group in

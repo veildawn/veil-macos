@@ -23,6 +23,44 @@ public final class TimelineHistoryMeasurements {
 
     public init() {}
 
+    public private(set) var rowCount = 0
+    private(set) var lazy = false
+    private(set) var history = TimelinePresentation.HistoryLayout()
+    var isolatedRows: Set<String> { history.isolatedRows }
+    private(set) var measuredTailID: String?
+    private(set) var pinnedRowID: String?
+
+    /// Earlier sections can revise their estimates independently of the
+    /// visible reply, even in the middle of a wheel gesture.
+    public var usesPagedHistory: Bool { history.usesPages }
+
+    /// In a history with multiple independent height estimates we need the
+    /// original reading row to stay measurable throughout a prepend.
+    public func keepAnchor(_ id: String?, in timeline: TimelinePresentation) -> Bool {
+        // A fold has its own scroll ID inside the row that renders it.
+        guard let id, timeline.historyLayout.usesPages || !timeline.historyLayout.isolatedRows.isEmpty else { return false }
+        pinnedRowID = timeline.scrollRowID(for: id) ?? id
+        return true
+    }
+
+    func recordLayout(rows: Int, lazy: Bool, history: TimelinePresentation.HistoryLayout = .init(),
+                      measuredTailID: String? = nil) {
+        if !lazy || (!history.usesPages && history.isolatedRows.isEmpty) { pinnedRowID = nil }
+        rowCount = rows
+        self.lazy = lazy
+        self.history = history
+        self.measuredTailID = measuredTailID
+    }
+
+    /// A lazy stack may revise the estimate of every unmounted row at once.
+    /// Use its new average only until the saved reading row is measured.
+    public func estimatedPrependHeight(after previousCount: Int, documentHeight: CGFloat) -> CGFloat? {
+        // Separate stacks each have their own average. The change in total
+        // height is more reliable than extrapolating a tall reply across them.
+        guard lazy, !history.usesPages, isolatedRows.isEmpty, previousCount > 0, rowCount > previousCount else { return nil }
+        return documentHeight * CGFloat(rowCount - previousCount) / CGFloat(rowCount)
+    }
+
     func record(_ row: TimelinePresentation.Row, target: String, style: Style, size: CGSize, visible: Bool) {
         if entries.count >= 512 && entries[target] == nil {
             entries = entries.filter { $0.value.row != nil }

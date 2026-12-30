@@ -1,7 +1,11 @@
 import SwiftUI
+import VeilClientRuntime
 import VeilProtocol
 
 public struct WorkingHeaderRowView: View {
+    @Environment(\.isThreadPageActive) private var active
+    @State private var now = Date()
+    @State private var visible = true
     let startedAtMs: Int64
 
     public init(startedAtMs: Int64) {
@@ -17,11 +21,23 @@ public struct WorkingHeaderRowView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(verbatim: title(at: context.date))
-                    .font(.system(size: 13).monospacedDigit())
-                    .foregroundStyle(VeilTheme.secondaryText)
-            }
+            // An overdue TimelineView tick on a transparent page can keep
+            // scheduling layout for the whole window. Cancel the clock as
+            // soon as this header scrolls away or its page is parked.
+            Text(verbatim: title(at: now))
+                .font(.system(size: 13).monospacedDigit())
+                .foregroundStyle(VeilTheme.secondaryText)
+                .onGeometryChange(for: Bool.self) { geometry in
+                    guard let bounds = geometry.bounds(of: .scrollView) else { return true }
+                    return bounds.intersects(CGRect(origin: .zero, size: geometry.size))
+                } action: { visible = $0 }
+                .task(id: active && visible && startedAtMs > 0) {
+                    guard active, visible, startedAtMs > 0 else { return }
+                    while !Task.isCancelled {
+                        now = .now
+                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    }
+                }
             Rectangle().fill(VeilTheme.separator.opacity(0.6)).frame(height: 1)
         }
     }
@@ -29,7 +45,8 @@ public struct WorkingHeaderRowView: View {
 
 public struct TurnFold: Identifiable, Equatable, Sendable {
     public let turnID: String
-    public var id: String { "turn-fold:\(turnID)" }
+    static let idPrefix = "turn-fold:"
+    public var id: String { Self.idPrefix + turnID }
     public let anchorRowID: String
     public let hiddenRowIDs: Set<String>
     public let startedAtMs: Int64
@@ -160,6 +177,9 @@ extension TimelinePresentation {
         guard let turn else {
             if let fallback { return fallback }
             guard let thread else { return nil }
+            if thread.waitingForDelegations {
+                return WorkFooter(status: .waitingSubagents(count: Int(thread.pendingDelegations)))
+            }
             switch thread.status {
             case .queued: return WorkFooter(status: .queued)
             case .preparing: return WorkFooter(status: .preparing)
@@ -309,6 +329,7 @@ public struct BottomLiveStatusView: View {
 /// The work between messages, folded to one line ("Ran 2 commands and edited
 /// 3 files"). While the agent works, the line shows the step it is on.
 public struct ActivityGroupView: View {
+    @Environment(\.timelineDetails) private var timelineDetails
     @Environment(\.timelineFindQuery) private var query
     @Environment(\.veilFooterActivity) private var footerActivity
     @Environment(\.timelineApprovalItemIDs) private var approvals
@@ -400,7 +421,9 @@ public struct ActivityGroupView: View {
                     Group {
                         if longList || (query.isEmpty && details.contains { $0.kind == .reasoning }) {
                             ScrollViewReader { proxy in
-                                AutoFollowingScrollView(isLive: isLive, topFadeHeight: 20) {
+                                let target = timelineDetails?.reveal
+                                let request = target?.groupID == group.id ? target : nil
+                                AutoFollowingScrollView(isLive: isLive && request == nil, topFadeHeight: 20) {
                                     if longList {
                                         LazyVStack(alignment: .leading, spacing: 5) { entries }
                                             .padding(.trailing, 4)
@@ -410,6 +433,11 @@ public struct ActivityGroupView: View {
                                     }
                                 }
                                 .frame(maxHeight: longList ? 280 : ReasoningText.maxHeight, alignment: .top)
+                                .task(id: request) {
+                                    guard let request else { return }
+                                    await Task.yield()
+                                    if !Task.isCancelled { proxy.scrollTo(request.itemID, anchor: .top) }
+                                }
                                 .task(id: query) {
                                     guard !query.isEmpty, let match = details.first(where: {
                                         TimelineSearch.itemMatches($0, needle: query, workspaceRoot: workspaceRoot, locale: .current)

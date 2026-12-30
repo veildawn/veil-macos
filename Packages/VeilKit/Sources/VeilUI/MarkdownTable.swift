@@ -243,33 +243,40 @@ struct TableBlockView: View {
         if canRenderAsSingleTextTable {
             let chunkSize = 24
             let chunkCount = max(1, (rows.count + chunkSize - 1) / chunkSize)
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(0..<chunkCount, id: \.self) { chunk in
-                    let start = chunk * chunkSize
-                    let slice = Array(rows[start..<min(rows.count, start + chunkSize)])
-                    let tableText = MarkdownTableText(
-                        header: chunk == 0 ? header : nil,
-                        rows: slice,
-                        widths: widths,
-                        fontSize: fontSize,
-                        muted: muted,
-                        fileLinks: openFileLink != nil,
-                        startsWithSeparator: chunk > 0
-                    )
-                    SelectableMarkdown(table: tableText)
-                        .fixedSize(horizontal: true, vertical: true)
-                }
+            SearchableMarkdownStack(source: MarkdownBlock.table(header: header, rows: rows),
+                                    count: chunkCount, spacing: 0, lazyThreshold: 1) { [header, rows] query in
+                if try header.contains(where: query.matches) { return 0 }
+                return try rows.firstIndex { try $0.contains(where: query.matches) }.map { $0 / chunkSize }
+            } content: { chunk in
+                let start = chunk * chunkSize
+                let slice = Array(rows[start..<min(rows.count, start + chunkSize)])
+                let tableText = MarkdownTableText(
+                    header: chunk == 0 ? header : nil,
+                    rows: slice,
+                    widths: widths,
+                    fontSize: fontSize,
+                    muted: muted,
+                    fileLinks: openFileLink != nil,
+                    startsWithSeparator: chunk > 0
+                )
+                SelectableMarkdown(table: tableText)
+                    .fixedSize(horizontal: true, vertical: true)
             }
             .frame(width: widths.reduce(0, +), alignment: .leading)
         } else {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(header.indices, id: \.self) { column in
-                        tableCell(header[column], weight: .semibold).frame(width: widths[column], alignment: .leading)
+            SearchableMarkdownStack(source: MarkdownBlock.table(header: header, rows: rows),
+                                    count: rows.count + 1, spacing: 0) { [header, rows] query in
+                if try header.contains(where: query.matches) { return 0 }
+                return try rows.firstIndex { try $0.contains(where: query.matches) }.map { $0 + 1 }
+            } content: { index in
+                if index == 0 {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(header.indices, id: \.self) { column in
+                            tableCell(header[column], weight: .semibold).frame(width: widths[column], alignment: .leading)
+                        }
                     }
-                }
-                ForEach(rows.indices, id: \.self) { index in
-                    let row = rows[index]
+                } else {
+                    let row = rows[index - 1]
                     HStack(alignment: .top, spacing: 0) {
                         ForEach(header.indices, id: \.self) { column in
                             tableCell(row.indices.contains(column) ? row[column] : "", weight: .regular)

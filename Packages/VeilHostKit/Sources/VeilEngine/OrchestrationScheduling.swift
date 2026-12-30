@@ -10,7 +10,7 @@ extension EngineState {
 
     /// Reorder only slots already belonging to workers of the same root.
     /// The assigned instance, role, permissions and other threads' FIFO order stay fixed.
-    func balancedQueue(_ fifo: [(ThreadID, TurnRecord)]) -> [(ThreadID, TurnRecord)] {
+    func balancedQueue(_ fifo: [(ThreadID, TurnRecord)], active: [TurnRecord]) -> [(ThreadID, TurnRecord)] {
         guard fifo.count > 1 else { return fifo }
         var groups: [ThreadID: [Int]] = [:]
         for (index, candidate) in fifo.enumerated() {
@@ -19,7 +19,6 @@ extension EngineState {
             }
         }
         guard groups.values.contains(where: { $0.count > 1 }) else { return fifo }
-        let active = turns.values.filter { $0.status.isActive }
         let load = Dictionary(grouping: active, by: { $0.selection.instance }).mapValues(\.count)
         var result = fifo
         for slots in groups.values where slots.count > 1 {
@@ -32,14 +31,21 @@ extension EngineState {
         return result
     }
 
+    package func hasCompletedResult(_ ref: ThreadID) -> Bool {
+        guard let child = threads[ref], let job = child.delegation, job.returned, !job.cancelled,
+              let id = job.returnedTurnID ?? child.lastTurnID, let turn = turns[id],
+              turn.threadID == ref, turn.status == .completed, turn.rolledBack != true else { return false }
+        return !child.workspace.isGit || turn.checkpointAfter != nil
+    }
+
     func dependencyWait(_ job: Delegation) -> String? {
         var pending = false
         for ref in job.dependencies {
             guard let row = threads[ref], let predecessor = row.delegation,
                   !predecessor.cancelled else { return "dependencyFailed" }
             if !predecessor.returned { pending = true; continue }
-            guard let id = row.lastTurnID, let last = turns[id], last.status == .completed,
-                  last.rolledBack != true, !row.workspace.isGit || last.checkpointAfter != nil
+            guard predecessor.returnedTurnID == nil || predecessor.returnedTurnID == row.lastTurnID,
+                  hasCompletedResult(ref)
             else { return "dependencyFailed" }
         }
         return pending ? "dependency" : nil
@@ -51,12 +57,39 @@ extension EngineState {
         if let reason = dependencyWait(job) { return reason }
         guard !job.role.readOnly, let path = row.workspace.path else { return nil }
         // A worker may delegate to its own descendants. Serialize only independent writers.
-        return threads.values.contains { other in
-            guard other.id != id, other.activeTurnID != nil || other.settlingTurnID != nil,
+        return busyThreadIDs.contains { otherID in
+            guard otherID != id, let other = threads[otherID],
                   other.delegation?.role.readOnly == false, other.workspace.path == path,
                   orchestrationRoot(other.id) == root else { return false }
             return !ancestor(id, of: other.id) && !ancestor(other.id, of: id)
         } ? "workspace" : nil
+    }
+
+    /// An all-read-only batch needs one synthesis. A successful prerequisite
+    /// also has a consumer already scheduled. Keep the references in the queue
+    /// without taking a turn slot. Never hold back failures or user messages.
+    func collectingResults(_ parent: ThreadRecord, _ turn: TurnRecord) -> Bool {
+        guard parent.queuedTurnIDs.count == 1, automaticNotice(turn.id) == "role.returned",
+              orchestrationRoot(parent.id) != nil, let first = turn.pendingInput.first?.threadRefs.first,
+              let source = threads[first]?.delegation?.source else { return false }
+        var readOnly = true
+        var returned = Set<ThreadID>()
+        for input in turn.pendingInput {
+            guard let ref = input.threadRefs.first, let job = threads[ref]?.delegation,
+                  job.source == source, hasCompletedResult(ref) else { return false }
+            returned.insert(ref)
+            readOnly = readOnly && job.role.readOnly
+        }
+        var pending = false, downstream = false
+        for id in pendingChildren(of: parent.id) {
+            guard let child = threads[id], let job = child.delegation, job.source == source else { continue }
+            guard job.limitRequest == nil, instances[job.role.selection.instance]?.state.isRunnable == true,
+                  child.queuedTurnIDs.first.flatMap({ turns[$0]?.blockedBy }) == nil else { return false }
+            pending = true
+            readOnly = readOnly && job.role.readOnly
+            downstream = downstream || !returned.isDisjoint(with: job.dependencies)
+        }
+        return pending && (readOnly || downstream)
     }
 
     private func ancestor(_ parent: ThreadID, of child: ThreadID) -> Bool {
@@ -74,23 +107,35 @@ extension EngineState {
         if let last = row.lastTurnID, turns[last]?.error?.args["reason"] == "dependencyFailed" { return "dependencyFailed" }
         guard row.activeTurnID == nil, !row.queuedTurnIDs.isEmpty else { return "" }
         if let reason = workerWait(id) { return reason }
-        if !hasOrchestrationSlot(id) { return "parallelism" }
+        if !row.workspace.isReady { return "preparing" }
+        if waitsForReset(row) { return "rateLimit" }
+        let active = activeTurns
+        if !hasOrchestrationSlot(id, active: active) { return "parallelism" }
+        if let next = row.queuedTurnIDs.first.flatMap({ turns[$0] }),
+           !roleSlotAvailable(next, active: active) { return "roleLimit" }
+        if let project = row.projectID,
+           active.count(where: { threads[$0.threadID]?.projectID == project }) >= config.perProjectConcurrency { return "projectLimit" }
+        if active.count >= config.globalConcurrency { return "hostLimit" }
         return "queued"
     }
 }
 
 extension DecisionContext {
-    /// Starts queued turns, oldest first, within the concurrency limits (MA-01).
-    mutating func schedule() {
-        // THR-13 / §8.7: queued user messages take priority over an unstarted
-        // compaction turn ahead of them — drop leading compaction turns so
-        // the real message starts without wasting a maintenance round.
-        for threadID in state.threads.keys.sorted() {
+    /// Queue housekeeping still runs when every provider slot is occupied.
+    private mutating func prepareQueuedThreads() {
+        for threadID in state.queuedThreadIDs.sorted() {
             discardStaleAutomation(threadID)
-            guard var thread = state.threads[threadID],
-                  state.canSchedule(thread),
-                  thread.queuedTurnIDs.contains(where: { state.turns[$0]?.compaction == false }) else { continue }
-            var changed = false
+            guard var thread = state.threads[threadID], let head = thread.queuedTurnIDs.first else { continue }
+            if let job = thread.delegation, let effect = job.deferredWorkspace, !job.returned,
+               state.dependencyWait(job) == nil {
+                thread.delegation?.deferredWorkspace = nil
+                put(thread)
+                enqueue(.prepareWorkspace(effect), lane: threadID)
+                continue
+            }
+            // THR-13: user messages take priority over unstarted compactions.
+            guard state.turns[head]?.compaction == true, state.canSchedule(thread),
+                  thread.queuedTurnIDs.dropFirst().contains(where: { state.turns[$0]?.compaction == false }) else { continue }
             while let firstID = thread.queuedTurnIDs.first,
                   var firstTurn = state.turns[firstID],
                   firstTurn.compaction {
@@ -104,19 +149,32 @@ extension DecisionContext {
                     item.updatedAt = now
                     put(item)
                 }
-                changed = true
             }
-            if changed { put(thread) }
+            put(thread)
         }
-        let candidates = state.threads.values
-            .filter(state.canSchedule)
-            .compactMap { thread in state.turns[thread.queuedTurnIDs[0]].map { (thread.id, $0) } }
-            .sorted { ($0.1.queuedAt, $0.1.id) < ($1.1.queuedAt, $1.1.id) }
-        for (threadID, turn) in state.balancedQueue(candidates) {
-            guard state.activeTurnCount < config.globalConcurrency else { break }
-            if let projectID = state.threads[threadID]?.projectID, state.activeTurnCount(projectID: projectID) >= config.perProjectConcurrency { continue }
-            guard state.workerWait(threadID) == nil, state.hasOrchestrationSlot(threadID), roleSlotAvailable(turn) else { continue }
+    }
+
+    /// Starts queued turns, oldest first, within the concurrency limits (MA-01).
+    mutating func schedule() {
+        guard !state.queuedThreadIDs.isEmpty else { return }
+        prepareQueuedThreads()
+        var active = state.activeTurns
+        guard active.count < config.globalConcurrency else { return }
+        let candidates = state.queuedThreadIDs.compactMap { id -> (ThreadID, TurnRecord)? in
+            guard let thread = state.threads[id], state.canSchedule(thread),
+                  let turn = state.turns[thread.queuedTurnIDs[0]] else { return nil }
+            return (id, turn)
+        }.sorted { ($0.1.queuedAt, $0.1.id) < ($1.1.queuedAt, $1.1.id) }
+        for (threadID, turn) in state.balancedQueue(candidates, active: active) {
+            guard active.count < config.globalConcurrency else { break }
+            guard let thread = state.threads[threadID], !state.collectingResults(thread, turn) else { continue }
+            if let projectID = thread.projectID,
+               active.count(where: { state.threads[$0.threadID]?.projectID == projectID }) >= config.perProjectConcurrency { continue }
+            guard state.workerWait(threadID) == nil, state.hasOrchestrationSlot(threadID, active: active),
+                  state.roleSlotAvailable(turn, active: active) else { continue }
             start(threadID, turn.id)
+            guard let started = state.turns[turn.id], started.status.isActive else { continue }
+            active.append(started)
             startOrchestrationClock(threadID, turn: turn.id)
         }
     }
@@ -124,10 +182,11 @@ extension DecisionContext {
     /// Fail closed before provider dispatch, including transitive dependents. Each
     /// pass drains at least one queue and its failure goes through normal delivery.
     mutating func failBlockedDependents() -> Bool {
-        let blocked = state.threads.values.filter { row in
-            guard let job = row.delegation, !job.returned, !job.dependencies.isEmpty,
-                  row.activeTurnID == nil, !row.queuedTurnIDs.isEmpty else { return false }
-            return state.dependencyWait(job) == "dependencyFailed"
+        let blocked = state.pendingWorkerIDs.compactMap { id -> ThreadRecord? in
+            guard let row = state.threads[id], let job = row.delegation, !job.dependencies.isEmpty,
+                  row.activeTurnID == nil, !row.queuedTurnIDs.isEmpty,
+                  state.dependencyWait(job) == "dependencyFailed" else { return nil }
+            return row
         }.sorted { $0.id < $1.id }
         for var row in blocked {
             for id in row.queuedTurnIDs {
@@ -140,6 +199,10 @@ extension DecisionContext {
             }
             row.lastTurnID = row.queuedTurnIDs.last
             row.queuedTurnIDs = []
+            if row.delegation?.deferredWorkspace != nil {
+                row.delegation?.deferredWorkspace = nil
+                row.workspace = .failed(.init(VPErrorCode.threadCannotRun, ["reason": "dependencyFailed"]))
+            }
             put(row)
         }
         if !blocked.isEmpty { scheduleAfterSettlement = true }

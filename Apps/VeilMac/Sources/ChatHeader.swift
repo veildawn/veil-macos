@@ -22,8 +22,8 @@ struct ChatHeader: View {
     private var member: VPTeamMember? { host.team.member(id: chat.memberID) }
 
     var body: some View {
-        let presence = host.shell.threads[chat.id].map(TeamPlan.presence(of:)) ?? .idle
-        let tasks = TeamPlan.taskActivityByChat(in: host.shell.threads.values)[chat.id]
+        let presence = host.shell[thread: chat.id].map(TeamPlan.presence(of:)) ?? .idle
+        let tasks = host.shell.taskActivity(forChat: chat.id)
         TopBar(showsNavigation: showsNavigation) {
             HStack(spacing: 7) {
                 Button(action: toggleDetails) {
@@ -41,7 +41,7 @@ struct ChatHeader: View {
                             if presence == .needsYou {
                                 Text("team.status.needs_you")
                                     .foregroundStyle(VeilTheme.warning)
-                            } else if let tasks, let label = tasks.progressLabel {
+                            } else if let label = tasks.progressLabel {
                                 Text(verbatim: label)
                                     .foregroundStyle(tasks.attention > 0 ? VeilTheme.warning : VeilTheme.chatAccent)
                             } else if let member {
@@ -57,7 +57,7 @@ struct ChatHeader: View {
                 }
                 .buttonStyle(.plain)
                 .help(Text("team.chat.show_details"))
-                if let thread = host.shell.threads[chat.id] {
+                if let thread = host.shell[thread: chat.id] {
                     ThreadActionsMenu(thread: thread)
                 }
             }

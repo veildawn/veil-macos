@@ -271,6 +271,7 @@ enum VPMap {
             $0.runtimeMode = mode(instance.map { $0.state.isRunnable ? $0.capabilities.effectiveMode(record.runtimeMode) : record.runtimeMode }
                 ?? record.runtimeMode)
             $0.workMode = record.workMode == .direct ? .direct : .orchestrated
+            $0.pendingDelegations = record.orchestration?.pendingDelegations ?? 0
             $0.workspaceMode = switch record.workspaceMode {
             case .main: .main
             case .worktree: .worktree

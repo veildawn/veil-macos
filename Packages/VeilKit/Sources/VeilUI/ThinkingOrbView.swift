@@ -135,6 +135,7 @@ public struct ThinkingOrbView: View {
     public var color: Color
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isThreadPageActive) private var active
 
     public init(size: CGFloat = 18, color: Color = VeilTheme.badge) {
         self.size = size
@@ -145,7 +146,7 @@ public struct ThinkingOrbView: View {
         // Drawn by `OrbLayerView` (LayerAnimations.swift): GPU-drawn dot layers, not a per-frame Canvas.
         AnimationLayer(make: { OrbLayerView() }) { view, environment in
             view.color = color.resolve(in: environment).cgColor
-            view.reduceMotion = reduceMotion
+            view.reduceMotion = reduceMotion || !active
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

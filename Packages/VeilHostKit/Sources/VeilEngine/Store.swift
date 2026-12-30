@@ -453,12 +453,12 @@ public final class EngineStore: Sendable {
             }
             for data in try Data.fetchAll(db, sql: "SELECT data FROM session WHERE status != 'closed'") {
                 let record = try Self.decode(SessionRecord.self, data)
-                state.sessions[record.id] = record
+                state.put(session: record)
             }
             var hotTurns: Set<String> = []
             for data in try Data.fetchAll(db, sql: "SELECT data FROM thread") {
                 let record = try Self.decode(ThreadRecord.self, data)
-                state.threads[record.id] = record
+                state.put(thread: record)
                 for id in [record.activeTurnID, record.lastTurnID, record.settlingTurnID].compactMap({ $0 }) + record.queuedTurnIDs {
                     hotTurns.insert(id.rawValue)
                 }
@@ -488,7 +488,7 @@ public final class EngineStore: Sendable {
                 }
                 for data in try Data.fetchAll(db, sql: "SELECT data FROM request WHERE turn_id IN (\(Self.placeholders(chunk.count)))", arguments: arguments) {
                     let record = try Self.decode(RequestRecord.self, data)
-                    state.requests[record.id] = record
+                    state.put(request: record)
                 }
             }
             for data in try Data.fetchAll(db, sql: "SELECT data FROM browser_space") {
@@ -503,11 +503,11 @@ public final class EngineStore: Sendable {
             // discarding the old outbox and committing recoverAfterRestart.
             for data in try Data.fetchAll(db, sql: "SELECT data FROM request WHERE \(Self.pendingDecision)") {
                 let record = try Self.decode(RequestRecord.self, data)
-                state.requests[record.id] = record
+                state.put(request: record)
             }
             for data in try Data.fetchAll(db, sql: "SELECT data FROM request WHERE status = 'open'") {
                 let record = try Self.decode(RequestRecord.self, data)
-                state.requests[record.id] = record
+                state.put(request: record)
             }
             for data in try Data.fetchAll(db, sql: "SELECT data FROM task WHERE archived = 0 AND stage NOT IN ('done', 'cancelled')") {
                 let record = try Self.decode(TaskRecord.self, data)
@@ -548,10 +548,12 @@ public final class EngineStore: Sendable {
         }
     }
 
-    /// Loads cold records a command refers to before `decide` runs.
+    /// Returns true if cold records were loaded. They need another eviction
+    /// pass even when the referring command is rejected or has no effects.
+    @discardableResult
     func hydrate(_ state: inout EngineState, turns: [TurnID], requests: [RequestID],
                  items: [ItemID] = [], tasks: [TaskID] = [], tasksByThread: [ThreadID] = [],
-                 threadTurnsFrom: [(threadID: ThreadID, fromTurnID: TurnID)] = []) throws {
+                 threadTurnsFrom: [(threadID: ThreadID, fromTurnID: TurnID)] = []) throws -> Bool {
         var missingTurns = Array(Set(turns.filter { state.turns[$0] == nil }))
         let missingRequests = Array(Set(requests.filter { state.requests[$0] == nil }))
         let missingItems = Array(Set(items.filter { state.items[$0] == nil }))
@@ -561,7 +563,7 @@ public final class EngineStore: Sendable {
             return false
         }))
         guard !missingTurns.isEmpty || !missingRequests.isEmpty || !missingItems.isEmpty
-                || !missingTasks.isEmpty || !missingTaskThreads.isEmpty || !threadTurnsFrom.isEmpty else { return }
+                || !missingTasks.isEmpty || !missingTaskThreads.isEmpty || !threadTurnsFrom.isEmpty else { return false }
         var loadedTurns: [TurnRecord] = []
         var loadedItems: [ItemRecord] = []
         var loadedRequests: [RequestRecord] = []
@@ -621,8 +623,9 @@ public final class EngineStore: Sendable {
         }
         for turn in loadedTurns where state.turns[turn.id] == nil { state.turns[turn.id] = turn }
         for item in loadedItems where state.items[item.id] == nil { state.put(item: item) }
-        for request in loadedRequests where state.requests[request.id] == nil { state.requests[request.id] = request }
+        for request in loadedRequests where state.requests[request.id] == nil { state.put(request: request) }
         for task in loadedTasks where state.tasks[task.id] == nil { state.tasks[task.id] = task }
+        return !loadedTurns.isEmpty || !loadedItems.isEmpty || !loadedRequests.isEmpty || !loadedTasks.isEmpty
     }
 
     static func placeholders(_ count: Int) -> String {

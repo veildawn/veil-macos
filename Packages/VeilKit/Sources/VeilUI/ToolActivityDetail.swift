@@ -12,6 +12,21 @@ public final class TimelineDetails {
 
     private var expanded: Set<Key> = []
 
+    struct Reveal: Equatable {
+        let groupID: String
+        let itemID: String
+        let request = UUID()
+    }
+
+    private(set) var reveal: Reveal?
+
+    /// Open the command without toggling an already open log closed. A second
+    /// request for the same command also recenters a long, scrollable group.
+    public func revealCommand(_ itemID: String, in groupID: String) {
+        expanded.insert(Key(itemID: itemID, path: nil))
+        reveal = Reveal(groupID: groupID, itemID: itemID)
+    }
+
     public init() {}
 
     public func isExpanded(_ itemID: String, path: String? = nil) -> Bool {
@@ -21,6 +36,7 @@ public final class TimelineDetails {
     public func toggle(_ itemID: String, path: String? = nil) {
         let key = Key(itemID: itemID, path: path)
         if !expanded.insert(key).inserted { expanded.remove(key) }
+        if reveal?.itemID == itemID && path == nil { reveal = nil }
     }
 }
 

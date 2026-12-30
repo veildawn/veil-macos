@@ -10,6 +10,14 @@ public struct OrchestrationPolicy: Codable, Equatable, Sendable {
     package var requiredCheck = ""
 
     package init() {}
+
+    func validate() throws {
+        guard (0...16).contains(continuations), (0...16).contains(parallelism),
+              constraints.utf8.count <= 4096, acceptance.utf8.count <= 4096,
+              requiredCheck.utf8.count <= 4096, !requiredCheck.contains(where: \.isNewline) else {
+            throw DomainError(VPErrorCode.invalidArgument, ["field": "policy"])
+        }
+    }
 }
 
 public struct GoalReport: Codable, Equatable, Sendable {
@@ -30,11 +38,15 @@ public struct OrchestrationEvent: Codable, Equatable, Sendable {
     package var detail = ""
     package var source = "local"
     package var confidence: Double?
+    package var itemID: ItemID?
 }
 
 package struct OrchestrationRun: Codable, Equatable, Sendable {
     package var policy = OrchestrationPolicy()
     package var objective = ""
+    /// Identifies the current goal even when a steer replaces it in the same turn.
+    package var goalItemID: ItemID?
+    package var canUndoGoal: Bool { !revisions.isEmpty }
     enum Revision: Codable, Equatable, Sendable {
         case appended
         case replaced(String, [String])
@@ -42,7 +54,18 @@ package struct OrchestrationRun: Codable, Equatable, Sendable {
     var revisions: [Revision] = []
     package var updates: [String] = []
     package var latest: String { updates.last ?? "" }
+    package struct CheckObservation: Codable, Equatable, Sendable {
+        package var itemID: ItemID
+        package var status: String
+    }
+
+    package var lastRequiredCheck: CheckObservation?
     package var checkPassed = false
+    var requiredChecks: RequiredCheckAttempts?
+    /// A late status, exit code or cwd update must never turn an earlier
+    /// process into verification of a newer request or workspace.
+    var minimumCheckOrdinal: UInt64?
+    /// Persisted by versions that tracked only commands in flight.
     var invalidCommands: Set<ItemID> = []
     var requeuedSteers: Set<ItemID> = []
     var editedTurn: TurnID?
@@ -50,6 +73,8 @@ package struct OrchestrationRun: Codable, Equatable, Sendable {
     var guidedTurn: TurnID?
     var retried = false
     package var phase = "idle"
+    /// Persist the direct count for cold summaries and windows with the inspector closed.
+    package var pendingDelegations: UInt32?
     package var evidence = ""
     package var remaining: [String] = []
     package var steps: [PlanDetails.Step] = []
@@ -61,6 +86,9 @@ package struct OrchestrationRun: Codable, Equatable, Sendable {
     var evaluating: TurnID?
     var report: GoalReport?
     package var failedChecks: Set<Data> = []
+    /// Old snapshots only have the digests. Never store a second copy of the command.
+    package var failedCheckItems: [Data: ItemID]?
+    package var isActive: Bool { activeSince != nil }
     var stopped = false
     var progress = ContinuationProgress()
 
@@ -81,10 +109,14 @@ package struct OrchestrationRun: Codable, Equatable, Sendable {
 
     mutating func clearGoal() {
         objective = ""
+        goalItemID = nil
         updates = []
         revisions = []
         retried = false
         checkPassed = false
+        lastRequiredCheck = nil
+        requiredChecks = nil
+        minimumCheckOrdinal = nil
         invalidCommands = []
         requeuedSteers = []
         needsGuidance = false
@@ -92,6 +124,7 @@ package struct OrchestrationRun: Codable, Equatable, Sendable {
         remaining = []
         steps = []
         failedChecks = []
+        failedCheckItems = nil
         progress = .init()
         report = nil
         evaluating = nil
@@ -100,13 +133,15 @@ package struct OrchestrationRun: Codable, Equatable, Sendable {
     }
 
     @discardableResult
-    mutating func receive(_ text: String, steer: Bool) -> String {
+    mutating func receive(_ text: String, steer: Bool, itemID: ItemID? = nil) -> String {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = prompt.lowercased()
-        let replace = ["替换目标：", "新目標：", "新目标：", "新目标:", "目标改为", "改为：", "replace goal:", "new goal:"]
+        let replace = ["替换目标：", "新目標：", "新目标：", "新目标:", "目标改为", "改为：",
+                       "新しい目標：", "새 목표:", "replace goal:", "new goal:"]
             .first(where: lower.hasPrefix)
-        let undo = ["撤销上次目标修改", "撤銷上次目標修改", "撤销上次补充", "撤销目标变更", "undo goal change"].contains(lower)
-        let add = ["补充：", "补充:", "继续", "continue", "add:"].contains(where: lower.hasPrefix)
+        let undo = ["撤销上次目标修改", "撤銷上次目標修改", "撤销上次补充", "撤销目标变更",
+                    "前回の目標変更を取り消す", "지난 목표 변경 취소", "undo goal change"].contains(lower)
+        let add = ["补充：", "补充:", "補充：", "追加：", "추가:", "继续", "繼續", "続行して", "계속 진행", "continue", "add:"].contains(where: lower.hasPrefix)
         let reset = objective.isEmpty || (!steer && !add && ["met", "verified", "unverified", "stopped"].contains(phase))
         let action: String
         if undo, let prior = revisions.popLast() {
@@ -133,8 +168,10 @@ package struct OrchestrationRun: Codable, Equatable, Sendable {
             }
         }
         if ["user", "replaceGoal", "undoGoal"].contains(action) {
+            goalItemID = itemID
             steps = []
             failedChecks = []
+            failedCheckItems = nil
         }
         retried = false
         invalidateEvidence()
@@ -149,6 +186,8 @@ package struct OrchestrationRun: Codable, Equatable, Sendable {
         evidence = ""
         report = nil
         checkPassed = false
+        lastRequiredCheck = nil
+        requiredChecks = nil
         needsGuidance = false
     }
 }
@@ -193,16 +232,43 @@ extension EngineState {
         return code
     }
 
-    func hasOrchestrationSlot(_ id: ThreadID) -> Bool {
+    package func verificationGaps(for id: ThreadID, turn: TurnID) -> [String] {
+        guard let row = threads[id], row.activeTurnID == turn, let run = row.orchestration,
+              run.evaluating == turn else { return ["turn_ended"] }
+        var gaps = run.verificationGaps
+        if pendingChildCount(of: id) > 0 { gaps.append("pending_children") }
+        if row.queuedTurnIDs.contains(where: { automaticNotice($0) == "role.returned" }) {
+            gaps.append("unreviewed_results")
+        }
+        return gaps
+    }
+
+    func hasOrchestrationSlot(_ id: ThreadID, active: [TurnRecord]) -> Bool {
         guard let root = orchestrationRoot(id), let run = threads[root]?.orchestration else { return true }
         let limit = run.policy.parallelism
-        return limit == 0 || turns.values.lazy.filter {
-            $0.status.isActive && self.orchestrationRoot($0.threadID) == root
+        return limit == 0 || active.lazy.filter {
+            self.orchestrationRoot($0.threadID) == root
         }.prefix(limit).count < limit
     }
 }
 
 extension DecisionContext {
+    func initializeOrchestration(_ record: inout ThreadRecord, spec: NewThread) throws {
+        if let policy = spec.initialPolicy {
+            guard envelope.origin == .local else { throw DomainError(VPErrorCode.notAuthorized) }
+            guard record.supportsOrchestration, spec.initialRoute == nil, spec.initialMessage?.role == nil else {
+                throw DomainError(VPErrorCode.invalidArgument, ["field": "initial_policy"])
+            }
+            try policy.validate()
+            // No turn can be claimed between creation and installation of its criteria.
+            record.orchestration = OrchestrationRun()
+            record.orchestration?.policy = policy
+        }
+        if let job = record.delegation, let parent = state.threads[job.parent] {
+            record.delegation?.goalItemID = parent.orchestration?.goalItemID ?? parent.delegation?.goalItemID
+        }
+    }
+
     /// Cancel stale follow-ups without dropping delegated results.
     mutating func discardStaleAutomation(_ id: ThreadID) {
         guard let row = state.threads[id], !row.queuedTurnIDs.isEmpty, let run = row.orchestration,
@@ -232,34 +298,46 @@ extension DecisionContext {
     }
 
     mutating func recordExternalDecision(_ id: TurnID, label: String, confidence: Double?, source: String) throws {
-        guard case .system = envelope.origin, let turn = state.turns[id], turn.status == .starting,
-              state.threads[turn.threadID]?.orchestration?.evaluating == id else { throw DomainError(VPErrorCode.notAuthorized) }
+        guard case .system = envelope.origin, let turn = state.turns[id], let row = state.threads[turn.threadID],
+              let run = row.orchestration else { throw DomainError(VPErrorCode.notAuthorized) }
+        if source == "observe" {
+            guard row.supportsOrchestration, row.lastTurnID == id, row.queuedTurnIDs.isEmpty,
+                  turn.status.isActive || turn.status == .completed, run.phase != "stopped",
+                  !turn.interruptRequested, turn.stopRequested != true, turn.rolledBack != true
+            else { throw DomainError(VPErrorCode.notAuthorized) }
+        } else if turn.status != .starting || run.evaluating != id {
+            throw DomainError(VPErrorCode.notAuthorized)
+        }
         trace(id, label, source: source, confidence: confidence)
     }
 
     mutating func trace(_ turnID: TurnID, _ action: String, detail: String = "", source: String = "local",
-                        confidence: Double? = nil) {
+                        confidence: Double? = nil, itemID: ItemID? = nil) {
         guard var turn = state.turns[turnID] else { return }
-        let entry = OrchestrationEvent(at: now, action: action, detail: String(detail.prefix(512)), source: source, confidence: confidence)
+        let entry = OrchestrationEvent(at: now, action: action, detail: String(detail.prefix(512)),
+                                      source: source, confidence: confidence, itemID: itemID)
         if turn.decisions == nil { turn.decisions = [] }
         turn.decisions?.append(entry)
         put(turn)
     }
 
-    mutating func configurePolicy(_ id: ThreadID, _ policy: OrchestrationPolicy) throws {
+    mutating func configurePolicy(_ id: ThreadID, _ policy: OrchestrationPolicy, expected: OrchestrationPolicy?) throws {
         guard case .local = envelope.origin else { throw DomainError(VPErrorCode.notAuthorized) }
         var thread = try thread(id)
-        guard thread.supportsOrchestration, (0...16).contains(policy.continuations),
-              (0...16).contains(policy.parallelism),
-              policy.constraints.utf8.count <= 4096, policy.acceptance.utf8.count <= 4096,
-              policy.requiredCheck.utf8.count <= 4096, !policy.requiredCheck.contains(where: \.isNewline) else {
-            throw DomainError(VPErrorCode.invalidArgument, ["field": "policy"])
-        }
+        guard thread.supportsOrchestration else { throw DomainError(VPErrorCode.invalidArgument, ["field": "policy"]) }
+        try policy.validate()
         var run = thread.orchestration ?? .init()
+        // A retry after a lost response is safe. Never replace another window's edits.
+        if let expected, run.policy != expected, run.policy != policy {
+            throw DomainError(VPErrorCode.commandConflict, ["field": "policy"])
+        }
+        if policy == run.policy { return }
         if policy.acceptance != run.policy.acceptance || policy.constraints != run.policy.constraints ||
             policy.requiredCheck != run.policy.requiredCheck {
             run.invalidateEvidence()
+            run.minimumCheckOrdinal = thread.nextItemOrdinal
             run.failedChecks = []
+            run.failedCheckItems = nil
             run.progress = .init()
             if ["met", "verified", "incomplete", "blocked", "stalled", "repeatedFailure"].contains(run.phase) { run.phase = "unverified" }
             // Never act on a verdict made against the previous criteria.
@@ -298,27 +376,32 @@ extension DecisionContext {
         if run.evaluating == turn { return }
         var action = trigger.rawValue
         if trigger == .user && run.requeuedSteers.remove(input.itemID) == nil {
-            action = run.receive(input.text, steer: false)
+            action = run.receive(input.text, steer: false, itemID: input.itemID)
         } else {
-            // A continuation can be superseded while waiting for a slot.
-            if trigger == .continuation { run.continuations += 1 }
-            else { run.progress = .init() }
+            // Recovery of an interrupted request is not an extra goal attempt.
+            if trigger == .continuation, state.automaticNotice(turn) == "orchestration.continue" {
+                run.continuations += 1
+            } else {
+                if trigger == .continuation { run.invalidateEvidence() }
+                run.progress = .init()
+            }
             run.report = nil
+            run.evidence = ""
             run.phase = "running"
         }
         run.invalidCommands = []
+        run.minimumCheckOrdinal = nil
+        run.requiredChecks = nil
         run.evaluating = turn
         row.orchestration = run
         put(row)
         trace(turn, action, detail: trigger == .user ? input.text : "")
     }
 
-    mutating func updateGoalInput(_ id: ThreadID, turn: TurnID, text: String) {
+    mutating func updateGoalInput(_ id: ThreadID, turn: TurnID, itemID: ItemID, text: String) {
         guard var row = state.threads[id], var run = row.orchestration, run.evaluating == turn else { return }
-        let action = run.receive(text, steer: true)
-        run.invalidCommands.formUnion(state.items.values.lazy.filter {
-            $0.turnID == turn && $0.kind == .command && $0.status == .inProgress
-        }.map(\.id))
+        let action = run.receive(text, steer: true, itemID: itemID)
+        run.minimumCheckOrdinal = row.nextItemOrdinal
         row.orchestration = run
         put(row)
         trace(turn, action, detail: text)
@@ -332,29 +415,50 @@ extension DecisionContext {
             guard steps != run.steps else { return }
             run.steps = steps
             trace(turn, "plan", detail: steps.first { $0.status != .completed }?.text ?? "")
-        } else if let command = item.command, let exit = command.exitCode {
-            // A different successful command does not erase an earlier failed check.
-            if let previous = state.items[item.id]?.command, previous.command == command.command, previous.exitCode == exit { return }
-            let required = !run.policy.requiredCheck.isEmpty && command.command == run.policy.requiredCheck
-            let check = required || command.command.range(of: #"(^|[ /])(test|check|verify|pytest|xcodebuild|lint|build|swift-test)([ .:/-]|$)"#,
-                                  options: [.regularExpression, .caseInsensitive]) != nil
-            guard check else { return }
-            if run.invalidCommands.remove(item.id) != nil {
-                row.orchestration = run
-                put(row)
-                return
-            }
-            let passed = exit == 0 && item.status == .completed &&
+        } else if let command = item.command {
+            guard item.ordinal >= (run.minimumCheckOrdinal ?? 0), !run.invalidCommands.contains(item.id) else { return }
+            if let previous = state.items[item.id], previous.status == item.status,
+               previous.command?.command == command.command, previous.command?.cwd == command.cwd,
+               previous.command?.exitCode == command.exitCode { return }
+            let required = OrchestrationCheck.matches(command.command, required: run.policy.requiredCheck)
+            let passed = command.exitCode == 0 && item.status == .completed &&
                 (!required || command.cwd == nil || command.cwd == row.workspace.path)
-            if required { run.checkPassed = passed }
-            if !passed { run.needsGuidance = true }
-            // Match the whole command without duplicating its arguments in thread state.
-            let key = Data(SHA256.hash(data: Data(command.command.utf8)))
-            run.progress.recordCheck(key, passed: passed)
-            if !passed { run.failedChecks.insert(key) }
-            else { run.failedChecks.remove(key) }
-            if run.failedChecks.isEmpty { run.needsGuidance = false }
-            trace(turn, passed ? "checkPassed" : "checkFailed", detail: required ? run.policy.requiredCheck : String(exit))
+            if required {
+                var attempts = run.requiredChecks ?? .init()
+                guard let verified = attempts.observe(item, passed: passed, nextOrdinal: row.nextItemOrdinal) else { return }
+                run.requiredChecks = attempts
+                run.checkPassed = verified
+                let status: String
+                if item.status == .inProgress { status = "running" }
+                else if let cwd = command.cwd, cwd != row.workspace.path { status = "wrongWorkspace" }
+                else if command.exitCode == nil { status = "missingExit" }
+                else if !passed { status = "failed" }
+                else { status = verified ? "passed" : "running" }
+                let target = passed && !verified ? attempts.pendingItem ?? item.id : item.id
+                run.lastRequiredCheck = .init(itemID: target, status: status)
+            }
+            if item.status != .inProgress, let exit = command.exitCode {
+                guard required || OrchestrationCheck.looksLikeCheck(command.command) else { return }
+                // A different successful command does not erase an earlier failed check.
+                let identity = required ? run.policy.requiredCheck : command.command
+                let key = Data(SHA256.hash(data: Data(identity.utf8)))
+                run.progress.recordCheck(key, passed: passed)
+                if passed {
+                    run.failedChecks.remove(key)
+                    run.failedCheckItems?.removeValue(forKey: key)
+                } else {
+                    run.failedChecks.insert(key)
+                    if run.failedCheckItems == nil { run.failedCheckItems = [:] }
+                    run.failedCheckItems?[key] = item.id
+                }
+                run.needsGuidance = !run.failedChecks.isEmpty
+                let wrongDirectory = required && run.lastRequiredCheck?.status == "wrongWorkspace"
+                trace(turn, wrongDirectory ? "wrongWorkspace" : (passed ? "checkPassed" : "checkFailed"),
+                      detail: required ? run.policy.requiredCheck : String(exit), itemID: item.id)
+            } else if !required { return }
+            else if item.status != .inProgress, let result = run.lastRequiredCheck {
+                trace(turn, result.status, detail: run.policy.requiredCheck, itemID: item.id)
+            }
         } else { return }
         run.report = nil
         run.remaining = []
@@ -391,9 +495,7 @@ extension DecisionContext {
         let hadEvidence = run.report != nil || run.checkPassed || !run.evidence.isEmpty
         run.invalidateEvidence()
         run.editedTurn = turn
-        for item in state.items.values where item.threadID == root && item.kind == .command && item.status == .inProgress {
-            run.invalidCommands.insert(item.id)
-        }
+        run.minimumCheckOrdinal = row.nextItemOrdinal
         if ["verified", "met"].contains(run.phase) { run.phase = "unverified" }
         row.orchestration = run
         put(row)
@@ -436,7 +538,7 @@ extension DecisionContext {
         }
         for id in roots.sorted() {
             guard var row = state.threads[id], var run = row.orchestration else { continue }
-            let active = state.turns.values.contains {
+            let active = state.activeTurns.contains {
                 ($0.status == .starting || $0.status == .running) && state.orchestrationRoot($0.threadID) == id
             }
             if let start = run.activeSince, !active {
@@ -446,7 +548,7 @@ extension DecisionContext {
             if run.needsGuidance, let tid = run.evaluating, run.guidedTurn != tid,
                run.policy.continuations > 0, !run.stopped, state.canSteer(id), row.queuedTurnIDs.isEmpty,
                let turn = state.turns[tid], turn.status == .running, let session = turn.sessionID,
-               !state.requests.values.contains(where: { $0.presentThreadID == id && $0.status == .open }) {
+               !state.openRequests.contains(where: { $0.presentThreadID == id }) {
                 run.guidedTurn = tid
                 run.needsGuidance = false
                 // An ephemeral hint has no user item. A rejected steer cannot be requeued as user input.
@@ -457,11 +559,15 @@ extension DecisionContext {
                 enqueue(.steerTurn(sessionID: session, turnID: tid, input: hint), lane: id)
                 trace(tid, "redirect")
             }
+            let pendingCount = state.pendingChildCount(of: id)
+            run.pendingDelegations = pendingCount == 0 ? nil : UInt32(clamping: pendingCount)
             if run != row.orchestration {
+                let changedCount = row.orchestration?.pendingDelegations != run.pendingDelegations
                 row.orchestration = run
-                put(row, bump: false)
+                put(row, bump: changedCount)
             }
-            if run.phase == "waiting", !hasPendingChildren(id), row.queuedTurnIDs.isEmpty, row.activeTurnID == nil {
+            if run.phase == "waiting" || run.phase == "queued", pendingCount == 0,
+               row.queuedTurnIDs.isEmpty, row.activeTurnID == nil {
                 run.phase = "blocked"
                 row.orchestration = run
                 put(row)
@@ -470,7 +576,7 @@ extension DecisionContext {
                   let turn = state.turns[tid], turn.status.isTerminal else { continue }
             run.evaluating = nil
             run.needsGuidance = false
-            let pending = hasPendingChildren(id)
+            let pending = pendingCount > 0
             let report = run.report
             let openSteps = run.steps.filter { $0.status != .completed }
             let needsCheck = !run.policy.requiredCheck.isEmpty && !run.checkPassed
@@ -497,7 +603,7 @@ extension DecisionContext {
             } else if !run.failedChecks.isEmpty || incomplete {
                 run.phase = "incomplete"
                 if run.policy.continuations > 0, row.lifecycle == .active, row.taskID == nil,
-                   !state.requests.values.contains(where: { $0.presentThreadID == id && $0.status == .open }) {
+                   !state.openRequests.contains(where: { $0.presentThreadID == id }) {
                     pause = run.progress.evaluate(completedSteps: run.steps.count - openSteps.count,
                                                   remaining: report?.remaining.count,
                                                   changedFiles: turn.changeStats?.files ?? 0)

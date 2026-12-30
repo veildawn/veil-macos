@@ -69,6 +69,7 @@ struct SettingsShortcutsSection: View {
                         group("settings.shortcuts.group.layout", icon: "rectangle.split.3x1", [
                             .init(id: "toggle_sidebar", titleKey: "menu.toggle_sidebar"),
                             .init(id: "toggle_panel", titleKey: "menu.toggle_panel"),
+                            .init(id: "toggle_orchestration", titleKey: "run.toggleInspector"),
                             .init(id: "toggle_terminal", titleKey: "menu.toggle_terminal"),
                             .init(id: "toggle_split", titleKey: "menu.toggle_split"),
                         ])

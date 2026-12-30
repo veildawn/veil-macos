@@ -623,11 +623,75 @@ public nonisolated struct VPThreadPolicyPut: Sendable {
   /// Clears the value of `policy`. Subsequent reads from it will return its default value.
   public mutating func clearPolicy() {self._policy = nil}
 
+  /// Optional optimistic concurrency check against the rules the editor opened.
+  public var expected: VPThreadPolicy {
+    get {_expected ?? VPThreadPolicy()}
+    set {_expected = newValue}
+  }
+  /// Returns true if `expected` has been explicitly set.
+  public var hasExpected: Bool {self._expected != nil}
+  /// Clears the value of `expected`. Subsequent reads from it will return its default value.
+  public mutating func clearExpected() {self._expected = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _policy: VPThreadPolicy? = nil
+  fileprivate var _expected: VPThreadPolicy? = nil
+}
+
+/// An exclusive event position, stable as newer decisions arrive.
+public nonisolated struct VPThreadDecisionCursor: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var ordinal: UInt32 = 0
+
+  public var index: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct VPThreadProgressRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var threadID: String = String()
+
+  /// Zero omits the history read. Absent uses the host page size.
+  public var historyLimit: UInt32 {
+    get {_historyLimit ?? 0}
+    set {_historyLimit = newValue}
+  }
+  /// Returns true if `historyLimit` has been explicitly set.
+  public var hasHistoryLimit: Bool {self._historyLimit != nil}
+  /// Clears the value of `historyLimit`. Subsequent reads from it will return its default value.
+  public mutating func clearHistoryLimit() {self._historyLimit = nil}
+
+  /// When present, only history and the next cursor are returned.
+  public var before: VPThreadDecisionCursor {
+    get {_before ?? VPThreadDecisionCursor()}
+    set {_before = newValue}
+  }
+  /// Returns true if `before` has been explicitly set.
+  public var hasBefore: Bool {self._before != nil}
+  /// Clears the value of `before`. Subsequent reads from it will return its default value.
+  public mutating func clearBefore() {self._before = nil}
+
+  /// Exclude settled jobs from older goals when only the current run is visible.
+  public var currentGoalOnly: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _historyLimit: UInt32? = nil
+  fileprivate var _before: VPThreadDecisionCursor? = nil
 }
 
 public nonisolated struct VPThreadDecisionEvent: Sendable {
@@ -655,6 +719,10 @@ public nonisolated struct VPThreadDecisionEvent: Sendable {
   public var hasConfidence: Bool {self._confidence != nil}
   /// Clears the value of `confidence`. Subsequent reads from it will return its default value.
   public mutating func clearConfidence() {self._confidence = nil}
+
+  public var index: UInt32 = 0
+
+  public var itemID: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -762,6 +830,57 @@ public nonisolated struct VPThreadProgress: @unchecked Sendable {
     set {_uniqueStorage()._remaining = newValue}
   }
 
+  public var nextHistory: VPThreadDecisionCursor {
+    get {_storage._nextHistory ?? VPThreadDecisionCursor()}
+    set {_uniqueStorage()._nextHistory = newValue}
+  }
+  /// Returns true if `nextHistory` has been explicitly set.
+  public var hasNextHistory: Bool {_storage._nextHistory != nil}
+  /// Clears the value of `nextHistory`. Subsequent reads from it will return its default value.
+  public mutating func clearNextHistory() {_uniqueStorage()._nextHistory = nil}
+
+  public var active: Bool {
+    get {_storage._active}
+    set {_uniqueStorage()._active = newValue}
+  }
+
+  public var failedCheckCount: UInt32 {
+    get {_storage._failedCheckCount}
+    set {_uniqueStorage()._failedCheckCount = newValue}
+  }
+
+  /// Command references only, never another copy of the command or its output.
+  public var failedCheckItemIds: [String] {
+    get {_storage._failedCheckItemIds}
+    set {_uniqueStorage()._failedCheckItemIds = newValue}
+  }
+
+  public var activeSteps: [UInt32] {
+    get {_storage._activeSteps}
+    set {_uniqueStorage()._activeSteps = newValue}
+  }
+
+  /// The last matching invocation, including a missing exit or workspace mismatch.
+  public var requiredCheckItemID: String {
+    get {_storage._requiredCheckItemID}
+    set {_uniqueStorage()._requiredCheckItemID = newValue}
+  }
+
+  public var requiredCheckStatus: String {
+    get {_storage._requiredCheckStatus}
+    set {_uniqueStorage()._requiredCheckStatus = newValue}
+  }
+
+  public var earlierTasks: Bool {
+    get {_storage._earlierTasks}
+    set {_uniqueStorage()._earlierTasks = newValue}
+  }
+
+  public var canUndoGoal: Bool {
+    get {_storage._canUndoGoal}
+    set {_uniqueStorage()._canUndoGoal = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -794,6 +913,13 @@ public nonisolated struct VPOrchestrationNode: Sendable {
   public var turnID: String = String()
 
   public var checkpoint: String = String()
+
+  /// Frozen delivery, independent of subsequent work in the child's thread.
+  public var outcome: String = String()
+
+  public var reopened: Bool = false
+
+  public var earlierGoal: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1767,7 +1893,7 @@ nonisolated extension VPThreadPolicy: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 nonisolated extension VPThreadPolicyPut: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ThreadPolicyPut"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}policy\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{1}policy\0\u{1}expected\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1777,6 +1903,7 @@ nonisolated extension VPThreadPolicyPut: SwiftProtobuf.Message, SwiftProtobuf._M
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
       case 2: try { try decoder.decodeSingularMessageField(value: &self._policy) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._expected) }()
       default: break
       }
     }
@@ -1793,12 +1920,100 @@ nonisolated extension VPThreadPolicyPut: SwiftProtobuf.Message, SwiftProtobuf._M
     try { if let v = self._policy {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
     } }()
+    try { if let v = self._expected {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: VPThreadPolicyPut, rhs: VPThreadPolicyPut) -> Bool {
     if lhs.threadID != rhs.threadID {return false}
     if lhs._policy != rhs._policy {return false}
+    if lhs._expected != rhs._expected {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPThreadDecisionCursor: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ThreadDecisionCursor"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ordinal\0\u{1}index\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.ordinal) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.index) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.ordinal != 0 {
+      try visitor.visitSingularUInt32Field(value: self.ordinal, fieldNumber: 1)
+    }
+    if self.index != 0 {
+      try visitor.visitSingularUInt32Field(value: self.index, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPThreadDecisionCursor, rhs: VPThreadDecisionCursor) -> Bool {
+    if lhs.ordinal != rhs.ordinal {return false}
+    if lhs.index != rhs.index {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension VPThreadProgressRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ThreadProgressRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{3}history_limit\0\u{1}before\0\u{3}current_goal_only\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self._historyLimit) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._before) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.currentGoalOnly) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.threadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.threadID, fieldNumber: 1)
+    }
+    try { if let v = self._historyLimit {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._before {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    if self.currentGoalOnly != false {
+      try visitor.visitSingularBoolField(value: self.currentGoalOnly, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: VPThreadProgressRequest, rhs: VPThreadProgressRequest) -> Bool {
+    if lhs.threadID != rhs.threadID {return false}
+    if lhs._historyLimit != rhs._historyLimit {return false}
+    if lhs._before != rhs._before {return false}
+    if lhs.currentGoalOnly != rhs.currentGoalOnly {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1806,7 +2021,7 @@ nonisolated extension VPThreadPolicyPut: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension VPThreadDecisionEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ThreadDecisionEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}ordinal\0\u{3}time_ms\0\u{1}action\0\u{1}detail\0\u{1}source\0\u{1}confidence\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}turn_id\0\u{1}ordinal\0\u{3}time_ms\0\u{1}action\0\u{1}detail\0\u{1}source\0\u{1}confidence\0\u{1}index\0\u{3}item_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1821,6 +2036,8 @@ nonisolated extension VPThreadDecisionEvent: SwiftProtobuf.Message, SwiftProtobu
       case 5: try { try decoder.decodeSingularStringField(value: &self.detail) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.source) }()
       case 7: try { try decoder.decodeSingularDoubleField(value: &self._confidence) }()
+      case 8: try { try decoder.decodeSingularUInt32Field(value: &self.index) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.itemID) }()
       default: break
       }
     }
@@ -1852,6 +2069,12 @@ nonisolated extension VPThreadDecisionEvent: SwiftProtobuf.Message, SwiftProtobu
     try { if let v = self._confidence {
       try visitor.visitSingularDoubleField(value: v, fieldNumber: 7)
     } }()
+    if self.index != 0 {
+      try visitor.visitSingularUInt32Field(value: self.index, fieldNumber: 8)
+    }
+    if !self.itemID.isEmpty {
+      try visitor.visitSingularStringField(value: self.itemID, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1863,6 +2086,8 @@ nonisolated extension VPThreadDecisionEvent: SwiftProtobuf.Message, SwiftProtobu
     if lhs.detail != rhs.detail {return false}
     if lhs.source != rhs.source {return false}
     if lhs._confidence != rhs._confidence {return false}
+    if lhs.index != rhs.index {return false}
+    if lhs.itemID != rhs.itemID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1870,7 +2095,7 @@ nonisolated extension VPThreadDecisionEvent: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension VPThreadProgress: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ThreadProgress"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}objective\0\u{1}phase\0\u{1}evidence\0\u{1}steps\0\u{1}finished\0\u{1}tokens\0\u{1}seconds\0\u{1}continuations\0\u{1}history\0\u{1}children\0\u{3}latest_request\0\u{3}missing_usage\0\u{3}step_done\0\u{1}updates\0\u{3}check_passed\0\u{1}nodes\0\u{1}remaining\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}objective\0\u{1}phase\0\u{1}evidence\0\u{1}steps\0\u{1}finished\0\u{1}tokens\0\u{1}seconds\0\u{1}continuations\0\u{1}history\0\u{1}children\0\u{3}latest_request\0\u{3}missing_usage\0\u{3}step_done\0\u{1}updates\0\u{3}check_passed\0\u{1}nodes\0\u{1}remaining\0\u{3}next_history\0\u{1}active\0\u{3}failed_check_count\0\u{3}failed_check_item_ids\0\u{3}active_steps\0\u{3}required_check_item_id\0\u{3}required_check_status\0\u{3}earlier_tasks\0\u{3}can_undo_goal\0")
 
   fileprivate class _StorageClass {
     var _policy: VPThreadPolicy? = nil
@@ -1891,6 +2116,15 @@ nonisolated extension VPThreadProgress: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _checkPassed: Bool = false
     var _nodes: [VPOrchestrationNode] = []
     var _remaining: [String] = []
+    var _nextHistory: VPThreadDecisionCursor? = nil
+    var _active: Bool = false
+    var _failedCheckCount: UInt32 = 0
+    var _failedCheckItemIds: [String] = []
+    var _activeSteps: [UInt32] = []
+    var _requiredCheckItemID: String = String()
+    var _requiredCheckStatus: String = String()
+    var _earlierTasks: Bool = false
+    var _canUndoGoal: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1919,6 +2153,15 @@ nonisolated extension VPThreadProgress: SwiftProtobuf.Message, SwiftProtobuf._Me
       _checkPassed = source._checkPassed
       _nodes = source._nodes
       _remaining = source._remaining
+      _nextHistory = source._nextHistory
+      _active = source._active
+      _failedCheckCount = source._failedCheckCount
+      _failedCheckItemIds = source._failedCheckItemIds
+      _activeSteps = source._activeSteps
+      _requiredCheckItemID = source._requiredCheckItemID
+      _requiredCheckStatus = source._requiredCheckStatus
+      _earlierTasks = source._earlierTasks
+      _canUndoGoal = source._canUndoGoal
     }
   }
 
@@ -1955,6 +2198,15 @@ nonisolated extension VPThreadProgress: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 16: try { try decoder.decodeSingularBoolField(value: &_storage._checkPassed) }()
         case 17: try { try decoder.decodeRepeatedMessageField(value: &_storage._nodes) }()
         case 18: try { try decoder.decodeRepeatedStringField(value: &_storage._remaining) }()
+        case 19: try { try decoder.decodeSingularMessageField(value: &_storage._nextHistory) }()
+        case 20: try { try decoder.decodeSingularBoolField(value: &_storage._active) }()
+        case 21: try { try decoder.decodeSingularUInt32Field(value: &_storage._failedCheckCount) }()
+        case 22: try { try decoder.decodeRepeatedStringField(value: &_storage._failedCheckItemIds) }()
+        case 23: try { try decoder.decodeRepeatedUInt32Field(value: &_storage._activeSteps) }()
+        case 24: try { try decoder.decodeSingularStringField(value: &_storage._requiredCheckItemID) }()
+        case 25: try { try decoder.decodeSingularStringField(value: &_storage._requiredCheckStatus) }()
+        case 26: try { try decoder.decodeSingularBoolField(value: &_storage._earlierTasks) }()
+        case 27: try { try decoder.decodeSingularBoolField(value: &_storage._canUndoGoal) }()
         default: break
         }
       }
@@ -2021,6 +2273,33 @@ nonisolated extension VPThreadProgress: SwiftProtobuf.Message, SwiftProtobuf._Me
       if !_storage._remaining.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._remaining, fieldNumber: 18)
       }
+      try { if let v = _storage._nextHistory {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
+      } }()
+      if _storage._active != false {
+        try visitor.visitSingularBoolField(value: _storage._active, fieldNumber: 20)
+      }
+      if _storage._failedCheckCount != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._failedCheckCount, fieldNumber: 21)
+      }
+      if !_storage._failedCheckItemIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._failedCheckItemIds, fieldNumber: 22)
+      }
+      if !_storage._activeSteps.isEmpty {
+        try visitor.visitPackedUInt32Field(value: _storage._activeSteps, fieldNumber: 23)
+      }
+      if !_storage._requiredCheckItemID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._requiredCheckItemID, fieldNumber: 24)
+      }
+      if !_storage._requiredCheckStatus.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._requiredCheckStatus, fieldNumber: 25)
+      }
+      if _storage._earlierTasks != false {
+        try visitor.visitSingularBoolField(value: _storage._earlierTasks, fieldNumber: 26)
+      }
+      if _storage._canUndoGoal != false {
+        try visitor.visitSingularBoolField(value: _storage._canUndoGoal, fieldNumber: 27)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -2048,6 +2327,15 @@ nonisolated extension VPThreadProgress: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._checkPassed != rhs_storage._checkPassed {return false}
         if _storage._nodes != rhs_storage._nodes {return false}
         if _storage._remaining != rhs_storage._remaining {return false}
+        if _storage._nextHistory != rhs_storage._nextHistory {return false}
+        if _storage._active != rhs_storage._active {return false}
+        if _storage._failedCheckCount != rhs_storage._failedCheckCount {return false}
+        if _storage._failedCheckItemIds != rhs_storage._failedCheckItemIds {return false}
+        if _storage._activeSteps != rhs_storage._activeSteps {return false}
+        if _storage._requiredCheckItemID != rhs_storage._requiredCheckItemID {return false}
+        if _storage._requiredCheckStatus != rhs_storage._requiredCheckStatus {return false}
+        if _storage._earlierTasks != rhs_storage._earlierTasks {return false}
+        if _storage._canUndoGoal != rhs_storage._canUndoGoal {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -2059,7 +2347,7 @@ nonisolated extension VPThreadProgress: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension VPOrchestrationNode: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".OrchestrationNode"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}thread\0\u{1}depth\0\u{3}depends_on\0\u{3}waiting_reason\0\u{3}source_turn_id\0\u{3}turn_id\0\u{1}checkpoint\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}thread\0\u{1}depth\0\u{3}depends_on\0\u{3}waiting_reason\0\u{3}source_turn_id\0\u{3}turn_id\0\u{1}checkpoint\0\u{1}outcome\0\u{1}reopened\0\u{3}earlier_goal\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2074,6 +2362,9 @@ nonisolated extension VPOrchestrationNode: SwiftProtobuf.Message, SwiftProtobuf.
       case 5: try { try decoder.decodeSingularStringField(value: &self.sourceTurnID) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.turnID) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.checkpoint) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.outcome) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.reopened) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.earlierGoal) }()
       default: break
       }
     }
@@ -2105,6 +2396,15 @@ nonisolated extension VPOrchestrationNode: SwiftProtobuf.Message, SwiftProtobuf.
     if !self.checkpoint.isEmpty {
       try visitor.visitSingularStringField(value: self.checkpoint, fieldNumber: 7)
     }
+    if !self.outcome.isEmpty {
+      try visitor.visitSingularStringField(value: self.outcome, fieldNumber: 8)
+    }
+    if self.reopened != false {
+      try visitor.visitSingularBoolField(value: self.reopened, fieldNumber: 9)
+    }
+    if self.earlierGoal != false {
+      try visitor.visitSingularBoolField(value: self.earlierGoal, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2116,6 +2416,9 @@ nonisolated extension VPOrchestrationNode: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.sourceTurnID != rhs.sourceTurnID {return false}
     if lhs.turnID != rhs.turnID {return false}
     if lhs.checkpoint != rhs.checkpoint {return false}
+    if lhs.outcome != rhs.outcome {return false}
+    if lhs.reopened != rhs.reopened {return false}
+    if lhs.earlierGoal != rhs.earlierGoal {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

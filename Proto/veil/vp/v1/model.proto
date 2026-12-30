@@ -217,6 +217,8 @@ message ThreadSummary {
   // Veil can pass a fixed prefix to a new conversation. Zero means no
   // forkable history. Independent of the driver's native fork support.
   uint64 fork_through_ordinal = 47;
+  // Direct tasks still owed to the lead, even between its own turns.
+  uint32 pending_delegations = 48;
 }
 
 message WorkspaceOverlap {

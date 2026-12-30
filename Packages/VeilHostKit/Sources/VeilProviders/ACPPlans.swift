@@ -8,6 +8,7 @@ struct ACPPlans: Sendable {
     private var writers: [String: String] = [:]
     private var applied: Set<String> = []
     private var tasks = KiroTasks()
+    private var workBuddy = WorkBuddyTasks()
 
     mutating func endTurn() {
         writers.removeAll()
@@ -24,6 +25,12 @@ struct ACPPlans: Sendable {
         let id = item.nativeID
         guard item.toolCall?.server == nil, ACPToolMetadata.mcpServerName(call) == nil,
               !id.hasPrefix("mcp_call_tool:") else { return (nil, false) }
+        if format == .workBuddy, let name = WorkBuddyTasks.writer(call) {
+            if item.status == .inProgress || applied.contains(id) { return (nil, true) }
+            guard item.status == .completed, let plan = workBuddy.apply(name, call: call) else { return (nil, false) }
+            applied.insert(id)
+            return (plans.update(plan, fromTool: true) ? plan : nil, true)
+        }
         let nativeName = format.writerName(call, id: id)
         let name = writers[id] ?? nativeName ?? call["name"]?.string ?? call["title"]?.string ?? ""
         let input = call["rawInput"] ?? call["args"]

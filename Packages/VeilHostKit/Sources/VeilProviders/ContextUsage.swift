@@ -46,3 +46,26 @@ extension ContextUsage {
         return ContextUsage(usedTokens: used, windowTokens: windowTokens)
     }
 }
+
+/// The engine replaces each turn's usage on every update. Some ACP peers
+/// publish a measurement per model response instead of a running total.
+struct ACPTurnUsage: Sendable {
+    private var messages: [String: Usage] = [:]
+    private var total = Usage()
+
+    mutating func record(_ usage: Usage, messageID: String?) -> Usage? {
+        guard let messageID, !messageID.isEmpty else { return usage }
+        let previous = messages[messageID]
+        guard previous != usage else { return nil }
+        func updated(_ field: KeyPath<Usage, UInt64>) -> UInt64 {
+            let old = previous?[keyPath: field] ?? 0
+            let value = total[keyPath: field]
+            let (sum, overflow) = (value - min(old, value)).addingReportingOverflow(usage[keyPath: field])
+            return overflow ? .max : sum
+        }
+        total = Usage(inputTokens: updated(\.inputTokens), cachedInputTokens: updated(\.cachedInputTokens),
+                      outputTokens: updated(\.outputTokens), reasoningTokens: updated(\.reasoningTokens))
+        messages[messageID] = usage
+        return total
+    }
+}

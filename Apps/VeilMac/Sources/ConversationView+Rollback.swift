@@ -24,10 +24,13 @@ extension ThreadPageContent {
     }
 
     private func rollbackSupported(_ turnID: String) -> Bool {
+        eligibleRollbackTurns().contains(turnID)
+    }
+
+    func eligibleRollbackTurns() -> Set<String> {
         guard chat == nil, let current = store.thread ?? thread, current.chatKind == .unspecified,
-              let currentProvider = host.shell.providers[current.selection.instanceID], currentProvider.isReady else { return false }
-        return TurnRollbackPolicy.canRollback(
-            turnID: turnID,
+              let currentProvider = host.shell.providers[current.selection.instanceID], currentProvider.isReady else { return [] }
+        return TurnRollbackPolicy.eligibleTurnIDs(
             threadID: store.threadID,
             activeSessionID: current.rollbackSessionID,
             rollbackBlockedThrough: current.rollbackBlockedThrough,

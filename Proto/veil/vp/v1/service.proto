@@ -66,7 +66,7 @@ service Host {
   // @op mobile.action mutating
   rpc MobileAction(veil.vp.v1.MobileAction) returns (Empty);
   // @op thread.progress
-  rpc ThreadProgressGet(DecisionScope) returns (ThreadProgress);
+  rpc ThreadProgressGet(ThreadProgressRequest) returns (ThreadProgress);
   // @op thread.policy.put mutating
   rpc ThreadPolicyPut(veil.vp.v1.ThreadPolicyPut) returns (Empty);
   // @op decision.get

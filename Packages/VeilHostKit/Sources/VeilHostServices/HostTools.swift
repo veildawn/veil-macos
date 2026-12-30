@@ -61,7 +61,7 @@ public enum HostToolCatalog {
                           "end_x": ["type": "integer"], "end_y": ["type": "integer"], "duration_ms": ["type": "integer"]],
                          required: ["id", "frame_id", "action"]), readOnly: false),
         Tool(name: "veil_goal_report",
-             description: "Report current progress against the user's goal. Include evidence and concrete remaining items for incomplete or blocked work.",
+             description: "Report evidence for the latest goal. Use met with no remaining items, or incomplete/blocked with at least one concrete remaining item. Check verification_gaps before concluding. End this turn to receive pending results.",
              schema: obj(["verdict": ["type": "string", "enum": ["met", "incomplete", "blocked"]],
                           "evidence": ["type": "string", "maxLength": 4096],
                           "remaining": ["type": "array", "maxItems": 16, "items": ["type": "string", "maxLength": 512]]],
@@ -350,15 +350,7 @@ struct HostToolDispatcher: Sendable {
                 }
                 await eventPump?.waitForPendingEvents()
                 _ = try await processor.submit(.goalReport(thread, active, sessionID, report), origin: .agent(thread))
-                let gaps = await processor.read { state -> [String] in
-                    guard let row = state.threads[thread], row.activeTurnID == active,
-                          let run = row.orchestration else { return ["turn_ended"] }
-                    var gaps = run.verificationGaps
-                    if state.threads.values.contains(where: { $0.parentThreadID == thread && $0.delegation?.returned == false }) {
-                        gaps.append("pending_children")
-                    }
-                    return gaps
-                }
+                let gaps = await processor.read { $0.verificationGaps(for: thread, turn: active) }
                 return jsonResult(["ok": true, "verification_gaps": .array(gaps.map { JSON($0) })])
             case "veil_stage_report":
                 guard let sessionID, let fields = arguments.object,

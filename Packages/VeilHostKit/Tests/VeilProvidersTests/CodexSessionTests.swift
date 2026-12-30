@@ -150,7 +150,7 @@ final class FakeCodexServer: Sendable {
         fake.finish()
     }
 
-    @Test(arguments: [RuntimeMode.autoAcceptEdits, .fullAccess])
+    @Test(arguments: [RuntimeMode.autoAcceptEdits, .fullAccess, .supervised])
     func fullTurnThroughTheAdapter(mode: RuntimeMode) async throws {
         let fake = FakeCodexServer()
         let rpc = JSONRPCConnection(input: fake.toClient, writer: { fake.receive($0) })
@@ -158,6 +158,7 @@ final class FakeCodexServer: Sendable {
         try await server.initialize()
         var request = request()
         request.runtimeMode = mode
+        request.nativeReadOnlyRole = mode == .supervised
         let session = try await server.openThread(request)
         var events = session.events.makeAsyncIterator()
         #expect(await events.next() == SessionEvent(.sessionReady(nativeSessionID: "th-1")))
@@ -171,8 +172,9 @@ final class FakeCodexServer: Sendable {
                 #expect(request.command == "pnpm test")
                 #expect(request.nativeItemID == "c1")
                 try await session.steer(.init(itemID: ItemID("itm_2"), text: "focus on failures"))
+                let decision = mode == .supervised ? RequestDecision(kind: .decline) : RequestDecision(kind: .accept, optionID: "accept")
                 let delivery = try await session.deliverDecision(requestID: RequestID("req_1"), nativeRequestID: request.nativeID,
-                                                                  kind: request.kind, decision: .init(kind: .accept, optionID: "accept"))
+                                                                  kind: request.kind, decision: decision)
                 #expect(delivery == .sent)
             }
             if case .turnCompleted = event.event { break }
@@ -193,7 +195,10 @@ final class FakeCodexServer: Sendable {
         #expect(kinds.contains(.textDelta(nativeItemID: "m1", kind: .assistantMessage, text: "Running ")))
         // The completed message repeats streamed text, so it is not re-sent.
         #expect(kinds.contains(.itemCompleted(AgentItem(nativeID: "m1", kind: .assistantMessage, status: .completed, text: nil))))
-        #expect(kinds.contains { if case let .itemCompleted(item) = $0 { item.nativeID == "c1" && item.command?.exitCode == 0 } else { false } })
+        #expect(kinds.contains { event in
+            guard case let .itemCompleted(item) = event, item.nativeID == "c1" else { return false }
+            return mode == .supervised ? item.status == .declined : item.command?.exitCode == 0
+        })
         #expect(kinds.contains(.usageUpdated(Usage(inputTokens: 10, cachedInputTokens: 2, outputTokens: 5, reasoningTokens: 1))))
         #expect(!kinds.contains { if case .requestWithdrawn = $0 { true } else { false } })
         #expect(collected.last == SessionEvent(.turnCompleted(.completed), nativeTurnID: "tu-1"))
@@ -215,6 +220,11 @@ final class FakeCodexServer: Sendable {
             #expect(start["params"]?["approvalPolicy"]?["granular"]?["mcp_elicitations"] == true)
             #expect(start["params"]?["sandbox"] == "danger-full-access")
             #expect(turn["params"]?["sandboxPolicy"]?["type"] == "dangerFullAccess")
+        } else if mode == .supervised {
+            #expect(start["params"]?["approvalPolicy"] == "on-request")
+            #expect(start["params"]?["sandbox"] == "read-only")
+            #expect(turn["params"]?["sandboxPolicy"] == ["type": "readOnly", "networkAccess": false])
+            await #expect(throws: ProviderFailure.self) { try await session.setRuntimeMode(.autoAcceptEdits) }
         } else {
             #expect(start["params"]?["approvalPolicy"] == "on-request")
             #expect(start["params"]?["sandbox"] == "workspace-write")
@@ -222,7 +232,8 @@ final class FakeCodexServer: Sendable {
         #expect(turn["params"]?["approvalPolicy"] == start["params"]?["approvalPolicy"])
         #expect(turn["params"]?["effort"] == "high")
         #expect(turn["params"]?["input"] == [["type": "text", "text": "run the tests"]])
-        #expect(sent.contains { $0["id"] == "approval-1" && $0["result"] == ["decision": "accept"] })
+        let expectedDecision: JSONValue = mode == .supervised ? "decline" : "accept"
+        #expect(sent.contains { $0["id"] == "approval-1" && $0["result"] == ["decision": expectedDecision] })
         #expect(sent.contains { $0["method"] == "initialized" && $0["id"] == nil })
 
         try await session.interrupt()

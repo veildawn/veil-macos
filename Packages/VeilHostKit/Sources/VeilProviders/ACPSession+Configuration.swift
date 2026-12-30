@@ -6,7 +6,7 @@ import VeilProtocol
 extension ACPSession {
     // MARK: Configuration options
 
-    func publishCatalog() {
+    func publishCatalog(observationOnly: Bool = false) {
         let (models, options, isLiveUpdate) = state.withLock { ($0.legacyModels, $0.configOptions, $0.opened) }
         var catalog = ACPMapping.catalog(models: models, configOptions: options, profile: profile, accountDefault: accountDefault)
         guard !catalog.isEmpty else { return }
@@ -23,7 +23,7 @@ extension ACPSession {
                 if !snapshot.contains(where: { $0.id == state.defaultModel }) {
                     let fallback = snapshot.first(where: \.isDefault)
                     state.defaultModel = fallback?.id
-                    state.defaultEffort = fallback?.defaultEffort
+                    if !profile.extensions.sessionWideEffort { state.defaultEffort = fallback?.defaultEffort }
                 }
                 var replacement = snapshot
                 for i in replacement.indices { replacement[i].isDefault = replacement[i].id == state.defaultModel }
@@ -37,7 +37,7 @@ extension ACPSession {
             // the disposable probe can tell us the model's original default.
             for i in catalog.indices { catalog[i].defaultEffort = nil }
         }
-        let partial = profile.probeModelOptions || profile.deferredSelection != nil || (isLiveUpdate && profile.modelMetadataUpdate == nil)
+        let partial = observationOnly || profile.probeModelOptions || profile.deferredSelection != nil || (isLiveUpdate && profile.modelMetadataUpdate == nil)
         continuation.yield(SessionEvent(partial ? .modelOptionsObserved(catalog) : .modelsPublished(catalog)))
     }
 
@@ -82,6 +82,32 @@ extension ACPSession {
             ACPMapping.absorb(result["configOptions"], into: &state.configOptions)
         }
         publishCatalog()
+    }
+
+    /// Apply the model first because it determines the available effort and mode.
+    func applySelection(_ turn: TurnStart) async throws {
+        if let deferred = profile.deferredSelection {
+            return try await applyDeferredSelection(deferred, turn: turn)
+        }
+        let (defaultModel, defaultEffort, effortOverridden) = state.withLock { ($0.defaultModel, $0.defaultEffort, $0.effortOverridden) }
+        let targetModel = turn.selection.model.flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel
+        if let model = targetModel { try await applyModel(profile.modelRoutes.nativeID(model)) }
+        if let effort = turn.selection.options[VPSelectionOption.effort], !effort.isEmpty {
+            try await applyEffort(effort)
+            state.withLock { $0.effortOverridden = true }
+        } else if profile.extensions.restoresModelSelection {
+            // A persisted currentValue can be a previous turn's override.
+            // Read the selected model's advertised default after a model switch.
+            let (models, options) = state.withLock { ($0.legacyModels, $0.configOptions) }
+            guard ACPMapping.thinking(options) != nil else { return }
+            let catalog = ACPMapping.catalog(models: models, configOptions: options, profile: profile)
+            if let effort = catalog.first(where: \.isDefault)?.defaultEffort { try await applyEffort(effort) }
+        } else if effortOverridden, targetModel == defaultModel || profile.extensions.sessionWideEffort, let defaultEffort,
+                  let option = state.withLock({ ACPMapping.thinking($0.configOptions) }),
+                  ACPMapping.values(option["options"]).contains(defaultEffort) {
+            try await applyEffort(defaultEffort)
+            state.withLock { $0.effortOverridden = false }
+        }
     }
 
     func applyModel(_ model: String) async throws {

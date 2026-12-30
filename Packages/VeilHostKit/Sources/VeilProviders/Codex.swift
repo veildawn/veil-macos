@@ -304,7 +304,9 @@ final class CodexAppServer: PooledServer, Sendable {
 
     func openThread(_ request: SessionRequest) async throws -> CodexSession {
         try await lifecycle.withOpening {
-            let policy = CodexMapping.policy(request.runtimeMode)
+            let readOnly = agent == .codex && request.nativeReadOnlyRole
+            guard !readOnly || request.runtimeMode == .supervised else { throw ProviderFailure(VPErrorCode.providerUnsupportedMode) }
+            let policy = CodexMapping.policy(request.runtimeMode, readOnlyRole: readOnly)
             var params: [String: JSONValue] = [
                 "cwd": .string(request.workspacePath), "approvalPolicy": policy.approvalPolicy, "approvalsReviewer": .string(policy.reviewer),
                 "sandbox": .string(policy.sandbox),
@@ -356,7 +358,7 @@ final class CodexAppServer: PooledServer, Sendable {
             }
             let session = CodexSession(server: self, nativeThreadID: threadID, instanceID: request.instanceID,
                                        workspacePath: request.workspacePath, defaultModel: result["model"]?.string,
-                                       runtimeMode: request.runtimeMode,
+                                       runtimeMode: request.runtimeMode, readOnlyRole: readOnly,
                                        catalog: catalog.withLock { $0 }, skills: skills,
                                        resumedUsage: agent == .trae ? result["tokenUsage"] : nil)
             try lifecycle.insert(session, for: threadID)
@@ -461,6 +463,7 @@ final class CodexSession: ProviderSession {
     private let server: CodexAppServer
     private let instanceID: InstanceID
     private let defaultModel: String?
+    private let readOnlyRole: Bool
 
     private struct PendingRequest { var id: JSONValue; var method: String; var params: JSONValue }
     private struct State {
@@ -487,13 +490,14 @@ final class CodexSession: ProviderSession {
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     init(server: CodexAppServer, nativeThreadID: String, instanceID: InstanceID, workspacePath: String,
-         defaultModel: String?, runtimeMode: RuntimeMode = .supervised,
+         defaultModel: String?, runtimeMode: RuntimeMode = .supervised, readOnlyRole: Bool = false,
          catalog: [ModelInfo] = [], skills: [CodexSkillEntry] = [], resumedUsage: JSONValue? = nil) {
         self.server = server
         self.nativeThreadID = nativeThreadID
         self.instanceID = instanceID
         self.workspacePath = workspacePath
         self.defaultModel = defaultModel
+        self.readOnlyRole = readOnlyRole
         (events, continuation) = AsyncStream<SessionEvent>.makeStream()
         let mappedSkills = Dictionary(skills.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         state.withLock {
@@ -532,8 +536,9 @@ final class CodexSession: ProviderSession {
     }
 
     func startTurn(_ turn: TurnStart) async throws {
+        guard !readOnlyRole || turn.runtimeMode == .supervised else { throw ProviderFailure(VPErrorCode.providerUnsupportedMode) }
         state.withLock { $0.runtimeMode = turn.runtimeMode }
-        let policy = CodexMapping.policy(turn.runtimeMode)
+        let policy = CodexMapping.policy(turn.runtimeMode, readOnlyRole: readOnlyRole)
         // Project skills can appear after a live session opened. Resolve a
         // catalog miss in this workspace before constructing SkillUserInput.
         if let user = turn.input.first(where: { $0.handoffFrom == nil }), user.skillInput != nil,
@@ -581,6 +586,7 @@ final class CodexSession: ProviderSession {
     }
 
     func setRuntimeMode(_ mode: RuntimeMode) async throws {
+        guard !readOnlyRole || mode == .supervised else { throw ProviderFailure(VPErrorCode.providerUnsupportedMode) }
         state.withLock { $0.runtimeMode = mode }
     }
 

@@ -32,7 +32,9 @@ private final class CustomCompactSession: ProviderSession, @unchecked Sendable {
 @Suite struct ProviderCompactDispatchTests {
     @Test func rollbackCapabilitiesCoverEveryBuiltInTransport() {
         let supported = DriverRegistry.builtInDrivers().filter { $0.declaredCapabilities.rollback }
-        #expect(Set(supported.map(\.kind)) == ["codex", "trae", "pi", "kimi"])
+        #expect(Set(supported.map(\.kind)) == ["codex", "trae", "pi", "kimi", "workbuddy"])
+        #expect(!ProviderRollback.hasBoundary(driver: "workbuddy", nativeTurnID: "turn-1"))
+        #expect(ProviderRollback.hasBoundary(driver: "workbuddy", nativeTurnID: "workbuddy:id"))
         #expect(!ProviderRollback.hasBoundary(driver: "pi", nativeTurnID: "pi-turn-1"))
         #expect(!ProviderRollback.hasBoundary(driver: "kimi", nativeTurnID: "trn_legacy"))
         #expect(!ProviderRollback.hasBoundary(driver: "codex", nativeTurnID: nil))

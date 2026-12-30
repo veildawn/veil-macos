@@ -3,6 +3,26 @@ import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
+@MainActor @Observable
+private final class ChatListSearch {
+    struct Sections {
+        var groups = true
+        var directs = true
+    }
+
+    var query = "" {
+        didSet {
+            if oldValue.trimmingCharacters(in: .whitespacesAndNewlines) != needle {
+                highlightedID = nil
+                sections = Sections()
+            }
+        }
+    }
+    var needle: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var highlightedID: String?
+    var sections = Sections()
+}
+
 /// A conversation list, independent of the global member directory.
 struct TeamSidebar: View {
     @Environment(HostStore.self) private var host
@@ -12,32 +32,66 @@ struct TeamSidebar: View {
     var showSheet: (TeamSheet) -> Void
     var resetChat: (VPTeamChat) -> Void
     var deleteChat: (VPTeamChat) -> Void
-    @State private var query = ""
-    @State private var groupsOpen = true
-    @State private var directsOpen = true
+
+    private enum Target: Hashable { case top }
+    @State private var search = ChatListSearch()
+    @State private var expanded = ChatListSearch.Sections()
+
+    private var directory: TeamPlan.ChatDirectory {
+        let team = host.team.model
+        return host.shell.chatDirectory(in: team).matching(search.needle, in: team)
+    }
 
     var body: some View {
-        let chats = host.team.model.chatsByID.values.filter { chat in
-            query.isEmpty || chat.title.localizedCaseInsensitiveContains(query)
-                || chat.memberIds.contains { host.team.member(id: $0)?.matches(query) == true }
-        }
-        let rows = TeamPlan.chatRows(chats, threads: host.shell.threads, lastSeenAtMs: TeamSeen.shared.lastSeen)
+        @Bindable var search = search
+        let filter = search.needle
+        let rows = directory
+        let open = filter.isEmpty ? $expanded : $search.sections
         VStack(alignment: .leading, spacing: 0) {
             TopBar { EmptyView() } trailing: { EmptyView() }
             DirectoryHeader(title: "team.chats", search: "team.search.chats", add: "team.chats.start",
-                            addIcon: "plus.bubble", query: $query) {
-                if host.team.members.isEmpty { window.go(.members) } else { startChat() }
+                            addIcon: "plus.bubble", query: $search.query,
+                            move: { navigate($0, rows: rows, filter: filter) },
+                            submit: { _ = navigate(0, rows: rows, filter: filter) }) {
+                if host.team.model.membersByID.isEmpty { window.go(.members) } else { startChat() }
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    section("team.section.groups", rows: rows.filter { $0.chat.kind == .group }, isOpen: $groupsOpen)
-                    section("team.section.direct", rows: rows.filter { $0.chat.kind == .direct }, isOpen: $directsOpen)
-                    if rows.isEmpty, !query.isEmpty {
-                        Text("team.search.empty").font(.callout).foregroundStyle(VeilTheme.chatInk).padding()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        section("team.section.groups", ids: rows.groups, isOpen: open.groups)
+                        section("team.section.direct", ids: rows.directs, isOpen: open.directs, separated: !rows.groups.isEmpty)
+                        if rows.groups.isEmpty && rows.directs.isEmpty && !filter.isEmpty {
+                            Text("team.search.empty").font(.callout).foregroundStyle(VeilTheme.chatInk).padding()
+                        }
+                    }
+                    .id(Target.top)
+                    .padding(.horizontal, 9)
+                    .padding(.bottom, 12)
+                    .modifier(SidebarSelectionReveal(proxy: proxy, selectedID: {
+                        filter.isEmpty ? selectedChatID : search.highlightedID
+                    }) { id in
+                        if open.groups.wrappedValue, let index = rows.groups.firstIndex(of: id) { return .result(index) }
+                        guard open.directs.wrappedValue else { return nil }
+                        let offset = open.groups.wrappedValue ? rows.groups.count : 0
+                        return rows.directs.firstIndex(of: id).map { .result(offset + $0) }
+                    })
+                }
+                .onChange(of: selectedChatID) { _, id in
+                    if !filter.isEmpty, let id { proxy.scrollTo(id) }
+                    if search.highlightedID != id { search.highlightedID = nil }
+                }
+                .onChange(of: filter) { _, text in
+                    if text.isEmpty, let id = selectedChatID {
+                        proxy.scrollTo(id)
+                    } else if search.highlightedID == nil {
+                        // A direct scroll here can be undone by SwiftUI preserving
+                        // the old visible chat when the results shrink.
+                        Task { @MainActor in
+                            guard search.needle == text, search.highlightedID == nil else { return }
+                            proxy.scrollTo(Target.top, anchor: .top)
+                        }
                     }
                 }
-                .padding(.horizontal, 9)
-                .padding(.bottom, 12)
             }
         }
         .frame(maxHeight: .infinity)
@@ -45,9 +99,30 @@ struct TeamSidebar: View {
         .overlay(alignment: .trailing) { Divider() }
     }
 
-    @ViewBuilder private func section(_ title: LocalizedStringKey, rows: [TeamPlan.ChatRow], isOpen: Binding<Bool>) -> some View {
-        if !rows.isEmpty {
-            Button { isOpen.wrappedValue.toggle() } label: {
+    // A key can arrive before the last edit has reached the list body.
+    // Use the same group-first order that is visible in the search results.
+    private func navigate(_ step: Int, rows: TeamPlan.ChatDirectory, filter: String) -> KeyPress.Result {
+        guard !search.needle.isEmpty, !window.hasMarkedText else { return .ignored }
+        let current = filter == search.needle ? rows : directory
+        let ids = (search.sections.groups ? current.groups : []) + (search.sections.directs ? current.directs : [])
+        guard !ids.isEmpty else { return .ignored }
+        let index = search.highlightedID.flatMap { ids.firstIndex(of: $0) }
+        let next = index.map { min(ids.count - 1, max(0, $0 + step)) } ?? (step < 0 ? ids.count - 1 : 0)
+        let id = ids[next]
+        if step == 0 {
+            guard host.team.chat(id: id) != nil else { return .ignored }
+            window.go(.chats(chatID: id))
+        }
+        search.highlightedID = id
+        return .handled
+    }
+
+    @ViewBuilder private func section(_ title: LocalizedStringKey, ids: [String], isOpen: Binding<Bool>, separated: Bool = false) -> some View {
+        if !ids.isEmpty {
+            Button {
+                isOpen.wrappedValue.toggle()
+                if !isOpen.wrappedValue, let id = search.highlightedID, ids.contains(id) { search.highlightedID = nil }
+            } label: {
                 HStack(spacing: 5) {
                     Image(systemName: isOpen.wrappedValue ? "chevron.down" : "chevron.right")
                         .font(.system(size: 8.5, weight: .medium)).frame(width: 10)
@@ -60,18 +135,50 @@ struct TeamSidebar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.top, rows.first?.chat.kind == .direct && !host.team.groups.isEmpty ? 12 : 0)
+            .padding(.top, separated ? 12 : 0)
             if isOpen.wrappedValue {
-                ForEach(rows) { row in
-                    Button { window.go(.chats(chatID: row.id)) } label: {
-                        ChatListLabel(row: row, selected: row.id == selectedChatID)
+                // Keep headers out of the height estimate. One child per ID
+                // lets a jump to the last chat skip all preceding row bodies.
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(ids, id: \.self) { id in
+                        ZStack {
+                            ChatDirectoryButton(id: id, selected: id == selectedChatID, highlighted: id == search.highlightedID,
+                                                showSheet: showSheet, resetChat: resetChat, deleteChat: deleteChat)
+                        }
                     }
-                    .buttonStyle(HoverHighlightStyle(cornerRadius: 10))
-                    .accessibilityIdentifier("team.chat.\(row.id)")
-                    .accessibilityAddTraits(row.id == selectedChatID ? .isSelected : [])
-                    .contextMenu { actions(row) }
                 }
             }
+        }
+    }
+}
+
+private struct ChatDirectoryButton: View {
+    @Environment(HostStore.self) private var host
+    @Environment(WindowModel.self) private var window
+    let id: String
+    let selected: Bool
+    let highlighted: Bool
+    let showSheet: (TeamSheet) -> Void
+    let resetChat: (VPTeamChat) -> Void
+    let deleteChat: (VPTeamChat) -> Void
+
+    var body: some View {
+        if let chat = host.team.chat(id: id) {
+            let row = host.shell.chatRow(chat) { TeamSeen.shared[$0] }
+            Button { window.go(.chats(chatID: id)) } label: {
+                ChatListLabel(row: row, selected: selected).equatable()
+            }
+            .buttonStyle(HoverHighlightStyle(cornerRadius: 10))
+            .overlay {
+                if highlighted {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(VeilTheme.chatAccent, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .accessibilityIdentifier("team.chat.\(id)")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .contextMenu { actions(row) }
         }
     }
 
@@ -96,10 +203,14 @@ struct TeamSidebar: View {
     }
 }
 
-private struct ChatListLabel: View {
+private struct ChatListLabel: View, Equatable {
     @Environment(HostStore.self) private var host
     let row: TeamPlan.ChatRow
     let selected: Bool
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.selected == rhs.selected && lhs.row == rhs.row
+    }
 
     private var member: VPTeamMember? { host.team.member(id: row.chat.memberID) }
     /// The host keeps each chat's latest message, so a row reads no timeline.
@@ -174,7 +285,7 @@ struct ChatGroupAvatar: View {
     var activeID: String? = nil
 
     var body: some View {
-        let roster = chat.memberIds.compactMap { host.team.member(id: $0) }.prefix(2)
+        let roster = Array(chat.memberIds.lazy.compactMap { host.team.member(id: $0) }.prefix(2))
         if roster.isEmpty {
             GroupAvatar(size: size)
         } else {
@@ -224,11 +335,14 @@ struct ChatStamp: View {
 }
 
 struct DirectoryHeader: View {
+    @Environment(WindowModel.self) private var window
     let title: LocalizedStringKey
     let search: LocalizedStringKey
     let add: LocalizedStringKey
     let addIcon: String
     @Binding var query: String
+    var move: ((Int) -> KeyPress.Result)?
+    var submit: (() -> Void)?
     let action: () -> Void
     @State private var searching = false
 
@@ -247,7 +361,17 @@ struct DirectoryHeader: View {
             if searching {
                 DirectorySearch(text: $query, title: search)
                     .padding(.bottom, 10)
-                    .onExitCommand { query = ""; searching = false }
+                    .onKeyPress(keys: [.upArrow, .downArrow]) { key in
+                        guard let move, !window.hasMarkedText,
+                              key.modifiers.intersection([.option, .command, .shift, .control]).isEmpty else { return .ignored }
+                        return move(key.key == .upArrow ? -1 : 1)
+                    }
+                    .onSubmit { if !window.hasMarkedText { submit?() } }
+                    .onExitCommand {
+                        guard !window.hasMarkedText else { return }
+                        query = ""
+                        searching = false
+                    }
             }
         }
         .padding(.horizontal, 15)
@@ -280,7 +404,7 @@ struct DirectorySearch: View {
             Image(systemName: "magnifyingglass").foregroundStyle(VeilTheme.chatInk)
             TextField(title, text: $text).textFieldStyle(.plain).focused($focused)
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                Button { text = ""; focused = true } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("picker.search.clear"))
             }

@@ -48,6 +48,9 @@ public struct LaunchDraftSnapshot: Codable, Equatable, Sendable {
     public var runtimeModeRaw: Int
     public var orchestrated: Bool
     public var roleID: String
+    public var initialRoute: LaunchAssignee?
+    public var initialPolicy: ThreadPolicyDraft?
+    public var explicitWorkMode: Bool?
 
     public init(
         text: String = "",
@@ -87,6 +90,9 @@ public struct LaunchDraft: Equatable, Sendable {
     public var runtimeMode: VPRuntimeMode
     public var orchestrated: Bool
     public var roleID: String
+    public var initialRoute: VPModelSelection?
+    public var initialPolicy = ThreadPolicyDraft()
+    public var explicitWorkMode = false
     public var attachments: [DraftAttachment]
     public var threadRefs: [DraftThreadRef]
 
@@ -113,6 +119,7 @@ public struct LaunchDraft: Equatable, Sendable {
         self.baseBranch = baseBranch
         self.runtimeMode = runtimeMode
         self.orchestrated = orchestrated
+        explicitWorkMode = orchestrated
         self.roleID = roleID
         self.attachments = attachments
         self.threadRefs = threadRefs
@@ -138,6 +145,9 @@ public struct LaunchDraft: Equatable, Sendable {
             orchestrated: snapshot.orchestrated,
             roleID: snapshot.roleID
         )
+        initialRoute = snapshot.initialRoute?.selection
+        initialPolicy = snapshot.initialPolicy ?? .init()
+        explicitWorkMode = snapshot.explicitWorkMode ?? snapshot.orchestrated
     }
 
     public var snapshot: LaunchDraftSnapshot {
@@ -147,7 +157,7 @@ public struct LaunchDraft: Equatable, Sendable {
         case .scratch: "scratch"
         default: nil
         }
-        return LaunchDraftSnapshot(
+        var result = LaunchDraftSnapshot(
             text: text,
             acceptanceCriteria: acceptanceCriteria,
             projectID: projectID,
@@ -159,13 +169,36 @@ public struct LaunchDraft: Equatable, Sendable {
             orchestrated: orchestrated,
             roleID: roleID
         )
+        result.initialRoute = initialRoute.map(LaunchAssignee.agent)
+        result.initialPolicy = initialPolicy.isEmpty ? nil : initialPolicy
+        result.explicitWorkMode = explicitWorkMode
+        return result
     }
 
     public var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !acceptanceCriteria.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !attachments.isEmpty || !threadRefs.isEmpty
+            || !attachments.isEmpty || !threadRefs.isEmpty || hasFirstTurnRoute || !initialPolicy.isEmpty
     }
+
+    /// Only a blank, unclaimed conversation inherits the current preset. A late
+    /// configuration fetch must not reroute an existing prompt or change permissions.
+    public mutating func applyDefaultWorkMode(_ config: VPOrchestratorState, providers: [String: VPProviderInstance]) {
+        guard effectiveIntent == .thread, !explicitWorkMode, !hasContent else { return }
+        if config.settings.defaultMode == .direct {
+            orchestrated = false
+            return
+        }
+        let profile = config.effective
+        guard config.settings.defaultMode == .orchestrated, profile.hasPrimary,
+              let primary = providers[profile.primary.instanceID], primary.isReady,
+              primary.capabilities.permissionModes.contains(runtimeMode),
+              primary.supportsOrchestrationPrimary(profile.primary) else { return }
+        assignee = .agent(profile.primary)
+        orchestrated = true
+    }
+
+    public var hasFirstTurnRoute: Bool { !roleID.isEmpty || initialRoute != nil }
 
     public var effectiveIntent: LaunchIntent {
         assignee?.isMember == true ? .task : intent
@@ -210,6 +243,10 @@ public struct LaunchDraft: Equatable, Sendable {
     public mutating func clearBodyAfterSend() {
         text = ""
         acceptanceCriteria = ""
+        roleID = ""
+        initialRoute = nil
+        initialPolicy = .init()
+        explicitWorkMode = false
         attachments = []
         threadRefs = []
     }
@@ -247,6 +284,8 @@ public enum LaunchPlan {
         case agentNotReady
         case projectNotFound
         case attachmentsPending
+        case incompatibleRoute
+        case invalidPolicy
     }
 
     public enum Output: Equatable, Sendable {
@@ -300,6 +339,11 @@ public enum LaunchPlan {
 
         if !draft.projectID.isEmpty, project == nil {
             validationError = .projectNotFound
+        } else if draft.hasFirstTurnRoute && (effectiveIntent != .thread || (!draft.roleID.isEmpty && draft.initialRoute != nil)) {
+            validationError = .incompatibleRoute
+        } else if !draft.initialPolicy.isEmpty && (effectiveIntent != .thread || !draft.orchestrated
+            || draft.hasFirstTurnRoute || !draft.initialPolicy.isValid) {
+            validationError = .invalidPolicy
         } else if draft.attachments.contains(where: { !$0.isReady }) {
             validationError = .attachmentsPending
         } else if draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.attachments.isEmpty {
@@ -388,6 +432,9 @@ public enum LaunchPlan {
                     $0.baseBranch = draft.baseBranch
                 }
                 $0.workMode = draft.orchestrated ? .orchestrated : .direct
+                $0.roleID = draft.roleID
+                if let route = draft.initialRoute { $0.initialRoute = route }
+                if !draft.initialPolicy.isEmpty { $0.initialPolicy = draft.initialPolicy.policy }
                 $0.runtimeMode = resolved.effectiveRuntimeMode
                 $0.selection = selection
                 $0.initialMessage = .with {

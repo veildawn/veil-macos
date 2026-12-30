@@ -110,8 +110,8 @@ private struct WorkModeChoices: View {
     }
     private var needsSetup: Bool { config?.effective.hasPrimary == false }
     private var primaryReady: Bool {
-        guard let profile else { return false }
-        return host.shell.providers[profile.primary.instanceID]?.isReady == true
+        guard let profile, let provider = host.shell.providers[profile.primary.instanceID] else { return false }
+        return provider.isReady && provider.supportsOrchestrationPrimary(profile.primary)
     }
 
     var body: some View {
@@ -234,6 +234,9 @@ private struct WorkModeChoices: View {
                 Text("orchestration.primary").foregroundStyle(VeilTheme.composerSecondaryText)
                 WorkModeModelLabel(selection: profile.primary)
             }
+        } else if let profile, host.shell.providers[profile.primary.instanceID]?.isReady == true {
+            Label("run.unsupportedPrimary", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(VeilTheme.warning)
         } else {
             Label {
                 Text(profile == nil ? "orchestration.work_mode.unavailable" : "orchestration.work_mode.primary_unavailable")

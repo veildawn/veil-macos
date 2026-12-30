@@ -40,21 +40,21 @@ struct ThreadTitleMenu: View {
     @Binding var missingPath: String?
 
     @State private var presented = false
-    @State private var showDecision = false
+    @Environment(WindowModel.self) private var window
     @State private var managing = false
 
     var body: some View {
         let path = thread.workspacePath
         let plan = ThreadWorkspacePlan(thread: thread, project: project,
-                                       parent: host.shell.threads[thread.parentThreadID],
+                                       parent: thread.parentThreadID.isEmpty ? nil : host.shell[thread: thread.parentThreadID],
                                        directoryMissing: missingPath == path)
         let name = project?.displayName(in: host.shell.projects) ?? ""
         let branch = thread.branch.isEmpty ? "" : String(localized: "inspector.branch") + " " + thread.branch
         let summary = [name, plan.title, branch, plan.notice ?? "", path]
             .filter { !$0.isEmpty }.joined(separator: "\n")
         Menu {
-            if thread.workMode == .orchestrated && thread.parentThreadID.isEmpty && thread.pipelineTemplate.isEmpty && thread.chatKind == .unspecified {
-                Button("decision.thread") { showDecision = true }
+            if thread.supportsProgressPanel {
+                Button("run.inspector") { window.setRightPane(.orchestration, for: thread.id) }
                 Divider()
             }
             ThreadActions(thread: thread, showWorkspace: { presented = true })
@@ -86,7 +86,6 @@ struct ThreadTitleMenu: View {
                 managing = true
             }
         }
-        .sheet(isPresented: $showDecision) { ThreadProgressView(id: thread.id) }
         .sheet(isPresented: $managing) {
             WorktreeManager(
                 projectID: thread.projectID,

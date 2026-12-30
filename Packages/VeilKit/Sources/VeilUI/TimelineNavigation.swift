@@ -86,20 +86,19 @@ extension TimelinePresentation {
     public func readingRowID(for id: String, expandedTurns: Set<String>) -> String? {
         guard let row = scrollRowID(for: id) else { return nil }
         guard let turn = foldTurnID(for: row), !expandedTurns.contains(turn) else { return row }
-        return turnFoldsByAnchor.values.first { $0.turnID == turn }?.id
+        return fold(for: turn)?.id
     }
 
     /// Resolve on hover so a streamed token never invalidates the whole rail.
     public func answerPreview(after id: String) -> String? {
-        guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
-        var answer: String?
-        for row in rows[(index + 1)...] {
-            if row.isUserMessage { break }
-            if case let .assistant(item) = row.value, !item.text.isEmpty {
-                answer = item.text
-            }
+        guard let index = rowOffset(for: id) else { return nil }
+        let tail = rows[(index + 1)...].prefix { !$0.isUserMessage }
+        // Observe only the final nonempty reply and any newer empty replies.
+        // Updating a tool step should not redraw the preview.
+        for row in tail.reversed() where row.messageOrdinal != nil {
+            if case let .assistant(item) = row.value, !item.text.isEmpty { return item.text }
         }
-        return answer
+        return nil
     }
 }
 

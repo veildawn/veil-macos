@@ -64,6 +64,23 @@ public struct WorkspaceColumns: Equatable, Sendable {
     }
 }
 
+/// Progress includes a command, status and task controls. Preserve an editable
+/// conversation beside it, or stack a separately scrollable pane in a narrow split.
+public enum ConversationPanelKind: Sendable {
+    case overview, orchestration
+
+    func layout(in size: CGSize) -> (width: CGFloat, height: CGFloat, stacked: Bool) {
+        let available = size.width - 328
+        let progress = self == .orchestration
+        if available >= (progress ? 290 : 200) {
+            return (min(progress ? 382 : VeilTheme.Metrics.panelWidth, available), size.height, false)
+        }
+        let height = progress ? min(size.height * 0.42, max(166, size.height - 380))
+                              : min(size.height / 3, max(110, size.height - 450))
+        return (size.width, height, true)
+    }
+}
+
 /// Keep the title bar full width while the timeline and composer share the
 /// space beside the overview. A split pane can be narrower than half the window.
 public struct ConversationWithOverview<Conversation: View, Overview: View>: View, Animatable {
@@ -72,13 +89,16 @@ public struct ConversationWithOverview<Conversation: View, Overview: View>: View
     public var animatableData: CGFloat
     private let conversation: (CGSize) -> Conversation
     private let overview: () -> Overview
+    private let kind: ConversationPanelKind
 
     public init(
         showsOverview: Bool,
+        kind: ConversationPanelKind = .overview,
         @ViewBuilder conversation: @escaping (CGSize) -> Conversation,
         @ViewBuilder overview: @escaping () -> Overview
     ) {
         self.animatableData = showsOverview ? 1 : 0
+        self.kind = kind
         self.conversation = conversation
         self.overview = overview
     }
@@ -86,25 +106,30 @@ public struct ConversationWithOverview<Conversation: View, Overview: View>: View
     public var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            // Preserve the same minimum reading width as the tools sidebar at
-            // the smallest window size. Stack the cards above very narrow splits.
-            let availableWidth = size.width - 328
-            let stacked = availableWidth < 200
-            let panelWidth = stacked ? size.width : min(VeilTheme.Metrics.panelWidth, availableWidth)
-            // Keep the editor, an approval and the latest message on screen
-            // together in short windows. The overview scrolls independently.
-            let panelHeight = stacked ? min(size.height / 3, max(110, size.height - 450)) : size.height
+            let (panelWidth, panelHeight, stacked) = kind.layout(in: size)
             let progress = min(1, max(0, animatableData))
             let reservedWidth = stacked ? 0 : panelWidth * progress
             let reservedHeight = stacked ? panelHeight * progress : 0
-            let viewport = CGSize(width: size.width - reservedWidth, height: size.height - reservedHeight)
+            // Keep the edges of two independently scrolling views apart. Otherwise
+            // clipped task rows appear to run into the first line of the transcript.
+            let verticalGap = stacked && kind == .orchestration ? min(7, panelHeight / 4) : 0
+            let viewport = CGSize(width: size.width - reservedWidth,
+                                  height: size.height - reservedHeight - verticalGap * progress)
             conversation(viewport)
                 .frame(width: viewport.width, height: viewport.height)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .overlay(alignment: .topTrailing) {
                     if progress > 0 {
                         overview()
+                            .padding(.bottom, verticalGap)
                             .frame(width: panelWidth, height: panelHeight, alignment: .top)
+                            .overlay(alignment: stacked ? .bottom : .leading) {
+                                if kind == .orchestration {
+                                    Rectangle().fill(VeilTheme.separator)
+                                        .frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
+                                        .allowsHitTesting(false)
+                                }
+                            }
                             .frame(width: stacked ? panelWidth : reservedWidth,
                                    height: stacked ? reservedHeight : panelHeight, alignment: .topLeading)
                             .clipped()
@@ -127,20 +152,12 @@ public enum ConversationStageState: Equatable, Sendable {
 /// an unopened historical thread is still fetching its initial snapshot—and
 /// dissolves a clean veil once the newly mounted timeline has settled.
 public struct ConversationStage<Timeline: View, Failure: View, Dock: View>: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isThreadPageActive) private var active
-
     private let state: ConversationStageState
     private let dockHeight: CGFloat
-    private let loadingDelay: Duration
-    private let settleDelay: Duration
-    private let revealDuration: Double
+    private let cover: ConversationLoadingCover
     private let timeline: () -> Timeline
     private let failure: () -> Failure
     private let dock: () -> Dock
-
-    @State private var revealed: Bool
-    @State private var showsLoading = false
 
     public init(
         state: ConversationStageState,
@@ -154,22 +171,15 @@ public struct ConversationStage<Timeline: View, Failure: View, Dock: View>: View
     ) {
         self.state = state
         self.dockHeight = dockHeight
-        self.loadingDelay = loadingDelay
-        self.settleDelay = settleDelay
-        self.revealDuration = revealDuration
+        cover = ConversationLoadingCover(state: state, dockHeight: dockHeight, loadingDelay: loadingDelay,
+                                         settleDelay: settleDelay, revealDuration: revealDuration, revealed: state != .loading)
         self.timeline = timeline
         self.failure = failure
         self.dock = dock
-        _revealed = State(initialValue: state != .loading)
     }
 
     public var body: some View {
         ZStack(alignment: .bottom) {
-            // Fill the full viewport even while loading so the bottom dock
-            // stays anchored instead of centering vertically and dropping.
-            Color.clear
-                .zIndex(0)
-
             switch state {
             case .failed:
                 failure()
@@ -184,14 +194,35 @@ public struct ConversationStage<Timeline: View, Failure: View, Dock: View>: View
                 EmptyView()
             }
 
-            // Cover only the timeline area (beneath the dock) during loading and
-            // dissolve cleanly once the newly mounted timeline has settled.
-            // Animating a flat background veil instead of the ScrollView avoids
-            // propagating opacity through embedded AppKit text/media views.
+            cover.zIndex(1)
+            dock().zIndex(2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+}
+
+/// Only the cover needs page activation and animation preferences. Changing
+/// those must not invoke the timeline and dock builders of a retained page.
+private struct ConversationLoadingCover: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isThreadPageActive) private var active
+    let state: ConversationStageState
+    let dockHeight: CGFloat
+    let loadingDelay: Duration
+    let settleDelay: Duration
+    let revealDuration: Double
+
+    @State var revealed: Bool
+    @State private var showsLoading = false
+
+    var body: some View {
+        // Fill the viewport even before the first snapshot to pin the dock.
+        // Animate only the cover, keeping opacity off the embedded text views.
+        Color.clear.overlay {
             if state != .failed && !revealed {
                 ZStack {
                     VeilTheme.background
-                    if showsLoading {
+                    if active && showsLoading {
                         ProgressView()
                             .controlSize(.small)
                             .padding(.bottom, dockHeight)
@@ -199,16 +230,11 @@ public struct ConversationStage<Timeline: View, Failure: View, Dock: View>: View
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(false)
-                .accessibilityHidden(!showsLoading)
                 .transition(.opacity)
-                .zIndex(1)
             }
-
-            dock()
-                .zIndex(2)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(!active || !showsLoading || revealed)
         .task(id: state) {
             await syncPresentation()
         }

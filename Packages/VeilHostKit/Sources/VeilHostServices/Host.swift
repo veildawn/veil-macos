@@ -960,6 +960,7 @@ public final class VeilHost: Sendable {
         }
         for task in tasks { task.cancel() }
         listener?.close()
+        await context.decisions.stop()
         for connection in activeConnections { connection.close() }
         for task in tasks { await task.value }
         await context.harvester.stop()

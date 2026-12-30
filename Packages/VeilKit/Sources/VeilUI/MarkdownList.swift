@@ -44,6 +44,7 @@ struct MarkdownListText: Equatable {
     }
 
     static func lineSpacing(_ size: CGFloat) -> CGFloat { size >= 14 ? 5 : 3 }
+    static func headingPadding(_ level: Int) -> CGFloat { level <= 2 ? 4 : 2 }
 
     /// A stacked item was as tall as its marker's frame, a little more than a
     /// text line. Keep the distance from one item's text to the next. TextKit
@@ -55,7 +56,7 @@ struct MarkdownListText: Equatable {
 }
 
 extension MarkdownListText {
-    enum Block {
+    enum Block: Equatable, Sendable {
         case heading(Int, String)
         case paragraph(String)
         case list([MarkdownListItem])
@@ -69,7 +70,7 @@ extension MarkdownListText {
                 let headingSize = level == 1 ? size + 6 : level == 2 ? size + 4 : size + 1
                 items.append(Item(marker: nil, text: InlineText.attributed(text, size: headingSize, enableFileLinks: fileLinks),
                                   depth: 0, size: headingSize, weight: .semibold, muted: muted,
-                                  topPadding: level <= 2 ? 4 : 2))
+                                  topPadding: Self.headingPadding(level)))
             case let .paragraph(text):
                 items.append(Item(marker: nil, text: InlineText.attributed(text, size: size, enableFileLinks: fileLinks),
                                   depth: 0, size: size, weight: .regular, muted: muted))
@@ -103,24 +104,27 @@ struct MarkdownListView: View, Equatable {
         if let items = Self.merge(items: items, checklist: checklist, fontSize: fontSize, muted: muted, fileLinks: openFileLink != nil,
                                   media: media, document: document) {
             let groups = MarkdownListText.groups(items, spacing: checklist ? 7 : 9)
-            if groups.count >= 12 {
-                LazyVStack(alignment: .leading, spacing: 0) { groupViews(groups) }
-            } else {
-                VStack(alignment: .leading, spacing: 0) { groupViews(groups) }
+            SearchableMarkdownStack(source: self.items, count: groups.count, spacing: 0, lazyThreshold: 12) { [raw = self.items] query in
+                try raw.firstIndex { try query.matches($0.text) }
+                    .map { $0 / MarkdownListText.itemsPerView }
+            } content: { index in
+                groupView(groups, index: index)
             }
         } else {
             stacked
         }
     }
 
-    private func groupViews(_ groups: [MarkdownListText]) -> some View {
-        ForEach(groups.indices, id: \.self) { index in
-            SelectableMarkdown(list: groups[index], bubble: bubble)
-                .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
-                .padding(.top, index > 0 ? MarkdownListText.gap(from: groups[index - 1], to: groups[index]) : 0)
-        }
+    private func groupView(_ groups: [MarkdownListText], index: Int) -> some View {
+        SelectableMarkdown(list: groups[index], bubble: bubble)
+            .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
+            .padding(.top, index > 0 ? MarkdownListText.gap(from: groups[index - 1], to: groups[index]) : 0)
+    }
+
+    static func canMerge(_ item: MarkdownListItem, media: MarkdownMediaContext?, document: MarkdownDocumentAssets?) -> Bool {
+        item.text.utf8.count < 1024 && MarkdownMedia.rendersAsText(item.text, media: media, document: document)
     }
 
     /// Long inline Markdown renders off the main thread and a preview needs
@@ -131,8 +135,7 @@ struct MarkdownListView: View, Equatable {
         var result: [MarkdownListText.Item] = []
         result.reserveCapacity(items.count)
         for item in items {
-            guard item.text.utf8.count < 1024,
-                  MarkdownMedia.rendersAsText(item.text, media: media, document: document) else { return nil }
+            guard canMerge(item, media: media, document: document) else { return nil }
             result.append(render(item, checklist: checklist, fontSize: fontSize, muted: muted, fileLinks: fileLinks))
         }
         return result
@@ -162,27 +165,27 @@ struct MarkdownListView: View, Equatable {
     }
 
     private var stacked: some View {
-        MarkdownStack(count: items.count, spacing: checklist ? 7 : 9) {
-            ForEach(items.indices, id: \.self) { index in
-                let item = items[index]
-                let step = checklist ? MarkdownStep(item) : nil
-                let size = step == nil ? fontSize : fontSize - 1
-                HStack(alignment: .top, spacing: 8) {
-                    if let step {
-                        Image(systemName: step.symbol)
-                            .font(.system(size: size))
-                            .foregroundStyle(step == .active || step == .done ? Color.teal : VeilTheme.tertiaryText)
-                            .frame(width: size + 2, height: ceil(size * 1.35))
-                    } else {
-                        marker(item).frame(height: ceil(size * 1.35))
-                    }
-                    MarkdownMediaContent(source: step?.title(item.text) ?? item.text) { segment in
-                        InlineText(segment, size: size, weight: step == .active ? .medium : .regular,
-                                   muted: muted || step == .done || step == .skipped).equatable()
-                    }
+        SearchableMarkdownStack(source: items, count: items.count, spacing: checklist ? 7 : 9) { [items] query in
+            try items.firstIndex { try query.matches($0.text) }
+        } content: { index in
+            let item = items[index]
+            let step = checklist ? MarkdownStep(item) : nil
+            let size = step == nil ? fontSize : fontSize - 1
+            HStack(alignment: .top, spacing: 8) {
+                if let step {
+                    Image(systemName: step.symbol)
+                        .font(.system(size: size))
+                        .foregroundStyle(step == .active || step == .done ? Color.teal : VeilTheme.tertiaryText)
+                        .frame(width: size + 2, height: ceil(size * 1.35))
+                } else {
+                    marker(item).frame(height: ceil(size * 1.35))
                 }
-                .padding(.leading, CGFloat(item.depth) * 18)
+                MarkdownMediaContent(source: step?.title(item.text) ?? item.text) { segment in
+                    InlineText(segment, size: size, weight: step == .active ? .medium : .regular,
+                               muted: muted || step == .done || step == .skipped).equatable()
+                }
             }
+            .padding(.leading, CGFloat(item.depth) * 18)
         }
     }
 

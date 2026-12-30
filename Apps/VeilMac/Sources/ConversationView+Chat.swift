@@ -210,10 +210,10 @@ extension ThreadPageContent {
                                  fallbackTitle: task.text, atMs: task.atMs, openSplit: open)
         case .returned:
             // MA-92: A delegated subtask's return renders as the same live TaskCardView, never a duplicate card.
-            let boundTaskID = host.shell.task(forThread: task.threadID)?.id ?? host.shell.threads[task.threadID]?.taskID ?? ""
+            let boundTaskID = host.shell.task(forThread: task.threadID)?.id ?? host.shell[thread: task.threadID]?.taskID ?? ""
             if !boundTaskID.isEmpty {
                 ChatTimelineTaskCard(taskID: boundTaskID, threadID: task.threadID,
-                                     fallbackTitle: host.shell.threads[task.threadID]?.title ?? "", openSplit: open)
+                                     fallbackTitle: host.shell[thread: task.threadID]?.title ?? "", openSplit: open)
             } else {
                 ChatLinkRow(task: task, memoryScope: chat?.memoryScope ?? "", open: open)
             }
@@ -340,7 +340,7 @@ struct ChatLinkRow: View {
     }
 
     var body: some View {
-        let title = host.shell.threads[task.threadID]?.title ?? ""
+        let title = host.shell[thread: task.threadID]?.title ?? ""
         let key: LocalizedStringKey = switch task.kind {
         case .returned: "team.task.returned \(task.member) \(title)"
         case .failed: "team.task.delivery_failed \(task.member) \(title)"

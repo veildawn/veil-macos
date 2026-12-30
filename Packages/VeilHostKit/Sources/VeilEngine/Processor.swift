@@ -11,6 +11,8 @@ public actor CommandProcessor {
     public nonisolated let bus: EventBus
     private let effects: EffectWorker?
     private var commitsSinceEviction = 0
+    /// The initial load may include the last turn of an archived thread.
+    private var evictionPending = true
     private let retainedEvents: Int
     private let retainedReceipts: Int
     private let pruneBatchLimit: Int
@@ -54,18 +56,24 @@ public actor CommandProcessor {
     private func commit<T>(_ envelope: CommandEnvelope,
                            alongside write: (Database, CommandReceipt) throws -> T) throws -> T {
         let references = envelope.command.references
-        try store.hydrate(&state, turns: references.turns, requests: references.requests, items: references.items,
-                          tasks: references.tasks, tasksByThread: references.tasksByThread,
-                          threadTurnsFrom: references.threadTurnsFrom)
+        if try store.hydrate(&state, turns: references.turns, requests: references.requests, items: references.items,
+                             tasks: references.tasks, tasksByThread: references.tasksByThread,
+                             threadTurnsFrom: references.threadTurnsFrom) {
+            evictionPending = true
+        }
         let decision = try Decider.decide(envelope, state: state)
         let (committed, result) = try store.commit(envelope: envelope, decision: decision, alongside: write)
+        if !evictionPending { evictionPending = state.mayReleaseHistory(decision.events) }
         state = decision.state
         if !committed.events.isEmpty { bus.publish(CommitNotification(events: committed.events)) }
         effects?.enqueue(decision.outbox)
         commitsSinceEviction += 1
         if commitsSinceEviction >= pruneIntervalCommits {
             commitsSinceEviction = 0
-            state.evictCold()
+            if evictionPending {
+                state.evictCold()
+                evictionPending = false
+            }
             _ = try? store.pruneBatch(
                 keepingLastEvents: retainedEvents,
                 keepingLastReceipts: retainedReceipts,

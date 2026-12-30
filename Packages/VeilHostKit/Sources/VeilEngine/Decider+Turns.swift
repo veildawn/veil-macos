@@ -50,7 +50,7 @@ extension DecisionContext {
             item.threadRefs = message.threadRefs.isEmpty ? nil : message.threadRefs
             replaceText(&item, message.text)
             put(item)
-            updateGoalInput(threadID, turn: activeID, text: message.text)
+            updateGoalInput(threadID, turn: activeID, itemID: item.id, text: message.text)
             wakeForSteer(threadID)
             if var space = state.browserSpaces[threadID], space.lifecycle == .ended {
                 reactivate(&space)
@@ -94,7 +94,7 @@ extension DecisionContext {
                Self.binding(pending.selection, on: instance) == binding {
                 throw DomainError(VPErrorCode.threadBusy)
             }
-            let hasContent = state.sessions.values.contains { session in
+            let hasContent = state.sessions(for: threadID).contains { session in
                 Self.matches(session, thread: thread.id, instance: instance, binding: binding)
                     && (role?.member.map { Self.owns(session, $0) } ?? true)
                     && session.nativeSessionID != nil
@@ -168,7 +168,7 @@ extension DecisionContext {
                 if markerNeedsHandoff { switchItemID = marker.id }
             }
         }
-        let forkContextSynced = state.sessions.values.contains { $0.threadID == threadID && $0.lastSyncedTurnOrdinal > 0 }
+        let forkContextSynced = thread.forkedFromThreadID != nil && state.sessions(for: threadID).contains { $0.lastSyncedTurnOrdinal > 0 }
         if switchItemID == nil, let sourceID = thread.forkedFromThreadID, !forkContextSynced,
            !compaction, let to = targetInstance {
             let sourceDriver = state.threads[sourceID].flatMap { state.instances[$0.selection.instance]?.driver } ?? to.driver
@@ -219,12 +219,20 @@ extension DecisionContext {
            state.waitsForReset(thread) {
             thread.resumeAfterResetAt = resetTarget(thread)
         }
+        // A partial return is intentionally held for its siblings. New user
+        // input should not cause an extra synthesis before the request runs.
+        let precedesHeldResults = message.notice == nil && !compaction &&
+            thread.queuedTurnIDs.first.flatMap { state.turns[$0] }.map { state.collectingResults(thread, $0) } == true
         thread.queuedTurnIDs.append(turnID)
         put(thread)
         put(turn)
-        if resumeAfterReset {
+        if resumeAfterReset || precedesHeldResults {
             // Rotate the pending ordinals before the scheduler can see any follow-up.
             try reorderQueuedTurn(threadID, turnID: turnID, move: .next)
+        } else if message.notice?.code == "role.returned", message.role == nil {
+            // Complete the entire return batch (including transitive failures)
+            // before waking a parent. A later result may still join this turn.
+            scheduleAfterSettlement = true
         } else if quotaAttempts == nil {
             // Account switching waits for the entire completion batch to settle.
             schedule()
@@ -347,7 +355,7 @@ extension DecisionContext {
         // gap without changing the selected agent. Decide at dequeue time.
         var handoff: HandoffSpec?
         let seen = thread.seenTurns(session)
-        let forkContextSynced = state.sessions.values.contains { $0.threadID == threadID && $0.lastSyncedTurnOrdinal > 0 }
+        let forkContextSynced = thread.forkedFromThreadID != nil && state.sessions(for: threadID).contains { $0.lastSyncedTurnOrdinal > 0 }
         // After a failed first open the regular handoff includes the local request too.
         let source = turn.ordinal == 1 && !forkContextSynced && thread.importedThroughOrdinal == nil ? thread.forkedFromThreadID : nil
         let gap = (turn.ordinal > 1 && seen < turn.ordinal - 1) || (seen == 0 && thread.importedThroughOrdinal != nil)
@@ -431,7 +439,15 @@ extension DecisionContext {
                                            workspacePath: path, resumeNativeSessionID: session.nativeSessionID, input: input, handoff: handoff,
                                            systemInstructions: instructions, compaction: turn.compaction, projectID: thread.projectID)
         launch.readOnlyRole = turn.role?.readOnly
-        launch.decisionTrigger = decisionTrigger(thread, turn, input)
+        launch.decisionTrigger = decisionTrigger(thread, turn, input, previous: previousTurn)
+        if let first = input.first, !first.threadRefs.isEmpty, state.orchestrationRoot(threadID) != nil {
+            let notice = state.items[first.itemID]?.notice?.code
+            if notice == "role.returned" || notice == "turn.resumed" {
+                launch.workerResults = .returns
+            } else if turn.ordinal == 1 && thread.delegation?.dependencies == first.threadRefs {
+                launch.workerResults = .prerequisites
+            }
+        }
         if let trigger = launch.decisionTrigger, let first = input.first {
             beginOrchestration(threadID, turn: turnID, trigger: trigger, input: first)
         }
@@ -482,8 +498,8 @@ extension DecisionContext {
             put(updated)
             affectedCount += 1
         }
-        let threadSessions = state.sessions.values
-            .filter { $0.threadID == threadID && $0.context != nil && ($0.context?.turnOrdinal ?? 0) >= target.ordinal }
+        let threadSessions = state.sessions(for: threadID)
+            .filter { $0.context != nil && ($0.context?.turnOrdinal ?? 0) >= target.ordinal }
             .sorted { $0.id < $1.id }
         for var session in threadSessions {
             session.context = nil
@@ -549,7 +565,7 @@ extension DecisionContext {
            current.status == .active || state.liveSessions.contains(id) || (instance.capabilities.resume && current.nativeSessionID != nil) {
             return current
         }
-        let candidates = state.sessions.values.filter { $0.status == .parked && matches($0) }
+        let candidates = state.sessions(for: thread.id).filter { $0.status == .parked && matches($0) }
         let live = candidates.filter { state.liveSessions.contains($0.id) }.max { $0.id < $1.id }
         return live ?? candidates.filter { instance.capabilities.resume && $0.nativeSessionID != nil }.max { $0.id < $1.id }
     }
@@ -703,7 +719,7 @@ extension DecisionContext {
                 item.threadRefs = input.threadRefs.isEmpty ? nil : input.threadRefs
                 replaceText(&item, input.text)
                 put(item)
-                updateGoalInput(threadID, turn: target.activeID, text: input.text)
+                updateGoalInput(threadID, turn: target.activeID, itemID: item.id, text: input.text)
                 enqueue(.steerTurn(
                     sessionID: target.sessionID,
                     turnID: target.activeID,
@@ -711,7 +727,13 @@ extension DecisionContext {
                 ), lane: threadID)
             }
         } else if reschedule {
-            schedule()
+            if thread.delegation?.returned == false, thread.lastTurnID == nil,
+               thread.activeTurnID == nil, thread.queuedTurnIDs.isEmpty,
+               state.orchestrationRoot(threadID) != nil {
+                // There will be no terminal provider event for an unstarted job.
+                cancelDelegation(threadID)
+            }
+            scheduleAfterSettlement = true
         }
     }
 
@@ -749,12 +771,12 @@ extension DecisionContext {
         put(turn)
         releaseBrowser(after: turn)
 
-        for var item in state.items.values.filter({ $0.turnID == turnID && $0.status == .inProgress }).sorted(by: { $0.id < $1.id }) {
+        for var item in state.inProgressItems.filter({ $0.turnID == turnID }).sorted(by: { $0.id < $1.id }) {
             item.status = itemStatus
             item.updatedAt = now
             put(item)
         }
-        for var request in state.requests.values.filter({ $0.turnID == turnID && $0.status == .open }).sorted(by: { $0.id < $1.id }) {
+        for var request in state.openRequests.filter({ $0.turnID == turnID }).sorted(by: { $0.id < $1.id }) {
             request.status = .cancelled
             request.cancelReason = requestCancelReason
             put(request)
@@ -827,8 +849,8 @@ extension DecisionContext {
         guard let thread = state.threads[threadID],
               thread.lifecycle == .done || thread.lifecycle == .archived,
               thread.activeTurnID == nil, thread.settlingTurnID == nil else { return }
-        if !state.requests.values.contains(where: { $0.threadID == threadID && $0.status == .open }),
-           !state.items.values.contains(where: { $0.threadID == threadID && $0.status == .inProgress }) {
+        if !state.openRequests.contains(where: { $0.threadID == threadID }),
+           !state.inProgressItems.contains(where: { $0.threadID == threadID }) {
             closeLiveSessions(for: threadID)
         }
         if thread.lifecycle == .archived, thread.workspaceMode == .worktree,
@@ -936,7 +958,7 @@ extension DecisionContext {
         if thread.settlingTurnID == nil {
             settleInactiveThread(threadID)
         }
-        schedule()
+        scheduleAfterSettlement = true
     }
 
     mutating func updateLiveChangeStats(_ threadID: ThreadID, _ turnID: TurnID, stats: ChangeStats) {

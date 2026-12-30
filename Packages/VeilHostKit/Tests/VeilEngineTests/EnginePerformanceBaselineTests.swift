@@ -17,6 +17,56 @@ import VeilProtocol
         return sorted[idx]
     }
 
+    /// Reproduce the former all-turn read and the first history page against
+    /// the same warm database. Times exclude setup, encoding and rendering.
+    @Test(.enabled(if: enabled))
+    func orchestrationDecisionHistoryPage() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("veil-perf-history-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try EngineStore(path: root.appendingPathComponent("host.sqlite").path)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let instance = InstanceRecord(id: .make(), driver: "codex", authMode: .vendorCLI, state: .ready,
+                                      capabilities: Capabilities(permissionModes: [.supervised]), models: [])
+        let thread = ThreadRecord(id: .make(), projectID: nil, lifecycle: .active, pinned: false, workMode: .orchestrated,
+                                  workspaceMode: .scratch, workspace: .ready(path: root.path, branch: nil, isGit: false),
+                                  selection: .init(instance: instance.id), runtimeMode: .supervised,
+                                  createdAt: now, updatedAt: now, nextItemOrdinal: 1, nextTurnOrdinal: 1025)
+        try store.pool.write { db in
+            try EngineStore.project(.instance(instance), into: db)
+            try EngineStore.project(.thread(thread), into: db)
+            for n in 1...1024 {
+                var turn = TurnRecord(id: .make(), threadID: thread.id, ordinal: UInt32(n), status: .completed,
+                                      selection: thread.selection, isRouted: false, inputItemIDs: [],
+                                      queuedAt: now, startedAt: now, completedAt: now)
+                turn.decisions = (0..<8).map { OrchestrationEvent(at: now, action: "plan", detail: "Review \(n)-\($0)") }
+                if n % 64 == 0 { turn.rolledBack = true }
+                try EngineStore.project(.turn(turn), into: db)
+            }
+        }
+        var full: [Double] = [], recent: [Double] = []
+        for sample in 0...20 {
+            let start = ContinuousClock.now
+            let turns = try store.turns(in: thread.id)
+            let middle = ContinuousClock.now
+            let page = try store.decisions(in: thread.id, before: nil, limit: 61)
+            let end = ContinuousClock.now
+            if sample == 0 {
+                let expected = turns.reversed().filter { $0.rolledBack != true }.flatMap { ($0.decisions ?? []).reversed() }
+                #expect(page.map(\.event) == Array(expected.prefix(61)))
+                #expect(page.first?.ordinal == 1023 && page.first?.index == 7)
+            } else {
+                full.append(Self.millis(start.duration(to: middle)))
+                recent.append(Self.millis(middle.duration(to: end)))
+            }
+        }
+        full.sort()
+        recent.sort()
+        print(String(format: "BASELINE Orchestration history (1024 turns, 8192 events, 20 samples) full p50=%.3fms p95=%.3fms page61 p50=%.3fms p95=%.3fms",
+                     Self.percentile(full, 0.5), Self.percentile(full, 0.95),
+                     Self.percentile(recent, 0.5), Self.percentile(recent, 0.95)))
+    }
+
     /// One command touching one thread must not cost more as history grows:
     /// `decide` gets a copy of the state, so resident maps must not be copied whole (§6.3).
     @Test(.enabled(if: enabled))
@@ -29,7 +79,7 @@ import VeilProtocol
                 let record = ThreadRecord(id: .make(), lifecycle: .active, pinned: false, workMode: .direct, workspaceMode: .scratch,
                                           workspace: .preparing, selection: ModelSelection(instance: .make()), runtimeMode: .supervised,
                                           createdAt: now, updatedAt: now)
-                state.threads[record.id] = record
+                state.put(thread: record)
                 if index == count / 2 { target = record.id }
             }
             let thread = try #require(target)
@@ -239,5 +289,88 @@ import VeilProtocol
             format: "BASELINE Decider.decide (2000 textDeltas, 100 threads/2000 items): total=%.2fms (%.2fus/call)",
             totalMs, (totalMs * 1000.0) / Double(iterations)
         ))
+    }
+}
+
+extension EnginePerformanceBaselineTests {
+    /// Keep the same working set while growing resident history. Exercise both the
+    /// worker queue and the primary's clock and dependency bookkeeping.
+    @Test(.enabled(if: enabled))
+    func orchestrationCostWithResidentHistory() throws {
+        func sample(_ history: Int) throws -> (queue: Double, usage: Double, finish: Double, dispatch: Double) {
+            var h = Harness(globalConcurrency: 8, perProject: 2)
+            h.state.instances[h.codex]?.capabilities.supervisedReadOnly = true
+            let project = try h.addProject(git: false)
+            let spec = NewThread(projectID: project, workMode: .orchestrated, workspaceMode: .main,
+                                 selection: .init(instance: h.codex), initialMessage: .init(text: "Orchestrate"))
+            guard case let .thread(root, lead?) = try h.run(.createThread(spec)).result else { throw CancellationError() }
+            try h.agent(root, lead, .turnStarted(nativeTurnID: nil))
+            let role = RoleAssignment(id: "review", selection: spec.selection, ceiling: .supervised, readOnly: true,
+                                      isolated: false, instructions: "", concurrent: 4, fallback: false)
+            for _ in 0..<8 {
+                var child = NewThread(projectID: project, workspaceMode: .main, selection: role.selection,
+                                      runtimeMode: .supervised, initialMessage: .init(text: "Review"))
+                child.delegation = Delegation(parent: root, source: lead, role: role)
+                try h.run(.delegate(child, maxDepth: 2, maxFanout: 8), origin: .agent(root))
+            }
+            // Keep the previous answer, approval and resumable session resident throughout the sample.
+            for _ in 0..<history {
+                let id = ThreadID.make(), turn = TurnID.make()
+                let session = SessionRecord(id: .make(), threadID: id, instanceID: h.codex, driver: "codex",
+                                            nativeSessionID: "parked", status: .parked, lastSyncedOrdinal: 2,
+                                            lastSyncedTurnOrdinal: 1, createdAt: h.clock)
+                h.state.put(session: session)
+                h.state.put(thread: ThreadRecord(id: id, lifecycle: .active, pinned: false, workMode: .direct,
+                    workspaceMode: .main, workspace: .ready(path: "/tmp/w", branch: nil, isGit: false), selection: spec.selection,
+                    runtimeMode: .supervised, createdAt: h.clock, updatedAt: h.clock, lastTurnID: turn, activeSessionID: session.id))
+                h.state.turns[turn] = TurnRecord(id: turn, threadID: id, ordinal: 1, status: .completed, selection: spec.selection,
+                                                isRouted: false, inputItemIDs: [], sessionID: session.id, queuedAt: h.clock)
+                let item = ItemRecord(id: .make(), threadID: id, turnID: turn, ordinal: 1,
+                                      kind: .assistantMessage, status: .completed, textLength: 80, createdAt: h.clock, updatedAt: h.clock)
+                h.state.put(item: item)
+                let approval = RequestRecord(id: .make(), threadID: id, presentThreadID: id,
+                    turnID: turn, itemID: nil, sessionID: session.id, nativeID: "cmd", kind: .commandApproval, risk: .low,
+                    status: .resolved, command: "make check", cwd: "/tmp", reason: nil, paths: [], options: [], questions: [], createdAt: h.clock)
+                h.state.put(request: approval)
+            }
+            let rounds = 24
+            let start = ContinuousClock.now
+            for _ in 0..<rounds { try h.run(.updateLimits(globalConcurrency: 8, perProjectConcurrency: 2)) }
+            let middle = ContinuousClock.now
+            for index in 1...rounds { try h.agent(root, lead, .usageUpdated(.init(inputTokens: UInt64(index)))) }
+            let end = ContinuousClock.now
+            #expect(h.state.activeTurnCount == 2)
+            #expect(h.thread(root).orchestration?.tokens == UInt64(rounds))
+
+            let settling = ContinuousClock.now
+            for _ in 0..<rounds {
+                var attempt = h
+                try attempt.agent(root, lead, .turnCompleted(.completed))
+                #expect(attempt.thread(root).orchestration?.phase == "waiting")
+            }
+            let finished = ContinuousClock.now
+            var evicted = h.state
+            evicted.evictCold()
+            print(String(format: "BASELINE resident maintenance (%d threads) %.3fms",
+                         history, Self.millis(ContinuousClock.now - finished)))
+            #expect(evicted.activeTurnCount == h.state.activeTurnCount)
+            #expect(evicted.items.count == h.state.items.count)
+            let dispatch = ContinuousClock.now
+            for _ in 0..<rounds {
+                var attempt = h
+                try attempt.run(.updateLimits(globalConcurrency: 8, perProjectConcurrency: 3))
+                #expect(attempt.state.activeTurnCount == 3)
+            }
+            return (Self.millis(middle - start) / Double(rounds), Self.millis(end - middle) / Double(rounds),
+                    Self.millis(finished - settling) / Double(rounds), Self.millis(ContinuousClock.now - dispatch) / Double(rounds))
+        }
+        let small = try sample(1_000)
+        let large = try sample(10_000)
+        print(String(format: "BASELINE orchestration ms (1k/10k) queue %.4f/%.4f usage %.4f/%.4f finish %.4f/%.4f dispatch %.4f/%.4f",
+                     small.queue, large.queue, small.usage, large.usage, small.finish, large.finish, small.dispatch, large.dispatch))
+        #expect(large.queue < max(0.5, small.queue * 5))
+        #expect(large.usage < max(0.5, small.usage * 5))
+        #expect(large.finish < max(1, small.finish * 5))
+        #expect(large.dispatch < max(1, small.dispatch * 5))
     }
 }

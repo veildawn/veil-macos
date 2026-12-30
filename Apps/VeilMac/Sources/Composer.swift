@@ -55,6 +55,7 @@ struct ComposerCard<Accessory: View>: View {
     /// thread's own selection.
     @Binding var roleID: String
     var roles: [VPRoleProfile] = []
+    var allowsFirstTurnModel = true
     @Binding var route: VPModelSelection?
     /// Inline diff review comments queued for the next message (WS-04).
     @Binding var reviewComments: [ReviewComment]
@@ -674,7 +675,7 @@ struct ComposerCard<Accessory: View>: View {
             .prefix(5)
             .map { .thread(id: $0.id, title: $0.title, driver: $0.driver) }
         completion.models = []
-        if chat == nil {
+        if chat == nil, allowsFirstTurnModel {
             let providers = host.shell.providers.values.filter(\.isReady)
             if lowered.isEmpty, let provider = providers.first(where: { $0.id == selection.instanceID }) ?? providers.first {
                 completion.models = ModelPickerRows.of(provider).prefix(5).map { .model(row: $0) }

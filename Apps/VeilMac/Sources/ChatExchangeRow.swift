@@ -12,7 +12,7 @@ struct ChatExchangeRow: View {
     @State private var expanded = false
 
     var body: some View {
-        let thread = host.shell.threads[task.threadID]
+        let thread = host.shell[thread: task.threadID]
         let asker = host.team.member(id: task.memberID)?.author ?? MessageAuthor(name: String(localized: "team.member.former"), removed: true)
         let recipient = host.team.member(id: thread?.memberID ?? "")?.author ?? MessageAuthor(name: task.member)
         VStack(spacing: 8) {

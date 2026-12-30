@@ -11,21 +11,23 @@ import json, pathlib, re, sys, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LANGUAGES = ["en", "zh-Hans", "zh-Hant", "ja", "ko"]
+VEIL_UI_CATALOG = "Packages/VeilKit/Sources/VeilUI/Localizable.xcstrings"
 # catalog -> source folders whose literal keys resolve against it
 CATALOGS = {
     "Apps/VeilCLI/Sources/veil/Localizable.xcstrings": ["Apps/VeilCLI/Sources"],
-    "Packages/VeilKit/Sources/VeilUI/Localizable.xcstrings": ["Packages/VeilKit/Sources/VeilUI"],
+    VEIL_UI_CATALOG: ["Packages/VeilKit/Sources/VeilUI"],
     "Apps/VeilMac/Resources/Localizable.xcstrings": ["Apps/VeilMac/Sources"],
 }
 # Catalogs that render host error codes as `error.<code>`.
-ERROR_CATALOGS = ["Apps/VeilCLI/Sources/veil/Localizable.xcstrings", "Packages/VeilKit/Sources/VeilUI/Localizable.xcstrings"]
+ERROR_CATALOGS = ["Apps/VeilCLI/Sources/veil/Localizable.xcstrings", VEIL_UI_CATALOG]
 
 PLACEHOLDER = re.compile(r"%(?:\d+\$)?(?:@|lld|ld|d|u|f)")
 KEY_CALL = re.compile(
-    r'(?<![\w.])(?:Text|Button|Label|Section|LabeledContent|Toggle|Picker|ProgressView|Menu|Link|ContentUnavailableView|L|string)'
-    r'\(\s*"((?:[^"\\]|\\.)*)"'
-    r'|(?:String\(localized:|LocalizedStringKey\(|\.help\()\s*"((?:[^"\\]|\\.)*)"'
+    r'(?<![\w.])(?:Text|Button|Label|Section|LabeledContent|Toggle|Picker|ProgressView|Menu|Link|'
+    r'ContentUnavailableView|L|string|VeilLabels\.string)\(\s*"'
+    r'|(?:String\(localized:|LocalizedStringKey\(|\.help\()\s*"'
 )
+QUOTED_ARGUMENT = re.compile(r'"(?:[^"\\]|\\.)*"')
 TERNARY_TEXT = re.compile(
     r'(?<![\w.])Text\(\s*[^()\n?]+\?\s*"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"'
 )
@@ -49,17 +51,24 @@ KEY_SCAN_DYNAMIC_TEMPLATES = {
 errors = []
 
 
-def strip_interpolations(literal):
+def strip_interpolations(literal, start=0):
     """Replaces each balanced `\\( … )` with a placeholder token."""
-    out, i = [], 0
-    while i < len(literal):
+    out, i = [], start
+    while i < len(literal) and literal[i] != '"':
         if literal.startswith("\\(", i):
             depth, j = 1, i + 2
             while j < len(literal) and depth:
+                # A nested argument like label("from") belongs to the expression.
+                if literal[j] == '"' and (argument := QUOTED_ARGUMENT.match(literal, j)):
+                    j = argument.end()
+                    continue
                 depth += {"(": 1, ")": -1}.get(literal[j], 0)
                 j += 1
             out.append("%@")
             i = j
+        elif literal[i] == "\\":
+            out.append(literal[i:i + 2])
+            i += 2
         else:
             out.append(literal[i])
             i += 1
@@ -175,16 +184,19 @@ for catalog, folders in CATALOGS.items():
     for folder in folders:
         for path in sorted((ROOT / folder).rglob("*.swift")):
             source = path.read_text()
-            checked_keys = set()
+            # A single line can use the same key from two different bundles.
+            checked_literals = set()
             for match in KEY_CALL.finditer(source):
-                literal = match.group(1) if match.group(1) is not None else match.group(2)
-                if not literal or not LETTERS.search(strip_interpolations(literal).replace("%@", "")):
+                literal = strip_interpolations(source, start=match.end())
+                if not LETTERS.search(literal.replace("%@", "")):
                     continue
-                key = normalize(strip_interpolations(literal))
+                key = normalize(literal)
                 line = source[: match.start()].count("\n") + 1
-                checked_keys.add((line, key))
-                if key not in catalog_keys[catalog]:
-                    errors.append(f"{path.relative_to(ROOT)}:{line}: '{key}' is not in {catalog}")
+                checked_literals.add(match.end())
+                # VeilLabels.string resolves against Bundle.module even in the Mac app.
+                owner = VEIL_UI_CATALOG if match.group().startswith("VeilLabels.string(") else catalog
+                if key not in catalog_keys[owner]:
+                    errors.append(f"{path.relative_to(ROOT)}:{line}: '{key}' is not in {owner}")
             for match in TERNARY_TEXT.finditer(source):
                 for idx in (1, 2):
                     literal = match.group(idx)
@@ -192,12 +204,14 @@ for catalog, folders in CATALOGS.items():
                         continue
                     key = normalize(strip_interpolations(literal))
                     line = source[: match.start()].count("\n") + 1
-                    checked_keys.add((line, key))
+                    checked_literals.add(match.start(idx))
                     if key not in catalog_keys[catalog]:
                         errors.append(f"{path.relative_to(ROOT)}:{line}: '{key}' is not in {catalog}")
             if key_literal_scan:
                 source_lines = source.splitlines()
                 for match in key_literal_scan.finditer(source):
+                    if match.start(1) in checked_literals:
+                        continue
                     literal = match.group(1)
                     if "/" in literal:
                         continue
@@ -206,8 +220,6 @@ for catalog, folders in CATALOGS.items():
                         continue
                     key = normalize(stripped)
                     line = source[: match.start()].count("\n") + 1
-                    if (line, key) in checked_keys:
-                        continue
                     source_line = source_lines[line - 1]
                     # Error codes compared with the wire value are not localization keys.
                     column = match.start() - source.rfind("\n", 0, match.start()) - 1
@@ -236,7 +248,8 @@ for catalog, folders in CATALOGS.items():
 
 codes = set()
 for path in (ROOT / "Packages").rglob("*.swift"):
-    if "/Tests/" in str(path) or "/.build/" in str(path):
+    # A standalone verification checkout may itself live under .build.
+    if {"Tests", ".build"}.intersection(path.relative_to(ROOT).parts):
         continue
     source = path.read_text()
     if path.name == "ErrorCodes.swift":

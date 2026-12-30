@@ -18,11 +18,23 @@ extension ThreadPageContent {
         return !provider.models.contains { $0.id == active.selection.model && $0.nonInteractiveApprovals }
     }
 
+    /// A held batch is internal bookkeeping. The live footer shows the remaining
+    /// work. Keep mixed queues intact so moves still address the right neighbors.
+    var showsExecutionQueue: Bool {
+        guard let entry = store.queuedTurns.first else { return false }
+        guard store.queuedTurns.count == 1, let thread, thread.waitingForDelegations,
+              store.activeTurn == nil else { return true }
+        return !thread.isDeliveryNotice(entry.item ?? store.model.items[entry.turn.inputItemID])
+    }
+
     var queuedDisplayItems: [QueuedTurnDisplay] {
         store.queuedTurns.map { entry in
             let inputItem = entry.item ?? store.model.items[entry.turn.inputItemID]
             let preview: String
-            if let inputItem, inputItem.kind == .notice {
+            let delivery = thread?.isDeliveryNotice(inputItem) == true
+            if delivery {
+                preview = String(localized: "run.collecting")
+            } else if let inputItem, inputItem.kind == .notice {
                 preview = NoticeRowView.text(inputItem.notice, status: inputItem.status)
             } else {
                 preview = (inputItem?.text ?? "")
@@ -41,6 +53,7 @@ extension ThreadPageContent {
             return QueuedTurnDisplay(
                 id: entry.id,
                 preview: preview,
+                cancellable: !delivery,
                 attachmentCount: entry.item?.attachments.count ?? 0,
                 routeLabel: routeLabel,
                 isCompaction: entry.item?.text.trimmingCharacters(in: .whitespacesAndNewlines) == "/compact",

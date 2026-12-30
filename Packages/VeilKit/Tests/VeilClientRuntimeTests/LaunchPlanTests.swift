@@ -4,6 +4,150 @@ import VeilProtocol
 @testable import VeilClientRuntime
 
 @Suite struct LaunchPlanTests {
+    @Test func onlyEmptyConversationsInheritACompatibleOrchestrationPreset() throws {
+        var provider = makeProvider()
+        provider.capabilities.mcp = .http
+        let available = [provider.id: provider]
+        var preset = VPOrchestratorState.with {
+            $0.settings.defaultMode = .orchestrated
+            $0.effective.primary = .with { $0.instanceID = provider.id; $0.model = "gpt-5" }
+        }
+        var blank = LaunchDraft(assignee: .agent(instanceID: "old"), runtimeMode: .supervised)
+        blank.applyDefaultWorkMode(preset, providers: available)
+        #expect(blank.orchestrated && blank.assignee?.selection == preset.effective.primary)
+        #expect(blank.runtimeMode == .supervised && !blank.explicitWorkMode)
+        var direct = LaunchDraft(assignee: .agent(instanceID: "old"))
+        direct.explicitWorkMode = true
+        let saved = try JSONEncoder().encode(direct.snapshot)
+        var restored = LaunchDraft(snapshot: try JSONDecoder().decode(LaunchDraftSnapshot.self, from: saved))
+        restored.applyDefaultWorkMode(preset, providers: available)
+        #expect(restored == direct)
+        var routed = LaunchDraft()
+        routed.initialRoute = preset.effective.primary
+        for original in [LaunchDraft(text: "keep this prompt"), LaunchDraft(intent: .task),
+                         LaunchDraft(assignee: .member(id: "member")), LaunchDraft(roleID: "review"), routed] {
+            var draft = original
+            draft.applyDefaultWorkMode(preset, providers: available)
+            #expect(draft == original)
+        }
+        preset.settings.defaultMode = .direct
+        blank.applyDefaultWorkMode(preset, providers: available)
+        #expect(!blank.orchestrated && blank.runtimeMode == .supervised)
+    }
+
+    @Test func defaultOrchestrationNeverRaisesPermissionsOrSelectsAnUnavailablePrimary() {
+        var provider = makeProvider()
+        let preset = VPOrchestratorState.with {
+            $0.settings.defaultMode = .orchestrated
+            $0.effective.primary.instanceID = provider.id
+        }
+        let original = LaunchDraft(assignee: .agent(instanceID: "kept"), runtimeMode: .supervised)
+        var draft = original
+        draft.applyDefaultWorkMode(preset, providers: [:])
+        #expect(draft == original)
+        draft.applyDefaultWorkMode(preset, providers: [provider.id: provider])
+        #expect(draft == original)
+        provider.capabilities.mcp = .stdio
+        provider.capabilities.permissionModes = [.fullAccess]
+        draft.applyDefaultWorkMode(preset, providers: [provider.id: provider])
+        #expect(draft == original)
+        provider.state = .notLoggedIn
+        provider.capabilities.permissionModes = [.supervised]
+        draft.applyDefaultWorkMode(preset, providers: [provider.id: provider])
+        #expect(draft == original)
+    }
+
+    @Test func theSelectedPrimaryMustBeAbleToCallOrchestrationTools() {
+        var provider = makeProvider()
+        var selection = VPModelSelection.with { $0.instanceID = provider.id }
+        #expect(!provider.supportsOrchestrationPrimary(selection))
+        provider.capabilities.mcp = .stdio
+        provider.models = [
+            .with { $0.id = "basic"; $0.isDefault = true; $0.excludesExternalMcp = true },
+            .with { $0.id = "tools" }
+        ]
+        #expect(!provider.supportsOrchestrationPrimary(selection))
+        var state = VPOrchestratorState.with {
+            $0.settings.defaultMode = .orchestrated
+            $0.effective.primary = selection
+        }
+        var blank = LaunchDraft()
+        blank.applyDefaultWorkMode(state, providers: [provider.id: provider])
+        #expect(!blank.orchestrated && blank.assignee == nil)
+        selection.model = "tools"
+        #expect(provider.supportsOrchestrationPrimary(selection))
+        state.effective.primary = selection
+        blank.applyDefaultWorkMode(state, providers: [provider.id: provider])
+        #expect(blank.orchestrated && blank.assignee?.selection == selection)
+        selection.instanceID = "wrong"
+        #expect(!provider.supportsOrchestrationPrimary(selection))
+    }
+
+    @Test func orchestrationPolicyIsDraftScopedAndSurvivesRestoration() throws {
+        let provider = makeProvider()
+        var draft = LaunchDraft(text: "Check retries", assignee: .agent(instanceID: provider.id), orchestrated: true)
+        draft.initialPolicy.requiredCheck = "  swift test  "
+        draft.initialPolicy.constraints = "No dependencies"
+        draft.initialPolicy.parallelism = 2
+        draft.initialPolicy.continuations = 1
+        let encoded = try JSONEncoder().encode(draft.snapshot)
+        let restored = LaunchDraft(snapshot: try JSONDecoder().decode(LaunchDraftSnapshot.self, from: encoded))
+        #expect(restored == draft)
+        let request = try LaunchPlan.build(draft: restored, source: .with { $0.kind = .home }, projects: [:],
+                                           providers: [provider.id: provider], members: [:]).get()
+        guard case let .thread(value) = request else { Issue.record("Expected thread"); return }
+        #expect(value.hasInitialPolicy)
+        #expect(value.initialPolicy.requiredCheck == "swift test")
+        #expect(value.initialPolicy.parallelism == 2 && value.initialPolicy.continuations == 1)
+        #expect(value.initialPolicy.constraints == "No dependencies")
+        draft.clearBodyAfterSend()
+        #expect(draft.orchestrated && !draft.hasContent)
+        #expect(draft.initialPolicy.isEmpty && draft.snapshot.initialPolicy == nil)
+    }
+
+    @Test func firstTurnRoutesAreSentOnceAndRulesAreNeverSilentlyIgnored() throws {
+        let provider = makeProvider()
+        var draft = LaunchDraft(text: "Inspect", assignee: .agent(instanceID: provider.id), orchestrated: true, roleID: "review")
+        func build(_ input: LaunchDraft) -> Result<LaunchPlan.Output, LaunchPlan.ValidationError> {
+            LaunchPlan.build(draft: input, source: .with { $0.kind = .home }, projects: [:], providers: [provider.id: provider], members: [:])
+        }
+        guard case let .success(.thread(role)) = build(draft) else { Issue.record("Expected routed thread"); return }
+        #expect(role.roleID == "review" && !role.hasInitialPolicy)
+        draft.initialPolicy.requiredCheck = "make test"
+        #expect(build(draft) == .failure(.invalidPolicy))
+        draft.roleID = ""
+        draft.orchestrated = false
+        #expect(build(draft) == .failure(.invalidPolicy))
+        draft.initialPolicy = .init()
+        draft.initialRoute = .with { $0.instanceID = provider.id; $0.model = "alternate" }
+        #expect(LaunchDraft(snapshot: draft.snapshot) == draft)
+        guard case let .success(.thread(request)) = build(draft) else { Issue.record("Expected routed thread"); return }
+        #expect(request.initialRoute == draft.initialRoute && request.roleID.isEmpty)
+        draft.intent = .task
+        #expect(build(draft) == .failure(.incompatibleRoute))
+        draft.clearBodyAfterSend()
+        #expect(!draft.hasFirstTurnRoute)
+    }
+
+    @Test func policyValidatesUTF8LengthAndSingleLineChecks() {
+        var draft = ThreadPolicyDraft()
+        draft.constraints = String(repeating: "界", count: 1365) + "x"
+        #expect(draft.isValid)
+        draft.constraints += "z"
+        #expect(!draft.isValid)
+        draft.constraints = ""
+        draft.requiredCheck = "swift test\u{2028}echo unexpected"
+        #expect(!draft.isValid)
+        draft.requiredCheck = "make test"
+        draft.continuations = 17
+        #expect(!draft.isValid)
+        draft.continuations = 16
+        draft.parallelism = 17
+        #expect(!draft.isValid)
+        draft.parallelism = 0
+        #expect(draft.isValid)
+    }
+
     private func makeProject(id: String = "prj_1", git: Bool = true) -> VPProject {
         VPProject.with {
             $0.id = id

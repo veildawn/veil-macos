@@ -50,6 +50,7 @@ final class AttentionNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var seen: Set<String> = []
     private var delivered: [String: Set<String>] = [:]
     private var notifiedDeliveryIDs: Set<String> = []
+    private var needsDeliveryScan = false
     private var pending: [(action: String, info: [String: String], text: String)] = []
 
     private var center: UNUserNotificationCenter { UNUserNotificationCenter.current() }
@@ -82,21 +83,32 @@ final class AttentionNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Sidebar changes: finished turns, the Dock badge, and which threads need
     /// a live subscription so their requests can be shown.
-    func shellChanged(from old: ShellModel, to new: ShellModel, live: Bool) {
-        refreshDockBadge(needsYou: new.counts.needsYou)
+    func shellChanged(from old: ShellModel, to new: ShellModel, delta: VPShellDelta?) {
+        if delta == nil || new.counts.needsYou != old.counts.needsYou { refreshDockBadge(needsYou: new.counts.needsYou) }
         guard let host else { return }
-        for thread in new.threads.values where thread.pendingRequests > 0 { _ = host.threadStore(for: thread.id) }
-        if !live {
+        guard let delta, old.hasSnapshot else {
             // Seed existing deliveries on cold-boot/reconnect snapshot so we never replay old alerts.
+            for thread in new.threads.values where thread.pendingRequests > 0 { _ = host.threadStore(for: thread.id) }
             AttentionRules.seedTaskAlerts(from: new, notifiedDeliveryIDs: &notifiedDeliveryIDs)
+            needsDeliveryScan = false
             return
         }
-        guard UserDefaults.standard.object(forKey: Self.resultsKey) as? Bool ?? true else { return }
-        for thread in AttentionRules.finishedTurns(from: old, to: new) where !host.isShowing(thread.id) && !host.wasStoppedRecently(thread.id) {
+        // A single status tick should never scan all conversations. Resolve
+        // touched IDs against the final snapshot after removals and replays.
+        let updated = Set(delta.threads.map(\.id)).compactMap { new.threads[$0] }
+        for thread in updated where thread.pendingRequests > 0 { _ = host.threadStore(for: thread.id) }
+        guard UserDefaults.standard.object(forKey: Self.resultsKey) as? Bool ?? true else {
+            if !delta.tasks.isEmpty { needsDeliveryScan = true }
+            return
+        }
+        for thread in AttentionRules.finishedTurns(from: old, updated: updated) where !host.isShowing(thread.id) && !host.wasStoppedRecently(thread.id) {
             postResult(thread)
         }
         // RT-10 / MAC-32: Task delivery and task failure result notifications.
-        for alert in AttentionRules.taskAlerts(from: old, to: new, notifiedDeliveryIDs: &notifiedDeliveryIDs) {
+        guard needsDeliveryScan || !delta.tasks.isEmpty else { return }
+        let ids = needsDeliveryScan ? nil : Set(delta.tasks.map(\.id))
+        needsDeliveryScan = false
+        for alert in AttentionRules.taskAlerts(from: old, to: new, updatedIDs: ids, notifiedDeliveryIDs: &notifiedDeliveryIDs) {
             let tid = alert.task.threadID
             if !tid.isEmpty && (host.isShowing(tid) || host.wasStoppedRecently(tid)) { continue }
             postTaskAlert(alert)

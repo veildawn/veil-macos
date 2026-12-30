@@ -401,6 +401,42 @@ extension EngineStore {
         }
     }
 
+    package struct DecisionEntry: Sendable {
+        package let turnID: TurnID
+        package let ordinal: UInt32
+        package let index: UInt32
+        package let event: OrchestrationEvent
+    }
+
+    /// Read only the decision fields of the newest turns, using turn_thread.
+    /// An exclusive (turn, event) cursor also handles a single very busy turn.
+    package func decisions(in id: ThreadID, before: (ordinal: UInt32, index: UInt32)?,
+                           limit: Int) throws -> [DecisionEntry] {
+        struct Projection: Decodable {
+            let id: TurnID
+            let ordinal: UInt32
+            let rolledBack: Bool?
+            let decisions: [OrchestrationEvent]?
+        }
+        guard limit > 0 else { return [] }
+        return try pool.read { db in
+            let rows = try Data.fetchCursor(db, sql: """
+                SELECT data FROM turn WHERE thread_id = ? AND ordinal <= ? ORDER BY ordinal DESC
+                """, arguments: [id.rawValue, before?.ordinal ?? .max])
+            var result: [DecisionEntry] = []
+            while let data = try rows.next() {
+                let row = try Self.decode(Projection.self, data)
+                guard row.rolledBack != true, let events = row.decisions else { continue }
+                let end = before.flatMap { $0.ordinal == row.ordinal ? min(events.count, Int($0.index)) : nil }
+                for index in (0..<(end ?? events.count)).reversed() {
+                    result.append(.init(turnID: row.id, ordinal: row.ordinal, index: UInt32(index), event: events[index]))
+                    if result.count == limit { return result }
+                }
+            }
+            return result
+        }
+    }
+
     /// A thread's turns in order.
     public func turns(in threadID: ThreadID) throws -> [TurnRecord] {
         try pool.read { db in

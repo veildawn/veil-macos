@@ -157,10 +157,8 @@ struct MarkdownCalloutView: View {
     }
 
     private func contents(isChecklist: Bool) -> some View {
-        MarkdownStack(count: callout.blocks.count, spacing: 8) {
-            ForEach(callout.blocks.indices, id: \.self) { index in
-                MarkdownBlockView(block: callout.blocks[index], fontSize: size, muted: muted, isChecklist: isChecklist)
-            }
+        SearchableMarkdownStack(blocks: callout.blocks, spacing: 8) { block in
+            MarkdownBlockView(block: block, fontSize: size, muted: muted, isChecklist: isChecklist)
         }
     }
 }

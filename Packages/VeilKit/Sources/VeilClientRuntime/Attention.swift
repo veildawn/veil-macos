@@ -96,7 +96,11 @@ public enum AttentionRules {
     /// RT-10: Task-bound threads are excluded here because tasks emit dedicated
     /// delivery/failure notifications instead of duplicate turn-finished alerts.
     public static func finishedTurns(from old: ShellModel, to new: ShellModel) -> [VPThreadSummary] {
-        new.threads.values.filter { thread in
+        finishedTurns(from: old, updated: new.threads.values)
+    }
+
+    public static func finishedTurns(from old: ShellModel, updated: some Sequence<VPThreadSummary>) -> [VPThreadSummary] {
+        updated.filter { thread in
             guard thread.taskID.isEmpty, let before = old.threads[thread.id], !waitingOnParent(thread) else { return false }
             return thread.turnCompletedAtMs > 0 && thread.turnCompletedAtMs != before.turnCompletedAtMs
         }
@@ -133,6 +137,7 @@ public enum AttentionRules {
     public static func taskAlerts(
         from old: ShellModel,
         to new: ShellModel,
+        updatedIDs: Set<String>? = nil,
         notifiedDeliveryIDs: inout Set<String>
     ) -> [TaskAlert] {
         if !old.hasSnapshot {
@@ -140,8 +145,9 @@ public enum AttentionRules {
             return []
         }
 
+        let candidates = updatedIDs.map { ids in ids.compactMap { new.tasks[$0] } } ?? Array(new.tasks.values)
         var alerts: [TaskAlert] = []
-        for task in new.tasks.values.sorted(by: { $0.id < $1.id }) where !task.archived {
+        for task in candidates.sorted(by: { $0.id < $1.id }) where !task.archived {
             let previous = old.tasks[task.id]
             if task.stage == .awaitingReview, task.hasCurrentDelivery {
                 let deliveryID = task.currentDelivery.id

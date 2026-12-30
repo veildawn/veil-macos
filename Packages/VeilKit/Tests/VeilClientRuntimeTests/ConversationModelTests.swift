@@ -4,6 +4,40 @@ import VeilProtocol
 @testable import VeilClientRuntime
 
 @Suite struct ConversationModelTests {
+    @Test func appendsPreservePublishedTextAndRespectReplacementOrder() {
+        var model = ThreadModel()
+        let body = String(repeating: "已显示的内容 ", count: 1024)
+        let item = VPItem.with { $0.id = "live"; $0.kind = .assistantMessage; $0.text = body }
+        var preview = item
+        preview.id = "preview"
+        preview.textTruncated = true
+        model.apply(.with { $0.snapshot.items = [item, preview] }, seq: 1)
+        let visible = model
+        for i in 0..<20 {
+            model.apply(.with {
+                $0.delta.appends = [
+                    .with { $0.itemID = "live"; $0.text = "👋" },
+                    .with { $0.itemID = "preview"; $0.text = "ignored" },
+                    .with { $0.itemID = "missing"; $0.text = "ignored" }
+                ]
+            }, seq: UInt64(i + 2))
+        }
+        #expect(visible.items["live"]?.text == body)
+        #expect(model.items["live"]?.text == body + String(repeating: "👋", count: 20))
+        #expect(model.items["preview"] == preview)
+        #expect(model.items["missing"] == nil)
+        model.apply(.with {
+            $0.delta.appends = [
+                .with { $0.itemID = "preview"; $0.replace = true; $0.text = "重" },
+                .with { $0.itemID = "preview"; $0.text = "写" },
+                .with { $0.itemID = "live"; $0.replace = true }
+            ]
+        }, seq: 22)
+        #expect(model.completeText(for: "preview") == "重写")
+        #expect(model.completeText(for: "live") == "")
+        #expect(visible.items["preview"] == preview)
+    }
+
     @Test func delayedPageDoesNotRegressLiveTurnOrEnableRetryWithAPreview() {
         var model = ThreadModel()
         model.turns["current"] = .with { $0.id = "current"; $0.status = .completed }

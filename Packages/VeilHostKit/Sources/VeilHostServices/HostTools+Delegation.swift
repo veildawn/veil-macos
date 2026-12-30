@@ -17,16 +17,17 @@ extension HostToolCatalog {
             target = "Set member to the teammate’s name or ID to assign the work. Omit it only for an intentional self-assignment. Veil assigns an isolated workspace."
             fields["member"] = ["type": "string"]
         } else {
-            target = "Specify a role or an instance_id with an optional model."
+            target = "Specify a role or an instance_id with an optional model. Give each independent worker a distinct scope and expected evidence."
             fields["depends_on"] = ["type": "array", "items": ["type": "string"], "maxItems": 32,
                                     "description": "Earlier sibling thread IDs from this turn. Start only after all succeed. Their results are included as references."]
             fields["role"] = ["type": "string"]
             fields["instance_id"] = ["type": "string"]
             fields["model"] = ["type": "string"]
-            fields["workspace"] = ["type": "string", "enum": ["shared", "worktree", "readOnly"]]
+            fields["workspace"] = ["type": "string", "enum": ["shared", "worktree", "readOnly"],
+                                   "description": "Use readOnly for inspection. An explicit instance defaults to a separate Git worktree, or readOnly outside Git. Non-Git writes require explicit shared access. Roles retain their configured restrictions."]
         }
         return Tool(name: "veil_delegate_task",
-                    description: "Start an interactive child task. " + target + " End your turn and the result will return automatically.",
+                    description: "Start an interactive child task. " + target + " Dispatch independent tasks before ending your turn. Results return automatically.",
                     schema: obj(fields, required: ["task"]), readOnly: false)
     }
 
@@ -46,7 +47,7 @@ extension HostToolDispatcher {
         if name == "veil_task_status" {
             let target = args["thread_id"]?.string
             let children = await processor.read { state in
-                state.threads.values.filter { $0.parentThreadID == id && (target == nil || $0.id.rawValue == target) }
+                state.childThreads(of: id).filter { target == nil || $0.id.rawValue == target }
                     .sorted { $0.createdAt > $1.createdAt }.prefix(50).map { child in
                         (child, child.taskID.flatMap { state.tasks[$0] })
                     }
@@ -79,12 +80,15 @@ extension HostToolDispatcher {
         if parent.chat != nil || (parent.taskID != nil && turn.role?.member != nil) {
             return try await teamDelegation(args, id, parent: parent, turn: turn, instances: instances)
         }
-        guard let task = args["task"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+        let textFields: Set<String> = ["role", "instance_id", "model", "task", "title", "workspace"]
+        guard let fields = args.object, Set(fields.keys).isSubset(of: textFields.union(["depends_on"])),
+              textFields.allSatisfy({ fields[$0] == nil || fields[$0]?.string != nil }),
+              let task = args["task"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
               !task.isEmpty, task.utf8.count <= 65536 else { return errorResult("invalid_delegation") }
         let config = OrchestrationStore(store: store, resolver: RoleResolver(instances: instances, now: Date()))
         var root = parent
         while let next = root.parentThreadID, let row = try store.thread(next) { root = row }
-        let profile = try config.read(thread: root.id).effective
+        let profile = try config.effectiveProfile(thread: root)
         let mode = min(parent.runtimeMode, parent.delegation?.role.ceiling ?? .fullAccess)
         var role: VPRoleProfile
         if let roleID = args["role"]?.string {
@@ -95,11 +99,17 @@ extension HostToolDispatcher {
             guard let instance = args["instance_id"]?.string else { return errorResult("missing_role_or_instance") }
             role = .with {
                 $0.id = "explicit"
-                $0.selection.instanceID = instance
-                $0.selection.model = args["model"]?.string ?? ""
+                if instance == turn.selection.instance.rawValue, args["model"] == nil {
+                    $0.selection = VPMap.selection(turn.selection)
+                } else {
+                    $0.selection.instanceID = instance
+                    $0.selection.model = args["model"]?.string ?? ""
+                }
                 $0.ceiling = VPMap.mode(mode)
-                $0.workspace = .worktree
-                $0.maxConcurrent = 1
+                $0.workspace = parent.workspace.isGit ? .worktree : .readOnly
+                // An explicit target has no configured role semaphore. The
+                // engine applies fan-out, host, project, root and writer limits.
+                $0.maxConcurrent = UInt32(EngineConfig.limitRange.upperBound)
             }
         }
         if let value = args["workspace"]?.string {
@@ -108,14 +118,14 @@ extension HostToolDispatcher {
             case "shared" where role.workspace == .shared: break
             case "shared" where args["role"] == nil:
                 // Outside a repository, an explicit target can only share the parent.
-                if let project = parent.projectID, try store.project(project)?.git != nil {
-                    return errorResult("workspace_policy")
-                }
+                if parent.workspace.isGit { return errorResult("workspace_policy") }
                 role.workspace = .shared
+            case "worktree" where !parent.workspace.isGit: return errorResult("worktree_requires_git")
             case "worktree" where role.workspace == .shared || role.workspace == .worktree: role.workspace = .worktree
             default: return errorResult("workspace_policy")
             }
         }
+        guard role.workspace != .worktree || parent.workspace.isGit else { return errorResult("worktree_requires_git") }
         let assignment: RoleAssignment
         do { assignment = try config.resolver.resolve(role, parent: mode) }
         catch let failure as DomainError {
@@ -136,7 +146,9 @@ extension HostToolDispatcher {
                 job.dependencies.append(dependency)
             }
         }
-        var spec = NewThread(projectID: parent.projectID, title: String(task.prefix(80)),
+        let title = args["title"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let label = (title.isEmpty ? task : title).prefix(while: { !$0.isNewline }).prefix(80)
+        var spec = NewThread(projectID: parent.projectID, title: String(label),
                              workspaceMode: assignment.isolated ? .worktree : .main,
                              selection: assignment.selection, runtimeMode: assignment.ceiling,
                              initialMessage: MessageInput(text: task, threadRefs: job.dependencies))
@@ -156,6 +168,7 @@ extension HostToolDispatcher {
         guard case let .thread(child, _) = receipt.result else { throw DomainError(VPErrorCode.hostInternal) }
         return jsonResult(["ok": true, "thread_id": JSON(child.rawValue), "role": JSON(role.id),
                            "instance_id": JSON(assignment.selection.instance.rawValue), "model": JSON(assignment.selection.model ?? ""),
+                           "workspace": JSON(assignment.readOnly ? "readOnly" : assignment.isolated ? "worktree" : "shared"),
                            "fallback": JSON(assignment.fallback)])
     }
 

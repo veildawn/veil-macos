@@ -378,8 +378,11 @@ private struct NativeScrollerAnchor: NSViewRepresentable {
     final class Anchor: NSView {
         var onAttach: (@MainActor (NSScrollView) -> Void)?
         var onLiveScroll: (@MainActor (TimelineScrollEvent) -> Void)?
-        var active = false
+        var active = false {
+            didSet { if !active { lastOrigin = nil; selectionOwner = nil } }
+        }
         private weak var observedScroll: NSScrollView?
+        private weak var selectionOwner: MarkdownTextView?
         private var lastOrigin: CGFloat?
 
         override func viewDidMoveToWindow() {
@@ -397,8 +400,27 @@ private struct NativeScrollerAnchor: NSViewRepresentable {
                 if let old = observedScroll { center.removeObserver(self, name: name, object: old) }
                 if let scroll { center.addObserver(self, selector: #selector(liveScroll), name: name, object: scroll) }
             }
+            let selection = NSTextView.didChangeSelectionNotification
+            center.removeObserver(self, name: selection, object: nil)
+            if scroll != nil { center.addObserver(self, selector: #selector(selectionChanged), name: selection, object: nil) }
             observedScroll = scroll
             lastOrigin = nil
+            selectionOwner = nil
+        }
+
+        @objc private func selectionChanged(_ notification: Notification) {
+            guard active, let text = notification.object as? MarkdownTextView, !text.isRestoringSelection else { return }
+            if text.selectedRange().length == 0 {
+                guard selectionOwner === text else { return }
+                selectionOwner = nil
+                onLiveScroll?(.clearedSelection)
+            } else if selectionOwner !== text, text.window?.firstResponder === text,
+                      let scroll = observedScroll, text.isDescendant(of: scroll) {
+                // Nested code blocks have their own horizontal scroll view.
+                // Track only the start of a selection, not each drag step.
+                selectionOwner = text
+                onLiveScroll?(.selectedText)
+            }
         }
 
         @objc private func liveScroll(_ notification: Notification) {
@@ -411,10 +433,14 @@ private struct NativeScrollerAnchor: NSViewRepresentable {
             case NSScrollView.didLiveScrollNotification:
                 guard let previous = lastOrigin else { return }
                 lastOrigin = clip.bounds.minY
-                // Ignore elastic return from below the bottom edge.
-                if clip.bounds.minY < previous, clip.bounds.maxY < clip.documentRect.maxY,
-                   clip.documentRect.height > clip.bounds.height {
+                // Track reversals during a prepend, excluding elastic returns.
+                let bounds = clip.bounds
+                let document = clip.documentRect
+                guard document.height > bounds.height else { return }
+                if bounds.minY < previous, bounds.maxY < document.maxY {
                     onLiveScroll?(.movedUp)
+                } else if bounds.minY > previous, bounds.minY > document.minY {
+                    onLiveScroll?(.movedDown)
                 }
             case NSScrollView.didEndLiveScrollNotification:
                 guard lastOrigin != nil else { return }

@@ -189,6 +189,7 @@ public enum ThreadDismissal {
 /// Right-hand destination active for a single thread: floating overview or docked tools sidebar.
 public enum ThreadRightPane: String, Hashable, Sendable {
     case overview
+    case orchestration
     case tools
 }
 
@@ -236,8 +237,8 @@ public struct ThreadRightPanes: Equatable, Sendable {
             return
         }
         switch pane {
-        case .overview:
-            states[threadID] = ThreadRightPaneState(pane: .overview, isExpanded: false)
+        case .overview, .orchestration:
+            states[threadID] = ThreadRightPaneState(pane: pane)
         case .tools:
             let expanded = states[threadID]?.pane == .tools ? (states[threadID]?.isExpanded ?? false) : false
             states[threadID] = ThreadRightPaneState(pane: .tools, isExpanded: expanded)

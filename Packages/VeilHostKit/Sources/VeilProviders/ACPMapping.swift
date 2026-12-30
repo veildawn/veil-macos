@@ -222,18 +222,22 @@ enum ACPMapping {
     /// agents use that code for many setup failures, and a missing session is
     /// not a reason to send the user to sign in again.
     static func setupFailure(_ error: JSONRPCConnection.RemoteError, driver: String, instance: InstanceID,
-                             attemptedResume: Bool) -> DomainError {
+                             resumeSessionID: String?) -> DomainError {
+        guard let resumeSessionID else { return failure(error, driver: driver, instance: instance) }
+        let kind = ProviderFailureClassifier.classify(message: error.message, data: error.data, attemptedResume: true)
         // Preserve the refusal for the host's skill refresh. Some ACP peers
         // also use -32000 for sign-in errors, which would drop this detail.
-        if attemptedResume, error.code == -32000,
-           ProviderFailureClassifier.classify(message: error.message, data: error.data, attemptedResume: true) == .unknown {
+        if error.code == -32000, kind == .unknown {
             let text = ProviderFailureClassifier.text(message: error.message, data: error.data)
             if text.localizedCaseInsensitiveContains("already has an active writer") {
                 return DomainError(VPErrorCode.providerProtocolError, ["driver": driver, "message": text])
             }
         }
-        if attemptedResume,
-           ProviderFailureClassifier.classify(message: error.message, data: error.data, attemptedResume: true) == .sessionNotFound {
+        // ACP resource_not_found can also refer to files. mcode identifies
+        // a missing session by returning its exact native ID in data.uri.
+        let missingSession = error.code == -32002 && kind == .unknown && !resumeSessionID.isEmpty
+            && error.data?["uri"]?.string == resumeSessionID
+        if kind == .sessionNotFound || missingSession {
             return DomainError(VPErrorCode.providerSessionLost, [
                 "driver": driver, "message": ProviderFailureClassifier.text(message: error.message, data: error.data),
             ])
@@ -272,7 +276,10 @@ enum ACPMapping {
         func number(_ key: String) -> UInt64 { obj[key]?.tokenCount ?? 0 }
         let cached = number("cachedReadTokens")
         let rawInput = number("inputTokens")
-        let inputTokens = excludingCache ? rawInput + cached : rawInput
+        // With disjoint input buckets, cache creation also consumes input
+        // tokens. Only reads are cache hits. Each wire count fits in Int64.
+        let (combined, overflow) = (rawInput + cached).addingReportingOverflow(number("cachedWriteTokens"))
+        let inputTokens = excludingCache ? (overflow ? UInt64.max : combined) : rawInput
         let reasoning = obj["thoughtTokens"]?.tokenCount ?? number("reasoningTokens")
         return Usage(inputTokens: inputTokens, cachedInputTokens: cached, outputTokens: number("outputTokens"),
                      reasoningTokens: reasoning)
@@ -633,6 +640,7 @@ enum ACPMapping {
             let commandLine = command(call)
             let workdir = tools.workdirKey.flatMap { rawInput?[$0]?.string }
             let details = CommandDetails(command: commandLine, cwd: cwd ?? workdir, exitCode: code,
+                                         durationMillis: tools.commandDuration?(call),
                                          outputSummary: output.map { ProviderMapping.summarize($0) }, outputBytes: output.map { UInt64($0.utf8.count) })
             return AgentItem(nativeID: id, kind: .command, status: status,
                              text: ProviderMapping.commandCaption(rawInput, command: commandLine),
@@ -809,9 +817,9 @@ enum ACPMapping {
     static func lineCounts(old: String, new: String) -> (Int, Int) {
         func splitLines(_ text: String) -> [Substring] {
             guard !text.isEmpty else { return [] }
-            let normalized = text.hasSuffix("\n") ? text.dropLast() : Substring(text)
-            guard !normalized.isEmpty else { return [] }
-            return normalized.split(separator: "\n", omittingEmptySubsequences: false)
+            var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            if lines.last?.isEmpty == true { lines.removeLast() }
+            return lines
         }
         var remaining: [Substring: Int] = [:]
         for line in splitLines(old) { remaining[line, default: 0] += 1 }

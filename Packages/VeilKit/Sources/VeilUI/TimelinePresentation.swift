@@ -1,3 +1,4 @@
+import Darwin
 import Observation
 import VeilClientRuntime
 import VeilProtocol
@@ -39,6 +40,10 @@ public final class TimelinePresentation {
         @ObservationIgnored public fileprivate(set) var tracksTurnActive: Bool
         @ObservationIgnored public fileprivate(set) var version: UInt64 = 1
         @ObservationIgnored public fileprivate(set) var unobservedValue: TimelineRow
+        var isStreamingReply: Bool {
+            guard case let .assistant(item) = unobservedValue else { return false }
+            return item.status == .inProgress
+        }
         public var value: TimelineRow {
             access(keyPath: \.value)
             return unobservedValue
@@ -137,11 +142,107 @@ public final class TimelinePresentation {
     public let terminalAssistantItemIDs: Set<String>
     public let sessionBoundaryTurnOrdinals: Set<UInt32>
     public let sessionBoundaryTurnIDs: Set<String>
+    /// Only orchestration views pay to index these. Search still sees every original row.
+    @ObservationIgnored public private(set) lazy var deliveryGroups = DeliveryGroups(rows: chatRules == nil ? rows : [])
+
+    public struct DeliveryGroups {
+        public private(set) var batches: [String: [VPItem]] = [:]
+        public private(set) var hidden: Set<String> = []
+
+        @MainActor fileprivate init(rows: [Row]) {
+            var head: VPItem?
+            for row in rows {
+                guard case let .notice(item) = row.unobservedValue, item.kind == .notice,
+                      item.notice.code == "role.returned", item.status == .completed,
+                      !item.turnID.isEmpty, item.notice.args["member"] == nil,
+                      item.notice.args["thread"]?.isEmpty == false else {
+                    head = nil
+                    continue
+                }
+                if let first = head, first.turnID == item.turnID {
+                    batches[first.id, default: [first]].append(item)
+                    hidden.insert(item.id)
+                } else {
+                    // A single delivery also needs a link and its original outcome.
+                    // Preserve the old notice for legacy deliveries without a status.
+                    if item.notice.args["outcome"] != nil { batches[item.id] = [item] }
+                    head = item
+                }
+            }
+        }
+    }
+
     private let hiddenLiveNoticeRowIDs: Set<String>
     private let foldTurnByHiddenRowID: [String: String]
     @ObservationIgnored private var runningCounts: [String: Int] = [:]
     @ObservationIgnored private var listIndices: [String: Int] = [:]
     @ObservationIgnored private var streams: [String: (row: Row, offset: Int?)] = [:]
+    // The row order and folds are immutable for one presentation. Patches
+    // update the same row objects, so neither cache retains copies of text.
+    @ObservationIgnored private var lastStack: (expanded: Set<String>, omitted: Set<String>, rows: [Row])?
+
+    struct HistoryLayout {
+        var isolatedRows: Set<String> = []
+        var usesPages = false
+    }
+
+    // Freeze the layout boundaries for this presentation. A token landing
+    // in the last row must not move that row into a different stack.
+    @ObservationIgnored lazy var historyLayout: HistoryLayout = {
+        var candidates: [(id: String, weight: Int)] = []
+        var usesPages = false
+        let tailID = rows.last?.id
+        for row in rows {
+            var text: String
+            switch row.unobservedValue {
+            case .assistant(let item), .user(let item): text = item.text
+            default: continue
+            }
+            let bytes = text.utf8.count
+            guard bytes >= 128 else { continue }
+            // A screenful of short lines (especially code) can shift a
+            // lazy estimate enough to move a reader out of the history
+            // prefetch range. Retain measured heights for these rows, but
+            // reserve eager layout for much larger outliers.
+            let breaks = bytes >= 8192 ? 0 : text.withUTF8(Self.boundedLineBreaks)
+            if row.id != tailID, bytes >= 4096 || breaks >= 32 { usesPages = true }
+            if bytes >= 8192 || breaks >= 64 {
+                candidates.append((row.id, max(64, bytes / 128)))
+            }
+        }
+        // Bound the number of always-mounted messages even when a history
+        // contains many long replies of similar size.
+        if candidates.count > 4 {
+            let threshold = candidates.map(\.weight).sorted(by: >)[4] * 2
+            candidates.removeAll { $0.weight < threshold }
+        }
+        var isolated = Set(candidates.map(\.id))
+        // A reply that starts with a few tokens can grow to many screens.
+        // Keep its height out of the estimates for earlier turns from the
+        // first layout, without moving the row as each token arrives.
+        if let tail = rows.last, tail.isStreamingReply {
+            isolated.insert(tail.id)
+        }
+        return HistoryLayout(isolatedRows: isolated, usesPages: usesPages)
+    }()
+
+    private nonisolated static func boundedLineBreaks(_ bytes: UnsafeBufferPointer<UInt8>) -> Int {
+        guard let base = bytes.baseAddress else { return 0 }
+        var cursor = UnsafeRawPointer(base)
+        let end = cursor + bytes.count
+        for count in 0..<64 {
+            guard cursor < end, let newline = memchr(cursor, 10, end - cursor) else { return count }
+            cursor = UnsafeRawPointer(newline) + 1
+        }
+        return 64
+    }
+
+    @ObservationIgnored private lazy var foldAnchorByTurn = Dictionary(
+        turnFoldsByAnchor.values.map { ($0.turnID, $0.anchorRowID) }, uniquingKeysWith: { first, _ in first }
+    )
+    @ObservationIgnored private lazy var rowOffsets = Dictionary(
+        rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first }
+    )
     // Only unfinished steps, so streaming updates never scan the history.
     private var runningSteps: [String: (turn: String, ordinal: UInt64, kind: VPItemKind)] = [:]
 
@@ -417,6 +518,7 @@ public final class TimelinePresentation {
                     positions[item.id] = (row, index)
                 }
             case let .notice(item):
+                positions[item.id] = (row, nil)
                 if item.error.code == "provider.upstream_retrying", item.status == .inProgress {
                     retry = item
                     hiddenNotices.insert(row.id)
@@ -429,7 +531,8 @@ public final class TimelinePresentation {
                         hiddenNotices.insert(row.id)
                     }
                 }
-            default: break
+            case .plan, .agentSwitch:
+                positions[row.id] = (row, nil)
             }
         }
 
@@ -582,14 +685,20 @@ public final class TimelinePresentation {
         return index
     }
 
+    func rowOffset(for rowID: String) -> Int? { rowOffsets[rowID] }
+
+    func fold(for turnID: String) -> TurnFold? {
+        foldAnchorByTurn[turnID].flatMap { turnFoldsByAnchor[$0] }
+    }
+
+    public func row(containing itemID: String) -> Row? { streams[itemID]?.row }
+
     /// A page may extend a group backwards. Its former first item still
     /// exists but the scroll target is now the group's new first item.
     public func scrollRowID(for itemID: String) -> String? {
-        if let row = streams[itemID]?.row.id { return row }
-        if itemID.hasPrefix("turn-fold:"), let fold = turnFoldsByAnchor.values.first(where: { $0.id == itemID }) {
-            return fold.anchorRowID
-        }
-        return rows.first(where: { $0.id == itemID })?.id
+        if let row = row(containing: itemID) { return row.id }
+        guard itemID.hasPrefix(TurnFold.idPrefix) else { return nil }
+        return foldAnchorByTurn[String(itemID.dropFirst(TurnFold.idPrefix.count))]
     }
 
     /// Keep receipts visible on the fold while their original steps are collapsed.
@@ -600,7 +709,7 @@ public final class TimelinePresentation {
         for question in questions {
             guard var id = questionRowID(question) else { continue }
             if let turn = foldTurnByHiddenRowID[id], !expandedTurns.contains(turn),
-               let fold = turnFoldsByAnchor.values.first(where: { $0.turnID == turn }) {
+               let fold = fold(for: turn) {
                 id = fold.anchorRowID
             }
             receipts[id, default: []].append(question)
@@ -631,13 +740,16 @@ public final class TimelinePresentation {
         }?.id
     }
 
-    func stackRows(expandedTurns: Set<String>) -> [Row] {
+    func stackRows(expandedTurns: Set<String>, omitting omitted: Set<String> = []) -> [Row] {
         // Share the original array when nothing is folded.
-        if hiddenLiveNoticeRowIDs.isEmpty && foldTurnByHiddenRowID.isEmpty { return rows }
-        return rows.filter { row in
-            turnFoldsByAnchor[row.id] != nil || row.id == workingAnchorRowID
-                || !isRowHidden(row.id, expandedTurns: expandedTurns)
+        if omitted.isEmpty && hiddenLiveNoticeRowIDs.isEmpty && foldTurnByHiddenRowID.isEmpty { return rows }
+        if let lastStack, lastStack.expanded == expandedTurns, lastStack.omitted == omitted { return lastStack.rows }
+        let visible = rows.filter { row in
+            !omitted.contains(row.id) && (turnFoldsByAnchor[row.id] != nil || row.id == workingAnchorRowID
+                || !isRowHidden(row.id, expandedTurns: expandedTurns))
         }
+        lastStack = (expandedTurns, omitted, visible)
+        return visible
     }
 
     public func isRowHidden(_ rowID: String, expandedTurns: Set<String>) -> Bool {
@@ -858,90 +970,5 @@ public enum ThreadForkPolicy {
         guard item.ordinal > 0, item.ordinal <= thread.forkThroughOrdinal, item.status == .completed,
               item.kind == .assistantMessage || item.kind == .userMessage else { return false }
         return item.turnID.isEmpty || (turn?.id == item.turnID && turn?.rolledBack == false && turn?.status != .queued)
-    }
-}
-
-public enum TurnRollbackPolicy {
-    /// These failures happen before the agent receives the turn, so retry it directly.
-    public static func isWorkspacePreflightFailure(_ turn: VPTurn) -> Bool {
-        guard turn.status == .failed, turn.hasError else { return false }
-        return [VPErrorCode.workspaceFolderDenied, VPErrorCode.workspaceFolderTimeout,
-                VPErrorCode.workspaceFolderUnavailable, VPErrorCode.projectPathNotFound].contains(turn.error.code)
-    }
-
-    /// Only the last unsuccessful prompt can be reused without rewinding
-    /// history. A partial reply, tool execution or a second input changes that.
-    public static func canRestoreDraft(
-        itemID: String, turnID: String, threadID: String,
-        turns: [String: VPTurn], items: some Sequence<VPItem>
-    ) -> Bool {
-        guard !turnID.isEmpty, !itemID.isEmpty, let turn = turns[turnID],
-              turn.threadID == threadID, !turn.rolledBack,
-              [.failed, .interrupted, .limited].contains(turn.status),
-              turn.changeStats.files == 0,
-              turn.inputItemID == itemID,
-              !turns.values.contains(where: { $0.threadID == threadID && $0.ordinal > turn.ordinal }) else { return false }
-        var foundInput = false
-        for item in items where item.turnID == turnID {
-            switch item.kind {
-            case .userMessage:
-                guard item.id == itemID, item.status != .interrupted else { return false }
-                foundInput = true
-            case .notice, .error, .agentSwitch: continue
-            case .assistantMessage, .reasoning:
-                if !item.text.isEmpty || item.textTruncated || !item.attachments.isEmpty { return false }
-            default: return false
-            }
-        }
-        return foundInput
-    }
-
-    public static func canRollback(
-        turnID: String,
-        threadID: String? = nil,
-        activeSessionID: String,
-        rollbackBlockedThrough: UInt32 = 0,
-        threadSelection: VPModelSelection?,
-        currentProvider: VPProviderInstance?,
-        providers: [String: VPProviderInstance],
-        turns: [String: VPTurn],
-        sessionBoundaryTurnOrdinals: Set<UInt32> = [],
-        sessionBoundaryTurnIDs: Set<String>? = nil,
-        isBusy: Bool
-    ) -> Bool {
-        guard !isBusy,
-              !turnID.isEmpty,
-              let currentProvider,
-              currentProvider.capabilities.rollback,
-              let targetTurn = turns[turnID], targetTurn.ordinal > rollbackBlockedThrough,
-              [.completed, .interrupted, .failed, .limited].contains(targetTurn.status),
-              targetTurn.startedAtMs > 0, !targetTurn.rolledBack,
-              !isWorkspacePreflightFailure(targetTurn) else {
-            return false
-        }
-        if let threadID, !threadID.isEmpty, !targetTurn.threadID.isEmpty, targetTurn.threadID != threadID {
-            return false
-        }
-        guard !activeSessionID.isEmpty, targetTurn.rollbackSessionID == activeSessionID else { return false }
-        let currentInstanceID = (threadSelection?.instanceID.isEmpty == false)
-            ? threadSelection!.instanceID
-            : currentProvider.id
-        func matchesCurrentRollbackProvider(_ turn: VPTurn) -> Bool {
-            if !turn.selection.instanceID.isEmpty {
-                return turn.selection.instanceID == currentInstanceID
-                    && (providers[turn.selection.instanceID]?.capabilities.rollback ?? currentProvider.capabilities.rollback)
-            }
-            return !turn.driver.isEmpty && turn.driver == currentProvider.driver
-        }
-        guard matchesCurrentRollbackProvider(targetTurn) else { return false }
-        for turn in turns.values where turn.threadID == targetTurn.threadID && turn.ordinal > targetTurn.ordinal && turn.startedAtMs > 0 {
-            if turn.rolledBack || turn.rollbackSessionID.isEmpty { continue }
-            if turn.rollbackSessionID != activeSessionID { return false }
-            let isBoundary = sessionBoundaryTurnIDs?.contains(turn.id) ?? sessionBoundaryTurnOrdinals.contains(turn.ordinal)
-            if !matchesCurrentRollbackProvider(turn) || isBoundary {
-                return false
-            }
-        }
-        return true
     }
 }

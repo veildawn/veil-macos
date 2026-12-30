@@ -109,7 +109,8 @@ public struct NewThread: Sendable, Equatable {
     public var initialRoute: ModelSelection?
     public var sideChatParent: ThreadID?
     public var orchestrationPrompt: String?
-    public var delegation: Delegation?
+    package var initialPolicy: OrchestrationPolicy?
+    @StoredDelegation public var delegation: Delegation? = nil
     public var forkedFromThreadID: ThreadID?
     public var forkedUpToOrdinal: UInt64?
     /// A team chat (MA-50). Its first message, if any, names the member who answers.
@@ -184,7 +185,7 @@ public enum Command: Sendable {
     case pipelineTerminal(ThreadID, ItemID, String)
     case pipelineVerified(ThreadID, ItemID, Int32?)
     indirect case delegate(NewThread, maxDepth: Int, maxFanout: Int)
-    case orchestrationPolicy(ThreadID, OrchestrationPolicy)
+    case orchestrationPolicy(ThreadID, OrchestrationPolicy, expected: OrchestrationPolicy? = nil)
     case goalReport(ThreadID, TurnID, SessionID, GoalReport)
     case externalDecision(TurnID, String, Double?, String)
     case configureOrchestration(ThreadID, WorkMode, ModelSelection?, String?)

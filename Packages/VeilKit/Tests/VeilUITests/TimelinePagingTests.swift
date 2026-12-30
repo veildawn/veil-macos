@@ -5,6 +5,42 @@ import VeilProtocol
 @testable import VeilUI
 
 @Suite @MainActor struct TimelinePagingTests {
+    @Test func delegationDeliveriesGroupOnlyAdjacentSiblingsAndRemainSearchable() {
+        func delivery(_ id: String, _ turn: String, member: Bool = false) -> VPItem {
+            .with {
+                $0.id = id
+                $0.turnID = turn
+                $0.kind = .notice
+                $0.status = .completed
+                $0.notice.code = "role.returned"
+                $0.notice.args = ["thread": "child-\(id)", "role": "role-\(id)"]
+                if member { $0.notice.args["member"] = "Member" }
+            }
+        }
+        let rows = [delivery("a", "1"), delivery("b", "1"), delivery("c", "2"), delivery("d", "2", member: true),
+                    delivery("e", "2"), VPItem.with { $0.id = "msg"; $0.kind = .assistantMessage; $0.turnID = "2" },
+                    delivery("f", "2"), delivery("g", "2")]
+        let timeline = TimelinePresentation(rows)
+        let groups = timeline.deliveryGroups
+        #expect(groups.hidden == ["b", "g"])
+        #expect(groups.batches["a"]?.map(\.id) == ["a", "b"])
+        #expect(groups.batches["f"]?.map(\.id) == ["f", "g"])
+        #expect(timeline.stackRows(expandedTurns: [], omitting: groups.hidden).map(\.id) == ["a", "c", "d", "e", "msg", "f"])
+        #expect(timeline.stackRows(expandedTurns: []).map(\.id) == rows.map(\.id))
+        #expect(TimelineSearch.matches(timeline.rows[1].value, needle: "role-b"))
+        #expect(TimelinePresentation(rows, chat: .init()).deliveryGroups.batches.isEmpty)
+        var failed = delivery("failed", "a")
+        failed.notice.args["outcome"] = "failed"
+        var success = delivery("ready", "a")
+        success.notice.args["outcome"] = "completed"
+        #expect(TimelinePresentation([failed]).deliveryGroups.batches["failed"] == [failed])
+        let mixed = TimelinePresentation([success, failed]).deliveryGroups
+        #expect(mixed.batches["ready"] == [success, failed])
+        #expect(mixed.hidden == ["failed"])
+        failed.status = .failed
+        #expect(TimelinePresentation([success, failed]).deliveryGroups.hidden.isEmpty)
+    }
+
     @Test func historyPrefetchLoadsBeforeTopWithoutFightingBottomOrRestore() {
         let metrics = ScrollViewportMetrics(contentHeight: 4_000, viewportHeight: 800, visibleMinY: 500, visibleMaxY: 1_300)
         #expect(HistoryPrefetch.shouldLoad(metrics: metrics, hasMoreBefore: true, isFollowingBottom: false, isRestoring: false))
@@ -148,7 +184,7 @@ import VeilProtocol
         var model = ThreadModel()
         let first = source("tool-1", 1, .toolCall, .completed)
         model.prepend(.with { $0.items = [first] })
-        var view = TimelinePresentation(model.timeline, activeTurnID: "live")
+        let view = TimelinePresentation(model.timeline, activeTurnID: "live")
         let row = try #require(view.rows.last)
         var itemMap = [first.id: first]
         var order = [first.id]

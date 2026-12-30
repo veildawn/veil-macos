@@ -6,6 +6,23 @@ import VeilTestSupport
 @testable import VeilUI
 
 @Suite struct WorkspaceColumnsTests {
+    @Test func progressNeverSqueezesTheComposerBelowItsReadingWidth() {
+        for width in stride(from: 350, through: 1540, by: 7) {
+            for height in [520, 760, 1050] {
+                let size = CGSize(width: width, height: height)
+                let panel = ConversationPanelKind.orchestration.layout(in: size)
+                #expect(panel.width >= 290 && panel.width <= size.width)
+                if panel.stacked {
+                    #expect(panel.width == size.width)
+                    #expect(size.height - panel.height >= 350)
+                } else {
+                    #expect(size.width - panel.width >= 328 && panel.width <= 382)
+                    #expect(panel.height == size.height)
+                }
+            }
+        }
+    }
+
     @Test func defaultWindowHonorsPreferredWidths() {
         let layout = WorkspaceColumns(width: 1320, sidebar: 264, inspector: .expanded(preferredWidth: 560))
         #expect(layout.sidebarWidth == 264)
@@ -381,6 +398,41 @@ import VeilTestSupport
         try await waitUntil { model.timelineMounted }
         #expect(!hasSpinner(in: root))
         #expect(model.dockFrame == initialDock)
+    }
+
+    private struct ReadyPage: View {
+        let onBuild: () -> Void
+
+        var body: some View {
+            ConversationStage(state: .ready, dockHeight: 48, timeline: content,
+                              failure: { EmptyView() }, dock: content)
+        }
+
+        private func content() -> some View {
+            onBuild()
+            return Color.clear.frame(height: 48)
+        }
+    }
+
+    @MainActor
+    @Test func activatingAReadyPageDoesNotRebuildItsTimelineAndDock() throws {
+        _ = NSApplication.shared
+        var builds = 0
+        let page = ReadyPage { builds += 1 }
+        let host = NSHostingView(rootView: page.environment(\.isThreadPageActive, true))
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 720, height: 550),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let initial = builds
+        try #require(initial >= 2)
+        for active in [false, true, false, true] {
+            host.rootView = page.environment(\.isThreadPageActive, active)
+            host.layoutSubtreeIfNeeded()
+        }
+        #expect(builds == initial)
     }
 
     @MainActor

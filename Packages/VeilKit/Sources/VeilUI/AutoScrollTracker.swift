@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Native scroll view events arrive before SwiftUI publishes the next layout.
 public enum TimelineScrollEvent: Sendable {
-    case began, movedUp, ended
+    case began, movedUp, movedDown, ended
+    case selectedText, clearedSelection
 }
 
 /// Quantized layout snapshot of a scroll view's content and visible viewport.
@@ -77,7 +78,14 @@ public struct AutoScrollTracker: Sendable {
     private var programmaticDeadline: TimeInterval?
     private var reflowDeadline: TimeInterval?
     private var priorBottom: (offset: CGFloat, deadline: TimeInterval)?
-    private var lastUserScrollWasUpward = false
+    // An upward step can be released once everything fits. A selection
+    // still protects the first line that will grow beyond the viewport.
+    private enum Hold { case reading, selection }
+    private var hold: Hold?
+
+    private var canResume: Bool {
+        isNearBottom && (hold == nil || (hold == .reading && scrollRange <= 1))
+    }
 
     public init(
         following: Bool = true,
@@ -119,12 +127,13 @@ public struct AutoScrollTracker: Sendable {
         programmaticDeadline = nil
         reflowDeadline = nil
         priorBottom = nil
-        lastUserScrollWasUpward = false
+        hold = nil
     }
 
     /// Disengages auto-follow before an explicit jump away from the bottom.
     public mutating func pauseFollowing() {
         isFollowing = false
+        if hold == .selection { hold = nil }
         programmaticDeadline = nil
         reflowDeadline = nil
         priorBottom = nil
@@ -135,7 +144,7 @@ public struct AutoScrollTracker: Sendable {
     public mutating func requestScrollToBottom(animated: Bool, now: TimeInterval) -> Action {
         isFollowing = true
         isUserInteracting = false
-        lastUserScrollWasUpward = false
+        hold = nil
         programmaticDeadline = now + programmaticGuardDuration
         return .scrollToBottom(animated: animated)
     }
@@ -144,13 +153,40 @@ public struct AutoScrollTracker: Sendable {
     /// layout pass, hiding a wheel step from the document geometry observer.
     public mutating func handleLiveScroll(_ event: TimelineScrollEvent, now: TimeInterval) -> Action {
         switch event {
+        case .selectedText:
+            if isFollowing && !isUserInteracting {
+                pauseFollowing()
+                hold = .selection
+            }
+            return .none
+        case .clearedSelection:
+            releaseSelection()
+            return .none
         case .began, .ended:
             return handleScrollPhase(interacting: event == .began, now: now)
         case .movedUp:
-            lastUserScrollWasUpward = true
+            hold = .reading
             pauseFollowing()
             return .none
+        case .movedDown:
+            // A real reversal can coincide with measuring a lazily mounted
+            // row. Let geometry decide when the bottom is actually in reach.
+            hold = nil
+            return .none
         }
+    }
+
+    private mutating func releaseSelection() {
+        guard hold == .selection else { return }
+        isFollowing = distanceFromBottom <= 1
+        hold = isFollowing ? nil : .reading
+    }
+
+    /// A retained page may lose its scroll view in the middle of a gesture.
+    /// Release the gesture without scrolling an invisible document.
+    public mutating func cancelInteraction() {
+        isUserInteracting = false
+        releaseSelection()
     }
 
     /// Updates active user scroll interaction state from `ScrollPhase`.
@@ -162,6 +198,7 @@ public struct AutoScrollTracker: Sendable {
         let wasInteracting = isUserInteracting
         isUserInteracting = interacting
         if interacting {
+            if hold == .selection { hold = nil }
             programmaticDeadline = nil
             reflowDeadline = nil
             priorBottom = nil
@@ -172,7 +209,7 @@ public struct AutoScrollTracker: Sendable {
                 programmaticDeadline = now + programmaticGuardDuration
                 return .scrollToBottom(animated: false)
             }
-            if !isFollowing && isNearBottom && (!lastUserScrollWasUpward || scrollRange <= 1) {
+            if !isFollowing && canResume {
                 isFollowing = true
             }
         }
@@ -221,6 +258,9 @@ public struct AutoScrollTracker: Sendable {
             let minYDelta = metrics.boundedMinY - previous.boundedMinY
             let distDelta = metrics.distanceFromBottom - previous.distanceFromBottom
             let resizing = (isResizing || previous.viewportWidth != metrics.viewportWidth) && !isUserInteracting
+            // An estimated height can temporarily clamp the clip to the
+            // bottom before the previous reading line has been restored.
+            if resizing, !isFollowing, metrics.scrollRange > 1 { return .none }
             if resizing && isFollowing {
                 reflowDeadline = now + programmaticGuardDuration
             }
@@ -259,13 +299,13 @@ public struct AutoScrollTracker: Sendable {
         }
 
         if userScrolledUp {
-            lastUserScrollWasUpward = true
+            hold = .reading
             pauseFollowing()
             return .none
         }
 
-        if movedDown || metrics.scrollRange <= 1 {
-            lastUserScrollWasUpward = false
+        if movedDown || (metrics.scrollRange <= 1 && hold != .selection) {
+            hold = nil
         }
 
         if nearBottom {
@@ -277,7 +317,7 @@ public struct AutoScrollTracker: Sendable {
         let inProgrammaticGuard = programmaticDeadline != nil
 
         if isUserInteracting {
-            if nearBottom && !isFollowing && (!lastUserScrollWasUpward || metrics.scrollRange <= 1) {
+            if !isFollowing && canResume {
                 isFollowing = true
             }
             return .none
@@ -301,7 +341,7 @@ public struct AutoScrollTracker: Sendable {
             isFollowing = false
             return .none
         } else {
-            if nearBottom && (!lastUserScrollWasUpward || metrics.scrollRange <= 1) {
+            if canResume {
                 isFollowing = true
             }
             return .none
@@ -386,6 +426,8 @@ public struct TimelineJumpButton: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isThreadPageActive) private var active
+    @Environment(\.appearsActive) private var foreground
     @State private var hovering = false
 
     public init(follow: AutoScrollBox, title: Text, isRunning: Bool = false, hint: Text? = nil, action: @escaping () -> Void) {
@@ -397,7 +439,7 @@ public struct TimelineJumpButton: View {
     }
 
     private var isVisible: Bool { follow.showsJump || (hint != nil && !follow.isFollowing) }
-    private var canAnimate: Bool { isRunning && !reduceMotion }
+    private var canAnimate: Bool { active && isRunning && !reduceMotion }
 
     public var body: some View {
         Group {
@@ -432,12 +474,12 @@ public struct TimelineJumpButton: View {
                 .onHover { hovering = $0 }
                 .help(title)
                 .accessibilityLabel(hint ?? title)
-                .transition(canAnimate
+                .transition(canAnimate && foreground
                     ? .opacity.combined(with: .scale(scale: 0.84)).combined(with: .offset(y: 6))
                     : .identity)
             }
         }
-        .animation(canAnimate ? .spring(duration: 0.38, bounce: 0.2) : nil, value: isVisible)
+        .animation(canAnimate && foreground ? .spring(duration: 0.38, bounce: 0.2) : nil, value: isVisible)
     }
 
     private var glowAlpha: Double {
@@ -446,25 +488,21 @@ public struct TimelineJumpButton: View {
         return hovering ? base + 0.14 : base
     }
 
-    @ViewBuilder private var arrowIcon: some View {
-        let icon = Image(systemName: "arrow.down")
+    private var arrowIcon: some View {
+        Image(systemName: "arrow.down")
             .font(.system(size: 12, weight: .semibold))
-            .shadow(color: VeilTheme.badge.opacity(isRunning && hovering ? 0.45 : 0), radius: 3)
-            .offset(y: hovering && canAnimate ? 1.2 : 0)
-        if !canAnimate {
-            icon
-        } else {
-            // A brief downward nudge every ~2.8s; phase 0 holds still at offset 0.
-            icon.phaseAnimator([0, 1, 2]) { content, phase in
-                content.offset(y: phase == 1 ? 2.4 : 0)
-            } animation: { phase in
-                switch phase {
-                case 1: .easeIn(duration: 0.28)
-                case 2: .easeOut(duration: 0.42)
-                default: .linear(duration: 2.1)
+            .opacity(canAnimate ? 0 : 1)
+            .overlay {
+                if canAnimate {
+                    AnimationLayer(make: { JumpArrowLayerView() }) { view, environment in
+                        view.icon.contentTintColor = NSColor(cgColor: VeilTheme.primaryText.resolve(in: environment).cgColor)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
-        }
+            .shadow(color: VeilTheme.badge.opacity(isRunning && hovering ? 0.45 : 0), radius: 3)
+            .offset(y: hovering && canAnimate ? 1.2 : 0)
     }
 }
 

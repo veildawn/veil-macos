@@ -103,10 +103,17 @@ struct HostEffectExecutor: EffectExecutor {
     /// attributes the user message correctly. Inputs without references pass
     /// through unchanged, and so do all of them when the briefs are unreadable.
     /// `thread` is the thread of the message, when the host sent it there.
-    private func expanded(_ input: TurnInput, in thread: ThreadID?) async -> TurnInput {
-        guard !input.threadRefs.isEmpty, let threadRefs else { return input }
+    private func expanded(_ input: TurnInput, in thread: ThreadID?, workers: [ThreadID: String]? = nil) async -> TurnInput {
+        guard !input.threadRefs.isEmpty else { return input }
         do {
-            let brief = try await threadRefs.briefs(for: input.threadRefs, from: thread)
+            let brief: String
+            if let workers {
+                brief = input.threadRefs.map { workers[$0] ?? "Result unavailable for \($0.rawValue). Do not assume success." }
+                    .joined(separator: "\n\n")
+            } else {
+                guard let threadRefs else { return input }
+                brief = try await threadRefs.briefs(for: input.threadRefs, from: thread)
+            }
             guard !brief.isEmpty else { return input }
             var copy = input
             if input.skillInput != nil {
@@ -146,7 +153,20 @@ struct HostEffectExecutor: EffectExecutor {
             return (failure, .skippedInactive)
         }
         var inputs: [TurnInput] = []
-        for input in effect.input { inputs.append(await expanded(input, in: effect.threadID)) }
+        var workers: [ThreadID: String]?
+        if let purpose = effect.workerResults {
+            let refs = effect.input.flatMap(\.threadRefs)
+            let briefs = (try? threadRefs?.workerBriefs(for: refs)) ?? [:]
+            if purpose == .prerequisites, refs.contains(where: { briefs[$0] == nil }) {
+                return (.turnStartFailed(turnID: effect.turnID, error: DomainError(VPErrorCode.turnStartFailed, ["step": "dependency"]),
+                                         sessionIsLive: await sessions.isLive(effect.sessionID)), .skippedInactive)
+            }
+            workers = briefs
+        }
+        for input in effect.input { inputs.append(await expanded(input, in: effect.threadID, workers: workers)) }
+        if effect.workerResults == .returns, !inputs.isEmpty {
+            inputs[inputs.count - 1].text += "\nReview the evidence against the current request. Verify gaps and failures. Do not merge changes without human approval."
+        }
         effect.input = inputs
         guard let spec = effect.handoff else {
             let (result, outcome) = await sessions.startTurn(effect)

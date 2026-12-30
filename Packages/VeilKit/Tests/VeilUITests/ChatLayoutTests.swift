@@ -130,6 +130,25 @@ import VeilTestSupport
         try await waitUntil { hasGlow(host) }
     }
 
+    @Test func jumpArrowRunsOnItsLayerAndStopsWhenDetached() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 80, height: 80),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let arrow = JumpArrowLayerView()
+        arrow.frame = NSRect(x: 20, y: 20, width: 14, height: 16)
+        window.contentView?.addSubview(arrow)
+        arrow.layoutSubtreeIfNeeded()
+        let icon = try #require(arrow.icon.layer)
+        let nudge = try #require(icon.animation(forKey: "nudge") as? CAKeyframeAnimation)
+        #expect(nudge.duration == 2.8)
+        #expect(nudge.preferredFrameRateRange == DecorationFrameRate.range)
+        #expect(arrow.icon.frame == arrow.bounds)
+        #expect(arrow.hitTest(.init(x: 25, y: 25)) == nil)
+        arrow.removeFromSuperview()
+        #expect(icon.animation(forKey: "nudge") == nil)
+    }
+
     @Test func jumpButtonGlowAnimatesOnGPUAndRespectsReduceMotion() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200),

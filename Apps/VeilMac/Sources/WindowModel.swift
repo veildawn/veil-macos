@@ -253,10 +253,40 @@ final class WindowModel {
     var chatPanels: [String: Bool] = [:]
     var chatTasks: [String: String] = [:]
     var selectedMemberID: String?
-    private var navigation = WindowNavigation<Route>(route: .home)
+    // Every retained conversation lays out its toolbar and inspector for
+    // the split. Primary navigation only affects that layout when it also
+    // closes the split, including on Back, Forward or thread removal.
+    private var navigation = WindowNavigation<Route>(route: .home) {
+        didSet {
+            updateSelection(navigation.selectedThread)
+            if displayedSplit != navigation.splitThreadID { displayedSplit = navigation.splitThreadID }
+        }
+    }
+    // Every mounted sidebar row needs its own selection bit. A move between
+    // two threads should only wake the previous and next rows, even if Back,
+    // Forward or closing a project caused it. Keep no registry of row IDs.
+    @ObservationIgnored private let selectionChanges = ObservationRegistrar()
+    @ObservationIgnored private var displayedThreadID: String?
+
+    subscript(selected id: String) -> Bool {
+        selectionChanges.access(self, keyPath: \.[selected: id])
+        return displayedThreadID == id
+    }
+
+    private func updateSelection(_ id: String?) {
+        let previous = displayedThreadID
+        guard previous != id else { return }
+        if let previous { selectionChanges.willSet(self, keyPath: \.[selected: previous]) }
+        if let id { selectionChanges.willSet(self, keyPath: \.[selected: id]) }
+        withMutation(keyPath: \.selectedThread) { displayedThreadID = id }
+        if let id { selectionChanges.didSet(self, keyPath: \.[selected: id]) }
+        if let previous { selectionChanges.didSet(self, keyPath: \.[selected: previous]) }
+    }
+
+    private var displayedSplit: String?
     var splitThreadID: String? {
-        get { navigation.splitThreadID }
-        set { navigation.splitThreadID = newValue }
+        get { displayedSplit }
+        set { if newValue != displayedSplit { navigation.splitThreadID = newValue } }
     }
     var route: Route { navigation.route }
     var back: [Route] { navigation.back }
@@ -269,6 +299,7 @@ final class WindowModel {
     /// Per-thread unified right-sidebar tab deck, remembered across thread switches.
     var inspectorDecks: [String: InspectorTabDeck] = [:]
     private var rightPanes = ThreadRightPanes()
+    @ObservationIgnored private var progressSelections: [String: ThreadProgressSelection] = [:]
     @ObservationIgnored private var initialInspectorTabIDs: [String: UUID] = [:]
     private var browserPresentation = BrowserPresentationTracker()
     @ObservationIgnored private var devicePresentation = MobilePresentationTracker()
@@ -376,6 +407,7 @@ final class WindowModel {
         } else {
             navigation = WindowNavigation<Route>(route: .home)
         }
+        displayedThreadID = navigation.selectedThread
     }
 
     /// Binds this window to its isolated launch draft storage key once the scene appears.
@@ -461,6 +493,15 @@ final class WindowModel {
 
     func isInspectorExpanded(for threadID: String) -> Bool {
         rightPanes.isExpanded(for: threadID)
+    }
+
+    func progressSelection(for threadID: String) -> ThreadProgressSelection {
+        if let saved = progressSelections[threadID] { return saved }
+        // Only keep selections from this window's bounded set of open panes.
+        progressSelections = progressSelections.filter { rightPanes.pane(for: $0.key) == .orchestration }
+        let selection = ThreadProgressSelection()
+        progressSelections[threadID] = selection
+        return selection
     }
 
     func setRightPane(_ pane: RightPane?, for threadID: String) {
@@ -610,12 +651,16 @@ final class WindowModel {
         splitThreadID = nil
     }
 
-    var selectedThread: String? { navigation.selectedThread }
+    var selectedThread: String? {
+        access(keyPath: \.selectedThread)
+        return displayedThreadID
+    }
     var canGoBack: Bool { navigation.canGoBack }
     var canGoForward: Bool { navigation.canGoForward }
 
     func go(_ next: Route) {
-        if navigation.go(next) {
+        // A no-op mutating call still invalidates observers of navigation.
+        if next != route, navigation.go(next) {
             rememberRoute()
             if next.hasComposer || next.isChats { focusComposer() }
         }
@@ -698,6 +743,7 @@ final class WindowModel {
             reviewWidths.removeValue(forKey: id)
             threadViewStates.removeValue(forKey: id)
             inspectorDecks.removeValue(forKey: id)
+            progressSelections.removeValue(forKey: id)
             initialInspectorTabIDs.removeValue(forKey: id)
         }
     }

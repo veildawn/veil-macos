@@ -13,7 +13,7 @@ struct ThreadPages<Content: View>: View {
 
     var body: some View {
         ThreadPageHost(selection: selection, retain: { id in
-            id != excluding && host.shell.threads[id] != nil && host.cachedThreadStore(for: id) != nil
+            id != excluding && host.shell[containsThread: id] && host.cachedThreadStore(for: id) != nil
         }) { id in
             let store = id == selection ? host.threadStore(for: id) : host.cachedThreadStore(for: id)
             if let store { page(store) }
@@ -54,7 +54,7 @@ struct ThreadPage: View {
     var openTask: ((String) -> Void)? = nil
 
     var body: some View {
-        let thread = store.thread ?? host.shell.threads[store.threadID]
+        let thread = store.thread ?? host.shell[thread: store.threadID]
         ThreadPageContent(
             store: store,
             columns: columns,
@@ -89,7 +89,7 @@ struct TaskThreadBar: View {
     private var taskID: String { thread?.taskID ?? "" }
     private var summary: VPTaskSummary? {
         guard !taskID.isEmpty else { return nil }
-        return host.shell.tasks[taskID] ?? detailStore?.detail?.summary
+        return host.shell[task: taskID] ?? detailStore?.detail?.summary
     }
 
     var body: some View {
@@ -165,7 +165,7 @@ struct TaskThreadBar: View {
             .onAppear { ensureLoaded() }
             .onDisappear { detailStore?.detach() }
             .onChange(of: taskID) { ensureLoaded() }
-            .onChange(of: host.shell.tasks[taskID]) { _, next in
+            .onChange(of: host.shell[task: taskID]) { _, next in
                 detailStore?.observeShellSummary(next)
             }
             .onChange(of: host.taskRevision) {
@@ -289,7 +289,7 @@ struct TaskComposerBanner: View {
     private var taskID: String { thread?.taskID ?? "" }
     private var summary: VPTaskSummary? {
         guard !taskID.isEmpty else { return nil }
-        return host.shell.tasks[taskID] ?? detail?.summary
+        return host.shell[task: taskID] ?? detail?.summary
     }
 
     var body: some View {
@@ -333,8 +333,8 @@ struct TaskComposerBanner: View {
                 }
             }
         }
-        .task(id: "\(taskID)|\(host.taskRevision)|\(host.shell.tasks[taskID]?.stage.rawValue ?? 0)") {
-            guard !taskID.isEmpty, host.shell.tasks[taskID] == nil else {
+        .task(id: "\(taskID)|\(host.taskRevision)|\(host.shell[task: taskID]?.stage.rawValue ?? 0)") {
+            guard !taskID.isEmpty, host.shell[task: taskID] == nil else {
                 detail = nil
                 return
             }

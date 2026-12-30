@@ -420,7 +420,7 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     public var selection: ModelSelection
     public var runtimeMode: RuntimeMode
     public var parentThreadID: ThreadID?
-    public var delegation: Delegation?
+    @StoredDelegation public var delegation: Delegation? = nil
     var orchestrationState: StoredOrchestration?
     public var pipeline: PipelineRun?
     public var orchestrationPrompt: String?
@@ -583,6 +583,8 @@ public struct TurnRecord: Codable, Sendable, Equatable {
     public var blockedBy: DomainError?
     /// The user pressed stop before the agent acknowledged the turn (§7.10).
     public var delegationStopped: Bool?
+    /// Undelivered child results held for an explicit restart recovery.
+    var deferredWorkerResults: [ThreadID]?
     public var interruptRequested = false
     /// The user pressed stop on a turn the agent had acknowledged. Messages
     /// sent after that are queued rather than steered into a turn that is ending.

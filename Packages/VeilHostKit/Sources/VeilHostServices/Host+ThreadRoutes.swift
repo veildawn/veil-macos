@@ -72,6 +72,10 @@ extension HostContext {
                                      request.initialMessage.attachments,
                                      dataDirectory: DataDirectory(dataDirectory)
                                  )) : nil)
+        if request.hasInitialPolicy {
+            guard call.peer == .macApp else { throw DomainError(VPErrorCode.notAuthorized) }
+            spec.initialPolicy = Self.threadPolicy(request.initialPolicy)
+        }
         if !request.baseBranch.isEmpty { spec.baseBranch = request.baseBranch }
         try await prepareOrchestration(request, spec: &spec)
         let receipt = try await submit(.createThread(spec), commandID: call.commandID, origin: .local)

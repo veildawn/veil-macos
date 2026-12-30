@@ -267,7 +267,7 @@ struct MainView: View {
                 guard WindowRegistry.preferredOwner === window else { return }
                 showOnboarding = true
             }
-            .onChange(of: host.shell.threads.count) {
+            .onChange(of: host.shell.threadCount) {
                 SpotlightIndexer.index(threads: Array(host.shell.threads.values), projects: host.shell.projects)
             }
             .onChange(of: host.shell.projects.count) {
@@ -338,6 +338,8 @@ struct MainView: View {
            let threadID = window.selectedThread {
             if value == "overview" {
                 window.setRightPane(.overview, for: threadID)
+            } else if value == "orchestration" {
+                window.setRightPane(.orchestration, for: threadID)
             } else if value == "review" {
                 window.openTool(.changes, for: threadID)
             } else if value == "newTab" || value == "launcher" {

@@ -38,6 +38,8 @@ final class ThreadStore {
     private(set) var timeline = TimelinePresentation()
     private(set) var snapshotGeneration: UInt64 = 0
     @ObservationIgnored private var earlierTask: Task<Bool, Never>?
+    @ObservationIgnored private var earlierReaders: [@MainActor () -> Bool] = []
+    @ObservationIgnored private var prependObservers: [ObjectIdentifier: (PrependPhase) -> Void] = [:]
     @ObservationIgnored var onError: ((VPVeilError) -> Void)?
     private(set) var timelineRevision: UInt64 = 0
     private(set) var failed: VPVeilError?
@@ -47,7 +49,7 @@ final class ThreadStore {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var client: VPClient?
     @ObservationIgnored private var loadingItemBodies: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private static let streamCoalesceInterval: Duration = .milliseconds(16)
+    @ObservationIgnored private var retainedInBackground = false
     @ObservationIgnored private var pendingStreamItemIDs: Set<String> = []
     @ObservationIgnored private var streamFlushTask: Task<Void, Never>?
     @ObservationIgnored private var lastStreamFlush = ContinuousClock.now - .seconds(1)
@@ -93,14 +95,23 @@ final class ThreadStore {
         if case let .delta(delta) = update?.kind {
             if delta.hasThread, thread != model.thread { thread = model.thread }
             if delta.hasBrowserSpace, browserSpace != model.browserSpace { browserSpace = model.browserSpace }
-            if !delta.turns.isEmpty || delta.items.contains(where: { $0.kind == .userMessage }) {
-                let activeTurn = model.activeTurn
-                if self.activeTurn != activeTurn { self.activeTurn = activeTurn }
-                if !delta.turns.isEmpty, turns != model.turns { turns = model.turns }
-                let hasQueuedTurns = model.hasQueuedTurns
-                if self.hasQueuedTurns != hasQueuedTurns { self.hasQueuedTurns = hasQueuedTurns }
-                let queuedTurns = model.queuedTurns
-                if self.queuedTurns != queuedTurns { self.queuedTurns = queuedTurns }
+            // Compare only touched turns. Token usage changes the active
+            // metadata but cannot change which turn is active or queued.
+            let turnsChanged = delta.turns.contains { turns[$0.id] != model.turns[$0.id] }
+            let queueChanged = turnsChanged && delta.turns.contains { turns[$0.id]?.status == .queued || $0.status == .queued }
+            if turnsChanged {
+                let orderChanged = delta.turns.contains { turn in
+                    let previous = turns[turn.id]
+                    return previous?.status != turn.status || previous?.ordinal != turn.ordinal
+                }
+                let next = orderChanged ? model.activeTurn : activeTurn.flatMap { model.turns[$0.id] }
+                if activeTurn != next { activeTurn = next }
+                turns = model.turns
+            }
+            if queueChanged || (hasQueuedTurns && delta.items.contains(where: { $0.kind == .userMessage })) {
+                let next = model.queuedTurns
+                if hasQueuedTurns != !next.isEmpty { hasQueuedTurns = !next.isEmpty }
+                if queuedTurns != next { queuedTurns = next }
             }
             if !delta.items.isEmpty || !delta.turns.isEmpty {
                 updateMobilePresentation(delta.items)
@@ -136,9 +147,8 @@ final class ThreadStore {
         if self.resolvedQuestions != resolvedQuestions { self.resolvedQuestions = resolvedQuestions }
         let nativeSubagents = model.nativeSubagents
         if self.nativeSubagents != nativeSubagents { self.nativeSubagents = nativeSubagents }
-        let hasQueuedTurns = model.hasQueuedTurns
-        if self.hasQueuedTurns != hasQueuedTurns { self.hasQueuedTurns = hasQueuedTurns }
         let queuedTurns = model.queuedTurns
+        if hasQueuedTurns != !queuedTurns.isEmpty { hasQueuedTurns = !queuedTurns.isEmpty }
         if self.queuedTurns != queuedTurns { self.queuedTurns = queuedTurns }
         if hasMoreBefore != model.hasMoreBefore { hasMoreBefore = model.hasMoreBefore }
         TimelinePreviewIndex.update(&searchablePreviews, model: model, prepending: older)
@@ -187,18 +197,27 @@ final class ThreadStore {
         }
     }
 
+    /// Hidden pages still reduce every delta and publish structural changes
+    /// immediately. Only the text patches that trigger layout can wait.
+    func setRetainedInBackground(_ retained: Bool) {
+        guard retained != retainedInBackground else { return }
+        retainedInBackground = retained
+        if !retained { flushPendingStreamUpdates() }
+    }
+
     private func scheduleStreamFlush(for appends: [VPTextAppend]) {
         for append in appends {
             pendingStreamItemIDs.insert(append.itemID)
         }
         guard !pendingStreamItemIDs.isEmpty else { return }
+        let interval: Duration = retainedInBackground ? .milliseconds(125) : .milliseconds(16)
         let elapsed = ContinuousClock.now - lastStreamFlush
-        if elapsed >= Self.streamCoalesceInterval {
+        if elapsed >= interval {
             flushPendingStreamUpdates()
             return
         }
         guard streamFlushTask == nil else { return }
-        let remaining = Self.streamCoalesceInterval - elapsed
+        let remaining = interval - elapsed
         streamFlushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: remaining)
             guard let self, !Task.isCancelled else { return }
@@ -210,6 +229,7 @@ final class ThreadStore {
     private func invalidateReads() {
         earlierTask?.cancel()
         earlierTask = nil
+        earlierReaders.removeAll()
         for task in loadingItemBodies.values { task.cancel() }
         loadingItemBodies.removeAll()
     }
@@ -314,24 +334,42 @@ final class ThreadStore {
     }
 
     enum PagePurpose { case lookup, reading }
+    enum PrependPhase { case willPrepend, didPrepend }
+
+    /// A page fetched for one window, a find or a jump changes the shared
+    /// timeline. Give each mounted view a chance to pin its own reading row.
+    func observePrepends(for reader: AnyObject, _ observer: ((PrependPhase) -> Void)?) {
+        prependObservers[ObjectIdentifier(reader)] = observer
+    }
+
+    private var pageStillNeeded: Bool { earlierReaders.contains { $0() } }
 
     /// Pages in older items (`thread.page`) ahead of the current window.
     @discardableResult
     func loadEarlier(limit: Int = 100, quietly: Bool = false, purpose: PagePurpose = .lookup,
                      shouldApply: @escaping @MainActor () -> Bool = { true }) async -> Bool {
         if let earlierTask {
+            // Another reader can still need this page after its initiator
+            // scrolled away. Keep one request for all interested windows.
+            earlierReaders.append(shouldApply)
             // A foreground page request can outlive a discarded background read.
             if await earlierTask.value { return true }
-            guard !quietly, !Task.isCancelled, self.earlierTask == nil else { return false }
+            guard !quietly, !Task.isCancelled, self.earlierTask == nil, shouldApply() else { return false }
         }
         guard hasMoreBefore, let client, let id = model.order.first, let first = model.items[id] else { return false }
+        earlierReaders = [shouldApply]
         let read = Task {
-            defer { if !Task.isCancelled { earlierTask = nil } }
+            defer {
+                if !Task.isCancelled {
+                    earlierTask = nil
+                    earlierReaders.removeAll()
+                }
+            }
             do {
                 var page = try await earlierPage(client, before: first.ordinal, limit: limit)
                 if purpose == .reading, !TimelinePresentation.alignHistoryPage(&page) {
                     guard let boundary = page.items.first,
-                          !Task.isCancelled, shouldApply() else { return false }
+                          !Task.isCancelled, pageStillNeeded else { return false }
                     // The requested page is entirely inside one imported exchange.
                     // Try once to include its prompt before laying out the steps.
                     // If that fails, the requested items are still readable.
@@ -342,12 +380,15 @@ final class ThreadStore {
                         page.hasMoreBefore_p = prefix.hasMoreBefore_p
                     }
                 }
+                guard !Task.isCancelled, model.order.first == id, pageStillNeeded else { return false }
                 await prepareHistoryReplies(page.items)
-                guard !Task.isCancelled, model.order.first == id, shouldApply() else { return false }
+                guard !Task.isCancelled, model.order.first == id, pageStillNeeded else { return false }
                 flushPendingStreamUpdates()
+                for observer in prependObservers.values { observer(.willPrepend) }
                 let older = model.prepend(page)
                 publishMetadata(prepending: older)
                 rebuildTimeline(prepending: older)
+                for observer in prependObservers.values { observer(.didPrepend) }
                 return model.order.first != id
             } catch {
                 if !Task.isCancelled && !quietly { readError(error) }

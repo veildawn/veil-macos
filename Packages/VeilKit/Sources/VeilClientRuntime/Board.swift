@@ -15,7 +15,7 @@ public struct BoardReceipts {
         byThread[threadID] = relevant ? recent : nil
     }
 
-    public mutating func retainThreads(_ ids: Set<String>) {
+    public mutating func retainThreads(_ ids: some Collection<String>) {
         byThread = byThread.filter { ids.contains($0.key) }
     }
 }

@@ -5,6 +5,8 @@ import VeilProtocol
 public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
     public let id: String
     public let preview: String
+    /// System deliveries belong to the parent run. Stop the run to cancel them.
+    public let cancellable: Bool
     public let attachmentCount: Int
     public let routeLabel: String?
     public let isCompaction: Bool
@@ -15,6 +17,7 @@ public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
     public init(
         id: String,
         preview: String,
+        cancellable: Bool = true,
         attachmentCount: Int = 0,
         routeLabel: String? = nil,
         isCompaction: Bool = false,
@@ -23,6 +26,7 @@ public struct QueuedTurnDisplay: Identifiable, Equatable, Sendable {
     ) {
         self.id = id
         self.preview = preview
+        self.cancellable = cancellable
         self.attachmentCount = attachmentCount
         self.routeLabel = routeLabel
         self.isCompaction = isCompaction
@@ -201,21 +205,23 @@ private struct QueuedTurnRowView: View {
                 .accessibilityLabel(Text("queue.action.steer", bundle: .module))
             }
 
-            Button { onCancel(item.id) } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(cancelHovered ? VeilTheme.danger : VeilTheme.tertiaryText)
-                    .frame(width: 22, height: 22)
-                    .background(
-                        cancelHovered ? VeilTheme.danger.opacity(0.14) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            if item.cancellable {
+                Button { onCancel(item.id) } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(cancelHovered ? VeilTheme.danger : VeilTheme.tertiaryText)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            cancelHovered ? VeilTheme.danger.opacity(0.14) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .onHover { cancelHovered = $0 }
+                .help(Text("queue.action.cancel", bundle: .module))
+                .accessibilityLabel(Text("queue.action.cancel", bundle: .module))
             }
-            .buttonStyle(.plain)
-            .onHover { cancelHovered = $0 }
-            .help(Text("queue.action.cancel", bundle: .module))
-            .accessibilityLabel(Text("queue.action.cancel", bundle: .module))
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 5)

@@ -1,8 +1,40 @@
-import Foundation
+import AppKit
 import QuartzCore
 import SwiftUI
 
 // MARK: Scroll-to-bottom light rim & sonar halo
+
+/// A phase animator on this small symbol can make the entire transcript
+/// lay out continuously. Let the compositor play the nudge and its pause.
+final class JumpArrowLayerView: AnimationLayerView {
+    let icon = NSImageView()
+
+    init() {
+        super.init(frame: .zero)
+        icon.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)
+        icon.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        icon.wantsLayer = true
+        addSubview(icon)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutLayers() { icon.frame = bounds }
+
+    override func movedToWindow() {
+        guard window != nil else { return teardown() }
+        let nudge = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        nudge.values = [0, 0, 2.4, 0]
+        nudge.keyTimes = [0, 0.75, 0.85, 1]
+        nudge.timingFunctions = [.init(name: .linear), .init(name: .easeIn), .init(name: .easeOut)]
+        nudge.duration = 2.8
+        nudge.repeatCount = .infinity
+        nudge.preferredFrameRateRange = DecorationFrameRate.range
+        icon.layer?.add(nudge, forKey: "nudge")
+    }
+
+    override func teardown() { icon.layer?.removeAnimation(forKey: "nudge") }
+}
 
 /// Ambient light ring for the timeline jump-to-bottom button: a slow conic light
 /// comet hugging the outer bezel plus an intermittent outward halo wave, drawn on
@@ -154,9 +186,10 @@ final class JumpGlowLayerView: AnimationLayerView {
         sonarRing.position = center
         sonarRing.path = outerPath(outset: 0.5)
 
-        for (band, spec) in zip(haloBands, Self.haloSpecs) {
+        let haloPath = outerPath(outset: 0)
+        for band in haloBands {
             band.frame = bounds
-            band.path = outerPath(outset: 0)
+            band.path = haloPath
         }
         haloMask.frame = bounds
         haloRing.frame = bounds

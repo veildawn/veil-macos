@@ -6,6 +6,7 @@ import SwiftUI
     public static func releaseCaches() async {
         NotificationCenter.default.post(name: releaseHiddenPages, object: nil)
         MarkdownRenderingCache.shared.clear()
+        MarkdownTextPool.clear()
         MediaThumbnail.clearCache()
         await MarkdownRenderWorker.shared.clear()
     }
@@ -28,7 +29,18 @@ public struct ThreadPageHost<Content: View>: View {
     private let selection: String?
     private let retain: (String) -> Bool
     private let page: (String) -> Content
-    @State private var recent: [String] = []
+    // Remember the order for the next selection without rendering the
+    // current set of pages twice. An eviction replaces the history.
+    private final class History {
+        var ids: [String] = []
+    }
+
+    private struct PageSet: Equatable {
+        let history: ObjectIdentifier
+        let ids: [String]
+    }
+
+    @State private var recent = History()
 
     /// A nil selection parks the existing pages without opening a new one.
     public init(selection: String?, retain: @escaping (String) -> Bool,
@@ -42,7 +54,7 @@ public struct ThreadPageHost<Content: View>: View {
         // A full Markdown document is heavier than its store. Fall back to
         // the saved reading anchor beyond the four most recent pages per pane.
         let selected = selection.map { [$0] } ?? []
-        let ids = selected + recent.filter { $0 != selection && retain($0) }.prefix(4 - selected.count)
+        let ids = selected + recent.ids.filter { $0 != selection && retain($0) }.prefix(4 - selected.count)
         ZStack {
             // Switching between mounted pages changes visibility, not sibling order.
             ForEach(ids.sorted(), id: \.self) { id in
@@ -59,16 +71,20 @@ public struct ThreadPageHost<Content: View>: View {
                     .zIndex(active ? 1 : 0)
             }
         }
-        .onChange(of: ids, initial: true) { recent = ids }
+        // Pressure can coincide with navigation. Seed the new history from
+        // the next render, even when the sole visible ID stays the same.
+        .onChange(of: PageSet(history: ObjectIdentifier(recent), ids: ids), initial: true) { [recent] in
+            recent.ids = ids
+        }
         .onReceive(NotificationCenter.default.publisher(for: ConversationMemory.releaseHiddenPages)) { _ in
-            recent = selected
+            recent = History()
         }
         .task(id: selection) {
             guard ids.count > selected.count else { return }
             // Preserve short round trips. Drop older view trees even if the
             // user stays in a single conversation for the rest of the day.
             do { try await Task.sleep(for: .seconds(selection == nil ? 30 : 90)) } catch { return }
-            if !Task.isCancelled { recent = selected }
+            if !Task.isCancelled { recent = History() }
         }
     }
 }

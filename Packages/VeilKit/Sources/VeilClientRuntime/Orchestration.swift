@@ -4,6 +4,13 @@ public extension VPProviderInstance {
     var supportsReadOnlyRoles: Bool {
         capabilities.supervisedReadOnly && capabilities.permissionModes.contains(.supervised)
     }
+
+    /// The lead needs the task tools even when all assigned workers are read-only.
+    /// The host additionally checks which tools the project has enabled.
+    func supportsOrchestrationPrimary(_ selection: VPModelSelection) -> Bool {
+        selection.instanceID == id && [.http, .stdio].contains(capabilities.mcp)
+            && ModelCatalog.model(of: selection, in: self)?.excludesExternalMcp != true
+    }
 }
 
 public enum OrchestrationOverrides {
@@ -33,11 +40,11 @@ public enum OrchestrationRecommendations {
                                roleNames: [String: String]) -> VPOrchestratorProfile? {
         let ready = ModelCatalog.ordered(providers.filter { $0.isReady && !$0.isSynthetic })
         guard let primary = ready.first(where: {
-            [.http, .stdio].contains($0.capabilities.mcp) && $0.capabilities.permissionModes.contains(.autoAcceptEdits)
-                && ModelCatalog.model(of: AgentsDirectory.defaultSelection(for: $0), in: $0)?.excludesExternalMcp != true
+            $0.capabilities.permissionModes.contains(.autoAcceptEdits)
+                && $0.supportsOrchestrationPrimary(AgentsDirectory.defaultSelection(for: $0))
         }) ?? ready.first(where: {
-            [.http, .stdio].contains($0.capabilities.mcp) && $0.capabilities.permissionModes.contains(.supervised)
-                && ModelCatalog.model(of: AgentsDirectory.defaultSelection(for: $0), in: $0)?.excludesExternalMcp != true
+            $0.capabilities.permissionModes.contains(.supervised)
+                && $0.supportsOrchestrationPrimary(AgentsDirectory.defaultSelection(for: $0))
         }) else { return nil }
         let read = ready.first(where: \.supportsReadOnlyRoles)
         let utility = ready.first { $0.capabilities.toolFreeGeneration }

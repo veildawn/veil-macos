@@ -56,7 +56,7 @@ extension DecisionContext {
               previous == .pending || (delivery == .confirmed && (previous == .sent || previous == .uncertain))
         else { return }
         request.resolution?.delivery = delivery
-        state.requests[id] = request
+        state.put(request: request)
         touch(.request(id))
     }
 
@@ -132,7 +132,7 @@ extension DecisionContext {
 
     mutating func resumeIfUnblocked(_ turnID: TurnID?) {
         guard let turnID, var turn = state.turns[turnID], turn.status == .waitingRequest,
-              !state.requests.values.contains(where: { $0.turnID == turnID && $0.status == .open })
+              !state.openRequests.contains(where: { $0.turnID == turnID })
         else { return }
         turn.status = .running
         put(turn)
@@ -317,8 +317,8 @@ extension DecisionContext {
                turn.sessionID == session.id, envelope.turnID == nil || envelope.turnID == active {
                 complete(turn.id, .failed(error ?? DomainError(VPErrorCode.providerProcessExited, ["driver": session.driver])))
             }
-            for var request in state.requests.values
-                .filter({ $0.sessionID == session.id && $0.status == .open })
+            for var request in state.openRequests
+                .filter({ $0.sessionID == session.id })
                 .sorted(by: { $0.id < $1.id }) {
                 request.status = .cancelled
                 request.cancelReason = "session_exited"
@@ -372,6 +372,9 @@ extension DecisionContext {
         let statusChanged = item.status != status
         item.status = status
         if var incomingCommand = agentItem.command {
+            if incomingCommand.cwd == nil, incomingCommand.command == item.command?.command {
+                incomingCommand.cwd = item.command?.cwd
+            }
             if incomingCommand.outputBlobID == nil {
                 incomingCommand.outputBlobID = item.command?.outputBlobID
             }
@@ -412,7 +415,7 @@ extension DecisionContext {
         if item.kind == .fileChange, item.status == .completed, state.items[item.id]?.status != .completed {
             invalidateWorkspaceEvidence(threadID, turn: turnID)
         }
-        if item.plan != nil || item.command?.exitCode != nil { orchestrationItem(item) }
+        if item.plan != nil || item.command != nil { orchestrationItem(item) }
         put(item, bump: statusChanged || state.items[item.id] == nil)
         if item.kind == .fileChange, item.status != .inProgress, item.status != .declined,
            let changes = item.fileChanges, !changes.isEmpty {
@@ -522,7 +525,7 @@ extension DecisionContext {
     mutating func reapIdleSessions(activeCutoff: Date, parkedCutoff: Date, budget: IdleProcessBudget) {
         guard !state.liveSessions.isEmpty else { return }
         var busy = Set(state.requests.values.lazy.filter { $0.status == .open || $0.resolution?.delivery == .pending }.map(\.threadID))
-        busy.formUnion(state.items.values.lazy.filter { $0.status == .inProgress }.map(\.threadID))
+        busy.formUnion(state.inProgressItems.map(\.threadID))
         var candidates: [(session: SessionRecord, lastActive: Date)] = []
         for id in state.liveSessions {
             guard let session = state.sessions[id], let thread = state.threads[session.threadID] else {
@@ -555,8 +558,8 @@ extension DecisionContext {
     }
 
     mutating func closeLiveSessions(for threadID: ThreadID) {
-        let live = state.sessions.values
-            .filter { $0.threadID == threadID && state.liveSessions.contains($0.id) }
+        let live = state.sessions(for: threadID)
+            .filter { state.liveSessions.contains($0.id) }
             .sorted { $0.id < $1.id }
         for session in live {
             markDisconnected(session)
@@ -599,9 +602,10 @@ extension DecisionContext {
         }
         for turn in state.turns.values.filter({ $0.status.isActive }).sorted(by: { $0.id < $1.id }) {
             complete(turn.id, .interrupted, requestCancelReason: "host_restart", interruptionError: DomainError(VPErrorCode.turnInterruptedByRestart))
+            suspendInterruptedReturns(turn.threadID)
         }
-        for item in state.items.values
-            .filter({ $0.status == .inProgress && ($0.turnID.flatMap { state.turns[$0]?.status.isActive } != true) })
+        for item in state.inProgressItems
+            .filter({ $0.turnID.flatMap { state.turns[$0]?.status.isActive } != true })
             .sorted(by: { $0.id < $1.id }) {
             var settled = item
             settled.status = (settled.kind == .assistantMessage || settled.kind == .reasoning) && settled.textLength > 0
@@ -614,7 +618,7 @@ extension DecisionContext {
             markDisconnected(session)
         }
         let budgetGates = recoverDelegationLimits()
-        for var request in state.requests.values.filter({ $0.status == .open }).sorted(by: { $0.id < $1.id }) {
+        for var request in state.openRequests.sorted(by: { $0.id < $1.id }) {
             if budgetGates.contains(request.id) { continue }
             request.status = .cancelled
             request.cancelReason = "host_restart"
@@ -669,7 +673,7 @@ extension DecisionContext {
             default: false
             }
         }) {
-            affected.formUnion(state.threads.values.filter { !$0.queuedTurnIDs.isEmpty }.map(\.id))
+            affected.formUnion(state.queuedThreadIDs)
         }
         for threadID in affected.sorted() {
             guard var thread = state.threads[threadID] else { continue }
@@ -677,7 +681,7 @@ extension DecisionContext {
             Self.derive(&thread, in: state, at: now)
             if bumped.contains(threadID) { thread.updatedAt = now }
             if thread != before {
-                state.threads[threadID] = thread
+                state.put(thread: thread)
                 touch(.thread(threadID))
             }
         }
@@ -730,11 +734,14 @@ extension DecisionContext {
         }
         // MA-31/53. A forwarded approval blocks its own task as well as
         // appearing in the parent. Only the presenter contributes a badge.
-        let pending = state.requests.values.filter {
-            $0.status == .open && ($0.presentThreadID == thread.id || $0.threadID == thread.id)
+        let pending = state.openRequests.filter {
+            $0.presentThreadID == thread.id || $0.threadID == thread.id
         }
         thread.pendingRequestCount = pending.count { $0.presentThreadID == thread.id }
-        thread.delegation?.requestWait?.update(turnID: thread.activeTurnID, pending: pending, at: now)
+        if var wait = thread.delegation?.requestWait {
+            wait.update(turnID: thread.activeTurnID, pending: pending, at: now)
+            if wait != thread.delegation?.requestWait { thread.delegation?.requestWait = wait }
+        }
         thread.statusError = nil
 
         let status: ThreadStatus

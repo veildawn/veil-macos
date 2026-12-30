@@ -39,12 +39,22 @@ public struct EngineState: Sendable, Equatable {
     public var config: EngineConfig
     public var bootID: String
     public var projects: [ProjectID: ProjectRecord] = [:]
-    public var threads: TreeDictionary<ThreadID, ThreadRecord> = [:]
+    public internal(set) var threads: TreeDictionary<ThreadID, ThreadRecord> = [:]
+    /// Rebuilt on load. Only these threads participate in scheduling. Completed
+    /// turns stay resident for history, but must not add work to every event.
+    private(set) var queuedThreadIDs: TreeSet<ThreadID> = []
+    private(set) var busyThreadIDs: TreeSet<ThreadID> = []
+    private(set) var pendingWorkerIDs: TreeSet<ThreadID> = []
+    private var pendingByParent: TreeDictionary<ThreadID, TreeSet<ThreadID>> = [:]
+    private var children: TreeDictionary<ThreadID, TreeSet<ThreadID>> = [:]
     public var tasks: TreeDictionary<TaskID, TaskRecord> = [:]
     public var turns: TreeDictionary<TurnID, TurnRecord> = [:]
-    public var items: TreeDictionary<ItemID, ItemRecord> = [:]
-    public var requests: TreeDictionary<RequestID, RequestRecord> = [:]
-    public var sessions: [SessionID: SessionRecord] = [:]
+    public private(set) var items: TreeDictionary<ItemID, ItemRecord> = [:]
+    public private(set) var requests: TreeDictionary<RequestID, RequestRecord> = [:]
+    private var inProgressItemIDs: TreeSet<ItemID> = []
+    private var openRequestIDs: TreeSet<RequestID> = []
+    public private(set) var sessions: TreeDictionary<SessionID, SessionRecord> = [:]
+    private var sessionIDs: TreeDictionary<ThreadID, TreeSet<SessionID>> = [:]
     /// Recent quota refusals by instance and model, scoped to this host process.
     var accountCooldowns: [InstanceID: [String: AccountCooldown]] = [:]
     /// Confirmed by the adapter in this host process. A parked session can
@@ -67,7 +77,67 @@ public struct EngineState: Sendable, Equatable {
     }
 
     public func openRequests(presentedIn threadID: ThreadID) -> [RequestRecord] {
-        requests.values.filter { $0.presentThreadID == threadID && $0.status == .open }.sorted { $0.id < $1.id }
+        openRequests.filter { $0.presentThreadID == threadID }.sorted { $0.id < $1.id }
+    }
+
+    /// Cold eviction only removes settled rows, so these sets remain valid.
+    var openRequests: [RequestRecord] { openRequestIDs.compactMap { requests[$0] } }
+    var inProgressItems: [ItemRecord] { inProgressItemIDs.compactMap { items[$0] } }
+
+    private static func update<ID: Hashable>(_ set: inout TreeSet<ID>, _ id: ID, was: Bool, is present: Bool) {
+        guard was != present else { return }
+        if present { set.insert(id) } else { set.remove(id) }
+    }
+
+    private static func move<ID: Hashable>(_ id: ID, in index: inout TreeDictionary<ThreadID, TreeSet<ID>>,
+                                          from old: ThreadID?, to new: ThreadID?) {
+        guard old != new else { return }
+        if let old {
+            index[old]?.remove(id)
+            if index[old]?.isEmpty == true { index[old] = nil }
+        }
+        if let new { index[new, default: []].insert(id) }
+    }
+
+    mutating func put(session: SessionRecord) {
+        let previous = sessions.updateValue(session, forKey: session.id)
+        Self.move(session.id, in: &sessionIDs, from: previous?.threadID, to: session.threadID)
+    }
+
+    func sessions(for thread: ThreadID) -> [SessionRecord] {
+        sessionIDs[thread]?.compactMap { sessions[$0] } ?? []
+    }
+
+    mutating func put(thread: ThreadRecord) {
+        let id = thread.id
+        let previous = threads.updateValue(thread, forKey: id)
+        Self.move(id, in: &children, from: previous?.parentThreadID, to: thread.parentThreadID)
+        Self.update(&queuedThreadIDs, id, was: previous?.queuedTurnIDs.isEmpty == false, is: !thread.queuedTurnIDs.isEmpty)
+        Self.update(&busyThreadIDs, id, was: previous?.activeTurnID != nil || previous?.settlingTurnID != nil,
+                    is: thread.activeTurnID != nil || thread.settlingTurnID != nil)
+        Self.update(&pendingWorkerIDs, id, was: previous?.delegation?.returned == false, is: thread.delegation?.returned == false)
+        Self.move(id, in: &pendingByParent,
+                  from: previous?.delegation?.returned == false ? previous?.parentThreadID : nil,
+                  to: thread.delegation?.returned == false ? thread.parentThreadID : nil)
+    }
+
+    package func childThreads(of id: ThreadID) -> [ThreadRecord] {
+        children[id]?.compactMap { threads[$0] } ?? []
+    }
+
+    var activeTurns: [TurnRecord] {
+        busyThreadIDs.compactMap { id in
+            guard let turnID = threads[id]?.activeTurnID, let turn = turns[turnID], turn.status.isActive else { return nil }
+            return turn
+        }
+    }
+
+    package func pendingChildCount(of parent: ThreadID) -> Int {
+        pendingByParent[parent]?.count ?? 0
+    }
+
+    func pendingChildren(of parent: ThreadID) -> TreeSet<ThreadID> {
+        pendingByParent[parent] ?? []
     }
 
     func item(nativeID: String, turnID: TurnID) -> ItemRecord? {
@@ -75,35 +145,78 @@ public struct EngineState: Sendable, Equatable {
     }
 
     mutating func put(item: ItemRecord) {
-        items[item.id] = item
+        let previous = items.updateValue(item, forKey: item.id)
+        Self.update(&inProgressItemIDs, item.id, was: previous?.status == .inProgress, is: item.status == .inProgress)
         if let nativeID = item.nativeID, let turnID = item.turnID { nativeItems[Self.nativeKey(turnID, nativeID)] = item.id }
+    }
+
+    mutating func put(request: RequestRecord) {
+        let previous = requests.updateValue(request, forKey: request.id)
+        Self.update(&openRequestIDs, request.id, was: previous?.status == .open, is: request.status == .open)
     }
 
     private static func nativeKey(_ turnID: TurnID, _ nativeID: String) -> String { "\(turnID.rawValue)|\(nativeID)" }
 
     func request(nativeID: String, sessionID: SessionID) -> RequestRecord? {
-        requests.values.first { $0.sessionID == sessionID && $0.nativeID == nativeID && $0.status == .open }
+        openRequests.first { $0.sessionID == sessionID && $0.nativeID == nativeID }
     }
 
-    var activeTurnCount: Int { turns.values.filter { $0.status.isActive }.count }
+    var activeTurnCount: Int { activeTurns.count }
 
     func activeTurnCount(projectID: ProjectID) -> Int {
-        turns.values.filter { $0.status.isActive && threads[$0.threadID]?.projectID == projectID }.count
+        activeTurns.count { threads[$0.threadID]?.projectID == projectID }
+    }
+
+    /// A long stream of text or usage updates cannot retire history. Compare
+    /// against the pre-commit state. Any other change conservatively schedules
+    /// the normal sweep, independent of SQLite event and receipt pruning.
+    func mayReleaseHistory(_ events: [EventPayload]) -> Bool {
+        events.contains { event in
+            switch event {
+            case .text, .subagentContext: return false
+            case let .item(item):
+                // Finished tool calls still belong to the live turn. If the
+                // turn also changes, its thread event below forces a sweep.
+                return item.status != .inProgress &&
+                    (item.turnID == nil || threads[item.threadID]?.activeTurnID != item.turnID)
+            case let .request(request):
+                return request.status != .open &&
+                    (request.turnID == nil || threads[request.threadID]?.activeTurnID != request.turnID)
+            case let .session(session): return session.status == .closed
+            case let .turn(turn): return turn.status.isTerminal || turns[turn.id]?.sessionID != turn.sessionID
+            case let .thread(row):
+                guard let prior = threads[row.id] else { return true }
+                return prior.lifecycle != row.lifecycle || prior.activeSessionID != row.activeSessionID ||
+                    prior.activeTurnID != row.activeTurnID || prior.settlingTurnID != row.settlingTurnID ||
+                    prior.lastTurnID != row.lastTurnID || prior.queuedTurnIDs != row.queuedTurnIDs
+            default: return true
+            }
+        }
     }
 
     /// Drops finished work from the hot set. Active/later threads keep their latest turn.
     mutating func evictCold() {
-        let keepTurns = Set(threads.values.flatMap { thread -> [TurnID?] in
+        var keepTurns = Set<TurnID>(minimumCapacity: min(turns.count, threads.count))
+        for thread in threads.values {
             let keepLast = (thread.lifecycle != .archived && thread.lifecycle != .done)
                 || thread.activeTurnID != nil || thread.settlingTurnID != nil || !thread.queuedTurnIDs.isEmpty
-            return [thread.activeTurnID, keepLast ? thread.lastTurnID : nil, thread.settlingTurnID] + thread.queuedTurnIDs.map(Optional.some)
-        }.compactMap { $0 })
+            if let id = thread.activeTurnID { keepTurns.insert(id) }
+            if let id = thread.settlingTurnID { keepTurns.insert(id) }
+            if keepLast, let id = thread.lastTurnID { keepTurns.insert(id) }
+            keepTurns.formUnion(thread.queuedTurnIDs)
+        }
         turns = turns.filter { keepTurns.contains($0.key) || !$0.value.status.isTerminal }
         items = items.filter { item in item.value.status == .inProgress || item.value.turnID.map { keepTurns.contains($0) } ?? false }
         requests = requests.filter { $0.value.status == .open || $0.value.turnID.map { keepTurns.contains($0) } ?? false }
         nativeItems = nativeItems.filter { items[$0.value] != nil }
-        let referencedSessions = Set(threads.values.compactMap(\.activeSessionID) + turns.values.compactMap(\.sessionID))
-        sessions = sessions.filter { $0.value.status != .closed || referencedSessions.contains($0.key) }
+        let closed = sessions.values.filter { $0.status == .closed }
+        if !closed.isEmpty {
+            let referenced = Set(turns.values.compactMap(\.sessionID))
+            for session in closed where threads[session.threadID]?.activeSessionID != session.id && !referenced.contains(session.id) {
+                sessions[session.id] = nil
+                Self.move(session.id, in: &sessionIDs, from: session.threadID, to: nil)
+            }
+        }
         browserPages = browserPages.filter { $0.value.status == .open }
         tasks = tasks.filter { $0.value.isActiveInShell }
     }

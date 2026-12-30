@@ -249,7 +249,12 @@ final class MarkdownRenderBuffer<Value: Sendable> {
         return result.value
     }
 
-    func update(_ source: String, ready: Value?, render: @escaping @Sendable (String) async -> Value) {
+    func update(_ source: String?, ready: Value?, render: @escaping @Sendable (String) async -> Value) {
+        guard let source else {
+            cancel()
+            result = nil
+            return
+        }
         if let ready {
             cancel()
             result = (source, ready)
@@ -282,14 +287,15 @@ final class MarkdownRenderBuffer<Value: Sendable> {
 }
 
 private struct DeferredMarkdown<Value: Sendable, Content: View>: View {
-    let source: String
+    /// Already parsed runs share the native view but have no plain source to enqueue.
+    let source: String?
     let ready: Value?
     let render: @Sendable (String) async -> Value
     @ViewBuilder let content: (Value?) -> Content
     @State private var buffer = MarkdownRenderBuffer<Value>()
 
     var body: some View {
-        content(ready ?? buffer.display(for: source))
+        content(ready ?? source.flatMap(buffer.display(for:)))
             .onAppear { buffer.update(source, ready: ready, render: render) }
             .onChange(of: source) { buffer.update(source, ready: ready, render: render) }
             .onDisappear { buffer.cancel() }
@@ -306,8 +312,6 @@ extension EnvironmentValues {
 public struct MarkdownView: View, Equatable {
     @Environment(\.veilBubbleMarkdown) private var bubble
     @Environment(\.reasoningDetail) private var reasoningDetail
-    @Environment(\.veilOpenFileLink) private var openFileLink
-    @Environment(\.veilOpenWebURL) private var openWebURL
     @Environment(\.veilMarkdownMedia) private var media
     @Environment(\.veilDocumentAssets) private var document
     @Environment(\.veilFontScale) private var fontScale
@@ -358,31 +362,80 @@ public struct MarkdownView: View, Equatable {
 
     private func rendered(_ blocks: [MarkdownBlock]) -> some View {
         let segments = Self.displaySegments(blocks, media: media, document: document)
-        return MarkdownStack(count: segments.count, spacing: 10) {
-            ForEach(segments.indices, id: \.self) { index in
-                switch segments[index] {
-                case let .prose(prose):
-                    InlineText(prose, size: effectiveFontSize, muted: muted).equatable()
-                case let .mixed(blocks):
-                    let text = MarkdownListText(blocks: blocks, size: effectiveFontSize, muted: muted,
-                                                fileLinks: openFileLink != nil)
-                    SelectableMarkdown(list: text, bubble: bubble)
-                        .interceptMarkdownFileLinks(openFileLink, webURL: openWebURL)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
-                case let .block(block):
-                    MarkdownBlockView(block: block, fontSize: effectiveFontSize, muted: muted)
-                        .equatable()
+        return Group {
+            if segments.count >= 48 {
+                SearchableMarkdownStack(source: blocks, count: segments.count, spacing: 10) { query in
+                    try segments.firstIndex { try $0.containsMatch(query) }
+                } content: { index in
+                    segmentView(segments[index])
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(segments.indices, id: \.self) { index in segmentView(segments[index]) }
                 }
             }
         }
         .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
     }
 
-    enum ProseSegment {
+    @ViewBuilder private func segmentView(_ segment: ProseSegment) -> some View {
+        if let text = selectableText(segment) {
+            text.equatable()
+                .padding(.top, segment.topPadding)
+                .accessibilityAddTraits(segment.isHeading ? .isHeader : [])
+        } else if case let .block(block) = segment {
+            MarkdownBlockView(block: block, fontSize: effectiveFontSize, muted: muted).equatable()
+        }
+    }
+
+    private static let maxRunBytes = 8192
+    private static let maxItemBytes = 4096
+    private static let maxRunItems = 64
+
+    // Keep the same text storage when a streamed heading, paragraph or short
+    // list grows into a mixed run. Media and long lists need their own layout.
+    private func selectableText(_ segment: ProseSegment) -> InlineText? {
+        switch segment {
+        case let .prose(text):
+            InlineText(text, size: effectiveFontSize, muted: muted)
+        case let .mixed(blocks):
+            InlineText(blocks: blocks, size: effectiveFontSize, muted: muted)
+        case let .block(.paragraph(text)) where MarkdownMedia.rendersAsText(text, media: media, document: document):
+            InlineText(text, size: effectiveFontSize, muted: muted)
+        case let .block(.heading(level, text)) where text.utf8.count < Self.maxItemBytes
+                && MarkdownMedia.rendersAsText(text, media: media, document: document):
+            InlineText(blocks: [.heading(level, text)], size: effectiveFontSize, muted: muted)
+        case let .block(.list(items)) where !items.isEmpty && items.count <= Self.maxRunItems
+                && items.reduce(0, { $0 + $1.text.utf8.count }) < Self.maxRunBytes
+                && items.allSatisfy({ MarkdownListView.canMerge($0, media: media, document: document) }):
+            InlineText(blocks: [.list(items)], size: effectiveFontSize, muted: muted)
+        case .block:
+            nil
+        }
+    }
+
+    enum ProseSegment: Sendable {
         case prose(String)
         case mixed([MarkdownListText.Block])
         case block(MarkdownBlock)
+
+        var isHeading: Bool {
+            if case .block(.heading) = self { return true }
+            return false
+        }
+
+        // TextKit ignores paragraphSpacingBefore on the very first line.
+        var topPadding: CGFloat {
+            switch self {
+            case let .block(.heading(level, _)):
+                return MarkdownListText.headingPadding(level)
+            case let .mixed(blocks):
+                guard case let .heading(level, _) = blocks.first else { return 0 }
+                return MarkdownListText.headingPadding(level)
+            default:
+                return 0
+            }
+        }
     }
 
     /// Share a text view across adjacent text blocks, leaving media and
@@ -390,9 +443,6 @@ public struct MarkdownView: View, Equatable {
     static func displaySegments(_ blocks: [MarkdownBlock], media: MarkdownMediaContext?,
                                 document: MarkdownDocumentAssets?) -> [ProseSegment] {
         guard blocks.count > 1 else { return blocks.map(ProseSegment.block) }
-        let maxRunBytes = 8192
-        let maxItemBytes = 4096
-        let maxRunItems = 64
         var segments: [ProseSegment] = []
         var run: [MarkdownListText.Block] = []
         var bytes = 0
@@ -466,10 +516,11 @@ public struct MarkdownView: View, Equatable {
 struct MarkdownStack<Content: View>: View {
     let count: Int
     let spacing: CGFloat
+    var lazyThreshold = 48
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if count >= 48 {
+        if count >= lazyThreshold {
             LazyVStack(alignment: .leading, spacing: spacing, content: content)
         } else {
             VStack(alignment: .leading, spacing: spacing, content: content)
@@ -501,7 +552,7 @@ public struct MarkdownBlockView: View, Equatable {
                 InlineText(segment, size: level == 1 ? fontSize + 6 : level == 2 ? fontSize + 4 : fontSize + 1, weight: .semibold, muted: muted)
                     .equatable()
             }
-            .padding(.top, level <= 2 ? 4 : 2)
+            .padding(.top, MarkdownListText.headingPadding(level))
             .accessibilityAddTraits(.isHeader)
         case let .paragraph(text):
             MarkdownMediaContent(source: text) { segment in
@@ -523,11 +574,8 @@ public struct MarkdownBlockView: View, Equatable {
             } else {
                 HStack(alignment: .top, spacing: 10) {
                     RoundedRectangle(cornerRadius: 1.5).fill(VeilTheme.tick).frame(width: 3)
-                    MarkdownStack(count: blocks.count, spacing: 8) {
-                        ForEach(blocks.indices, id: \.self) { index in
-                            MarkdownBlockView(block: blocks[index], fontSize: fontSize, muted: muted)
-                                .equatable()
-                        }
+                    SearchableMarkdownStack(blocks: blocks, spacing: 8) { block in
+                        MarkdownBlockView(block: block, fontSize: fontSize, muted: muted).equatable()
                     }
                     .foregroundStyle(VeilTheme.secondaryText)
                 }
@@ -589,34 +637,50 @@ public struct InlineText: View, Equatable {
     @Environment(\.reasoningDetail) private var reasoningDetail
     @Environment(\.veilOpenFileLink) private var openFileLink
     @Environment(\.veilOpenWebURL) private var openWebURL
-    let text: String
+    private enum Source: Equatable, Sendable {
+        case text(String)
+        case blocks([MarkdownListText.Block])
+
+        var text: String? {
+            guard case let .text(value) = self else { return nil }
+            return value
+        }
+    }
+    private let source: Source
     let size: CGFloat
     let weight: Font.Weight
     let muted: Bool
 
     public init(_ text: String, size: CGFloat, weight: Font.Weight = .regular, muted: Bool = false) {
-        self.text = text
+        source = .text(text)
         self.size = size
         self.weight = weight
         self.muted = muted
     }
 
+    fileprivate init(blocks: [MarkdownListText.Block], size: CGFloat, muted: Bool) {
+        source = .blocks(blocks)
+        self.size = size
+        weight = .regular
+        self.muted = muted
+    }
+
     public nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.text == rhs.text && lhs.size == rhs.size && lhs.weight == rhs.weight && lhs.muted == rhs.muted
+        lhs.source == rhs.source && lhs.size == rhs.size && lhs.weight == rhs.weight && lhs.muted == rhs.muted
     }
 
     public var body: some View {
         let links = openFileLink != nil
-        let ready = text.utf8.count < 4096
-            ? Self.attributed(text, size: size, enableFileLinks: links)
-            : MarkdownRenderingCache.shared.inline(text, size: size, enableFileLinks: links)
-        DeferredMarkdown(source: text, ready: ready, render: { [size] source in
+        let ready = source.text.flatMap { text in
+            text.utf8.count < 4096
+                ? Self.attributed(text, size: size, enableFileLinks: links)
+                : MarkdownRenderingCache.shared.inline(text, size: size, enableFileLinks: links)
+        }
+        DeferredMarkdown(source: source.text, ready: ready, render: { [size] source in
             await MarkdownRenderWorker.renderInline(source, size: size, links: links)
         }) { rendered in
-            if let rendered {
-                content(rendered)
-            } else if reasoningDetail {
-                content(AttributedString(String(text.suffix(2048))))
+            if let text = content(rendered) {
+                text
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -627,8 +691,15 @@ public struct InlineText: View, Equatable {
         .frame(maxWidth: bubble ? nil : .infinity, alignment: .leading)
     }
 
-    private func content(_ value: AttributedString) -> some View {
-        SelectableMarkdown(value: value, size: size, weight: weight, muted: muted, bubble: bubble)
+    private func content(_ rendered: AttributedString?) -> SelectableMarkdown? {
+        switch source {
+        case let .blocks(blocks):
+            let list = MarkdownListText(blocks: blocks, size: size, muted: muted, fileLinks: openFileLink != nil)
+            return SelectableMarkdown(list: list, bubble: bubble)
+        case let .text(text):
+            guard let value = rendered ?? (reasoningDetail ? AttributedString(String(text.suffix(2048))) : nil) else { return nil }
+            return SelectableMarkdown(value: value, size: size, weight: weight, muted: muted, bubble: bubble)
+        }
     }
 
     private struct InlineStyle: Hashable {

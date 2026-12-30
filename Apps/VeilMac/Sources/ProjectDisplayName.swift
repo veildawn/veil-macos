@@ -12,17 +12,24 @@ extension VPProject {
         let peers = projects.values.filter { other in
             other.id != id && Self.normalizedName(other.name) == normalizedBase
         }
-        return displayName(among: peers)
+        guard !peers.isEmpty else { return name }
+        let path = Self.pathComponents(of: rootPath)[...]
+        guard !path.isEmpty else { return name }
+        let paths = peers.map { Self.pathComponents(of: $0.rootPath)[...] }
+        let parent = Self.shortestUniqueSuffix(of: path.dropLast()) { candidate in
+            !paths.contains { $0.dropLast().suffix(candidate.count) == candidate }
+        }
+        let suffix = parent ?? Self.shortestUniqueSuffix(of: path) { candidate in
+            !paths.contains { $0.suffix(candidate.count) == candidate }
+        }
+        return "\(name) (\(suffix ?? rootPath))"
     }
 
-    /// Group once before sorting so each comparison only reads the prepared labels.
+    /// Resolve a group once. Multiple checkouts often share both a project
+    /// name and several trailing directories.
     static func sidebarProjects(_ projects: [String: VPProject]) -> [(project: VPProject, label: String)] {
         let groups = Dictionary(grouping: projects.values) { normalizedName($0.name) }
-        return groups.values.flatMap { group in
-            group.map { project in
-                (project: project, label: project.displayName(among: group.filter { $0.id != project.id }))
-            }
-        }.sorted {
+        return groups.values.flatMap { labeled($0) }.sorted {
             let order = $0.label.localizedStandardCompare($1.label)
             return order == .orderedSame
                 ? $0.project.rootPath.localizedStandardCompare($1.project.rootPath) == .orderedAscending
@@ -30,28 +37,34 @@ extension VPProject {
         }
     }
 
-    private func displayName(among peers: [VPProject]) -> String {
-        let baseName = name
-        guard !peers.isEmpty else { return baseName }
-
-        let ownParents = Self.parentPathComponents(of: rootPath)
-        if !ownParents.isEmpty {
-            let peerParents = peers.map { Self.parentPathComponents(of: $0.rootPath) }
-            if let suffix = Self.shortestUniqueSuffix(for: ownParents, among: peerParents) {
-                return "\(baseName) (\(suffix))"
-            }
+    private static func labeled(_ group: [VPProject]) -> [(project: VPProject, label: String)] {
+        guard group.count > 1 else { return group.map { ($0, $0.name) } }
+        let paths = group.map { pathComponents(of: $0.rootPath)[...] }
+        let parents = uniqueSuffixes(paths.map { $0.dropLast() })
+        let folders = parents.contains(nil) ? uniqueSuffixes(paths) : nil
+        return group.indices.map { i in
+            let project = group[i]
+            let suffix = parents[i] ?? folders?[i] ?? project.rootPath
+            let label = paths[i].isEmpty ? project.name : "\(project.name) (\(suffix))"
+            return (project, label)
         }
+    }
 
-        let ownComponents = Self.pathComponents(of: rootPath)
-        if !ownComponents.isEmpty {
-            let peerComponents = peers.map { Self.pathComponents(of: $0.rootPath) }
-            if let suffix = Self.shortestUniqueSuffix(for: ownComponents, among: peerComponents) {
-                return "\(baseName) (\(suffix))"
-            }
-            return "\(baseName) (\(rootPath))"
+    private static func uniqueSuffixes(_ paths: [ArraySlice<String>]) -> [String?] {
+        var counts: [ArraySlice<String>: Int] = [:]
+        for path in paths {
+            for start in path.indices { counts[path[start...], default: 0] += 1 }
         }
+        return paths.map { path in
+            shortestUniqueSuffix(of: path) { counts[$0] == 1 }
+        }
+    }
 
-        return baseName
+    private static func shortestUniqueSuffix(of path: ArraySlice<String>, isUnique: (ArraySlice<String>) -> Bool) -> String? {
+        for start in path.indices.reversed() where isUnique(path[start...]) {
+            return path[start...].joined(separator: "/")
+        }
+        return nil
     }
 
     /// Resolves a prompt-link project query against `projects` without
@@ -131,26 +144,5 @@ extension VPProject {
         guard !path.isEmpty else { return [] }
         let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
         return standardized.split(separator: "/").map(String.init)
-    }
-
-    private static func parentPathComponents(of path: String) -> [String] {
-        var components = pathComponents(of: path)
-        guard !components.isEmpty else { return [] }
-        components.removeLast()
-        return components
-    }
-
-    private static func shortestUniqueSuffix(for target: [String], among peers: [[String]]) -> String? {
-        guard !target.isEmpty else { return nil }
-        for depth in 1...target.count {
-            let candidate = Array(target.suffix(depth))
-            let collides = peers.contains { peer in
-                peer.count >= depth && Array(peer.suffix(depth)) == candidate
-            }
-            if !collides {
-                return candidate.joined(separator: "/")
-            }
-        }
-        return nil
     }
 }

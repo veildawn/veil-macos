@@ -81,6 +81,43 @@ private func request(_ kind: VPRequestKind, risk: VPRisk = .low, options: [VPDec
         #expect(AttentionRules.finishedTurns(from: old, to: new).map(\.id) == ["thr_plain"])
     }
 
+    @MainActor @Test func changedIDsMatchTheFullSweepAcrossRepeatedIDsRemovalsAndReplays() {
+        let shell = ShellStore()
+        shell.apply(.with {
+            $0.snapshot.threads = ["one", "two", "three"].map { id in .with { $0.id = id } }
+            $0.snapshot.tasks = [.with { $0.id = "old"; $0.stage = .awaitingReview; $0.currentDelivery.id = "delivery-0" }]
+        }, seq: 1)
+        #expect(shell.awaitingReviewCount == 1)
+        var known = Set<String>()
+        AttentionRules.seedTaskAlerts(from: shell.model, notifiedDeliveryIDs: &known)
+        var all = known
+        var update = VPShellDelta()
+        update.threads = ["two", "three", "one", "two"].map { id in
+            .with { $0.id = id; $0.turnCompletedAtMs = 30 }
+        }
+        update.inactiveThreadIds = ["three"]
+        update.tasks = ["b", "a", "b", "discarded"].map { id in
+            .with { $0.id = id; $0.stage = .awaitingReview; $0.currentDelivery.id = "delivery-" + id }
+        }
+        update.inactiveTaskIds = ["discarded", "old"]
+        for seq: UInt64 in [2, 2, 1, 3] {
+            let before = shell.model
+            shell.apply(.with { $0.delta = update }, seq: seq)
+            let after = shell.model
+            let touched = Set(update.threads.map(\.id)).compactMap { after.threads[$0] }
+            let ids = Set(update.tasks.map(\.id))
+            let turns = AttentionRules.finishedTurns(from: before, updated: touched)
+            #expect(turns == AttentionRules.finishedTurns(from: before, to: after))
+            let alerts = AttentionRules.taskAlerts(from: before, to: after, updatedIDs: ids, notifiedDeliveryIDs: &known)
+            let reference = AttentionRules.taskAlerts(from: before, to: after, notifiedDeliveryIDs: &all)
+            #expect(alerts == reference)
+            #expect(known == all)
+            #expect(shell.awaitingReviewCount == after.awaitingReviewCount)
+        }
+        #expect(known == ["delivery-0", "delivery-a", "delivery-b"])
+        #expect(shell.awaitingReviewCount == 2)
+    }
+
     @Test func taskAlertsDeduplicateDeliveriesByIDAndAlertOnceOnFailure() {
         var notified = Set<String>()
         var empty = ShellModel()

@@ -34,6 +34,64 @@ import Testing
         #expect(tracker.isFollowing)
     }
 
+    @Test func selectingTextHoldsTheFirstLineOfOutputUntilAnExplicitJump() {
+        var tracker = AutoScrollTracker()
+        _ = tracker.handleMetrics(metrics(content: 360, viewport: 400, minY: 0), now: 1)
+        _ = tracker.handleLiveScroll(.selectedText, now: 1.1)
+        for height: CGFloat in [380, 400, 417, 450, 800] {
+            #expect(tracker.handleMetrics(metrics(content: height, viewport: 400, minY: 0), now: 1.2) == .none)
+            #expect(tracker.handleContentSignal(now: 1.3) == .none)
+            #expect(!tracker.isFollowing)
+        }
+        #expect(tracker.shouldShowJumpToBottom)
+        _ = tracker.requestScrollToBottom(animated: false, now: 1.4)
+        _ = tracker.handleMetrics(metrics(content: 800, viewport: 400, minY: 400), now: 1.5)
+        let next = tracker.handleMetrics(metrics(content: 850, viewport: 400, minY: 400), now: 1.6)
+        #expect(next == .scrollToBottom(animated: false))
+    }
+
+    @Test func clearingASelectionOnlyResumesAtAnUnmovedBottom() {
+        var tracker = AutoScrollTracker()
+        _ = tracker.handleMetrics(metrics(content: 1000, viewport: 400, minY: 600), now: 1)
+        _ = tracker.handleLiveScroll(.selectedText, now: 1.1)
+        _ = tracker.handleLiveScroll(.clearedSelection, now: 1.2)
+        #expect(tracker.isFollowing)
+        _ = tracker.handleLiveScroll(.selectedText, now: 1.3)
+        _ = tracker.handleMetrics(metrics(content: 1050, viewport: 400, minY: 600), now: 1.4)
+        _ = tracker.handleLiveScroll(.clearedSelection, now: 1.5)
+        #expect(!tracker.isFollowing)
+        _ = tracker.handleLiveScroll(.began, now: 1.6)
+        _ = tracker.handleLiveScroll(.movedDown, now: 1.7)
+        _ = tracker.handleMetrics(metrics(content: 1050, viewport: 400, minY: 650), now: 1.8)
+        _ = tracker.handleLiveScroll(.ended, now: 1.9)
+        #expect(tracker.isFollowing)
+    }
+
+    @Test func selectingWithinOneLineOfTheBottomRespectsReadingAndKeyboardNavigation() {
+        var tracker = AutoScrollTracker()
+        func layout(_ height: CGFloat, y: CGFloat) {
+            _ = tracker.handleMetrics(metrics(content: height, viewport: 400, minY: y),
+                                      observesScrollPhases: true, now: 1)
+        }
+        layout(1000, y: 600)
+        _ = tracker.handleLiveScroll(.selectedText, now: 1)
+        layout(1018, y: 600)
+        _ = tracker.handleLiveScroll(.clearedSelection, now: 1)
+        layout(1019, y: 600)
+        #expect(!tracker.isFollowing)
+        layout(1019, y: 619)
+        #expect(tracker.isFollowing)
+        _ = tracker.handleLiveScroll(.selectedText, now: 1)
+        layout(1400, y: 619)
+        #expect(!tracker.isFollowing)
+        // End moves the clip without a live-scroll notification.
+        layout(1400, y: 1000)
+        #expect(tracker.isFollowing)
+        _ = tracker.handleLiveScroll(.selectedText, now: 1)
+        tracker.cancelInteraction()
+        #expect(tracker.isFollowing)
+    }
+
     @Test func multiFrameProgrammaticSettlementInsideGuardDoesNotDisengageOrSpam() {
         var tracker = AutoScrollTracker(following: true)
         _ = tracker.handleMetrics(metrics(content: 1000, viewport: 400, minY: 600), now: 1.0)
@@ -85,6 +143,26 @@ import Testing
         _ = tracker.handleScrollPhase(interacting: false, now: 1.4)
         #expect(tracker.handleMetrics(correction, isResizing: true, now: 1.5) == .none)
         #expect(!tracker.isFollowing)
+    }
+
+    @Test func widthChangesCanClampTheClipToTheBottomWhileReading() {
+        var tracker = AutoScrollTracker(following: false)
+        let reading = metrics(content: 8000, viewport: 720, minY: 6100, width: 520)
+        let clamped = metrics(content: 5700, viewport: 720, minY: 4980, width: 820)
+        let revised = metrics(content: 5900, viewport: 720, minY: 5180, width: 820)
+        let restored = metrics(content: 5900, viewport: 720, minY: 4100, width: 820)
+        _ = tracker.handleMetrics(reading, now: 1)
+        #expect(tracker.handleMetrics(clamped, now: 1.1) == .none)
+        #expect(!tracker.isFollowing)
+        #expect(tracker.handleMetrics(revised, isResizing: true, now: 1.2) == .none)
+        #expect(!tracker.isFollowing)
+        _ = tracker.handleMetrics(restored, isResizing: true, now: 1.3)
+        #expect(!tracker.isFollowing)
+        #expect(tracker.distanceFromBottom == 1080)
+        _ = tracker.handleLiveScroll(.began, now: 1.4)
+        _ = tracker.handleLiveScroll(.movedDown, now: 1.5)
+        _ = tracker.handleMetrics(revised, isResizing: true, now: 1.6)
+        #expect(tracker.isFollowing)
     }
 
     @Test func togglingSidebarKeepsFollowingThroughDelayedImageLayout() {
@@ -276,6 +354,39 @@ import Testing
         _ = tracker.handleMetrics(metrics(content: 40_200, viewport: 600, minY: 39_600), now: 2.01)
         #expect(tracker.handleLiveScroll(.ended, now: 2.02) == .none)
         #expect(tracker.isFollowing)
+    }
+
+    @Test func reversingDuringLazyMeasurementOnlyFollowsWhenBackNearTheEnd() {
+        var tracker = AutoScrollTracker()
+        _ = tracker.handleMetrics(metrics(content: 2000, viewport: 400, minY: 1600), now: 0)
+        _ = tracker.handleLiveScroll(.began, now: 1)
+        _ = tracker.handleLiveScroll(.movedUp, now: 1.01)
+        _ = tracker.handleMetrics(metrics(content: 2000, viewport: 400, minY: 1480), now: 1.02)
+        _ = tracker.handleLiveScroll(.movedDown, now: 1.03)
+        #expect(!tracker.isFollowing)
+        _ = tracker.handleMetrics(metrics(content: 2000, viewport: 400, minY: 1570), now: 1.04)
+        #expect(!tracker.isFollowing)
+        _ = tracker.handleLiveScroll(.movedUp, now: 1.05)
+        _ = tracker.handleLiveScroll(.movedDown, now: 1.06)
+        // The user scrolled down, but a simultaneous remeasurement removed
+        // more content above the clip than the distance the wheel moved.
+        _ = tracker.handleMetrics(metrics(content: 1800, viewport: 400, minY: 1400), now: 1.07)
+        #expect(tracker.handleLiveScroll(.ended, now: 1.08) == .none)
+        #expect(tracker.isFollowing)
+    }
+
+    @Test func hidingDuringScrollDoesNotFreezeFollowOrLoseAReadingPosition() {
+        for moved in [false, true] {
+            var tracker = AutoScrollTracker()
+            _ = tracker.handleMetrics(metrics(content: 2000, viewport: 400, minY: 1600), now: 0)
+            _ = tracker.handleLiveScroll(.began, now: 1)
+            if moved { _ = tracker.handleLiveScroll(.movedUp, now: 1.1) }
+            tracker.cancelInteraction()
+            #expect(!tracker.isUserInteracting)
+            let action = tracker.handleMetrics(metrics(content: 2100, viewport: 400, minY: 1600), now: 1.2)
+            #expect(action == (moved ? .none : .scrollToBottom(animated: false)))
+            #expect(tracker.isFollowing == !moved)
+        }
     }
 
     @Test func smallWheelStepsDoNotSnapBackBetweenScrollPhases() {

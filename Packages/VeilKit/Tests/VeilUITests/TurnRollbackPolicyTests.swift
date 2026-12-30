@@ -369,6 +369,38 @@ import VeilProtocol
             isBusy: false
         ))
     }
+
+    @Test func rollbackBarriersAreScopedToTheTurnThreadIncludingLegacyInputs() {
+        let instance = provider("rb", driver: "rb", rollback: true)
+        var turns: [String: VPTurn] = [:]
+        func add(_ id: String, _ ordinal: UInt32, _ thread: String, provider: String = "rb") {
+            var value = turn(id, ordinal: ordinal, instanceID: provider, driver: "rb")
+            value.threadID = thread
+            turns[id] = value
+        }
+        add("before", 1, "main")
+        add("another", 2, "other")
+        add("boundary", 3, "main")
+        add("peer", 3, "main")
+        add("last", 4, "main", provider: "")
+        add("legacy", 2, "")
+        add("cutoff", 5, "other", provider: "foreign")
+        add("unstarted", 6, "main", provider: "foreign")
+        turns["unstarted"]?.startedAtMs = 0
+        add("rolled", 7, "main", provider: "foreign")
+        turns["rolled"]?.rolledBack = true
+        func eligible(_ ids: Set<String>?, thread: String? = "main") -> Set<String> {
+            TurnRollbackPolicy.eligibleTurnIDs(threadID: thread, activeSessionID: "current", threadSelection: selection("rb"),
+                                               currentProvider: instance, providers: ["rb": instance], turns: turns,
+                                               sessionBoundaryTurnOrdinals: [4], sessionBoundaryTurnIDs: ids, isBusy: false)
+        }
+        #expect(eligible(["boundary"]) == ["boundary", "peer", "last", "legacy"])
+        #expect(eligible([]) == ["before", "boundary", "peer", "last", "legacy"])
+        #expect(eligible(nil) == ["last", "legacy"])
+        #expect(eligible(["boundary"], thread: nil) == ["boundary", "peer", "last", "legacy"])
+        turns["last"]?.rollbackSessionID = "other"
+        #expect(eligible([]) == ["legacy"])
+    }
 }
 
 @Suite struct ForkAndRetryPolicyTests {

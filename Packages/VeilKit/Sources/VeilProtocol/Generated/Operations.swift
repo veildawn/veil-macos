@@ -242,7 +242,7 @@ public enum VPOperation: String, CaseIterable, Sendable {
         case .mobilePreview: VPMobileWatch.self
         case .mobileWatch: VPMobileWatch.self
         case .mobileAction: VPMobileAction.self
-        case .threadProgressGet: VPDecisionScope.self
+        case .threadProgressGet: VPThreadProgressRequest.self
         case .threadPolicyPut: VPThreadPolicyPut.self
         case .decisionGet: VPDecisionScope.self
         case .decisionPut: VPDecisionUpdate.self
@@ -691,7 +691,7 @@ extension VPOp where Request == VPMobileAction, Response == VPEmpty {
     public static var mobileAction: Self { Self(.mobileAction) }
 }
 
-extension VPOp where Request == VPDecisionScope, Response == VPThreadProgress {
+extension VPOp where Request == VPThreadProgressRequest, Response == VPThreadProgress {
     public static var threadProgressGet: Self { Self(.threadProgressGet) }
 }
 
@@ -1370,5 +1370,5 @@ extension VPOp where Request == VPRuleRunRequest, Response == VPRuleResponse {
 extension VPProtocol {
     /// SHA-256 over every file in `Proto/veil/vp/v1`. Host and client send it in
     /// Hello and refuse any mismatch: there are no compatibility paths (§11.4).
-    public static let schemaFingerprint = "04fd30926bee8b01b650972aac7d492b499081f73ea3accdeffde8a3b7cb8ae1"
+    public static let schemaFingerprint = "874cf379c552722dd76a25c9f0d5d99e8eae99cc25e41d48fd4712a0a4d5f09e"
 }

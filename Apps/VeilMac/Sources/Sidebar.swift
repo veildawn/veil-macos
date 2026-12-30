@@ -14,6 +14,12 @@ struct LeftPane: View {
 
     private var inDirectory: Bool { window.route.isChats || window.route == .members }
 
+    private var railSelection: Route {
+        let route = window.route
+        if route.isConversation { return .defaultConversationRoute }
+        return route.isChats ? .chats(chatID: nil) : route
+    }
+
     var body: some View {
         @Bindable var window = window
         let showsList = window.showsSidebarList
@@ -37,8 +43,7 @@ struct LeftPane: View {
             }
 
             HStack(alignment: .top, spacing: 0) {
-                Rail(selection: window.route.isConversation ? .defaultConversationRoute : window.route,
-                     showsSeparator: showsList)
+                Rail(selection: railSelection, showsSeparator: showsList)
                     .equatable()
                     .zIndex(1)
                 RetainedPane(width: showsList ? columns.sidebarWidth : nil) {
@@ -88,8 +93,7 @@ enum NavigationSymbol {
 struct Rail: View, Equatable {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
-    // All thread IDs share the same rail selection. Keep badge scans out of
-    // navigation within that destination.
+    // All IDs within a destination share the same rail selection.
     let selection: Route
     let showsSeparator: Bool
 
@@ -98,7 +102,7 @@ struct Rail: View, Equatable {
     }
 
     var body: some View {
-        let needsYouDot = host.shell.counts.needsYou > 0 || host.shell.threads.values.contains { $0.pendingRequests > 0 }
+        let needsYouDot = host.shell.counts.needsYou > 0 || host.shell.hasPendingRequests
         let awaitingReviewDot = host.shell.awaitingReviewCount > 0
         VStack(spacing: 6) {
             // MAC-10: Home, Threads, Chats, Members, Board, Scheduled | divider | Agents, Usage, Skills, MCP | Settings, Personal menu
@@ -118,17 +122,7 @@ struct Rail: View, Equatable {
             .accessibilityIdentifier("rail.threads")
 
             if host.isConnected {
-                let pendingChat = BoardColumn.activeChats(host.shell.threads.values, project: "")
-                    .first { $0.pendingRequests > 0 && host.team.model.chatsByID[$0.id] != nil }
-                RailButton(icon: .chats, help: "team.chats", selected: selection.isChats,
-                           badge: pendingChat != nil || host.team.model.chatsByID.values.contains { chat in
-                               !chat.muted && host.shell.threads[chat.id].map {
-                                   TeamPlan.hasUnread($0, lastSeenAtMs: TeamSeen.shared.lastSeen(chat.id))
-                               } == true
-                           }) {
-                    window.go(.chats(chatID: pendingChat?.id ?? window.lastChatID))
-                }
-                .accessibilityIdentifier("rail.chats")
+                ChatRailButton(selected: selection.isChats)
                 RailButton(icon: .members, help: "team.section.members", selected: selection == .members) {
                     window.go(.members)
                 }
@@ -203,6 +197,20 @@ struct Rail: View, Equatable {
     }
 }
 
+private struct ChatRailButton: View {
+    @Environment(HostStore.self) private var host
+    @Environment(WindowModel.self) private var window
+    let selected: Bool
+
+    var body: some View {
+        let badge = host.shell.chatBadge(in: host.team.model, lastSeenAtMs: TeamSeen.shared.snapshot)
+        RailButton(icon: .chats, help: "team.chats", selected: selected, badge: badge.visible) {
+            window.go(.chats(chatID: badge.pendingID ?? window.lastChatID))
+        }
+        .accessibilityIdentifier("rail.chats")
+    }
+}
+
 struct RailButton: View {
     let icon: RailIcon
     let help: LocalizedStringKey
@@ -237,16 +245,47 @@ struct RailButton: View {
 
 // MARK: - Thread list
 
+/// Project names and disambiguating suffixes don't change with selection,
+/// pagination, or activity. The dictionary usually shares storage with the shell.
+@MainActor
+private final class SidebarProjectLabels {
+    typealias Entries = (order: [String], labels: [String: String])
+    private var source = [String: VPProject]()
+    private var cached: Entries = ([], [:])
+
+    func entries(for projects: [String: VPProject]) -> Entries {
+        if source != projects {
+            source = projects
+            let entries = VPProject.sidebarProjects(projects)
+            cached = (entries.map(\.project.id), Dictionary(uniqueKeysWithValues: entries.map { ($0.project.id, $0.label) }))
+        }
+        return cached
+    }
+}
+
+private extension SidebarSections.ProjectRow {
+    // The same thread scroll target works in Recent, Needs You and projects.
+    // A project's ID may be identical to a thread's ID.
+    var scrollID: AnyHashable {
+        if case let .thread(id) = self { return id }
+        return self
+    }
+}
+
+/// Keep the equality boundary free of state. If the reader captures an
+/// always-equal view, SwiftUI can reuse its old page limits and disclosures.
 struct SidebarList: View, Equatable {
+    var body: some View { SidebarListContent() }
+}
+
+private struct SidebarListContent: View {
     @Environment(HostStore.self) private var host
     @Environment(WindowModel.self) private var window
     @State private var searching = false
-    @State private var query = ""
-    @State private var hits = [String: VPThreadSearchMatch]()
-    @State private var matchedQuery = ""
+    @State private var search = SidebarThreadSearch()
+    @State private var projectLabels = SidebarProjectLabels()
     @State private var deletingProject: VPProject?
     @State private var renamingProject: ProjectSheetItem?
-    @FocusState private var searchFocused: Bool
     @AppStorage("sidebar.filter") private var filterRaw = SidebarFilter.all.rawValue
     @AppStorage("sidebar.expanded.projects") private var expandedRaw = ""
     @AppStorage("sidebar.expanded.needsYou") private var needsYouExpanded = true
@@ -259,69 +298,40 @@ struct SidebarList: View, Equatable {
 
     private var filter: SidebarFilter { SidebarFilter(rawValue: filterRaw) ?? .all }
 
-    // No inputs. Without this, its @AppStorage rebuilds the whole list every time the left pane updates.
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { true }
-
     var body: some View {
-        let plan = sidebarPlan
+        let needle = search.needle
+        let showingResults = filter != .all || !needle.isEmpty
         VStack(alignment: .leading, spacing: 0) {
             header
             if searching {
-                TextField(host.isConnected ? String(localized: "sidebar.search.all") : String(localized: "sidebar.search.placeholder"), text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(VeilTheme.rowSelected, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
-                    .focused($searchFocused)
-                    .onAppear { searchFocused = true }
-                    .onExitCommand { closeSearch() }
-                    .task(id: "\(host.isConnected)|\(query)") {
-                        let key = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard host.isConnected, !key.isEmpty, key.utf8.count <= 512 else {
-                            hits = [:]
-                            matchedQuery = ""
-                            return
-                        }
-                        do { try await Task.sleep(for: .milliseconds(230)) } catch { return }
-                        let response: VPThreadSearchResponse? = await host.call(.threadSearch, VPThreadSearchRequest.with { $0.query = key })
-                        guard !Task.isCancelled else { return }
-                        hits = Dictionary((response?.matches ?? []).map { ($0.thread.id, $0) }, uniquingKeysWith: { a, _ in a })
-                        matchedQuery = key
-                    }
+                SidebarSearchField(search: search, filter: filter, close: closeSearch)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if filter != .all || !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        filteredThreads(plan)
-                    } else {
-                        GettingStarted()
-                        if !host.schedules.allTasks.isEmpty {
-                            SidebarActionRow(
-                                icon: .alarm,
-                                title: "scheduled.title",
-                                selected: false,
-                                badge: host.schedules.activeCount
-                            ) {
-                                window.go(.scheduled)
-                            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Group {
+                        if showingResults {
+                            SidebarSearchRows(search: search, filter: filter)
+                        } else {
+                            threadSections
                         }
-                        needsYouSection(plan)
-                        recentSection(plan)
-                        projectsSection(plan)
-                        SidebarClosedThreadsSection()
                     }
+                    .modifier(SidebarSelectionReveal(proxy: proxy, selectedID: {
+                        showingResults ? search.highlightedID : window.selectedThread
+                    }) { id in
+                        if showingResults { return search.highlightedIndex.map { .result($0) } }
+                        let sections = host.shell.sidebar.sections(expandedProjects: expandedProjects)
+                        guard let position = sections.position(of: id) else { return nil }
+                        if position.section == .waiting && !needsYouExpanded { return nil }
+                        if position.section == .recent && !recentExpanded { return nil }
+                        return .thread(position, expandedProjects: expandedRaw)
+                    })
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 12)
+                .scrollIndicators(.automatic)
+                .modifier(SidebarThreadDrops { urls, threadID in
+                    host.enqueueDroppedURLs(urls, for: threadID)
+                    window.go(.thread(threadID))
+                })
             }
-            .scrollIndicators(.automatic)
-            .modifier(SidebarThreadDrops { urls, threadID in
-                host.enqueueDroppedURLs(urls, for: threadID)
-                window.go(.thread(threadID))
-            })
             if updatesAvailable > 0 {
                 Divider()
                 Button { window.go(.agents) } label: {
@@ -428,49 +438,39 @@ struct SidebarList: View, Equatable {
 
     // MARK: Sections
 
-    @ViewBuilder private func filteredThreads(_ plan: SidebarPlan) -> some View {
-        if filter != .all {
-            SectionHeader(title: filter == .running ? "sidebar.filter.running" : "sidebar.filter.needs_you") {
-                Text(verbatim: String(plan.visible.count))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(VeilTheme.secondaryText)
+    private var threadSections: some View {
+        let expanded = expandedProjects
+        let plan = host.shell.sidebar.sections(expandedProjects: expanded)
+        let entries = projectLabels.entries(for: host.shell.projects)
+        return LazyVStack(alignment: .leading, spacing: 2) {
+            GettingStarted()
+            if !host.schedules.allTasks.isEmpty {
+                SidebarActionRow(icon: .alarm, title: "scheduled.title", selected: false,
+                                 badge: host.schedules.activeCount) { window.go(.scheduled) }
             }
+            needsYouSection(plan)
+            recentSection(plan, labels: entries.labels)
+            projectsSection(plan, entries: entries, expandedIDs: expanded)
+            SidebarClosedThreadsSection()
         }
-        if plan.visible.isEmpty {
-            Text("sidebar.recent.no_match").font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-        }
-        ForEach(plan.visible, id: \.id) { thread in
-            SidebarThreadRow(threadID: thread.id, indent: 0, fallback: thread)
-            if let match = currentHits[thread.id], !match.excerpt.isEmpty {
-                Button {
-                    if host.shell.threads[thread.id] == nil {
-                        _ = host.threadStore(for: thread.id, fallback: thread)
-                    }
-                    window.go(.thread(thread.id))
-                } label: {
-                    Text(verbatim: HiddenControlVisuals.visualize(match.excerpt))
-                        .font(.caption).lineLimit(2).multilineTextAlignment(.leading)
-                        .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 36).padding(.trailing, 10).padding(.bottom, 5)
-                }.buttonStyle(.plain)
-            }
-        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 12)
     }
 
-    @ViewBuilder private func needsYouSection(_ plan: SidebarPlan) -> some View {
+    @ViewBuilder private func needsYouSection(_ plan: SidebarSections) -> some View {
         if !plan.waiting.isEmpty {
             SidebarActionRow(icon: .bell, title: "sidebar.needs_you", selected: false,
                              badge: Int(host.shell.counts.needsYou), disclosure: needsYouExpanded) {
                 needsYouExpanded.toggle()
             }
             if needsYouExpanded {
-                ForEach(plan.waiting, id: \.id) { thread in SidebarThreadRow(threadID: thread.id, indent: 16) }
+                ForEach(plan.waiting, id: \.self) { id in SidebarThreadRow(threadID: id, indent: 16) }
             }
         }
     }
 
-    @ViewBuilder private func projectsSection(_ plan: SidebarPlan) -> some View {
+    @ViewBuilder private func projectsSection(_ plan: SidebarSections, entries: SidebarProjectLabels.Entries,
+                                              expandedIDs: Set<String>) -> some View {
         SectionHeader(title: "sidebar.projects") {
             Button(action: addProject) {
                 InspectorGlyph(.plus, size: 14).frame(width: 22, height: 20).contentShape(Rectangle())
@@ -479,35 +479,38 @@ struct SidebarList: View, Equatable {
             .foregroundStyle(VeilTheme.secondaryText)
             .help(Text("sidebar.add_project"))
         }
-        let projects = VPProject.sidebarProjects(host.shell.projects)
-        let expandedIDs = expandedProjects
+        let projects = host.shell.projects
         if projects.isEmpty {
             Text("sidebar.projects.empty").font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText).padding(.horizontal, 10).padding(.vertical, 4)
         }
-        ForEach(projects, id: \.project.id) { entry in
-            let project = entry.project
-            let projectRows = plan.projects[project.id] ?? .init()
-            let expanded = expandedIDs.contains(project.id)
-            SidebarProjectRow(project: project, label: entry.label, expanded: expanded, count: projectRows.count,
-                              toggle: { toggle(project.id) },
-                              onRename: { renamingProject = ProjectSheetItem(project: project) },
-                              onDelete: { deletingProject = project })
-            if expanded {
-                if projectRows.rows.isEmpty {
+        let rows = host.shell.sidebar.projectRows(order: entries.order, expanded: expandedIDs, limits: projectLimits,
+                                                  defaultLimit: Self.pageSize, selection: window.selectedThread)
+        ForEach(rows, id: \.scrollID) { row in
+            ZStack(alignment: .leading) {
+                switch row {
+                case let .header(id):
+                    if let project = projects[id], let label = entries.labels[id] {
+                        SidebarProjectRow(project: project, label: label, expanded: expandedIDs.contains(id),
+                                          count: plan.projectCounts[id, default: 0],
+                                          toggle: { toggle(id) },
+                                          onRename: { renamingProject = ProjectSheetItem(project: project) },
+                                          onDelete: { deletingProject = project })
+                    }
+                case let .thread(id):
+                    SidebarThreadRow(threadID: id, indent: 16)
+                case .empty:
                     Text("sidebar.project.no_threads").font(.system(size: 12)).foregroundStyle(VeilTheme.secondaryText)
                         .padding(.leading, 38).padding(.vertical, 4)
-                }
-                ForEach(projectRows.rows, id: \.id) { thread in SidebarThreadRow(threadID: thread.id, indent: 16) }
-                if projectRows.rows.count < projectRows.count {
+                case let .more(id):
                     showMoreButton(indent: 16) {
-                        projectLimits[project.id, default: Self.pageSize] += Self.pageSize
+                        projectLimits[id, default: Self.pageSize] += Self.pageSize
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder private func recentSection(_ plan: SidebarPlan) -> some View {
+    @ViewBuilder private func recentSection(_ plan: SidebarSections, labels: [String: String]) -> some View {
         if plan.showsRecentSection {
             SectionHeader(title: "sidebar.recent", expanded: $recentExpanded) {
                 if !recentExpanded, plan.recentCount > 0 {
@@ -518,22 +521,19 @@ struct SidebarList: View, Equatable {
             }
             .accessibilityIdentifier("sidebar.recent")
             if recentExpanded {
-                if plan.recent.isEmpty {
+                let ids = plan.recent(limit: recentLimit, selection: window.selectedThread)
+                if ids.isEmpty {
                     Text("sidebar.recent.empty")
                         .font(.system(size: 12))
                         .foregroundStyle(VeilTheme.secondaryText)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                 }
-                let disambiguatedTitles = crossProjectDuplicateTitles(in: plan.recent)
-                ForEach(plan.recent, id: \.id) { thread in
-                    SidebarThreadRow(
-                        threadID: thread.id,
-                        indent: 0,
-                        showProjectSubtitle: disambiguatedTitles.contains(VeilLabels.title(thread))
-                    )
+                let subtitles = host.shell.recentSubtitleIDs(in: ids, untitled: VeilLabels.string("thread.untitled"))
+                ForEach(ids, id: \.self) { id in
+                    SidebarThreadRow(threadID: id, indent: 0, subtitleLabels: subtitles.contains(id) ? labels : nil)
                 }
-                if plan.recent.count < plan.recentCount {
+                if ids.count < plan.recentCount {
                     showMoreButton(indent: 0) { recentLimit += Self.recentPageSize }
                 }
             }
@@ -553,36 +553,7 @@ struct SidebarList: View, Equatable {
         .buttonStyle(HoverHighlightStyle())
     }
 
-    private func crossProjectDuplicateTitles(in threads: [VPThreadSummary]) -> Set<String> {
-        var firstProjectByTitle: [String: String] = [:]
-        var duplicates: Set<String> = []
-        for thread in threads {
-            let title = VeilLabels.title(thread)
-            if let firstProject = firstProjectByTitle[title] {
-                if firstProject != thread.projectID {
-                    duplicates.insert(title)
-                }
-            } else {
-                firstProjectByTitle[title] = thread.projectID
-            }
-        }
-        return duplicates
-    }
-
     // MARK: Helpers
-
-    private var currentHits: [String: VPThreadSearchMatch] {
-        searching && !matchedQuery.isEmpty && matchedQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) ? hits : [:]
-    }
-
-    private var sidebarPlan: SidebarPlan {
-        var rows = host.shell.threads
-        for (id, hit) in currentHits where rows[id] == nil { rows[id] = hit.thread }
-        return SidebarPlan(threads: Array(rows.values), projects: Array(host.shell.projects.values),
-                    query: query, filter: filter, expandedProjects: expandedProjects, searchMatches: Set(currentHits.keys),
-                    recentLimit: recentExpanded ? recentLimit : 0, projectLimit: Self.pageSize,
-                    projectLimits: projectLimits, selectedThread: window.selectedThread) { VeilLabels.title($0) }
-    }
 
     private var expandedProjects: Set<String> { Set(expandedRaw.split(separator: ",").map(String.init)) }
 
@@ -598,7 +569,7 @@ struct SidebarList: View, Equatable {
 
     private func closeSearch() {
         searching = false
-        query = ""
+        search.reset()
     }
 
     private func addProject() {
@@ -709,7 +680,6 @@ struct SidebarActionRow: View {
     var badge = 0
     var disclosure: Bool?
     let action: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -726,12 +696,9 @@ struct SidebarActionRow: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(selected ? VeilTheme.rowSelected : (hovering ? VeilTheme.rowHover : Color.clear),
-                        in: RoundedRectangle(cornerRadius: VeilTheme.Metrics.rowRadius, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(HoverHighlightStyle(cornerRadius: VeilTheme.Metrics.rowRadius, selected: selected))
     }
 }
 
@@ -789,6 +756,7 @@ struct SidebarProjectRow: View {
 
 /// The right-hand status mark of a row: work in progress, attention, or a count.
 struct ThreadIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let thread: VPThreadSummary
 
     var body: some View {
@@ -797,7 +765,8 @@ struct ThreadIndicator: View {
         } else {
             switch thread.status {
             case .starting, .running:
-                ProgressView().controlSize(.mini).scaleEffect(0.8)
+                PlanActiveRingView(color: VeilTheme.secondaryText, size: 11, animated: !reduceMotion)
+                    .frame(width: 12, height: 12)
             case .queued, .preparing:
                 InspectorGlyph(.clock, size: 12).foregroundStyle(VeilTheme.tertiaryText)
             case .failed, .limited:
@@ -835,7 +804,7 @@ struct ThreadActions: View {
     /// A team chat cannot be forked, scheduled or promoted; the chats page manages it.
     private var chat: Bool { TeamPlan.isChat(thread) }
     private var isTaskThread: Bool { !thread.taskID.isEmpty }
-    private var activeTask: VPTaskSummary? { isTaskThread ? host.shell.tasks[thread.taskID] : nil }
+    private var activeTask: VPTaskSummary? { isTaskThread ? host.shell[task: thread.taskID] : nil }
     private var isTaskTerminal: Bool {
         guard isTaskThread else { return false }
         if let activeTask { return activeTask.stage == .done || activeTask.stage == .cancelled }

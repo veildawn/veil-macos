@@ -16,9 +16,31 @@ extension ACPDriver: ModelLoadReporting {
 /// Optional protocol extensions. A vendor can customize one translation
 /// without taking ownership of turn ordering, policy checks or RPC lifetimes.
 struct ACPExtensions: Sendable {
-    struct UserInput: Sendable {
-        var request: @Sendable (String, JSONValue) -> AgentRequest?
-        var response: @Sendable ([JSONValue], RequestDecision) -> JSONValue
+    enum UserInput: Sendable {
+        case options(request: @Sendable (String, JSONValue) -> AgentRequest?,
+                     response: @Sendable ([JSONValue], RequestDecision) -> JSONValue)
+        /// A separate answer RPC supersedes the pending permission request.
+        case interruption(request: @Sendable (String, JSONValue, JSONValue?) throws -> AgentRequest?,
+                          resolve: @Sendable (JSONRPCConnection, JSONValue, AgentRequest, RequestDecision) async throws -> DecisionDelivery)
+    }
+
+    struct Rollback: Sendable {
+        let boundary: DriverPolicy.Boundary
+        let resultKey: String
+        let errorDataKey: String
+        let rewind: @Sendable (JSONRPCConnection, JSONValue, String) async throws -> Void
+    }
+
+    /// Status messages some agents put on the ordinary text/update channel.
+    enum SessionSignal {
+        case retrying, compaction(CompactionUpdate.Phase), ignore
+    }
+
+    /// Reconcile a final, provider-produced patch with individual tool calls.
+    struct TurnDiff: Sendable {
+        let notification: String
+        let promptMetadata: @Sendable (JSONValue?) -> JSONValue?
+        let updates: @Sendable (JSONValue, [String: [String: JSONValue]], String) -> [AgentItem]
     }
 
     struct Permissions: Sendable {
@@ -31,9 +53,13 @@ struct ACPExtensions: Sendable {
 
     struct Tools: Sendable {
         var ignore: (@Sendable (JSONValue) -> Bool)?
+        /// Project the merged call for the timeline only. Returning nil skips
+        /// a provisional frame without discarding its id or permission data.
+        var presentation: (@Sendable (JSONValue, JSONValue?) -> JSONValue?)?
         var patch: (@Sendable (JSONValue, String) -> [FileChangeRecord]?)?
         var displayKind: (@Sendable (JSONValue) -> String?)?
         var commandOutput: (@Sendable (JSONValue) -> String?)?
+        var commandDuration: (@Sendable (JSONValue) -> Int64?)?
         var structuredOutputWhileRunning = false
         var exitCode: (@Sendable (String?) -> Int32?)?
         var workdirKey: String?
@@ -41,7 +67,7 @@ struct ACPExtensions: Sendable {
     }
 
     enum Checklist {
-        case standard, standaloneSteps, incrementalTasks, prefixedTodos, toolMetadata
+        case standard, standaloneSteps, incrementalTasks, prefixedTodos, toolMetadata, workBuddy
 
         func writerName(_ call: JSONValue, id: String) -> String? {
             switch self {
@@ -55,7 +81,13 @@ struct ACPExtensions: Sendable {
     enum Refusal { case standard, rateLimit, contentFilter }
 
     var policy = DriverPolicy()
+    var rollback: Rollback?
     var modeConfigCategory = "mode"
+    /// A single thought level carries across model switches on this peer.
+    var sessionWideEffort = false
+    /// Resume returns the thread's last selection, including effort overrides.
+    /// Only a fresh session establishes the account defaults.
+    var restoresModelSelection = false
     var resolveAPIKeyAuthMethod: (@Sendable ([String: String], [String]) -> String?)?
     var apiKeyAuthTimeout: Duration = .seconds(15)
     var prepareAPIKey: (@Sendable (String, ProbeContext) async throws -> Void)?
@@ -63,6 +95,7 @@ struct ACPExtensions: Sendable {
     var postLoginArguments: [String]?
     var permissions = Permissions()
     var tools = Tools()
+    var turnDiff: TurnDiff?
     var checklist = Checklist.standard
     var refusal = Refusal.standard
     var inputExcludesCachedTokens = false
@@ -76,7 +109,9 @@ struct ACPExtensions: Sendable {
     var catalogSnapshot: (@Sendable (InstanceID, [String: String]) async -> CatalogSnapshot)?
     var isTransientCatalogError: (@Sendable (JSONRPCConnection.RemoteError) -> Bool)?
     var modelLoad: (@Sendable ([ModelInfo]) async -> [String: String])?
-    var usageFromUpdate: (@Sendable (JSONValue) -> Usage?)?
+    var usageFromUpdate: (@Sendable (JSONValue) -> (messageID: String?, usage: Usage)?)?
+    var sessionSignal: (@Sendable (JSONValue) -> SessionSignal?)?
+    var promptFailure: (@Sendable (JSONRPCConnection.RemoteError) -> DomainError?)?
     var sessionNotification: String?
     var rejectedWhileBusy: (@Sendable (JSONRPCConnection.RemoteError) -> Bool)?
 
@@ -85,8 +120,8 @@ struct ACPExtensions: Sendable {
     }
 
     static let antigravity = Self(
-        permissions: .init(userInput: .init(request: ACPAntigravitySupport.userInputRequest,
-                                            response: ACPAntigravitySupport.userInputResponse)),
+        permissions: .init(userInput: .options(request: ACPAntigravitySupport.userInputRequest,
+                                               response: ACPAntigravitySupport.userInputResponse)),
         checklist: .standaloneSteps, refusal: .rateLimit, inputExcludesCachedTokens: true)
     static let kiro = Self(
         policy: .init(steeringMedia: .reference, quota: .init(scope: .all, includeBonus: true)),

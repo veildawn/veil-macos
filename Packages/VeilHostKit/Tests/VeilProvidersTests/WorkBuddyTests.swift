@@ -30,8 +30,8 @@ import VeilToolchain
         let caps = profile.capabilities
         #expect(caps.loginTargetKind == .region)
         #expect(caps.apiKeyEnvVar == "CODEBUDDY_API_KEY")
-        #expect(caps.resume && caps.compaction && caps.modelSwitchInSession && caps.imageInput)
-        #expect(caps.steer && !caps.rollback && caps.accountUsage)
+        #expect(caps.resume && caps.compaction && caps.modelSwitchInSession && caps.imageInput && caps.systemInstructions)
+        #expect(caps.steer && caps.rollback && caps.rollbackStopsAtCompaction == true && caps.accountUsage)
         #expect(caps.permissionModes == Set(RuntimeMode.allCases))
         #expect(caps.modeSupport[.supervised]?.nativeID == "default")
         #expect(caps.modeSupport[.autoAcceptEdits]?.nativeID == "acceptEdits")
@@ -287,6 +287,21 @@ import VeilToolchain
         #expect(offline.isEmpty)
     }
 
+    static func localEnvironment(home: URL, url: String, instance: InstanceID) throws -> [String: String] {
+        let config = home.appendingPathComponent(".codebuddy")
+        try FileManager.default.createDirectory(at: config.appendingPathComponent("auth"), withIntermediateDirectories: true)
+        let models = ["test-one", "test-two"].map { id -> JSONValue in
+            ["id": .string(id), "name": .string(id), "vendor": "OpenAI", "url": .string(url + "/v1/chat/completions"),
+             "apiKey": "local-test-only", "maxInputTokens": 100000, "maxOutputTokens": 8192, "supportsToolCall": true,
+             "supportsReasoning": true]
+        }
+        let catalog: JSONValue = ["models": .array(models), "availableModels": ["test-one", "test-two"]]
+        try catalog.serialized().write(to: config.appendingPathComponent("models.json"))
+        return ["PATH": ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin", "HOME": home.path, "TMPDIR": home.path + "/",
+                "VEIL_AGENT_INSTANCE": instance.rawValue, "DISABLE_TELEMETRY": "1", "DISABLE_AUTOUPDATER": "1", "CODEBUDDY_CONFIG_DIR": config.path,
+                "CODEBUDDY_AUTH_FILE_PATH": config.appendingPathComponent("auth/session.info").path, "CODEBUDDY_BASE_URL": url]
+    }
+
     /// Point at an installed CLI. Uses disposable homes and a loopback model.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VEIL_TEST_WORKBUDDY_CLI"] != nil), .timeLimit(.minutes(1)),
           arguments: ["internal", "external"])
@@ -299,7 +314,7 @@ import VeilToolchain
         let home = root.appendingPathComponent("home"), workspace = root.appendingPathComponent("project")
         let config = home.appendingPathComponent(".codebuddy")
         let skill = config.appendingPathComponent("skills/veil-check")
-        for dir in [skill, workspace, config.appendingPathComponent("auth")] {
+        for dir in [skill, workspace] {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         let seen = OSAllocatedUnfairLock(initialState: false)
@@ -349,16 +364,8 @@ import VeilToolchain
         defer { mock.stop() }
         let instance = InstanceID.make()
         let url = "http://127.0.0.1:\(mock.port)"
-        var environment = ["PATH": env["PATH"] ?? "/usr/bin:/bin", "HOME": home.path, "TMPDIR": home.path + "/",
-                           "VEIL_AGENT_INSTANCE": instance.rawValue, "DISABLE_TELEMETRY": "1", "DISABLE_AUTOUPDATER": "1", "CODEBUDDY_CONFIG_DIR": config.path,
-                           "CODEBUDDY_AUTH_FILE_PATH": config.appendingPathComponent("auth/session.info").path, "CODEBUDDY_BASE_URL": url]
+        var environment = try Self.localEnvironment(home: home, url: url, instance: instance)
         try "---\nname: veil-check\ndescription: Check isolated skills\n---\nTest".write(to: skill.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
-        let models = ["test-one", "test-two"].map { id -> JSONValue in
-            ["id": .string(id), "name": .string(id), "vendor": "OpenAI", "url": .string(url + "/v1/chat/completions"),
-             "apiKey": "local-test-only", "maxInputTokens": 100000, "maxOutputTokens": 8192, "supportsToolCall": true]
-        }
-        let catalog: JSONValue = ["models": .array(models), "availableModels": ["test-one", "test-two"]]
-        try catalog.serialized().write(to: config.appendingPathComponent("models.json"))
         let out = await driver.harvestCatalog(.init(instanceID: instance, environment: environment, executablePath: path, workspacePath: workspace.path))
         #expect(out.error?.code == VPErrorCode.providerNotLoggedIn)
         environment["CODEBUDDY_API_KEY"] = "ck_offline_test_key"

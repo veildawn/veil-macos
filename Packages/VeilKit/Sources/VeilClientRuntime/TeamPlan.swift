@@ -31,11 +31,16 @@ public enum TeamPlan {
     /// A removed or reparented task must not displace another chat's inspector.
     public static func visibleTask(_ id: String?, chatID: String, threads: [String: VPThreadSummary],
                                    tasks: [String: VPTaskSummary] = [:]) -> String? {
-        guard let id, let thread = threads[id] else { return nil }
+        visibleTask(id, chatID: chatID, threadForID: { threads[$0] }, taskForID: { tasks[$0] })
+    }
+
+    static func visibleTask(_ id: String?, chatID: String, threadForID: (String) -> VPThreadSummary?,
+                            taskForID: (String) -> VPTaskSummary?) -> String? {
+        guard let id, let thread = threadForID(id) else { return nil }
         if thread.parentThreadID == chatID, taskColumn(of: thread) != nil {
             return id
         }
-        if !thread.taskID.isEmpty, let task = tasks[thread.taskID], matchesChat(task, chatID: chatID),
+        if !thread.taskID.isEmpty, let task = taskForID(thread.taskID), matchesChat(task, chatID: chatID),
            !task.archived, task.stage != .cancelled {
             return id
         }
@@ -166,16 +171,68 @@ public enum TeamPlan {
         public var activityMs: Int64 { thread?.updatedAtMs ?? chat.updatedAtMs }
     }
 
+    /// Only ordering and membership belong to the list. Previews, unread
+    /// badges, presence and task progress are resolved by the mounted rows.
+    public struct ChatDirectory: Equatable, Sendable {
+        public private(set) var groups: [String] = []
+        public private(set) var directs: [String] = []
+
+        init(_ chats: [String: VPTeamChat], threads: [String: VPThreadSummary]) {
+            let ordered = chatOrder(Array(chats.values), threads: threads)
+            for chat in ordered {
+                switch chat.kind {
+                case .group: groups.append(chat.id)
+                case .direct: directs.append(chat.id)
+                default: break
+                }
+            }
+        }
+
+        public func matching(_ query: String, in team: TeamModel) -> Self {
+            let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !needle.isEmpty else { return self }
+            let locale = Locale.current.textSearchLocale
+            var checked: [String: Bool] = [:]
+            func contains(_ text: String) -> Bool {
+                !text.isEmpty && text.range(of: needle, options: .caseInsensitive, locale: locale) != nil
+            }
+            func memberMatches(_ id: String) -> Bool {
+                if let result = checked[id] { return result }
+                let result = team.member(id: id).map { contains($0.name) || contains($0.duty) } ?? false
+                checked[id] = result
+                return result
+            }
+            func matches(_ id: String) -> Bool {
+                guard let chat = team.chat(id: id) else { return false }
+                return contains(chat.title) || (!chat.memberID.isEmpty && memberMatches(chat.memberID))
+                    || chat.memberIds.contains(where: memberMatches)
+            }
+            var filtered = self
+            filtered.groups = groups.filter(matches)
+            filtered.directs = directs.filter(matches)
+            return filtered
+        }
+    }
+
+    private static func chatOrder(_ chats: [VPTeamChat], threads: [String: VPThreadSummary]) -> [VPTeamChat] {
+        let keys = chats.map { chat in
+            let thread = threads[chat.id]
+            return (thread?.pinned == true ? 1 : 0, thread?.updatedAtMs ?? chat.updatedAtMs, chat.id)
+        }
+        return chats.indices.sorted { keys[$0] > keys[$1] }.map { chats[$0] }
+    }
+
+    static func chatRow(_ chat: VPTeamChat, thread: VPThreadSummary?, activity: TaskActivity,
+                        lastSeenAtMs: (String) -> Int64) -> ChatRow {
+        ChatRow(chat: chat, thread: thread, presence: thread.map(presence(of:)) ?? .idle,
+                unread: thread.map { hasUnread($0, lastSeenAtMs: lastSeenAtMs($0.id)) } ?? false,
+                taskActivity: activity)
+    }
+
     public static func chatRows(_ chats: [VPTeamChat], threads: [String: VPThreadSummary], lastSeenAtMs: (String) -> Int64) -> [ChatRow] {
         let activity = taskActivityByChat(in: threads.values)
-        return chats.map { chat in
-            let thread = threads[chat.id]
-            return ChatRow(chat: chat, thread: thread, presence: thread.map(presence(of:)) ?? .idle,
-                           unread: thread.map { hasUnread($0, lastSeenAtMs: lastSeenAtMs($0.id)) } ?? false,
-                           taskActivity: activity[chat.id] ?? .init())
-        }.sorted { lhs, rhs in
-            if lhs.pinned != rhs.pinned { return lhs.pinned }
-            return (lhs.activityMs, lhs.id) > (rhs.activityMs, rhs.id)
+        return chatOrder(chats, threads: threads).map { chat in
+            chatRow(chat, thread: threads[chat.id], activity: activity[chat.id] ?? .init(), lastSeenAtMs: lastSeenAtMs)
         }
     }
 
@@ -256,20 +313,32 @@ extension TeamPlan {
         public private(set) var attention = 0
         public private(set) var active = 0
 
-        fileprivate mutating func record(_ group: TaskGroup) {
+        mutating func record(_ group: TaskGroup, by delta: Int = 1) {
             switch group {
-            case .needsYou: attention += 1
-            case .inProgress: active += 1
+            case .needsYou: attention += delta
+            case .inProgress: active += delta
             case .done: break
             }
         }
     }
 
+    struct TaskContribution: Equatable {
+        let chatID: String
+        let group: TaskGroup
+
+        init?(_ thread: VPThreadSummary) {
+            guard !thread.parentThreadID.isEmpty, !thread.isQuestion,
+                  let column = taskColumn(of: thread) else { return nil }
+            chatID = thread.parentThreadID
+            group = column
+        }
+    }
+
     public static func taskActivityByChat(in threads: some Sequence<VPThreadSummary>) -> [String: TaskActivity] {
         var activity: [String: TaskActivity] = [:]
-        for thread in threads where !thread.parentThreadID.isEmpty && !thread.isQuestion {
-            guard let group = taskColumn(of: thread), group != .done else { continue }
-            activity[thread.parentThreadID, default: .init()].record(group)
+        for thread in threads {
+            guard let task = TaskContribution(thread), task.group != .done else { continue }
+            activity[task.chatID, default: .init()].record(task.group)
         }
         return activity
     }
@@ -450,11 +519,16 @@ extension TeamPlan {
     /// RT-09 / MA-92: Tasks belonging to a chat, grouped for the chat's right panel.
     public static func chatTasks(for chatID: String, shell: ShellModel,
                                  terminal: [VPTaskSummary] = []) -> [ChatTaskGroup: [VPTaskSummary]] {
+        chatTasks(for: chatID, active: shell.tasks(forChat: chatID), terminal: terminal)
+    }
+
+    public static func chatTasks(for chatID: String, active: [VPTaskSummary],
+                                 terminal: [VPTaskSummary] = []) -> [ChatTaskGroup: [VPTaskSummary]] {
         var merged: [String: VPTaskSummary] = [:]
         for task in terminal where matchesChat(task, chatID: chatID) {
             merged[task.id] = task
         }
-        for task in shell.tasks(forChat: chatID) {
+        for task in active where matchesChat(task, chatID: chatID) {
             merged[task.id] = task
         }
         var groups: [ChatTaskGroup: [VPTaskSummary]] = [:]

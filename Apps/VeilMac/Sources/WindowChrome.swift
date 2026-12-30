@@ -249,8 +249,9 @@ struct ChromeButton: View {
 struct HoverHighlightStyle: ButtonStyle {
     var cornerRadius: CGFloat = 7
     var disabledOpacity: Double = 0.35
+    var selected = false
     func makeBody(configuration: Configuration) -> some View {
-        HoverHighlightLabel(configuration: configuration, cornerRadius: cornerRadius, disabledOpacity: disabledOpacity)
+        HoverHighlightLabel(configuration: configuration, cornerRadius: cornerRadius, disabledOpacity: disabledOpacity, selected: selected)
     }
 }
 
@@ -258,12 +259,14 @@ private struct HoverHighlightLabel: View {
     let configuration: ButtonStyleConfiguration
     let cornerRadius: CGFloat
     let disabledOpacity: Double
+    let selected: Bool
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         configuration.label
-            .background(hovering && isEnabled ? VeilTheme.rowHover : Color.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background(selected ? VeilTheme.rowSelected : (hovering && isEnabled ? VeilTheme.rowHover : Color.clear),
+                        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : disabledOpacity)
             .onHover { hovering = $0 }
     }
@@ -506,5 +509,14 @@ struct ResizeHandle: View {
             withAnimation(WindowChrome.paneAnimation(reduceMotion: reduceMotion)) { width = resetsTo }
         }
         .allowsHitTesting(isResizable)
+    }
+}
+
+extension WindowModel {
+    /// Let the input method consume its own navigation, commit and cancel
+    /// keys before either search field uses them to move around a list.
+    var hasMarkedText: Bool {
+        let owner = nsWindow ?? NSApp.currentEvent?.window ?? NSApp.keyWindow
+        return (owner?.firstResponder as? NSTextView)?.hasMarkedText() == true
     }
 }

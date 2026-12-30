@@ -30,7 +30,8 @@ struct LaunchComposerView: View {
 
     @State private var projectBranches: [String] = []
     @State private var orchestration: VPOrchestratorState?
-    @State private var route: VPModelSelection?
+    @State private var editingPolicy = false
+    @State private var loadingWorkMode = false
     @State private var showCriteria = false
     @State private var editorFocused = false
     @FocusState private var criteriaFocused: Bool
@@ -45,13 +46,7 @@ struct LaunchComposerView: View {
 
     private static let unresolvedPromptProjectID = "__veil_unresolved_prompt_project__"
 
-    private enum SelectionIssue: Hashable {
-        case missingAgent
-        case agentNotReady(String)
-        case missingMember
-        case memberAgentNotReady(String)
-        case missingProject
-    }
+    private typealias SelectionIssue = LaunchIssueBanner.Issue
 
     private var projects: [VPProject] {
         host.shell.projects.values.sorted {
@@ -126,17 +121,41 @@ struct LaunchComposerView: View {
         return issues
     }
     private var displayedSelectionIssues: [SelectionIssue] {
-        selectionIssues.filter { issue in
+        let primaryReady = orchestration.flatMap { host.shell.providers[$0.effective.primary.instanceID] }?.isReady == true
+            && !unsupportedPrimary
+        var visible = selectionIssues.filter { issue in
             switch issue {
             case .missingProject, .missingMember:
                 return true
             case .missingAgent, .agentNotReady, .memberAgentNotReady:
+                if primaryMismatch && primaryReady { return false }
                 return !providers.isEmpty || draft.hasContent
+            default: return true
             }
         }
+        if unsupportedPrimary && !hasInvalidProject { visible.append(.unsupportedPrimary) }
+        else if primaryMismatch && !hasInvalidProject { visible.append(.primaryMismatch(canApply: primaryReady)) }
+        if routeConflict { visible.append(.routeConflict) }
+        else if policyConflict { visible.append(.policyConflict) }
+        return visible
     }
+    private var routeConflict: Bool { resolved.validationError == .incompatibleRoute }
+    private var policyConflict: Bool { resolved.validationError == .invalidPolicy }
+    private var allowsRouting: Bool { !isTaskIntent && draft.initialPolicy.isEmpty }
+    private var unsupportedPrimary: Bool {
+        guard draft.orchestrated, !isTaskIntent, let selection = orchestration?.effective.primary,
+              let provider = host.shell.providers[selection.instanceID], provider.isReady else { return false }
+        return !provider.supportsOrchestrationPrimary(selection)
+    }
+    private var primaryMismatch: Bool {
+        guard draft.orchestrated, !isTaskIntent, !loadingWorkMode else { return false }
+        guard let profile = orchestration?.effective, profile.hasPrimary else { return true }
+        return currentSelection != profile.primary
+    }
+
     private func isTargetReady(startNow: Bool) -> Bool {
-        guard host.shell.hasSnapshot else { return false }
+        guard host.shell.hasSnapshot, !routeConflict, !policyConflict, !primaryMismatch, !unsupportedPrimary,
+              !draft.orchestrated || !loadingWorkMode else { return false }
         if !draft.projectID.isEmpty, host.shell.projects[draft.projectID] == nil {
             return false
         }
@@ -201,8 +220,9 @@ struct LaunchComposerView: View {
                     attachments: attachmentsBinding,
                     threadRefs: refsBinding,
                     roleID: roleBinding,
-                    roles: resolved.member == nil ? OrchestrationRecommendations.selectable(orchestration) : [],
-                    route: $route,
+                    roles: allowsRouting ? OrchestrationRecommendations.selectable(orchestration) : [],
+                    allowsFirstTurnModel: allowsRouting,
+                    route: $window.launchDraft.initialRoute,
                     reviewComments: .constant([]),
                     browserPageRefs: .constant([]),
                     browserAnnotations: .constant([]),
@@ -263,7 +283,9 @@ struct LaunchComposerView: View {
             }
 
             ForEach(displayedSelectionIssues, id: \.self) { issue in
-                selectionIssueBanner(issue)
+                LaunchIssueBanner(issue: issue, emphasized: blockedSendNotice, hasProviders: !providers.isEmpty,
+                                  canSaveAsTodo: defaultSaveAsTodo && isTaskIntent,
+                                  useDefault: applyDefaultAgentIfAvailable, select: changeWorkMode)
             }
 
             if providers.isEmpty, host.shell.hasSnapshot {
@@ -275,15 +297,22 @@ struct LaunchComposerView: View {
                 .padding(.horizontal, 6)
             }
         }
+        .sheet(isPresented: $editingPolicy) {
+            ThreadPolicyEditor(initial: draft.initialPolicy, creating: true) { policy, _ in
+                window.launchDraft.initialPolicy = policy
+            }
+        }
         .confirmModeChange($pendingModeChange)
         .task(id: "\(draft.projectID)|\(host.shell.hasSnapshot)|\(project != nil)|\(host.isConnected)|\(host.orchestrationRevision)") {
             orchestration = nil
-            guard host.shell.hasSnapshot, draft.projectID.isEmpty || project != nil else {
-                return
-            }
+            loadingWorkMode = false
+            guard host.isConnected, host.shell.hasSnapshot, draft.projectID.isEmpty || project != nil else { return }
+            loadingWorkMode = true
             let config = await host.orchestration(project: draft.projectID)
             guard !Task.isCancelled else { return }
+            loadingWorkMode = false
             orchestration = config
+            applyDefaultWorkMode()
         }
         .task(id: "\(draft.projectID)|\(resolved.workspaceMode == .worktree)|\(project?.isGitRepo == true)|\(host.connection == .connected)") {
             guard !draft.projectID.isEmpty, resolved.workspaceMode == .worktree, project?.isGitRepo == true, host.connection == .connected else {
@@ -318,7 +347,9 @@ struct LaunchComposerView: View {
         }
         .onChange(of: readyProviderIDs) {
             reconcileDraftWithSnapshot()
+            applyDefaultWorkMode()
         }
+        .onChange(of: isTaskIntent) { applyDefaultWorkMode() }
         .onChange(of: draft.assignee == nil) { _, needsAgent in
             if needsAgent { applyDefaultAgentIfAvailable() }
         }
@@ -404,6 +435,22 @@ struct LaunchComposerView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(HoverHighlightStyle())
+        }
+        if showsOrchestration, !isTaskIntent, draft.orchestrated {
+            let configured = !draft.initialPolicy.isEmpty
+            Button { editingPolicy = true } label: {
+                Label("run.policy", systemImage: configured ? "checkmark.circle.fill" : "checklist")
+                    .font(.system(size: 12.5, weight: configured ? .medium : .regular))
+                    .foregroundStyle(configured ? VeilTheme.link : VeilTheme.composerSecondaryText)
+                    .padding(.horizontal, 7)
+                    .frame(height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(HoverHighlightStyle())
+            .fixedSize()
+            .disabled(working || draft.hasFirstTurnRoute)
+            .help(Text(draft.hasFirstTurnRoute ? "run.policyConflict" : "run.firstTurn"))
+            .accessibilityIdentifier("launch.policy")
         }
         if showsOrchestration { workModePicker }
     }
@@ -593,100 +640,6 @@ struct LaunchComposerView: View {
         .padding(.horizontal, 8)
     }
 
-    private func selectionIssueBanner(_ issue: SelectionIssue) -> some View {
-        let emphasized = blockedSendNotice
-        return HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 12))
-                .foregroundStyle(emphasized ? VeilTheme.danger : VeilTheme.warning)
-            Text(verbatim: issueMessage(for: issue))
-                .font(.system(size: 12.5))
-                .foregroundStyle(emphasized ? VeilTheme.primaryText : VeilTheme.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            switch issue {
-            case .missingAgent, .agentNotReady:
-                if !providers.isEmpty {
-                    Button {
-                        if case .missingAgent = issue {
-                            window.launchDraft.orchestrated = false
-                        }
-                        applyDefaultAgentIfAvailable()
-                    } label: {
-                        Text(verbatim: String(localized: "launch.issue.use_default_agent", defaultValue: "Use Default"))
-                    }
-                    .buttonStyle(SecondaryCapsuleStyle())
-                }
-            case .missingMember:
-                EmptyView()
-            case .memberAgentNotReady:
-                if !providers.isEmpty {
-                    Button("banner.open_agents") { window.go(.agents) }
-                        .buttonStyle(SecondaryCapsuleStyle())
-                }
-            case .missingProject:
-                Button("new.project.scratch") {
-                    window.launchDraft.projectID = ""
-                    window.launchDraft.baseBranch = ""
-                    window.launchDraft.explicitWorkspaceMode = nil
-                }
-                .buttonStyle(SecondaryCapsuleStyle())
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(
-            (emphasized ? VeilTheme.danger : VeilTheme.warning).opacity(emphasized ? 0.1 : 0.07),
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder((emphasized ? VeilTheme.danger : VeilTheme.warning).opacity(emphasized ? 0.45 : 0.25))
-        )
-    }
-
-    private func issueMessage(for issue: SelectionIssue) -> String {
-        switch issue {
-        case .missingAgent:
-            return String(
-                localized: "launch.issue.missing_agent",
-                defaultValue: "The saved agent is no longer available. Choose another agent before sending."
-            )
-        case let .agentNotReady(name):
-            if defaultSaveAsTodo && isTaskIntent {
-                return "\(name) — " + String(
-                    localized: "launch.issue.agent_not_ready_todo",
-                    defaultValue: "Agent is not ready. You can save as Todo, or choose a ready agent to start now."
-                )
-            }
-            return "\(name) — " + String(
-                localized: "launch.issue.agent_not_ready",
-                defaultValue: "Agent is not ready. Choose another agent before sending."
-            )
-        case .missingMember:
-            return String(
-                localized: "launch.issue.missing_member",
-                defaultValue: "The assigned member is no longer available. Choose another assignee before sending."
-            )
-        case let .memberAgentNotReady(memberName):
-            if defaultSaveAsTodo && isTaskIntent {
-                return "\(memberName) — " + String(
-                    localized: "launch.issue.member_agent_not_ready_todo",
-                    defaultValue: "Assigned member's agent is not ready. You can save as Todo, or choose another assignee to start now."
-                )
-            }
-            return "\(memberName) — " + String(
-                localized: "launch.issue.member_agent_not_ready",
-                defaultValue: "Assigned member's agent is not ready. Choose another assignee or check Agents before sending."
-            )
-        case .missingProject:
-            return String(
-                localized: "launch.issue.missing_project",
-                defaultValue: "The saved project is no longer available. Choose another project or Scratch before sending."
-            )
-        }
-    }
-
     private var placeholder: String {
         if let member = resolved.member {
             return String(localized: "launch.placeholder.member \(member.name)")
@@ -710,11 +663,20 @@ struct LaunchComposerView: View {
     }
 
     private func chooseAgentSelection(_ next: VPModelSelection) {
+        chooseAgentSelection(next, asPrimary: false)
+    }
+
+    private func chooseAgentSelection(_ next: VPModelSelection, asPrimary: Bool) {
         guard let target = host.shell.providers[next.instanceID], target.isReady else { return }
         let proposed = AgentsDirectory.supportedRuntimeMode(draft.runtimeMode, for: target)
         let apply = {
             window.launchDraft.assignee = .agent(next)
+            window.launchDraft.explicitWorkMode = true
             window.launchDraft.runtimeMode = proposed
+            if asPrimary {
+                window.launchDraft.orchestrated = true
+                return
+            }
             lastInstance = next.instanceID
             if let encoded = try? next.jsonString() { lastSelection = encoded }
         }
@@ -727,11 +689,17 @@ struct LaunchComposerView: View {
 
     private func changeWorkMode(_ mode: VPWorkMode) {
         if mode == .orchestrated {
-            guard let profile = orchestration?.effective, profile.hasPrimary,
-                  host.shell.providers[profile.primary.instanceID]?.isReady == true else { return }
-            window.launchDraft.assignee = .agent(profile.primary)
+            guard let profile = orchestration?.effective, profile.hasPrimary else { return }
+            chooseAgentSelection(profile.primary, asPrimary: true)
+            return
         }
-        window.launchDraft.orchestrated = mode == .orchestrated
+        window.launchDraft.orchestrated = false
+        window.launchDraft.explicitWorkMode = true
+    }
+
+    private func applyDefaultWorkMode() {
+        guard !forceTaskIntent, let orchestration else { return }
+        window.launchDraft.applyDefaultWorkMode(orchestration, providers: host.shell.providers)
     }
 
     private func applyDefaultAgentIfAvailable() {
@@ -864,6 +832,8 @@ struct LaunchComposerView: View {
                 sel.model = found.id
             }
             window.launchDraft.assignee = .agent(sel)
+            window.launchDraft.explicitWorkMode = true
+            window.launchDraft.orchestrated = false
         }
         if let requestedMode { window.launchDraft.runtimeMode = requestedMode }
         if let requestedWorktree { window.launchDraft.explicitWorkspaceMode = requestedWorktree ? .worktree : .main }
@@ -898,8 +868,9 @@ struct LaunchComposerView: View {
             defer { working = false }
             switch output {
             case var .thread(req):
-                req.initialMessage.clientMessageID = UUID().uuidString
+                // Reuse the same command and message identity after a lost response.
                 let cmdID = threadAttempt.command(for: req)
+                req.initialMessage.clientMessageID = cmdID
                 guard let id = await host.createThread(req, commandID: cmdID) else { return }
                 threadAttempt.clear()
                 if !draft.projectID.isEmpty { lastProject = draft.projectID }
@@ -915,6 +886,9 @@ struct LaunchComposerView: View {
                 if background {
                     confirmation = outcome
                 } else {
+                    if req.workMode == .orchestrated, req.roleID.isEmpty, !req.hasInitialRoute {
+                        window.setRightPane(.orchestration, for: id)
+                    }
                     window.go(.thread(id))
                 }
 

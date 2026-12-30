@@ -4,8 +4,8 @@ import VeilProtocol
 extension EngineState {
     /// A host tick is submitted only when an active task is due.
     public func delegationDue(at date: Date) -> Bool {
-        turns.values.contains { turn in
-            guard turn.status.isActive, let start = turn.startedAt,
+        activeTurns.contains { turn in
+            guard let start = turn.startedAt,
                   let job = threads[turn.threadID]?.delegation, !job.returned, job.limitReason == nil else { return false }
             return job.reachedTimeLimit(start: start, at: date)
         }
@@ -89,8 +89,8 @@ extension DecisionContext {
     /// These decisions belong to the host, not the terminated provider process.
     mutating func recoverDelegationLimits() -> Set<RequestID> {
         var retained = Set<RequestID>()
-        for child in state.threads.values.sorted(by: { $0.id < $1.id }) {
-            guard let job = child.delegation, !job.returned, !job.cancelled,
+        for threadID in state.pendingWorkerIDs {
+            guard let child = state.threads[threadID], let job = child.delegation, !job.cancelled,
                   let id = job.limitRequest, job.limitReason != nil else { continue }
             if let request = state.requests[id], request.status == .open, request.kind == .switchSuggestion,
                request.threadID == child.id, request.sessionID == nil, request.turnID == nil {

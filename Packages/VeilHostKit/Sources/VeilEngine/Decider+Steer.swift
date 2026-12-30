@@ -41,7 +41,7 @@ extension DecisionContext {
         put(thread)
     }
 
-    mutating func reorderQueuedTurn(_ threadID: ThreadID, turnID: TurnID, move: QueueMove) throws {
+    mutating func reorderQueuedTurn(_ threadID: ThreadID, turnID: TurnID, move: QueueMove, reschedule: Bool = true) throws {
         var thread = try thread(threadID)
         guard let turn = state.turns[turnID], turn.threadID == threadID else {
             throw DomainError(VPErrorCode.invalidArgument, ["field": "turn_id"])
@@ -52,7 +52,7 @@ extension DecisionContext {
         // A reset continuation can itself be waiting for a concurrency slot.
         let firstMovable = state.hasQueuedResume(thread) ? 1 : 0
         guard index >= firstMovable else {
-            schedule()
+            if reschedule { schedule() }
             return
         }
         let target = switch move {
@@ -80,7 +80,7 @@ extension DecisionContext {
             put(thread)
         }
         // A new head may be runnable even if the previous one was blocked.
-        schedule()
+        if reschedule { schedule() }
     }
 
     /// The steer did not reach the agent. Its timeline item already says the

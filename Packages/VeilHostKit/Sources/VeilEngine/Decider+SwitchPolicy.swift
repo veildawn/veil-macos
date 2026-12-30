@@ -124,7 +124,7 @@ extension DecisionContext {
         let current = checks?[source.id]
         var unavailable = false
         var candidates: [(record: InstanceRecord, remaining: Double, busy: Int)] = []
-        let active = state.turns.values.filter { $0.status.isActive }.map { $0.selection.instance }
+        let active = state.activeTurns.map { $0.selection.instance }
         let load = Dictionary(grouping: active, by: { $0 })
         for other in state.instances.values where other.driver == source.driver && other.id != source.id && !other.capabilities.isSynthetic {
             if excluding.contains(other.id) { continue }

@@ -28,6 +28,7 @@ extension ACPProfile {
             apiKeySupport: .environmentVariable("MCODE_PROVIDER_API_KEY"))
         profile.extensions.policy = DriverPolicy(steeringMedia: .reference)
         profile.extensions.modeConfigCategory = "_permission"
+        profile.extensions.restoresModelSelection = true
         profile.extensions.inputExcludesCachedTokens = true
         profile.extensions.apiKeyAuthTimeout = .seconds(90)
         profile.extensions.postLoginArguments = ["provider", "use", "token-plan"]
@@ -39,9 +40,12 @@ extension ACPProfile {
         }
         profile.extensions.removeStoredAPIKey = ACPMinimaxSupport.removeStoredAPIKey
         profile.extensions.readModelMetadata = ACPMinimaxSupport.readModelMetadata
-        profile.extensions.permissions.userInput = .init(
+        profile.extensions.promptFailure = ACPMinimaxSupport.promptFailure
+        profile.extensions.permissions.userInput = .options(
             request: ACPMinimaxSupport.userInputRequest,
             response: ACPMinimaxSupport.userInputResponse)
+        profile.extensions.tools.presentation = MinimaxTools.presentation
+        profile.extensions.tools.patch = MinimaxTools.changes
         // `todowrite` contains "write" so mcode labels its ACP kind `edit`; it
         // is a checklist, never a file change.
         profile.extensions.tools.displayKind = { call in
@@ -59,6 +63,21 @@ extension ACPProfile {
 }
 
 enum ACPMinimaxSupport {
+    /// A rejection by a custom endpoint is independent of the MiniMax account.
+    /// mcode 0.9.3 embeds the upstream HTTP status in the RPC message, which
+    /// can also contain the rejected key. Only expose the normalized reason.
+    static func promptFailure(_ error: JSONRPCConnection.RemoteError) -> DomainError? {
+        guard error.code == -32603, ProviderFailureClassifier.declaredKind(error.data) == nil,
+              let match = error.message.firstMatch(of: /BYOK provider custom_provider:\S+ upstream error: (401|403|404)\b/) else { return nil }
+        if match.1 == "404" {
+            let detail = error.message[match.range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard detail.hasPrefix("the model "), detail.hasSuffix(" does not exist") else { return nil }
+            return DomainError(VPErrorCode.providerModelUnavailable, ["driver": "minimax"])
+        }
+        let reason = match.1 == "401" ? "invalid_api_key" : "forbidden"
+        return DomainError(VPErrorCode.providerTurnFailed, ["driver": "minimax", "reason": reason])
+    }
+
     /// mcode authenticate saves the key in config.yaml. "provider use token-plan"
     /// alone switches the source but leaves the key on disk. Use mcode's lock
     /// directory and replace both settings in one private, atomic write.

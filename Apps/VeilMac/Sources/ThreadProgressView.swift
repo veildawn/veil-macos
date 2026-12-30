@@ -1,282 +1,303 @@
+import AppKit
 import SwiftUI
+import VeilClientRuntime
 import VeilProtocol
 import VeilUI
 
-struct ThreadProgressView: View {
-    @Environment(HostStore.self) private var host
-    @Environment(WindowModel.self) private var window
-    @Environment(\.dismiss) private var dismiss
-    let id: String
-    @State private var snapshot: VPThreadProgress?
-    @State private var policy = VPThreadPolicy()
-    @State private var busy = false
-    @State private var failure: String?
-    @State private var choosing = false
-    @State private var page = 0
+struct ThreadWorkModeButton: View {
+    @Environment(\.isThreadPageActive) private var active
+    @Environment(\.isSecondarySplitPane) private var secondary
+    @AppStorage(MacShortcut.key) private var shortcuts = ""
+    let thread: VPThreadSummary
+    let selected: Bool
+    let toggle: () -> Void
 
     var body: some View {
         Group {
-            if let snapshot {
-                ProgressPanel(snapshot: snapshot, policy: $policy, page: $page, failure: failure,
-                              choose: { choosing = true }, cancel: { dismiss() },
-                              save: { Task { await save() } }, open: { child in
-                    dismiss()
-                    window.go(.thread(child))
-                })
-            } else if let failure {
-                VStack { Text(verbatim: failure); Button("action.cancel") { dismiss() } }.padding()
-            } else { ProgressView().padding(40) }
-        }
-        .interactiveDismissDisabled(busy)
-        .disabled(busy)
-        .sheet(isPresented: $choosing) { ThreadDecisionSettings(threadID: id) }
-        .task(id: refreshKey) {
-            if snapshot != nil { try? await Task.sleep(for: .milliseconds(350)) }
-            guard !Task.isCancelled else { return }
-            do {
-                let value = try await host.request(.threadProgressGet, .with { $0.threadID = id })
-                guard !Task.isCancelled else { return }
-                if snapshot == nil { policy = value.policy }
-                snapshot = value
-                failure = nil
-            } catch { if !Task.isCancelled { failure = AgentLibraryModel.message(error) } }
-        }
-    }
-
-    private var refreshKey: [Int64] {
-        ([id] + (snapshot?.nodes.map { $0.thread.id } ?? [])).map { host.shell.threads[$0]?.updatedAtMs ?? 0 }
-    }
-
-    private func save() async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            _ = try await host.request(.threadPolicyPut, .with { $0.threadID = id; $0.policy = policy })
-            dismiss()
-        } catch { failure = AgentLibraryModel.message(error) }
+            if thread.supportsProgressPanel {
+                Button(action: toggle) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "person.3.fill")
+                        ViewThatFits(in: .horizontal) {
+                            Text("orchestration.mode").fixedSize()
+                            Color.clear.frame(width: 0, height: 0)
+                        }
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(VeilTheme.link)
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(VeilTheme.link.opacity(selected ? 0.13 : 0.055),
+                                in: RoundedRectangle(cornerRadius: 7))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HoverHighlightStyle())
+                .keyboardShortcut(active && !secondary ? MacShortcut.value("toggle_orchestration", encoded: shortcuts) : nil)
+                .help(Text("run.toggleInspector"))
+                .accessibilityLabel(Text("run.inspector"))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            } else {
+                let orchestrated = thread.workMode == .orchestrated
+                Image(systemName: orchestrated ? "person.3.fill" : "person")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(orchestrated ? VeilTheme.link : VeilTheme.secondaryText)
+                    .frame(width: 20, height: 26)
+                    .help(Text(orchestrated ? "orchestration.mode" : "orchestration.direct"))
+                    .accessibilityLabel(Text("orchestration.work_mode"))
+                    .accessibilityValue(Text(orchestrated ? "orchestration.mode" : "orchestration.direct"))
+            }
+        }.accessibilityIdentifier("thread.workMode")
     }
 }
 
-struct ProgressPanel: View {
-    let snapshot: VPThreadProgress
-    @Binding var policy: VPThreadPolicy
-    @Binding var page: Int
-    let failure: String?
-    let choose: () -> Void
-    let cancel: () -> Void
-    let save: () -> Void
-    let open: (String) -> Void
+/// Preserve the user's view when an HSplitView remounts either conversation.
+/// Only search and navigation state lives here. Network readers belong to the
+/// visible pane, and neither the search text nor results are written to disk.
+@MainActor @Observable
+final class ThreadProgressSelection {
+    enum Tab: String { case overview, tasks, history }
+    var tab = Tab.overview
+    var taskFilter: DelegatedWorkStatus?
+    var taskSearch = ""
+    var historySearch = ""
+    var issuesOnly = false
+    var includeEarlierTasks = false
+
+    init() {
+        #if DEBUG
+        if let value = UserDefaults.standard.string(forKey: "VeilProgressTab") {
+            if value == "earlierTasks" {
+                tab = .tasks
+                includeEarlierTasks = true
+            } else {
+                tab = Tab(rawValue: value) ?? .overview
+            }
+        }
+        #endif
+    }
+}
+
+struct ThreadProgressView: View {
+    private typealias Tab = ThreadProgressSelection.Tab
+    private enum Editor: String, Identifiable {
+        case policy, decisions, roles
+        var id: String { rawValue }
+    }
+
+    @Environment(HostStore.self) private var host
+    @Environment(\.isThreadPageActive) private var active
+    let thread: VPThreadSummary
+    let draft: ThreadDraftModel
+    let canDraft: Bool
+    @Bindable var selection: ThreadProgressSelection
+    @Binding var showsPlan: Bool
+    @Binding var target: String?
+    @Binding var missingCommand: Bool
+    let command: (String) -> String?
+    let close: () -> Void
+    @State private var monitor = ThreadProgressMonitor()
+    @State private var editor: Editor?
+    @State private var copied = false
+
+    private func reveal(_ id: String) {
+        missingCommand = false
+        target = id
+    }
+
+    private var observing: Bool { active && host.isConnected }
+    private var pendingUpdates: [String: Int64] {
+        guard observing else { return [:] }
+        return monitor.tasks.newerPendingUpdates { host.shell.threads[$0]?.updatedAtMs }
+    }
+    private var periodicRefresh: Bool {
+        guard observing, let value = monitor.snapshot else { return false }
+        return value.active || ["running", "waiting", "queued", "retryStart"].contains(value.phase)
+    }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Label("decision.thread", systemImage: "arrow.triangle.branch").font(.title2.bold())
-                Spacer()
-                label(snapshot.phase).foregroundStyle(.secondary)
+        // Count the same scope that the list is showing. The overview always
+        // uses just the current goal, independent of the user's task filters.
+        let listedTasks = monitor.allTasks ?? monitor.tasks
+        VStack(alignment: .leading, spacing: 0) {
+            toolbar
+            HStack(spacing: 0) {
+                tabButton(.overview, "run.tab.progress")
+                tabButton(.tasks, "run.tab.tasks", count: listedTasks.nodes.count)
+                tabButton(.history, "run.tab.history")
             }
-            Picker("decision.thread", selection: $page) {
-                Text("run.overview").tag(0)
-                Text("run.tree").tag(3)
-                Text("run.policy").tag(1)
-                Text("run.history").tag(2)
-            }.labelsHidden().pickerStyle(.segmented)
-            if page == 1 { controls }
-            else {
-                ScrollView {
-                    if page == 0 { overview }
-                    else if page == 3 { tree }
-                    else { history }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if let failure { Text(verbatim: failure).foregroundStyle(.red) }
-            HStack {
-                Button("decision.title", action: choose)
-                Spacer()
-                if policy != snapshot.policy {
-                    Button("orchestration.cancel", action: cancel).keyboardShortcut(.cancelAction)
-                    Button("orchestration.save", action: save).keyboardShortcut(.defaultAction)
-                        .disabled(policy.acceptance.utf8.count > 4096 || policy.constraints.utf8.count > 4096 || policy.requiredCheck.utf8.count > 4096)
-                } else { Button("action.done", action: cancel).keyboardShortcut(.cancelAction) }
-            }
-        }.padding(20).frame(width: 570, height: 536)
-    }
-
-    private var controls: some View {
-        Form {
-            Section {
-                TextField("run.constraints", text: $policy.constraints, axis: .vertical).lineLimit(1...3)
-                TextField("run.acceptance", text: $policy.acceptance, axis: .vertical).lineLimit(1...3)
-                TextField("run.required", text: $policy.requiredCheck)
-            } footer: {
-                Text("run.checkHint").fixedSize(horizontal: false, vertical: true)
-            }
-            Section {
-                Stepper(value: $policy.continuations, in: 0...16) {
-                    LabeledContent("run.continue", value: policy.continuations.formatted())
-                }
-                Stepper(value: $policy.parallelism, in: 0...16) {
-                    LabeledContent("run.parallelism", value: policy.parallelism.formatted())
-                }
-            } footer: {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("run.hint")
-                    Text("run.guard")
-                }.fixedSize(horizontal: false, vertical: true)
-            }
-        }.formStyle(.grouped)
-    }
-
-    private var overview: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                metric("run.tokens", snapshot.tokens)
-                metric("run.seconds", UInt64(snapshot.seconds))
-                metric("run.continue", UInt64(snapshot.continuations), UInt64(snapshot.policy.continuations))
-            }
-            if snapshot.missingUsage { Text("run.estimated").font(.caption).foregroundStyle(.secondary) }
-            block("run.goal", snapshot.objective)
-            ForEach(snapshot.updates.indices, id: \.self) { index in
-                block("run.appendGoal", snapshot.updates[index])
-            }
-            Text("run.goalHint").font(.caption).foregroundStyle(.secondary)
-            block("run.constraints", snapshot.policy.constraints)
-            block("run.acceptance", snapshot.policy.acceptance)
-            if !snapshot.policy.requiredCheck.isEmpty {
-                block("run.required", snapshot.policy.requiredCheck)
-                Label(snapshot.checkPassed ? "run.checkPassed" : "run.pendingCheck",
-                      systemImage: snapshot.checkPassed ? "checkmark.circle" : "clock").foregroundStyle(.secondary)
-            }
-            if !snapshot.steps.isEmpty {
-                Divider()
-                ProgressView(value: Double(snapshot.finished), total: Double(snapshot.steps.count))
-                ForEach(snapshot.steps.indices, id: \.self) { index in
-                    Label {
-                        Text(verbatim: HiddenControlVisuals.visualize(snapshot.steps[index]))
-                    } icon: {
-                        Image(systemName: snapshot.stepDone.indices.contains(index) && snapshot.stepDone[index] ? "checkmark.circle.fill" : "circle")
-                    }
-                }
-            }
-            block("run.evidence", snapshot.evidence)
-        }.padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var tree: some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
-            block("run.goal", snapshot.objective)
-            if snapshot.nodes.isEmpty { Text("run.noChildren").foregroundStyle(.secondary) }
-            ForEach(snapshot.nodes, id: \.thread.id) { node in
-                Divider()
-                VStack(alignment: .leading, spacing: 5) {
-                    Button { open(node.thread.id) } label: {
-                        HStack {
-                            Image(systemName: "arrow.turn.down.right")
-                            Text(verbatim: VeilLabels.title(node.thread)).bold().lineLimit(2)
-                            Spacer()
-                            Text(verbatim: VeilLabels.status(node.thread.status)).foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right")
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    if !node.waitingReason.isEmpty {
-                        label(node.waitingReason).foregroundStyle(.secondary)
-                    }
-                    ForEach(node.dependsOn, id: \.self) { ref in
-                        Button { open(ref) } label: {
-                            HStack {
-                                Image(systemName: "link")
-                                Text(verbatim: snapshot.nodes.first(where: { $0.thread.id == ref }).map { VeilLabels.title($0.thread) } ?? ref)
-                            }.lineLimit(1)
-                        }.buttonStyle(.link).help("run.dependency")
-                    }
-                    DisclosureGroup("run.path") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: node.sourceTurnID + " → " + node.turnID)
-                            if !node.checkpoint.isEmpty { Text(verbatim: node.checkpoint) }
-                        }.font(.caption.monospaced()).textSelection(.enabled)
-                    }.font(.callout).foregroundStyle(.secondary)
-                }.padding(.leading, CGFloat(max(0, Int(node.depth) - 1)) * 16)
-            }
-        }.padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func metric(_ title: LocalizedStringKey, _ value: UInt64, _ cap: UInt64 = 0) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.callout).foregroundStyle(.secondary)
-            Text(verbatim: cap == 0 ? value.formatted() : value.formatted() + " / " + cap.formatted())
-                .font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    @ViewBuilder private func block(_ title: LocalizedStringKey, _ value: String) -> some View {
-        if !value.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(verbatim: HiddenControlVisuals.visualize(value)).textSelection(.enabled)
-            }
-        }
-    }
-
-    private var history: some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
-            if snapshot.history.isEmpty { Text("run.idle").foregroundStyle(.secondary) }
-            ForEach(snapshot.history.indices, id: \.self) { index in
-                let item = snapshot.history[index]
+            .padding(.horizontal, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("run.tabs")
+            .background(alignment: .bottom) { Divider() }
+            if !host.isConnected {
+                Label("run.offline", systemImage: "wifi.slash")
+                    .font(.callout).padding(12)
+            } else if let failure = monitor.failure {
                 HStack {
-                    Text(verbatim: "#" + String(item.ordinal)).monospacedDigit().foregroundStyle(.secondary)
-                    label(item.action).bold()
-                    if item.source == "rules" { Text("decision.local") }
-                    if item.source == "agent" { Text("run.agent").foregroundStyle(.secondary) }
-                    if item.source == "observe" { Text("decision.observe") }
-                    if item.source == "assist" { Text("decision.assist") }
-                    if item.hasConfidence { Text(item.confidence, format: .percent) }
+                    Text(verbatim: AgentLibraryModel.message(failure)).lineLimit(3)
                     Spacer()
-                    Text(Date(timeIntervalSince1970: Double(item.timeMs) / 1000), format: .dateTime.month().day().hour().minute().second())
-                        .font(.caption).foregroundStyle(.secondary)
+                    Button("host.retry") { monitor.refresh() }
+                }.font(.callout).padding(12)
+            }
+            if target != nil || missingCommand {
+                HStack(spacing: 7) {
+                    if target != nil { ProgressView().controlSize(.small) }
+                    Text(target != nil ? "run.findingCommand" : "run.commandMissing")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(target != nil ? "orchestration.cancel" : "action.close") {
+                        target = nil
+                        missingCommand = false
+                    }
+                }.font(.callout).padding(12)
+            }
+            if let snapshot = monitor.snapshot {
+                switch selection.tab {
+                case .overview:
+                    ThreadRunOverview(snapshot: snapshot, tasks: monitor.tasks, receivedAt: monitor.receivedAt,
+                                      connected: host.isConnected && monitor.failure == nil,
+                                      canDraft: canDraft, draft: draft, command: command, reveal: reveal,
+                                      edit: { editor = .policy }, showTasks: { filter in
+                        selection.taskFilter = filter
+                        selection.includeEarlierTasks = false
+                        selection.taskSearch = ""
+                        selection.tab = .tasks
+                    })
+                case .tasks:
+                    ThreadRunTasks(tasks: listedTasks, search: $selection.taskSearch, filter: $selection.taskFilter,
+                                   earlierTasks: snapshot.earlierTasks, includeEarlier: $selection.includeEarlierTasks,
+                                   loading: selection.includeEarlierTasks && monitor.allTasks == nil && monitor.failure == nil
+                                        && host.isConnected)
+                case .history:
+                    ThreadRunHistory(monitor: monitor, connected: host.isConnected, search: $selection.historySearch,
+                                     issuesOnly: $selection.issuesOnly, reveal: reveal)
                 }
-                if !item.detail.isEmpty {
-                    Text(verbatim: HiddenControlVisuals.visualize(item.detail)).textSelection(.enabled).lineLimit(5)
+            } else if host.isConnected && monitor.failure == nil {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else { Spacer() }
+        }
+        .foregroundStyle(VeilTheme.primaryText)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VeilTheme.background)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("thread.progress")
+        .sheet(item: $editor) { item in
+            switch item {
+            case .policy:
+                if let snapshot = monitor.snapshot {
+                    ThreadPolicyEditor(initial: .init(snapshot.policy), creating: false) { policy, original in
+                        defer { monitor.refresh() }
+                        _ = try await host.request(.threadPolicyPut, .with {
+                            $0.threadID = thread.id
+                            $0.policy = policy.policy
+                            $0.expected = original.policy
+                        })
+                    }
                 }
-                Divider()
+            case .decisions: ThreadDecisionSettings(threadID: thread.id)
+            case .roles: OrchestrationEditor(threadID: thread.id)
             }
         }
+        .task(id: observing) {
+            guard observing else { return }
+            await monitor.observe(threadID: thread.id) { try await host.request(.threadProgressGet, $0) }
+        }
+        .onChange(of: thread.updatedAtMs) { if observing { monitor.refresh() } }
+        .onChange(of: pendingUpdates) { old, new in
+            if new.contains(where: { old[$0.key] != $0.value }) { monitor.refresh() }
+        }
+        .onChange(of: selection.tab, initial: true) { monitor.showHistory(selection.tab == .history) }
+        .onChange(of: selection.tab == .tasks && selection.includeEarlierTasks, initial: true) {
+            monitor.showEarlierTasks(selection.tab == .tasks && selection.includeEarlierTasks)
+        }
+        .onChange(of: monitor.snapshot?.earlierTasks) {
+            if monitor.snapshot?.earlierTasks == false { selection.includeEarlierTasks = false }
+        }
+        .onChange(of: selection.tab == .overview && monitor.snapshot?.steps.isEmpty == false, initial: true) {
+            showsPlan = selection.tab == .overview && monitor.snapshot?.steps.isEmpty == false
+        }
+        .onDisappear {
+            showsPlan = false
+            target = nil
+            missingCommand = false
+        }
+        .task(id: periodicRefresh) {
+            guard periodicRefresh else { return }
+            // A quiet command or a child outside the shell's hot set still settles.
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                monitor.refresh()
+            }
+        }
+        .task(id: copied) {
+            if copied {
+                try? await Task.sleep(for: .seconds(1.6))
+                if !Task.isCancelled { copied = false }
+            }
+        }
+        #if DEBUG
+        .onChange(of: monitor.snapshot != nil) {
+            if UserDefaults.standard.string(forKey: "VeilProgressTab") == "policy" { editor = .policy }
+        }
+        #endif
     }
 
-    private func label(_ code: String) -> Text {
-        switch code {
-        case "replaceGoal": Text("run.replaceGoal")
-        case "appendGoal": Text("run.appendGoal")
-        case "undoGoal": Text("run.undoGoal")
-        case "noRevision": Text("run.noRevision")
-        case "verified": Text("run.verified")
-        case "invalidated": Text("run.invalidated")
-        case "redirect": Text("run.redirect")
-        case "retryStart": Text("run.retryStart")
-        case "dependency": Text("run.waitDependency")
-        case "dependencyFailed": Text("run.dependencyFailed")
-        case "workspace": Text("run.workspace")
-        case "parallelism": Text("run.waitSlot")
-        case "user": Text("run.user")
-        case "steer": Text("run.latest")
-        case "continuation": Text("run.continue")
-        case "child": Text("run.child")
-        case "plan": Text("run.plan")
-        case "checkPassed": Text("run.checkPassed")
-        case "checkFailed": Text("run.checkFailed")
-        case "met": Text("run.met")
-        case "incomplete": Text("run.incomplete")
-        case "blocked": Text("run.blocked")
-        case "stalled": Text("run.stalled")
-        case "repeatedFailure": Text("run.repeatedFailure")
-        case "unverified": Text("run.unverified")
-        case "running": Text("run.running")
-        case "waiting": Text("decision.wait")
-        case "stopped": Text("run.stopped")
-        case "queued": Text("run.queued")
-        case "policy": Text("run.policy")
-        case "idle": Text("run.idle")
-        default: decisionLabel(code)
+    private func tabButton(_ target: Tab, _ title: LocalizedStringKey, count: Int = 0) -> some View {
+        Button { selection.tab = target } label: {
+            HStack(spacing: 5) {
+                Text(title)
+                if count > 0 { Text(verbatim: count.formatted()).monospacedDigit() }
+            }
+            .font(.system(size: 13, weight: selection.tab == target ? .semibold : .regular))
+            .foregroundStyle(selection.tab == target ? VeilTheme.primaryText : VeilTheme.secondaryText)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                if selection.tab == target {
+                    Capsule().fill(VeilTheme.link).frame(height: 2).padding(.horizontal, 10)
+                }
+            }
         }
+        .buttonStyle(HoverHighlightStyle())
+        .accessibilityAddTraits(selection.tab == target ? .isSelected : [])
+        .accessibilityIdentifier("run.tab." + target.rawValue)
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 3) {
+            Text("run.inspector").font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if copied {
+                Image(systemName: "checkmark").foregroundStyle(VeilTheme.added)
+                    .accessibilityLabel(Text("run.copied"))
+            }
+            RoundToolbarButton(icon: "slider.horizontal.3", help: "run.policy") { editor = .policy }
+                .disabled(monitor.snapshot == nil || !host.isConnected)
+                .accessibilityIdentifier("run.edit")
+            Menu {
+                Button { monitor.refresh() } label: { Label("run.refresh", systemImage: "arrow.clockwise") }
+                    .disabled(!host.isConnected)
+                if let snapshot = monitor.snapshot {
+                    Button {
+                        let board = NSPasteboard.general
+                        board.clearContents()
+                        copied = board.setString(RunLabels.summary(snapshot), forType: .string)
+                    } label: { Label("run.copy", systemImage: "doc.on.doc") }
+                }
+                Divider()
+                Button("decision.title") { editor = .decisions }.disabled(!host.isConnected)
+                Button("orchestration.override") { editor = .roles }.disabled(!host.isConnected)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium))
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(HoverHighlightStyle())
+            .accessibilityLabel(Text("action.more")).help(Text("action.more"))
+            RoundToolbarButton(icon: "xmark", help: "action.close", action: close)
+                .accessibilityIdentifier("run.close")
+        }
+        .padding(.leading, 16).padding(.trailing, 9).padding(.top, 8).padding(.bottom, 3)
     }
 }

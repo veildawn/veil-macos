@@ -137,6 +137,14 @@ struct CommandPalette: View {
             actions.append(Command("find", String(localized: "menu.find"), .glyph(.search)) { window.openFind() })
         }
         if let id = window.route.threadID {
+            if (host.cachedThreadStore(for: id)?.thread ?? host.shell.threads[id])?.supportsProgressPanel == true {
+                actions.append(Command("orchestration", String(localized: "run.inspector"), .system("person.3.fill"),
+                                       keywords: [String(localized: "run.policy"), String(localized: "run.acceptance"),
+                                                  String(localized: "run.goal"), String(localized: "run.tree"),
+                                                  String(localized: "decision.title"), "orchestration"]) {
+                    window.setRightPane(.orchestration, for: id)
+                })
+            }
             let tools: [InspectorTool] = [.changes, .files, .browser, .terminal, .subagents, .pipelines, .devices]
             for tool in tools {
                 if tool == .pipelines && !host.isConnected || tool == .devices && !host.isConnected { continue }

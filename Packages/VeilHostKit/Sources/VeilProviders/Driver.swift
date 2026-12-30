@@ -331,6 +331,8 @@ public protocol ProcessObserver: Sendable {
 
 public struct SessionRequest: Sendable {
     package var fileAccess: SessionFileAccess = .standard
+    /// A role that must stay in the provider's native read-only sandbox.
+    package var nativeReadOnlyRole = false
     public var threadID: ThreadID
     public var sessionID: SessionID
     public var instanceID: InstanceID

@@ -88,20 +88,18 @@ struct TeamRightPanel: View {
     private var isGroup: Bool { chat.kind == .group }
     private var tabs: [TeamPanelTab] { isGroup ? TeamPanelTab.allCases : [.tasks, .handbook, .memory, .rules] }
     private var chatTaskGroups: [TeamPlan.ChatTaskGroup: [VPTaskSummary]] {
-        _ = host.shell.tasks
-        return TeamPlan.chatTasks(for: chat.id, shell: host.shell.model, terminal: terminalTasks)
+        TeamPlan.chatTasks(for: chat.id, active: host.shell.tasks(forChat: chat.id), terminal: terminalTasks)
     }
     private var activeChatTaskIDsSignature: String {
-        host.shell.tasks.values
-            .filter { TeamPlan.matchesChat($0, chatID: chat.id) }
+        host.shell.tasks(forChat: chat.id)
             .map(\.id)
             .sorted()
             .joined(separator: ",")
     }
     private var legacyTaskGroups: [TeamPlan.TaskGroup: [VPThreadSummary]] {
         // Non-task delegated threads (e.g. read-only roles) that don't have a TaskRecord.
-        let threads = host.shell.threads.values.filter { $0.taskID.isEmpty }
-        return TeamPlan.tasks(in: chat.id, threads: Array(threads))
+        let threads = host.shell.taskThreads(forChat: chat.id).filter { $0.taskID.isEmpty }
+        return TeamPlan.tasks(in: chat.id, threads: threads)
     }
     private var members: [VPTeamMember] {
         (isGroup ? chat.memberIds : [chat.memberID]).compactMap { host.team.member(id: $0) }
@@ -316,7 +314,7 @@ struct TeamRightPanel: View {
         let detail = [assignee, status].filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: 0) {
             Button {
-                if !task.threadID.isEmpty, host.shell.threads[task.threadID] != nil {
+                if !task.threadID.isEmpty, host.shell[thread: task.threadID] != nil {
                     openTask(task.threadID)
                 } else {
                     window.presentedTaskID = task.id

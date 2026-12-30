@@ -170,22 +170,35 @@ final class HostStore {
 
     // MARK: Attention (requirements §5.1)
 
-    func threadAppeared(_ id: String) { visibleThreads[id, default: 0] += 1 }
+    private func updateThreadVisibility(_ id: String) {
+        // A second window or a split pane can still be reading this store.
+        threads[id]?.setRetainedInBackground(mountedThreads[id] != nil && visibleThreads[id] == nil)
+    }
+
+    func threadAppeared(_ id: String) {
+        visibleThreads[id, default: 0] += 1
+        updateThreadVisibility(id)
+    }
 
     func threadDisappeared(_ id: String) {
         visibleThreads[id, default: 1] -= 1
         if visibleThreads[id] == 0 { visibleThreads[id] = nil }
+        updateThreadVisibility(id)
     }
 
     // Background pages still own their subscription and draft bindings,
     // but only a foreground page should suppress attention notifications.
-    func threadMounted(_ id: String) { mountedThreads[id, default: 0] += 1 }
+    func threadMounted(_ id: String) {
+        mountedThreads[id, default: 0] += 1
+        updateThreadVisibility(id)
+    }
 
     func threadUnmounted(_ id: String) {
         mountedThreads[id, default: 1] -= 1
         if mountedThreads[id] == 0 {
             mountedThreads[id] = nil
-            if shell.threads[id] == nil, let store = threads.removeValue(forKey: id) {
+            updateThreadVisibility(id)
+            if shell[thread: id] == nil, let store = threads.removeValue(forKey: id) {
                 lastAccessed[id] = nil
                 store.detach()
             }
@@ -325,21 +338,23 @@ final class HostStore {
     }
 
     private func follow(_ client: VPClient, info: VPHostInfo) async {
+        defer {
+            client.close()
+            if self.client === client { self.client = nil }
+        }
         connectionError = nil
         let canResume = shellHost?.hostID == info.hostID && shellHost?.startedAtMs == info.startedAtMs
         let stream = client.subscribe(.shellSubscribe, resume: canResume ? shell.cursor : 0)
         do {
             for try await item in stream.items {
-                guard let update = try? VPShellUpdate(serializedBytes: item.payload), update.kind != nil else {
+                guard let (update, before) = try await shell.applyFrame(item.payload, seq: item.seq) else {
                     shellHost = nil
                     throw VPClient.Failure.unexpectedFrame
                 }
-                let before = shell.model
-                shell.apply(update, seq: item.seq)
                 let providersChanged: Bool
                 if case let .delta(delta) = update.kind {
                     let deactivated = ThreadDismissal.deactivatedThreads(from: before, applying: update, to: shell.model)
-                    if !deactivated.isEmpty { boardReceipts.retainThreads(Set(shell.threads.keys)) }
+                    if !deactivated.isEmpty { boardReceipts.retainThreads(shell.threads.keys) }
                     if !delta.removedProjectIds.isEmpty {
                         var closedByProjects: Set<String> = []
                         for projectID in delta.removedProjectIds {
@@ -358,7 +373,7 @@ final class HostStore {
                     for id in delta.removedProviderIds {
                         setups.removeValue(forKey: id)?.detach()
                     }
-                    notifier.shellChanged(from: before, to: shell.model, live: before.hasSnapshot)
+                    notifier.shellChanged(from: before, to: shell.model, delta: delta)
                     if delta.threads.contains(where: { thread in
                         guard threads[thread.id] != nil, mountedThreads[thread.id] == nil else { return false }
                         let prior = before.threads[thread.id]
@@ -366,8 +381,8 @@ final class HostStore {
                     }) { scheduleCacheTrim() }
                 } else {
                     providersChanged = true
-                    boardReceipts.retainThreads(Set(shell.threads.keys))
-                    notifier.shellChanged(from: shell.model, to: shell.model, live: false)
+                    boardReceipts.retainThreads(shell.threads.keys)
+                    notifier.shellChanged(from: shell.model, to: shell.model, delta: nil)
                 }
                 for id in Array(threads.keys) where shell.threads[id] == nil && mountedThreads[id] == nil {
                     lastAccessed[id] = nil
@@ -401,12 +416,12 @@ final class HostStore {
                     Task { await agentLibrary.load(self) }
                 }
             }
+            guard !Task.isCancelled, self.client === client else { return }
             if connectionError == nil { connectionError = SubscriptionFailure.describe(nil, operation: "shell.subscribe") }
         } catch {
+            guard !Task.isCancelled, self.client === client else { return }
             if connectionError == nil { connectionError = SubscriptionFailure.describe(error, operation: "shell.subscribe") }
         }
-        client.close()
-        self.client = nil
     }
 
     func retryThread(_ store: ThreadStore) {
@@ -423,10 +438,10 @@ final class HostStore {
         if let existing = threads[id] { return existing }
         // A presented conversation should never lose its store. If one was
         // evicted moments ago, the page is rebuilding from an empty snapshot.
-        if let evicted = evictedAt.removeValue(forKey: id), let model = WindowRegistry.showingThread(id) {
+        if let evicted = evictedAt.removeValue(forKey: id), WindowRegistry.showingThread(id) != nil {
             Self.log.notice("Rebuilding the store of a presented thread \(id, privacy: .public) evicted \(ContinuousClock.now - evicted) ago")
         }
-        let store = ThreadStore(threadID: id, thread: shell.threads[id] ?? fallback)
+        let store = ThreadStore(threadID: id, thread: shell[thread: id] ?? fallback)
         store.onChange = { [weak self] model in
             guard let self else { return }
             requestDrafts.reconcile(threadID: id, openRequests: model.openRequests, resolvedQuestions: model.resolvedQuestions)

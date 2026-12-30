@@ -14,7 +14,10 @@ extension HostContext {
     static func registerOrchestration(_ routes: inout HostRouter.Builder) {
         routes.on(.threadProgressGet) { host, request, call in
             guard call.peer == .macApp else { throw DomainError(VPErrorCode.notAuthorized) }
-            return try await host.threadProgress(request.threadID)
+            return try await host.threadProgress(request.threadID,
+                                                 historyLimit: request.hasHistoryLimit ? request.historyLimit : 60,
+                                                 before: request.hasBefore ? request.before : nil,
+                                                 currentGoalOnly: request.currentGoalOnly)
         }
         routes.on(.threadPolicyPut) { host, request, call in try await host.setThreadPolicy(request, call: call) }
         routes.on(.decisionGet) { host, request, call in

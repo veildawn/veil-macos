@@ -142,6 +142,7 @@ actor SessionManager {
         let instanceID: InstanceID
         let driver: String
         let readOnlyWorkspace: String?
+        let needsLaunchInstructions: Bool
         let configuration: AgentLibrary.SessionConfiguration
         var skillGeneration: UUID?
         let compactWindow: UInt32?
@@ -235,9 +236,12 @@ actor SessionManager {
         } ?? false
         let obsolete = live.filter { id, entry in
             guard entry.threadID == effect.threadID, entry.instanceID == effect.instanceID else { return false }
+            // A cold rollback opens a session with no turn briefing. Reopen it
+            // when the first real turn supplies the agent's launch instructions.
+            let needsBrief = entry.needsLaunchInstructions && effect.systemInstructions != nil
             return entry.configuration.environmentRevision != configuration.environmentRevision ||
                 entry.compactWindow != compactWindow ||
-                (id == effect.sessionID && (entry.toolScope != toolScope || replacingSkills))
+                (id == effect.sessionID && (entry.toolScope != toolScope || replacingSkills || needsBrief))
         }
         for (id, entry) in obsolete {
             live[id] = nil
@@ -333,7 +337,7 @@ actor SessionManager {
             }
             switch driver.descriptor.readOnlyRoles {
             case .unsupported: throw ProviderFailure(VPErrorCode.providerUnsupportedMode)
-            case .native: break
+            case .native: request.nativeReadOnlyRole = true
             case .sandbox:
                 let environment = library.environment
                 let shortTemp = driver.descriptor.isolation?.usesShortSocketTempDir == true
@@ -468,7 +472,9 @@ actor SessionManager {
             await self?.ended(sessionID, tracker: tracker, error: exitError)
         }
         let entry = Live(session: session, threadID: threadID, instanceID: effect.instanceID, driver: effect.driver,
-                         readOnlyWorkspace: effect.readOnlyRole == true ? effect.workspacePath : nil, configuration: launch.configuration,
+                         readOnlyWorkspace: effect.readOnlyRole == true ? effect.workspacePath : nil,
+                         needsLaunchInstructions: session.capabilities.systemInstructions && request.systemInstructions == nil && effect.resumeNativeSessionID != nil,
+                         configuration: launch.configuration,
                          skillGeneration: launch.skillGeneration, compactWindow: record.preferences.compactWindow, mcpTokens: issuedTokens,
                          usesStdioMCP: request.hasStdioMCP || (session.capabilities.mcp == .stdio && !issuedTokens.isEmpty),
                          toolScope: toolScope, tracker: tracker, reader: reader)

@@ -66,7 +66,7 @@ struct DecisionContext {
            prior.lifecycle != record.lifecycle || prior.checkpointPaths != record.checkpointPaths {
             radarProjects.insert(project)
         }
-        state.threads[record.id] = record
+        state.put(thread: record)
         touch(.thread(record.id))
         if bump { bumped.insert(record.id) }
     }
@@ -84,14 +84,14 @@ struct DecisionContext {
     }
 
     mutating func put(_ record: RequestRecord) {
-        state.requests[record.id] = record
+        state.put(request: record)
         touch(.request(record.id))
         bumped.insert(record.threadID)
         bumped.insert(record.presentThreadID)
     }
 
     mutating func put(_ record: SessionRecord) {
-        state.sessions[record.id] = record
+        state.put(session: record)
         touch(.session(record.id))
     }
 
@@ -209,8 +209,8 @@ struct DecisionContext {
             if case let .thread(childID, turnID) = result {
                 createDelegatedSubtaskIfNeeded(childThreadID: childID, turnID: turnID, job: job, spec: spec)
             }
-        case let .orchestrationPolicy(id, policy):
-            try configurePolicy(id, policy)
+        case let .orchestrationPolicy(id, policy, expected):
+            try configurePolicy(id, policy, expected: expected)
         case let .goalReport(id, turn, session, report):
             try recordGoal(id, turn: turn, session: session, report: report)
         case let .externalDecision(id, label, confidence, source):
@@ -494,7 +494,7 @@ struct DecisionContext {
             try deleteInstance(id: id)
         case .checkDelegationBudgets:
             guard case .system = envelope.origin else { throw DomainError(VPErrorCode.notAuthorized) }
-            for id in state.threads.keys.sorted() { checkDelegationBudget(id) }
+            for id in state.pendingWorkerIDs.sorted() { checkDelegationBudget(id) }
         case .triggerDueResetResumes:
             guard case .system = envelope.origin else { throw DomainError(VPErrorCode.notAuthorized) }
             triggerDueResetResumes()
@@ -946,6 +946,11 @@ struct DecisionContext {
                                   createdAt: now, updatedAt: now, nextItemOrdinal: nextItemOrdinal)
         record.userRenamed = spec.title != nil
         record.chat = try chatBinding(for: spec)
+        try initializeOrchestration(&record, spec: spec)
+        if record.delegation?.dependencies.isEmpty == false, let pending = preparation {
+            record.delegation?.deferredWorkspace = pending
+            preparation = nil
+        }
         if !spec.importedHistory.isEmpty {
             guard envelope.origin == .local, spec.initialMessage == nil, spec.forkedFromThreadID == nil,
                   spec.delegation == nil else { throw DomainError(VPErrorCode.invalidArgument) }

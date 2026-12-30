@@ -417,7 +417,48 @@ extension ActivityGroupView {
     }
 }
 
+/// Leave room for the controls before the first hover. Keep them mounted
+/// afterwards so a menu, a popover or copy feedback can outlive the hover.
+/// Custom accessories and accessibility clients always get the real controls.
+struct MessageActionBar<Content: View>: View {
+    @MainActor enum Placement {
+        case user(twoButtons: Bool)
+        case inline(quote: Bool)
+        case footer
+
+        var width: CGFloat? {
+            let side = MessageFooterIconButtonStyle.side
+            let two = side * 2 + MessageFooterIconButtonStyle.spacing
+            switch self {
+            case let .user(twoButtons): return twoButtons ? two : side
+            case let .inline(quote): return (quote ? two : side) + AssistantMessageFooter.spacing
+            case .footer: return nil
+            }
+        }
+    }
+
+    @Environment(\.accessibilityEnabled) private var accessibility
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.timelineMessageAccessory) private var accessory
+    @Binding var hovering: Bool?
+    let placement: Placement
+    var copied = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        // Tab can focus a button without the pointer ever crossing this row.
+        let visible = hovering == true || copied || voiceOver || switchControl || NSApp?.isFullKeyboardAccessEnabled == true
+        if visible || hovering != nil || accessory != nil || accessibility {
+            content().opacity(visible ? 1 : 0)
+        } else {
+            Color.clear.frame(width: placement.width, height: MessageFooterIconButtonStyle.side)
+        }
+    }
+}
+
 struct AssistantMessageFooter: View {
+    static let spacing: CGFloat = 8
     @Environment(\.timelineMessageAccessory) private var accessory
     let text: String
     let meta: AssistantMessageMeta?
@@ -427,7 +468,8 @@ struct AssistantMessageFooter: View {
     var onRollbackTurn: ((String) -> Void)? = nil
     var retryActions: AssistantRetryActions? = nil
 
-    @State private var copied = false
+    @Binding var copyConfirmation: UUID?
+    private var copied: Bool { copyConfirmation != nil }
     @State private var hovered = false
     @State private var showUsagePopover = false
 
@@ -445,8 +487,8 @@ struct AssistantMessageFooter: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 2) {
+        HStack(spacing: Self.spacing) {
+            HStack(spacing: MessageFooterIconButtonStyle.spacing) {
                 Button(action: copy) {
                     Image(systemName: copied ? "checkmark" : "square.on.square")
                         .font(.system(size: 11.5, weight: .medium))
@@ -531,22 +573,27 @@ struct AssistantMessageFooter: View {
                 }
             }
 
-            if !metaText.isEmpty {
-                Text(verbatim: metaText)
+            let label = metaText
+            if !label.isEmpty {
+                Text(verbatim: label)
                     .font(.system(size: 11))
                     .foregroundStyle(VeilTheme.tertiaryText)
                     .lineLimit(1)
+                    .help(Text(verbatim: label))
             }
 
-            if let usage = meta?.usage, TokenFormat.totalTokens(usage) > 0 {
-                let total = TokenFormat.totalTokens(usage)
+            let total = meta?.usage.map(TokenFormat.totalTokens) ?? 0
+            if let usage = meta?.usage, total > 0 {
                 Button { showUsagePopover.toggle() } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "gauge.with.dots.needle.33percent")
-                            .font(.system(size: 10))
-                        Text(verbatim: TokenFormat.compact(total))
-                            .font(.system(size: 11))
-                            .monospacedDigit()
+                    let gauge = Image(systemName: "gauge.with.dots.needle.33percent").font(.system(size: 10))
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 3) {
+                            gauge
+                            Text(verbatim: TokenFormat.compact(total))
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                        }
+                        gauge
                     }
                     .foregroundStyle(VeilTheme.tertiaryText)
                     .padding(.horizontal, 5)
@@ -555,6 +602,8 @@ struct AssistantMessageFooter: View {
                 }
                 .buttonStyle(.plain)
                 .help(Text("message.usage.help", bundle: .module))
+                .accessibilityLabel(Text("message.usage.help", bundle: .module))
+                .accessibilityValue(Text(verbatim: total.formatted()))
                 .popover(isPresented: $showUsagePopover, arrowEdge: .bottom) {
                     TurnUsagePopover(usage: usage)
                 }
@@ -563,20 +612,25 @@ struct AssistantMessageFooter: View {
             if let stats = meta?.changeStats, stats.files > 0,
                let onOpenTurnDiff, let turnID = meta?.turnID, !turnID.isEmpty {
                 Button { onOpenTurnDiff(turnID) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus.forwardslash.minus")
-                            .font(.system(size: 10))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                        Text("message.turn_changes \(Int(stats.files))", bundle: .module)
-                            .font(.system(size: 11))
-                            .foregroundStyle(VeilTheme.secondaryText)
-                        ChangeCounts(additions: Int(stats.additions), deletions: Int(stats.deletions))
+                    let icon = Image(systemName: "plus.forwardslash.minus").font(.system(size: 10))
+                    let files = Text("message.turn_changes \(Int(stats.files))", bundle: .module).font(.system(size: 11))
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 5) {
+                            icon
+                            files
+                            ChangeCounts(additions: Int(stats.additions), deletions: Int(stats.deletions))
+                        }
+                        HStack(spacing: 5) { icon; files }
+                        icon
                     }
+                    .foregroundStyle(VeilTheme.secondaryText)
                     .timelineRowHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(Text("turn.fold.view_diff", bundle: .module))
+                .accessibilityLabel(Text("turn.fold.view_diff", bundle: .module))
+                .accessibilityValue(Text("message.turn_changes \(Int(stats.files))", bundle: .module))
             }
 
             Spacer(minLength: 0)
@@ -586,12 +640,7 @@ struct AssistantMessageFooter: View {
     }
 
     private func copy() {
-        VeilClipboard.copy(text)
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
+        VeilClipboard.copy(text, confirming: $copyConfirmation)
     }
 
     @ViewBuilder
@@ -673,8 +722,24 @@ private struct TurnUsagePopover: View {
 
 public enum VeilClipboard {
     public static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        _ = write(text, to: .general)
+    }
+
+    private static func write(_ text: String, to board: NSPasteboard) -> Bool {
+        board.clearContents()
+        return board.setString(text, forType: .string)
+    }
+
+    // A second copy starts a fresh interval. Retain only the confirmation
+    // binding while waiting, even when the message contains a long transcript.
+    @MainActor static func copy(_ text: String, confirming confirmation: Binding<UUID?>, to board: NSPasteboard = .general) {
+        guard write(text, to: board) else { confirmation.wrappedValue = nil; return }
+        let id = UUID()
+        confirmation.wrappedValue = id
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if confirmation.wrappedValue == id { confirmation.wrappedValue = nil }
+        }
     }
 }
 
@@ -702,6 +767,9 @@ extension View {
 
 /// Unified icon button chrome for message footer and user bubble actions.
 public struct MessageFooterIconButtonStyle: ButtonStyle {
+    static let side: CGFloat = 22
+    static let spacing: CGFloat = 2
+
     public init(tint: Color? = nil) { self.tint = tint }
     var tint: Color? = nil
 
@@ -719,7 +787,7 @@ private struct MessageFooterIconButtonLabel: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         configuration.label
-            .frame(width: 22, height: 22)
+            .frame(width: MessageFooterIconButtonStyle.side, height: MessageFooterIconButtonStyle.side)
             .foregroundStyle(tint ?? (hovering || configuration.isPressed ? VeilTheme.primaryText : VeilTheme.tertiaryText))
             .background(
                 configuration.isPressed

@@ -43,7 +43,7 @@ import Testing
         }
     }
 
-    private func findScrollView(_ view: NSView) -> NSScrollView? {
+    @MainActor private func findScrollView(_ view: NSView) -> NSScrollView? {
         if let scroll = view as? NSScrollView { return scroll }
         return view.subviews.lazy.compactMap(findScrollView).first
     }
