@@ -20,7 +20,7 @@ final class ACPSession: ProviderSession {
     private let builtinTools: Set<String>
     private let collaborationTools: Set<String>
     let accountDefault: String?
-    private let advertisedSlashCommands: Set<String>
+    let advertisedSlashCommands: Set<String>
     let catalogSnapshot: ACPExtensions.CatalogSnapshot?
 
     struct Pending {
@@ -334,66 +334,7 @@ final class ACPSession: ProviderSession {
         await runPrompt(params)
     }
 
-    func compact() async throws {
-        guard profile.compaction else { throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind]) }
-        guard !rpc.isClosed, !state.withLock(\.closed) else { throw ProviderFailure(VPErrorCode.providerSessionLost) }
-        guard state.withLock(\.turn) == nil else { throw ProviderFailure(VPErrorCode.threadBusy) }
-        let method = profile.extensions.compactMethod?(features.metadata)
-        if method != nil || profile.commandBridge {
-            return await runTurn(compaction: true) { [self] _, queued in
-                try await nativeCompaction(method: method, onQueued: queued)
-            }
-        }
-        // agy can advertise commands after session/new or session/resume replies.
-        // Match the catalog probe's grace period only when compaction needs it.
-        let deadline = ContinuousClock.now + .milliseconds(1500)
-        while state.withLock({ $0.commands == nil && !$0.closed }),
-              !rpc.isClosed, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        try Task.checkCancellation()
-        let (closed, advertised) = state.withLock { ($0.closed, $0.commands) }
-        guard !rpc.isClosed, !closed else { throw ProviderFailure(VPErrorCode.providerSessionLost) }
-        let canCompact: Bool
-        if let advertised {
-            canCompact = advertised.contains("compact")
-        } else {
-            canCompact = profile.extensions.compactMethod == nil
-                && (advertisedSlashCommands.contains("compact") || profile.extensions.fallbackSlashCompact)
-        }
-        guard canCompact else {
-            throw ProviderFailure(VPErrorCode.turnCompactionUnsupported, ["driver": profile.kind])
-        }
-        let params: JSONValue = ["sessionId": sessionID, "prompt": [["type": "text", "text": "/compact"]]]
-        await runPrompt(params, compaction: true)
-    }
-
-    private func nativeCompaction(method: String?, onQueued: @escaping @Sendable () -> Void) async throws -> TurnOutcome {
-        let result: JSONValue
-        do {
-            if let method {
-                result = try await rpc.request(method, ["sessionId": sessionID], timeout: .seconds(600),
-                                               orderedReply: true, onQueued: onQueued)
-            } else {
-                result = try await bridgeReplies.send(timeout: .seconds(600), timedOutError: {
-                    JSONRPCConnection.Failure.timedOut("_veil/compact")
-                }) { [self] seq in
-                    rpc.notify("_veil/compact", ["sessionId": sessionID, "seq": .int(seq)])
-                    onQueued()
-                    return true
-                }
-            }
-        } catch JSONRPCConnection.Failure.timedOut {
-            rpc.notify("session/cancel", ["sessionId": sessionID])
-            return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
-        }
-        if result["cancelled"] == true { return .interrupted }
-        if result["success"] == true { return .completed }
-        if result["empty"] == true { return .failed(DomainError(VPErrorCode.turnNothingToCompact)) }
-        return .failed(DomainError(VPErrorCode.providerTurnFailed, ["driver": profile.kind, "reason": "compact_failed"]))
-    }
-
-    private func runPrompt(_ params: JSONValue, compaction: Bool = false) async {
+    func runPrompt(_ params: JSONValue, compaction: Bool = false) async {
         await runTurn(compaction: compaction) { [self] native, queued in
             let result = try await requestPrompt(params, turn: native, onQueued: queued)
             return promptOutcome(result, turn: native)
@@ -402,7 +343,7 @@ final class ACPSession: ProviderSession {
 
     /// Announce the turn, wait for the write so cancellation cannot overtake
     /// it, and settle only after receiving the agent's result.
-    private func runTurn(compaction: Bool = false,
+    func runTurn(compaction: Bool = false,
                          _ operation: @escaping @Sendable (String, @escaping @Sendable () -> Void) async throws -> TurnOutcome) async {
         let native = state.withLock { state -> String in
             state.followUps = []
