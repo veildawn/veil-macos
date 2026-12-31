@@ -74,8 +74,8 @@ struct AvatarSticker: View {
 
     private var spectrum: Gradient {
         let color = NSColor(tint).usingColorSpace(.sRGB) ?? .systemBlue
-        let hue = color.hueComponent
-        let chroma = color.saturationComponent
+        let hue = Double(color.hueComponent)
+        let chroma = Double(color.saturationComponent)
         return Gradient(colors: [0.32, 0.14, 0, -0.16, -0.46, -0.65].map { delta in
             Color(hue: (hue + delta + 1).truncatingRemainder(dividingBy: 1),
                   saturation: 0.12 + 0.36 * chroma, brightness: 0.98)
