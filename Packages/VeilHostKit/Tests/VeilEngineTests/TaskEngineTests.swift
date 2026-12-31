@@ -782,6 +782,63 @@ import VeilProtocol
 
     // MARK: HOST-08: Database Format Version Stamp & Safe Archive
 
+    @Test(arguments: [Int32(0), EngineStore.formatVersion])
+    func restoredWALDatabaseWithoutSidecarsStillChecksItsFormat(version: Int32) throws {
+        let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { cleanup(dir.path) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let source = dir.appendingPathComponent("source.sqlite")
+        let restored = dir.appendingPathComponent("restored #1?.sqlite")
+        let queue = try DatabaseQueue(path: source.path)
+        try queue.writeWithoutTransaction { db in
+            try db.execute(sql: """
+                PRAGMA journal_mode = WAL;
+                CREATE TABLE marker (value TEXT);
+                INSERT INTO marker VALUES ('kept');
+                PRAGMA user_version = \(version);
+                PRAGMA wal_checkpoint(TRUNCATE);
+                """)
+        }
+        try queue.close()
+        // A clean checkpoint can leave a standalone database in WAL mode.
+        try FileManager.default.copyItem(at: source, to: restored)
+        let contents = try Data(contentsOf: restored)
+        if version == EngineStore.formatVersion {
+            try EngineStore.verifyFormatCompatibility(at: restored.path)
+        } else {
+            let expected = DatabaseFormatError(path: restored.path, found: version, expected: EngineStore.formatVersion)
+            #expect(throws: expected) { _ = try EngineStore(path: restored.path) }
+        }
+        #expect(try Data(contentsOf: restored) == contents)
+        if version == EngineStore.formatVersion {
+            let store = try EngineStore(path: restored.path)
+            let value = try store.database.read { try String.fetchOne($0, sql: "SELECT value FROM marker") }
+            #expect(value == "kept")
+        }
+    }
+
+    @Test func formatCheckReadsNewerVersionFromLiveWAL() throws {
+        let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { cleanup(dir.path) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let path = dir.appendingPathComponent("live.sqlite").path
+        let queue = try DatabaseQueue(path: path)
+        defer { try? queue.close() }
+        let newer = EngineStore.formatVersion + 1
+        try queue.writeWithoutTransaction { db in
+            try db.execute(sql: """
+                PRAGMA journal_mode = WAL;
+                PRAGMA wal_autocheckpoint = 0;
+                CREATE TABLE marker (value TEXT);
+                PRAGMA user_version = \(EngineStore.formatVersion);
+                PRAGMA wal_checkpoint(TRUNCATE);
+                PRAGMA user_version = \(newer);
+                """)
+        }
+        let expected = DatabaseFormatError(path: path, found: newer, expected: EngineStore.formatVersion)
+        #expect(throws: expected) { try EngineStore.verifyFormatCompatibility(at: path) }
+    }
+
     @Test func incompatibleDatabaseIsRefusedWithoutModificationAndCanBeArchived() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("veil-fmt-\(UUID().uuidString.prefix(8))").path
         defer { cleanup(dir) }

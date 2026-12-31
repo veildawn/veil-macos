@@ -75,11 +75,27 @@ public final class EngineStore: Sendable {
         guard size > 0 else { return }
         var roConfig = Configuration()
         roConfig.readonly = true
-        let queue = try DatabaseQueue(path: path, configuration: roConfig)
-        let (found, tables) = try queue.read { db -> (Int32, Int) in
-            let version = try Int32.fetchOne(db, sql: "PRAGMA user_version") ?? 0
-            let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'") ?? 0
-            return (version, count)
+        func inspect(_ filename: String) throws -> (Int32, Int) {
+            let queue = try DatabaseQueue(path: filename, configuration: roConfig)
+            return try queue.read { db in
+                let version = try Int32.fetchOne(db, sql: "PRAGMA user_version") ?? 0
+                let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'") ?? 0
+                return (version, count)
+            }
+        }
+        let (found, tables): (Int32, Int)
+        do {
+            (found, tables) = try inspect(path)
+        } catch let error as DatabaseError where error.resultCode == .SQLITE_CANTOPEN {
+            // After a clean shutdown, a restored WAL database may have no
+            // sidecars for system SQLite to open read-only. The host holds its
+            // lease here. Never ignore a journal or committed pages in a WAL.
+            func standalone() -> Bool {
+                !["-wal", "-shm", "-journal"].contains { fm.fileExists(atPath: path + $0) }
+            }
+            guard standalone() else { throw error }
+            (found, tables) = try inspect(URL(fileURLWithPath: path).absoluteString + "?immutable=1")
+            guard standalone() else { throw error }
         }
         if tables > 0 && found != Self.formatVersion {
             throw DatabaseFormatError(path: path, found: found, expected: Self.formatVersion)
