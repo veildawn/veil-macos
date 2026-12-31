@@ -31,7 +31,9 @@ public struct ThreadPageHost<Content: View>: View {
     private let page: (String) -> Content
     // Remember the order for the next selection without rendering the
     // current set of pages twice. An eviction replaces the history.
-    private final class History {
+    // Xcode 26 can specialize the public initializer in the app target,
+    // which needs to link the metadata for this @State value from VeilUI.
+    @usableFromInline final class History {
         var ids: [String] = []
     }
 
