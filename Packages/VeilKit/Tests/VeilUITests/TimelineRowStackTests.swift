@@ -889,6 +889,7 @@ import VeilProtocol
         let timeline = TimelinePresentation(items)
         var reply = try #require(items.last)
         var mounted = false
+        var replyHeight: CGFloat = 0
         let state = TallMessageState()
         let view = ScrollViewReader { proxy in
             ScrollView {
@@ -897,6 +898,7 @@ import VeilProtocol
                                      bottomID: "bottom") { row in
                         if case let .assistant(item) = row.value, item.status == .inProgress {
                             Color.clear.frame(height: CGFloat(item.text.utf8.count))
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { replyHeight = $0 }
                                 .onAppear { mounted = true }
                                 .onDisappear { mounted = false }
                                 .trackTimelineRow(row, in: positions)
@@ -930,13 +932,21 @@ import VeilProtocol
             reply.text = String(repeating: "x", count: height)
             let delta = VPThreadDelta.with { $0.items = [reply] }
             try #require(timeline.patch(delta, items: [reply.id: reply]))
-            try await settle { abs(document.frame.height - CGFloat(8_000 + height)) <= 1 }
+            // SwiftUI can revise the estimated height of the preceding lazy
+            // stack as it scrolls away. Measure the reply and its 100 pt footer
+            // from the current row origin in the document.
+            try await settle {
+                guard let top = positions.rowOffset(for: reply.id, in: document.bounds) else { return false }
+                return replyHeight == CGFloat(height) && abs(document.bounds.height - top - replyHeight - 100) <= 1
+            }
             proxy.scrollTo("bottom", anchor: .bottom)
             let offset = scroll.contentView.bounds.height - CGFloat(height) - 100
             try await settle { positions.visibleOffset(for: reply.id) == offset }
             document.scroll(scroll.documentVisibleRect.offsetBy(dx: 0, dy: -840).origin)
             try await settle { positions.visibleOffset(for: reply.id) == offset + 840 }
         }
+        document.scroll(.zero)
+        try await settle { positions.visibleOffset(for: "row-0") == 0 }
     }
 
     @Test(arguments: [false, true])
@@ -1466,9 +1476,9 @@ import VeilProtocol
         let (window, scroll, document) = try mountScrollView(view)
         defer { window.orderOut(nil) }
         try await settle { proxy != nil }
-        // Lazy stacks revise their estimated extent offscreen. Target the row
-        // itself and compare its size only while it is actually in view.
-        proxy?.scrollTo("image", anchor: .center)
+        // The lazy stack estimates the offscreen card's height. Its center
+        // can land outside the viewport, so anchor each visit to its top.
+        proxy?.scrollTo("image", anchor: .top)
         try await settle { visible && MediaThumbnail.isKnownUnavailable(missingURL) && (observedCardHeights.last ?? 360) < 80 }
         let compactHeight = try #require(observedCardHeights.last)
         for edge in ["top", "bottom"] {
@@ -1479,7 +1489,7 @@ import VeilProtocol
             }
             try await Task.sleep(for: .milliseconds(60))
             observedCardHeights.removeAll()
-            proxy?.scrollTo("image", anchor: .center)
+            proxy?.scrollTo("image", anchor: .top)
             try await settle { visible }
             try await Task.sleep(for: .milliseconds(60))
             #expect(observedCardHeights.allSatisfy { $0 == compactHeight })
@@ -1493,7 +1503,7 @@ import VeilProtocol
         document.scroll(.zero)
         try await settle { scroll.documentVisibleRect.minY == 0 }
         try await Task.sleep(for: .milliseconds(40))
-        proxy?.scrollTo("image", anchor: .center)
+        proxy?.scrollTo("image", anchor: .top)
         try await settle { visible && !MediaThumbnail.isKnownUnavailable(missingURL) && (observedCardHeights.last ?? 0) > 180 }
     }
 
