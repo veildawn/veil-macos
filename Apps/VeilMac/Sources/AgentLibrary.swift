@@ -140,13 +140,40 @@ final class AgentLibraryModel {
         return String(localized: "library.skills.github.limited")
     }
 
+    static func verificationHeadline(_ remote: VPRemoteError) -> String? {
+        switch remote.error.args["reason"] {
+        case "anthropic_messages": String(localized: "models.anthropic.failed")
+        case "verification_failed": String(localized: "providers.verify.failed")
+        case "verification_network": String(localized: "providers.verify.network")
+        case "verification_limit": String(localized: "providers.verify.limit")
+        default: nil
+        }
+    }
+
+    static func verificationContext(_ args: [String: String]) -> String? {
+        let model = args["model"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let detail = args["detail"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let attempted = args["attempted"].flatMap(Int.init) ?? 0
+        if !model.isEmpty {
+            if attempted > 1 {
+                return detail.isEmpty
+                    ? String(localized: "providers.verify.models \(attempted) \(model)")
+                    : String(localized: "providers.verify.modelsDetail \(attempted) \(model) \(detail)")
+            }
+            return detail.isEmpty
+                ? String(localized: "providers.verify.model \(model)")
+                : String(localized: "providers.verify.modelDetail \(model) \(detail)")
+        }
+        return detail.isEmpty ? nil : detail
+    }
+
     static func message(_ error: Error) -> String {
         if let remote = error as? VPRemoteError {
+            if let headline = verificationHeadline(remote) {
+                let context = verificationContext(remote.error.args)
+                return context.map { headline + "\n" + $0 } ?? headline
+            }
             switch remote.error.args["reason"] {
-            case "anthropic_messages": return String(localized: "models.anthropic.failed")
-            case "verification_failed": return String(localized: "providers.verify.failed")
-            case "verification_network": return String(localized: "providers.verify.network")
-            case "verification_limit": return String(localized: "providers.verify.limit")
             case "auth": return String(localized: "providers.custom.badKey")
             case "network": return String(localized: "providers.custom.fetchFailed")
             default: break
